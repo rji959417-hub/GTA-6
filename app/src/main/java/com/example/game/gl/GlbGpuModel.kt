@@ -13,7 +13,11 @@ import com.example.game.state.ParkourActionType
 import com.example.game.state.WeaponType
 import com.example.game.world.MaterialSurface
 import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
 import java.nio.ByteBuffer
+import java.util.EnumMap
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
@@ -21,17 +25,184 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
 
+enum class FbxAnimKey(
+  val key: String,
+  val primaryFileName: String,
+  val fallbackFileNames: List<String>,
+  val remoteUrl: String,
+  val poseMode: FbxPoseMode,
+) {
+  RUN(
+    key = "run",
+    primaryFileName = "Fast Run.fbx",
+    fallbackFileNames = listOf("Fast%20Run.fbx", "Running (1).fbx", "Running%20(1).fbx", "Running.fbx"),
+    remoteUrl = "https://raw.githubusercontent.com/rj959417-hub/GTA-6/main/public/assets/aistudio/Fast%20Run.fbx",
+    poseMode = FbxPoseMode.RUN,
+  ),
+  SHOOT(
+    key = "shoot",
+    primaryFileName = "Shooting (1).fbx",
+    fallbackFileNames = listOf("Shooting%20(1).fbx", "Shooting.fbx"),
+    remoteUrl = "https://raw.githubusercontent.com/rj959417-hub/GTA-6/main/public/assets/aistudio/Shooting%20(1).fbx",
+    poseMode = FbxPoseMode.SHOOT,
+  ),
+  GAMEPLAY(
+    key = "gameplay",
+    primaryFileName = "Gameplay.fbx",
+    fallbackFileNames = listOf("Gameplay%20(1).fbx", "Idle.fbx"),
+    remoteUrl = "https://raw.githubusercontent.com/rj959417-hub/GTA-6/main/public/assets/aistudio/Gameplay.fbx",
+    poseMode = FbxPoseMode.GAMEPLAY,
+  ),
+}
+
+/**
+ * Multi-clip FBX animation mixer matching Three.js AnimationMixer cross-fade semantics
+ * for `run` (Fast Run.fbx), `shoot` (Shooting (1).fbx), and `gameplay` (Gameplay.fbx).
+ */
+class CharacterAnimationMixer(
+  initialClips: Map<FbxAnimKey, FbxAnimationClip> = emptyMap(),
+) {
+  private val actions = ConcurrentHashMap<FbxAnimKey, FbxAnimationClip>().apply {
+    putAll(initialClips)
+  }
+  private val clipTimesSec = EnumMap<FbxAnimKey, Float>(FbxAnimKey::class.java)
+
+  var currentKey: FbxAnimKey? = null
+    private set
+  private var previousKey: FbxAnimKey? = null
+  private var fadeElapsedSec = 0f
+  private var fadeDurationSec = 0.2f
+  private var overrideFadeWeight = 0f
+
+  init {
+    for (k in FbxAnimKey.entries) {
+      clipTimesSec[k] = 0f
+    }
+    if (actions.containsKey(FbxAnimKey.GAMEPLAY)) {
+      playAnim(FbxAnimKey.GAMEPLAY, fadeDurationSec = 0.1f)
+    }
+  }
+
+  fun registerClip(key: FbxAnimKey, clip: FbxAnimationClip) {
+    actions[key] = clip
+    if (key == FbxAnimKey.GAMEPLAY && currentKey == null) {
+      playAnim(FbxAnimKey.GAMEPLAY, fadeDurationSec = 0.1f)
+    }
+  }
+
+  fun hasClip(key: FbxAnimKey): Boolean = actions.containsKey(key)
+
+  fun clipCount(): Int = actions.size
+
+  fun playAnim(key: FbxAnimKey, fadeDurationSec: Float = 0.2f) {
+    if (key == currentKey) return
+    previousKey = currentKey
+    currentKey = key
+    clipTimesSec[key] = 0f
+    this.fadeDurationSec = fadeDurationSec.coerceAtLeast(0.01f)
+    this.fadeElapsedSec = 0f
+  }
+
+  fun updateAndEvaluatePose(
+    dtSec: Float,
+    basePose: GlbCharacterPose,
+    speedNorm: Float,
+    isMovingOnFoot: Boolean,
+    isShooting: Boolean,
+    hasSpecialOverride: Boolean,
+    equippedWeapon: WeaponType,
+    aimNorm: Float,
+  ): GlbCharacterPose {
+    val safeDt = dtSec.coerceIn(0.001f, 0.1f)
+    val desiredKey =
+      when {
+        isShooting -> FbxAnimKey.SHOOT
+        isMovingOnFoot -> FbxAnimKey.RUN
+        else -> FbxAnimKey.GAMEPLAY
+      }
+
+    val initialFade = if (currentKey == null && desiredKey == FbxAnimKey.GAMEPLAY) 0.1f else 0.2f
+    playAnim(desiredKey, fadeDurationSec = initialFade)
+
+    val fadeDur = fadeDurationSec.coerceAtLeast(0.01f)
+    if (fadeElapsedSec < fadeDur) {
+      fadeElapsedSec = (fadeElapsedSec + safeDt).coerceAtMost(fadeDur)
+    }
+    val crossAlpha = (fadeElapsedSec / fadeDur).coerceIn(0f, 1f)
+
+    // Advance active & fading-out clip timers in LoopRepeat mode
+    val activeK = currentKey
+    if (activeK != null) {
+      val timeScale =
+        when (activeK) {
+          FbxAnimKey.RUN -> 0.78f + speedNorm.coerceIn(0f, 1.35f) * 0.32f
+          FbxAnimKey.SHOOT -> 1.0f
+          FbxAnimKey.GAMEPLAY -> 1.0f
+        }
+      clipTimesSec[activeK] = (clipTimesSec[activeK] ?: 0f) + safeDt * timeScale
+    }
+    val prevK = previousKey
+    if (prevK != null && crossAlpha < 0.999f) {
+      val prevScale = if (prevK == FbxAnimKey.RUN) 0.65f else 1.0f
+      clipTimesSec[prevK] = (clipTimesSec[prevK] ?: 0f) + safeDt * prevScale
+    }
+
+    // Smoothly blend out to procedural basePose during skydiving, parachute, sit, prone, swim, punch, parkour
+    val overrideStep = (safeDt / 0.18f).coerceIn(0f, 1f)
+    overrideFadeWeight =
+      if (hasSpecialOverride) (overrideFadeWeight + overrideStep).coerceIn(0f, 1f)
+      else (overrideFadeWeight - overrideStep).coerceIn(0f, 1f)
+
+    fun sampleKeyOrFallback(key: FbxAnimKey?): GlbCharacterPose {
+      if (key == null) return basePose
+      val clip = actions[key] ?: return basePose
+      val rawPose = clip.sampleAsHumanPose(clipTimesSec[key] ?: 0f, mode = key.poseMode)
+      return when {
+        key == FbxAnimKey.RUN && equippedWeapon != WeaponType.FISTS -> {
+          rawPose.copy(
+            rightArmPitchDeg = basePose.rightArmPitchDeg,
+            rightArmOutDeg = basePose.rightArmOutDeg,
+            rightForearmBendDeg = basePose.rightForearmBendDeg,
+            leftArmPitchDeg = if (aimNorm > 0.1f) basePose.leftArmPitchDeg else rawPose.leftArmPitchDeg,
+            leftForearmBendDeg = if (aimNorm > 0.1f) basePose.leftForearmBendDeg else rawPose.leftForearmBendDeg,
+          )
+        }
+        else -> rawPose
+      }
+    }
+
+    val nextPose = sampleKeyOrFallback(activeK)
+    val prevPose = sampleKeyOrFallback(prevK)
+    val mixedFbxPose =
+      if (prevK == null || crossAlpha >= 0.999f) nextPose
+      else FbxAnimationClip.lerpPose(prevPose, nextPose, crossAlpha)
+
+    return if (overrideFadeWeight <= 0.001f) {
+      mixedFbxPose
+    } else {
+      FbxAnimationClip.lerpPose(mixedFbxPose, basePose, overrideFadeWeight)
+    }
+  }
+
+  val activeBlendWeight: Float
+    get() =
+      if (overrideFadeWeight >= 0.999f) 0f
+      else if (currentKey != null && actions.containsKey(currentKey)) (1f - overrideFadeWeight)
+      else 0f
+}
+
 class GlbGpuModel private constructor(
   private val gpuParts: List<GpuPart>,
   private val textureIds: IntArray,
   val stats: ParsedGlbModel,
-  private val runningFbxClip: FbxAnimationClip? = null,
+  private val fbxClips: ConcurrentHashMap<FbxAnimKey, FbxAnimationClip> = ConcurrentHashMap(),
 ) {
   data class PreloadedGlbData(
     val sourceLabel: String,
     val parsed: ParsedGlbModel,
-    val runningFbxClip: FbxAnimationClip?,
+    val fbxClips: Map<FbxAnimKey, FbxAnimationClip>,
     val decodedBitmaps: List<Bitmap?>,
+    val missingPrimaryKeys: Set<FbxAnimKey> = emptySet(),
   )
 
   private data class GpuPart(
@@ -42,16 +213,25 @@ class GlbGpuModel private constructor(
 
   private val poseWorkspace = GlbLoader.PoseWorkspace(stats)
   private val modelMat = FloatArray(16)
-  private var fbxAnimTimeSec = 0f
-  private var fbxBlendWeight = 0f
+  val animMixer = CharacterAnimationMixer(fbxClips)
   val rightHandLocalPos: FloatArray
     get() = poseWorkspace.rightHandPos
 
   val hasRunningFbxClip: Boolean
-    get() = runningFbxClip != null
+    get() = animMixer.hasClip(FbxAnimKey.RUN)
+
+  fun hasFbxClip(key: FbxAnimKey): Boolean = animMixer.hasClip(key)
+
+  val currentAnimKey: FbxAnimKey?
+    get() = animMixer.currentKey
 
   val currentFbxBlendWeight: Float
-    get() = fbxBlendWeight
+    get() = animMixer.activeBlendWeight
+
+  fun registerDownloadedClip(key: FbxAnimKey, clip: FbxAnimationClip) {
+    fbxClips[key] = clip
+    animMixer.registerClip(key, clip)
+  }
 
   fun updateAnimation(
     walkCycle: Float,
@@ -101,52 +281,35 @@ class GlbGpuModel private constructor(
         landingProgress = landingProgress,
       )
 
-    val safeDt = dtSec.coerceIn(0.001f, 0.1f)
-    val isMovingOnFoot =
-      speedNorm > 0.08f &&
-        !isSwimming &&
-        fallProgress < 0.05f &&
-        !isSkydiving &&
-        !isParachuting &&
-        sitProgress < 0.25f &&
-        proneProgress < 0.25f &&
-        attackMove == null &&
-        parkourType == null &&
-        airborneFallNorm < 0.1f &&
-        landingReaction == null
+    val hasSpecialOverride =
+      isSwimming ||
+        fallProgress >= 0.05f ||
+        isSkydiving ||
+        isParachuting ||
+        sitProgress >= 0.25f ||
+        proneProgress >= 0.25f ||
+        attackMove != null ||
+        parkourType != null ||
+        airborneFallNorm >= 0.1f ||
+        landingReaction != null
 
-    val fadeStep = (safeDt / 0.2f).coerceIn(0f, 1f)
-    if (runningFbxClip != null && isMovingOnFoot) {
-      fbxBlendWeight = (fbxBlendWeight + fadeStep).coerceIn(0f, 1f)
-      fbxAnimTimeSec += safeDt * (0.78f + speedNorm.coerceIn(0f, 1.35f) * 0.32f)
-    } else {
-      fbxBlendWeight = (fbxBlendWeight - fadeStep).coerceIn(0f, 1f)
-      if (fbxBlendWeight > 0.001f) {
-        fbxAnimTimeSec += safeDt * 0.65f
-      } else {
-        fbxAnimTimeSec = 0f
-      }
-    }
+    val isShooting =
+      !hasSpecialOverride &&
+        equippedWeapon != WeaponType.FISTS &&
+        (muzzleFlash > 0.01f || aimNorm > 0.1f)
+    val isMovingOnFoot = !hasSpecialOverride && speedNorm > 0.08f
 
     val finalPose =
-      if (runningFbxClip != null && fbxBlendWeight > 0.001f) {
-        val rawFbxPose = runningFbxClip.sampleAsHumanPose(fbxAnimTimeSec)
-        val fbxPose =
-          if (equippedWeapon != WeaponType.FISTS) {
-            rawFbxPose.copy(
-              rightArmPitchDeg = basePose.rightArmPitchDeg,
-              rightArmOutDeg = basePose.rightArmOutDeg,
-              rightForearmBendDeg = basePose.rightForearmBendDeg,
-              leftArmPitchDeg = if (aimNorm > 0.1f) basePose.leftArmPitchDeg else rawFbxPose.leftArmPitchDeg,
-              leftForearmBendDeg = if (aimNorm > 0.1f) basePose.leftForearmBendDeg else rawFbxPose.leftForearmBendDeg,
-            )
-          } else {
-            rawFbxPose
-          }
-        FbxAnimationClip.lerpPose(basePose, fbxPose, fbxBlendWeight)
-      } else {
-        basePose
-      }
+      animMixer.updateAndEvaluatePose(
+        dtSec = dtSec,
+        basePose = basePose,
+        speedNorm = speedNorm,
+        isMovingOnFoot = isMovingOnFoot,
+        isShooting = isShooting,
+        hasSpecialOverride = hasSpecialOverride,
+        equippedWeapon = equippedWeapon,
+        aimNorm = aimNorm,
+      )
 
     poseWorkspace.evaluatePose(finalPose)
     for (i in gpuParts.indices) {
@@ -641,12 +804,13 @@ class GlbGpuModel private constructor(
               pot
             }
           }
-        val runningFbxClip = tryLoadFbxAnimation(context)
+        val (fbxClips, missingPrimaryKeys) = loadLocalFbxClips(context)
         PreloadedGlbData(
           sourceLabel = sourceLabel,
           parsed = parsed,
-          runningFbxClip = runningFbxClip,
+          fbxClips = fbxClips,
           decodedBitmaps = decodedBitmaps,
+          missingPrimaryKeys = missingPrimaryKeys,
         )
       } catch (t: Throwable) {
         Log.e(TAG, "Failed to preload GLB from $sourceLabel", t)
@@ -654,7 +818,7 @@ class GlbGpuModel private constructor(
       }
     }
 
-    fun uploadPreloaded(preloaded: PreloadedGlbData): GlbGpuModel? {
+    fun uploadPreloaded(preloaded: PreloadedGlbData, context: Context? = null): GlbGpuModel? {
       return try {
         val parsed = preloaded.parsed
         val isDynamic = parsed.rig.hasLocomotionRig
@@ -671,14 +835,21 @@ class GlbGpuModel private constructor(
               textureId = texId,
             )
           }
+        val clipMap = ConcurrentHashMap<FbxAnimKey, FbxAnimationClip>().apply {
+          putAll(preloaded.fbxClips)
+        }
         Log.i(
           TAG,
           "Uploaded ${preloaded.sourceLabel}: ${parsed.parts.size} parts, ${parsed.totalTriangles} tris, " +
             "rig=${parsed.rig.hasLocomotionRig}, rotated180Y=${parsed.rotated180Y}, " +
-            "fbxRunClip=${preloaded.runningFbxClip != null}, " +
+            "fbxClips=${clipMap.keys.map { it.key }}, " +
             "minY=${parsed.normalizedBounds.minY}, height=${"%.2f".format(parsed.normalizedBounds.height)}m",
         )
-        GlbGpuModel(gpuParts, texIds, parsed, runningFbxClip = preloaded.runningFbxClip)
+        val model = GlbGpuModel(gpuParts, texIds, parsed, fbxClips = clipMap)
+        if (context != null && preloaded.missingPrimaryKeys.isNotEmpty()) {
+          startRemoteFbxSync(context, model, preloaded.missingPrimaryKeys)
+        }
+        model
       } catch (t: Throwable) {
         Log.e(TAG, "Failed to upload preloaded GLB from ${preloaded.sourceLabel}", t)
         null
@@ -691,59 +862,154 @@ class GlbGpuModel private constructor(
       targetHeightMeters: Float = 2.02f,
     ): GlbGpuModel? {
       val preloaded = preloadFromAssets(context, assetPath, targetHeightMeters) ?: return null
-      return uploadPreloaded(preloaded)
+      return uploadPreloaded(preloaded, context = context)
     }
 
-    private fun tryLoadFbxAnimation(context: Context): FbxAnimationClip? {
-      val candidates =
-        listOf(
-          "Running (1).fbx",
-          "assets/aistudio/Running (1).fbx",
-          "public/assets/aistudio/Running (1).fbx",
-          "Running%20(1).fbx",
-          "assets/aistudio/Running%20(1).fbx",
-          "Running.fbx",
-        )
-      var bytes: ByteArray? = null
-      var source = ""
-      for (name in candidates) {
-        bytes =
-          runCatching {
-            context.assets.open(name).use { it.readBytes() }
-          }.getOrNull()
-        if (bytes != null) {
-          source = "asset://$name"
-          break
+    private fun loadLocalFbxClips(context: Context): Pair<Map<FbxAnimKey, FbxAnimationClip>, Set<FbxAnimKey>> {
+      val loaded = EnumMap<FbxAnimKey, FbxAnimationClip>(FbxAnimKey::class.java)
+      val missingPrimary = linkedSetOf<FbxAnimKey>()
+      val cacheDir = File(context.filesDir, "fbx_anim_cache")
+
+      for (animKey in FbxAnimKey.entries) {
+        var bytes: ByteArray? = null
+        var source = ""
+        var loadedPrimary = false
+
+        // 1. Check primary filename in cache & bundled assets first
+        val cachedPrimary = File(cacheDir, animKey.primaryFileName)
+        if (cachedPrimary.isFile && cachedPrimary.canRead()) {
+          bytes = runCatching { cachedPrimary.readBytes() }.getOrNull()
+          if (bytes != null && bytes.size > 64) {
+            source = cachedPrimary.absolutePath
+            loadedPrimary = true
+          }
         }
-      }
-      if (bytes == null) {
-        val fileCandidates =
-          listOf(
-            File(context.filesDir, "Running (1).fbx"),
-            File(context.filesDir, "assets/aistudio/Running (1).fbx"),
-            File(context.filesDir, "public/assets/aistudio/Running (1).fbx"),
-          )
-        for (f in fileCandidates) {
-          if (f.isFile && f.canRead()) {
-            bytes = runCatching { f.readBytes() }.getOrNull()
+
+        if (bytes == null) {
+          val primaryAssets =
+            listOf(
+              animKey.primaryFileName,
+              "assets/aistudio/${animKey.primaryFileName}",
+              "public/assets/aistudio/${animKey.primaryFileName}",
+            )
+          for (name in primaryAssets) {
+            bytes = runCatching { context.assets.open(name).use { it.readBytes() } }.getOrNull()
             if (bytes != null) {
-              source = f.absolutePath
+              source = "asset://$name"
+              loadedPrimary = true
               break
             }
           }
         }
-      }
-      if (bytes == null) {
-        Log.i(TAG, "FBX clip Running (1).fbx not bundled in assets; using fallback humanoid locomotion.")
-        return null
-      }
-      return runCatching {
-        FbxAnimLoader.parseFbxBytes(bytes, fallbackName = "Running (1)").also { clip ->
-          Log.i(TAG, "Loaded FBX animation $source: duration=${"%.2f".format(clip.durationSec)}s, bones=${clip.orderedBones.size}")
+
+        // 2. Fallback filenames (e.g., Running (1).fbx for Fast Run.fbx until remote download succeeds)
+        if (bytes == null) {
+          val fallbackAssets =
+            animKey.fallbackFileNames.flatMap { name ->
+              listOf(name, "assets/aistudio/$name", "public/assets/aistudio/$name")
+            }
+          for (name in fallbackAssets) {
+            bytes = runCatching { context.assets.open(name).use { it.readBytes() } }.getOrNull()
+            if (bytes != null) {
+              source = "asset://$name"
+              break
+            }
+          }
         }
-      }.onFailure { err ->
-        Log.e(TAG, "Failed to parse FBX animation from $source", err)
-      }.getOrNull()
+
+        if (bytes == null) {
+          val fileFallbacks =
+            (listOf(animKey.primaryFileName) + animKey.fallbackFileNames).flatMap { name ->
+              listOf(
+                File(context.filesDir, name),
+                File(context.filesDir, "assets/aistudio/$name"),
+                File(context.filesDir, "public/assets/aistudio/$name"),
+              )
+            }
+          for (f in fileFallbacks) {
+            if (f.isFile && f.canRead()) {
+              bytes = runCatching { f.readBytes() }.getOrNull()
+              if (bytes != null) {
+                source = f.absolutePath
+                if (f.name == animKey.primaryFileName) loadedPrimary = true
+                break
+              }
+            }
+          }
+        }
+
+        if (!loadedPrimary) {
+          missingPrimary += animKey
+        }
+
+        if (bytes != null) {
+          runCatching {
+            FbxAnimLoader.parseFbxBytes(bytes, fallbackName = animKey.primaryFileName)
+          }.onSuccess { clip ->
+            loaded[animKey] = clip
+            Log.i(
+              TAG,
+              "Loaded FBX clip [${animKey.key}] from $source: duration=${"%.2f".format(clip.durationSec)}s, bones=${clip.orderedBones.size}",
+            )
+          }.onFailure { err ->
+            Log.e(TAG, "Failed to parse FBX clip [${animKey.key}] from $source", err)
+          }
+        } else {
+          Log.i(TAG, "FBX clip [${animKey.key}] (${animKey.primaryFileName}) not yet bundled locally; will fetch from GitHub.")
+        }
+      }
+
+      return loaded to missingPrimary
+    }
+
+    private fun startRemoteFbxSync(
+      context: Context,
+      model: GlbGpuModel,
+      keysToFetch: Set<FbxAnimKey>,
+    ) {
+      val appCtx = context.applicationContext ?: context
+      val cacheDir = File(appCtx.filesDir, "fbx_anim_cache").apply { mkdirs() }
+      val worker =
+        Thread(
+          {
+            for (animKey in keysToFetch) {
+              runCatching {
+                val conn = (URL(animKey.remoteUrl).openConnection() as HttpURLConnection).apply {
+                  connectTimeout = 6000
+                  readTimeout = 10000
+                  instanceFollowRedirects = true
+                  setRequestProperty("Accept", "application/octet-stream")
+                }
+                try {
+                  val code = conn.responseCode
+                  if (code in 200..299) {
+                    val bytes = conn.inputStream.use { it.readBytes() }
+                    if (bytes.size > 64) {
+                      val clip = FbxAnimLoader.parseFbxBytes(bytes, fallbackName = animKey.primaryFileName)
+                      if (clip.orderedBones.isNotEmpty()) {
+                        File(cacheDir, animKey.primaryFileName).writeBytes(bytes)
+                        model.registerDownloadedClip(animKey, clip)
+                        Log.i(
+                          TAG,
+                          "Synced remote FBX [${animKey.key}] from GitHub: duration=${"%.2f".format(clip.durationSec)}s, bones=${clip.orderedBones.size}",
+                        )
+                      }
+                    }
+                  } else {
+                    Log.w(TAG, "Remote FBX [${animKey.key}] HTTP $code (${animKey.remoteUrl})")
+                  }
+                } finally {
+                  conn.disconnect()
+                }
+              }.onFailure { err ->
+                Log.w(TAG, "Remote FBX [${animKey.key}] fetch skipped (${err.javaClass.simpleName})")
+              }
+            }
+          },
+          "ViceFbxAnimSync",
+        )
+      worker.isDaemon = true
+      worker.start()
     }
 
     private fun uploadImageTexture(img: GlbImageData, preDecodedPot: Bitmap? = null): Int {

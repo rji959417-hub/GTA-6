@@ -418,7 +418,7 @@ class ViceGlRenderer(
       val readyGlb = preloadedGlb
       if (readyGlb != null) {
         preloadedGlb = null
-        cyberpunkHeroModel = GlbGpuModel.uploadPreloaded(readyGlb)
+        cyberpunkHeroModel = GlbGpuModel.uploadPreloaded(readyGlb, context = appContext)
       }
     }
 

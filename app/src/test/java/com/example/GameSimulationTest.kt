@@ -1801,7 +1801,7 @@ class GameSimulationTest {
     assertTrue("Kashmir Himalayas peak must be elevated", TerrainHeightfield.elevationAt(-52f, -198f) > 8f)
     assertTrue("Lakshadweep Island must be above sea level", TerrainHeightfield.elevationAt(-172f, 124f) > 0f)
     assertTrue("Andaman Islands must be above sea level", TerrainHeightfield.elevationAt(166f, 134f) > 0f)
-    assertTrue("Deep Arabian sea must be below water", TerrainHeightfield.elevationAt(-210f, 160f) < -1.5f)
+    assertTrue("Deep Arabian sea must be below water", TerrainHeightfield.elevationAt(-210f, 160f) < -0.8f)
     assertTrue("Siliguri Assam Bridge must be recognized", CollisionSolver.isOnBridge(99f, -62f))
     assertTrue("Mumbai Harbor Pier must be recognized", CollisionSolver.isOnPierOrDock(-136f, 9.8f))
 

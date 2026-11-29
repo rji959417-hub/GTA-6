@@ -50,6 +50,12 @@ data class FbxBoneTrack(
   var defaultCurveZ: Float? = null,
 )
 
+enum class FbxPoseMode {
+  RUN,
+  SHOOT,
+  GAMEPLAY,
+}
+
 data class FbxAnimationClip(
   val name: String,
   val durationSec: Float,
@@ -60,7 +66,7 @@ data class FbxAnimationClip(
    * Samples the Mixamo FBX animation clip at [timeSec] and retargets bone rotations into
    * character-root space (+Y up, +Z forward, +X left) matching [GlbCharacterPose].
    */
-  fun sampleAsHumanPose(timeSec: Float): GlbCharacterPose {
+  fun sampleAsHumanPose(timeSec: Float, mode: FbxPoseMode = FbxPoseMode.RUN): GlbCharacterPose {
     val dur = durationSec.coerceAtLeast(0.05f)
     val t = ((timeSec % dur) + dur) % dur
 
@@ -135,20 +141,59 @@ data class FbxAnimationClip(
     val rArm = boneEuler("rightarm", "rightupperarm", "r_upperarm", "r arm")
     val rFore = boneEuler("rightforearm", "rightlowerarm", "r_forearm", "r forearm")
 
-    // Mixamo legs swing around +X; note Mixamo T-pose arms drop ~65° along Z when running,
-    // while our GLB A-pose already has arms lowered by the sides -> use forward swing X & bend.
+    // Mixamo legs swing around +X; note Mixamo T-pose arms drop ~65° along Z when lowered,
+    // while our GLB A-pose already has arms lowered by the sides -> retarget X/Y/Z cleanly per mode.
     val lThighX = lThigh[0].coerceIn(-75f, 75f)
     val rThighX = rThigh[0].coerceIn(-75f, 75f)
-    val lKneeX = max(4f, lKnee[0]).coerceIn(0f, 125f)
-    val rKneeX = max(4f, rKnee[0]).coerceIn(0f, 125f)
+    val minKnee = if (mode == FbxPoseMode.RUN) 4f else 2f
+    val lKneeX = max(minKnee, lKnee[0]).coerceIn(0f, 125f)
+    val rKneeX = max(minKnee, rKnee[0]).coerceIn(0f, 125f)
 
-    val lArmSwing = (lArm[0] - lArm[1] * 0.25f).coerceIn(-68f, 68f)
-    val rArmSwing = (rArm[0] + rArm[1] * 0.25f).coerceIn(-68f, 68f)
-    val lElbow = (-abs(lFore[1]) - abs(lFore[0]) * 0.6f - 28f).coerceIn(-115f, -10f)
-    val rElbow = (-abs(rFore[1]) - abs(rFore[0]) * 0.6f - 28f).coerceIn(-115f, -10f)
+    val lArmSwing: Float
+    val rArmSwing: Float
+    val lElbow: Float
+    val rElbow: Float
+    val lArmOut: Float
+    val rArmOut: Float
+    val torsoLean: Float
+    val strideBounce: Float
 
-    // Natural stride vertical bounce derived from leg swing phase when root translation isn't baked
-    val strideBounce = (abs(sin((lThighX - rThighX) * (PI.toFloat() / 180f) * 0.5f)) * 0.048f).coerceIn(0f, 0.06f)
+    when (mode) {
+      FbxPoseMode.RUN -> {
+        lArmSwing = (lArm[0] - lArm[1] * 0.25f).coerceIn(-68f, 68f)
+        rArmSwing = (rArm[0] + rArm[1] * 0.25f).coerceIn(-68f, 68f)
+        lElbow = (-abs(lFore[1]) - abs(lFore[0]) * 0.6f - 28f).coerceIn(-115f, -10f)
+        rElbow = (-abs(rFore[1]) - abs(rFore[0]) * 0.6f - 28f).coerceIn(-115f, -10f)
+        lArmOut = 5f
+        rArmOut = 5f
+        torsoLean = (10f + (spine1[0] + spine2[0]) * 0.55f).coerceIn(2f, 26f)
+        strideBounce = (abs(sin((lThighX - rThighX) * (PI.toFloat() / 180f) * 0.5f)) * 0.048f).coerceIn(0f, 0.06f)
+      }
+      FbxPoseMode.SHOOT -> {
+        // Shooting stance allows forward arm raise (-80..-95 deg) & shoulder recoil without sprint-lean clamping.
+        val rawLArm = lArm[0] - lArm[1] * 0.35f
+        val rawRArm = rArm[0] + rArm[1] * 0.35f
+        lArmSwing = rawLArm.coerceIn(-115f, 45f)
+        rArmSwing = (if (rawRArm > -25f) rawRArm - 52f else rawRArm).coerceIn(-115f, 45f)
+        lElbow = (-abs(lFore[1]) - abs(lFore[0]) * 0.55f - 18f).coerceIn(-115f, -8f)
+        rElbow = (-abs(rFore[1]) - abs(rFore[0]) * 0.55f - 14f).coerceIn(-115f, -8f)
+        lArmOut = (6f + abs(lArm[2]) * 0.15f).coerceIn(2f, 24f)
+        rArmOut = (4f + abs(rArm[2]) * 0.12f).coerceIn(2f, 20f)
+        torsoLean = ((spine1[0] + spine2[0]) * 0.55f).coerceIn(-12f, 22f)
+        strideBounce = (abs(sin((lThighX - rThighX) * (PI.toFloat() / 180f) * 0.5f)) * 0.025f).coerceIn(0f, 0.035f)
+      }
+      FbxPoseMode.GAMEPLAY -> {
+        // Calm idle/gameplay stance without forced sprint lean or heavy elbow tuck.
+        lArmSwing = (lArm[0] - lArm[1] * 0.25f).coerceIn(-68f, 68f)
+        rArmSwing = (rArm[0] + rArm[1] * 0.25f).coerceIn(-68f, 68f)
+        lElbow = (-abs(lFore[1]) - abs(lFore[0]) * 0.5f - 8f).coerceIn(-115f, -4f)
+        rElbow = (-abs(rFore[1]) - abs(rFore[0]) * 0.5f - 8f).coerceIn(-115f, -4f)
+        lArmOut = 4f
+        rArmOut = 4f
+        torsoLean = ((spine1[0] + spine2[0]) * 0.60f).coerceIn(-15f, 20f)
+        strideBounce = (abs(sin((lThighX - rThighX) * (PI.toFloat() / 180f) * 0.5f)) * 0.020f).coerceIn(0f, 0.03f)
+      }
+    }
 
     return GlbCharacterPose(
       pelvisBounceY = strideBounce,
@@ -156,7 +201,7 @@ data class FbxAnimationClip(
       pelvisYawDeg = hips[1].coerceIn(-22f, 22f),
       pelvisRollDeg = hips[2].coerceIn(-10f, 10f),
       torsoYawDeg = (spine1[1] + spine2[1]).coerceIn(-26f, 26f),
-      torsoLeanDeg = (10f + (spine1[0] + spine2[0]) * 0.55f).coerceIn(2f, 26f),
+      torsoLeanDeg = torsoLean,
       headPitchDeg = (neck[0] + head[0]).coerceIn(-20f, 20f),
       headYawDeg = (neck[1] + head[1]).coerceIn(-25f, 25f),
       leftThighPitchDeg = lThighX,
@@ -166,10 +211,10 @@ data class FbxAnimationClip(
       rightKneeBendDeg = rKneeX,
       rightAnklePitchDeg = rFoot[0].coerceIn(-32f, 32f),
       leftArmPitchDeg = lArmSwing,
-      leftArmOutDeg = 5f,
+      leftArmOutDeg = lArmOut,
       leftForearmBendDeg = lElbow,
       rightArmPitchDeg = rArmSwing,
-      rightArmOutDeg = 5f,
+      rightArmOutDeg = rArmOut,
       rightForearmBendDeg = rElbow,
     )
   }

@@ -1,8 +1,12 @@
 package com.example
 
+import com.example.game.gl.CharacterAnimationMixer
+import com.example.game.gl.FbxAnimKey
 import com.example.game.gl.FbxAnimLoader
 import com.example.game.gl.FbxAnimationClip
+import com.example.game.gl.FbxPoseMode
 import com.example.game.gl.GlbCharacterPose
+import com.example.game.state.WeaponType
 import java.io.ByteArrayOutputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -67,6 +71,73 @@ class FbxAnimLoaderTest {
     assertEquals(18f, atHalf.rightThighPitchDeg, 0.001f)
     assertEquals(0.02f, atHalf.pelvisBounceY, 0.0001f)
     assertEquals(36f, atOne.rightThighPitchDeg, 0.001f)
+  }
+
+  @Test
+  fun characterAnimationMixerDefaultsToGameplayAndTransitionsRunAndShoot() {
+    val clip = FbxAnimLoader.parseFbxBytes(buildSyntheticMixamoRunFbx(), fallbackName = "Gameplay.fbx")
+    val shootPose = clip.sampleAsHumanPose(0.0f, mode = FbxPoseMode.SHOOT)
+    val gameplayPose = clip.sampleAsHumanPose(0.0f, mode = FbxPoseMode.GAMEPLAY)
+    assertTrue("Shoot mode raises right arm forward", shootPose.rightArmPitchDeg <= -40f)
+    assertTrue("Gameplay mode stays upright without forced sprint lean", gameplayPose.torsoLeanDeg in -5f..5f)
+
+    assertEquals(
+      "https://raw.githubusercontent.com/rj959417-hub/GTA-6/main/public/assets/aistudio/Fast%20Run.fbx",
+      FbxAnimKey.RUN.remoteUrl,
+    )
+    assertEquals(
+      "https://raw.githubusercontent.com/rj959417-hub/GTA-6/main/public/assets/aistudio/Shooting%20(1).fbx",
+      FbxAnimKey.SHOOT.remoteUrl,
+    )
+    assertEquals(
+      "https://raw.githubusercontent.com/rj959417-hub/GTA-6/main/public/assets/aistudio/Gameplay.fbx",
+      FbxAnimKey.GAMEPLAY.remoteUrl,
+    )
+
+    val mixer = CharacterAnimationMixer(
+      mapOf(
+        FbxAnimKey.RUN to clip,
+        FbxAnimKey.SHOOT to clip,
+        FbxAnimKey.GAMEPLAY to clip,
+      ),
+    )
+    assertEquals(FbxAnimKey.GAMEPLAY, mixer.currentKey)
+
+    mixer.updateAndEvaluatePose(
+      dtSec = 0.05f,
+      basePose = GlbCharacterPose(),
+      speedNorm = 1.0f,
+      isMovingOnFoot = true,
+      isShooting = false,
+      hasSpecialOverride = false,
+      equippedWeapon = WeaponType.FISTS,
+      aimNorm = 0f,
+    )
+    assertEquals(FbxAnimKey.RUN, mixer.currentKey)
+
+    mixer.updateAndEvaluatePose(
+      dtSec = 0.05f,
+      basePose = GlbCharacterPose(),
+      speedNorm = 0f,
+      isMovingOnFoot = false,
+      isShooting = true,
+      hasSpecialOverride = false,
+      equippedWeapon = WeaponType.ASSAULT_RIFLE,
+      aimNorm = 1f,
+    )
+    assertEquals(FbxAnimKey.SHOOT, mixer.currentKey)
+
+    mixer.updateAndEvaluatePose(
+      dtSec = 0.25f,
+      basePose = GlbCharacterPose(),
+      speedNorm = 0f,
+      isMovingOnFoot = false,
+      isShooting = false,
+      hasSpecialOverride = false,
+      equippedWeapon = WeaponType.FISTS,
+      aimNorm = 0f,
+    )
+    assertEquals(FbxAnimKey.GAMEPLAY, mixer.currentKey)
   }
 
   private fun buildSyntheticMixamoRunFbx(): ByteArray {
