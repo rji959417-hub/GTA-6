@@ -113,6 +113,23 @@ uniform vec3 uSunColor;
 uniform float uTime;
 uniform float uNightFactor;
 
+vec3 toLinear(vec3 c) {
+  return pow(max(c, vec3(0.0001)), vec3(2.2));
+}
+
+vec3 toSrgb(vec3 c) {
+  return pow(max(c, vec3(0.0)), vec3(1.0 / 2.2));
+}
+
+vec3 acesFilmicToneMap(vec3 x) {
+  float a = 2.51;
+  float b = 0.03;
+  float c = 2.43;
+  float d = 0.59;
+  float e = 0.14;
+  return clamp((x * (a * x + b)) / (x * (c * x + d) + e), 0.0, 1.0);
+}
+
 float hash21(vec2 p) {
   p = fract(p * vec2(123.34, 456.21));
   p += dot(p, p + 45.32);
@@ -130,39 +147,67 @@ float noise2(vec2 p) {
   return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
 }
 
+float fbmClouds(vec2 p) {
+  float sum = 0.0;
+  float amp = 0.55;
+  for (int i = 0; i < 3; i++) {
+    sum += noise2(p) * amp;
+    p = p * 2.13 + vec2(7.3, 4.1);
+    amp *= 0.48;
+  }
+  return sum;
+}
+
 void main() {
   vec3 dir = normalize(vDir);
+  vec3 sunDirN = normalize(uSunDir);
+  vec3 skyZLin = toLinear(uSkyZenith);
+  vec3 skyHLin = toLinear(uSkyHorizon);
+  vec3 sunLin = toLinear(uSunColor);
+
   float h = clamp(dir.y, 0.0001, 1.0);
+  // Rayleigh zenith-to-horizon scattering curve + dense lower atmospheric haze band
+  vec3 sky = mix(skyHLin, skyZLin, pow(h, 0.50));
+  float horizonBand = exp(-abs(dir.y) * 9.5);
+  sky += skyHLin * horizonBand * 0.24;
 
-  // Smooth atmospheric gradient from horizon glow to deep twilight zenith
-  vec3 sky = mix(uSkyHorizon, uSkyZenith, pow(h, 0.55));
+  // Mie forward solar halo + HDR solar disc
+  float sunDot = max(dot(dir, sunDirN), 0.0001);
+  float mieHalo = pow(sunDot, 6.0) * 0.52 + pow(sunDot, 38.0) * 1.15;
+  sky += sunLin * mieHalo * (1.0 - uNightFactor * 0.55);
+  float sunDisc = smoothstep(0.9972, 0.9991, sunDot);
+  sky = mix(sky, sunLin * 4.2 + vec3(1.1), sunDisc * (1.0 - uNightFactor * 0.72));
 
-  // Soft Sunset Band near horizon toward sun
-  float sunDot = max(dot(dir, normalize(uSunDir)), 0.0001);
-  sky += uSunColor * pow(sunDot, 5.0) * 0.42;
-  float sunDisc = smoothstep(0.9965, 0.9988, sunDot);
-  sky = mix(sky, uSunColor * 1.6 + vec3(0.45), sunDisc * (1.0 - uNightFactor * 0.7));
-
-  // Procedural Vice Clouds
-  if (dir.y > 0.03) {
-    vec2 cloudUv = dir.xz / (dir.y + 0.18) * 1.4 + vec2(uTime * 0.012, uTime * 0.005);
-    float n = noise2(cloudUv) * 0.6 + noise2(cloudUv * 2.3) * 0.4;
-    float cloudMask = smoothstep(0.52, 0.80, n) * smoothstep(0.03, 0.24, dir.y);
-    vec3 cloudLit = mix(uSkyZenith * 1.35, uSunColor * 1.25 + vec3(0.18), pow(sunDot, 2.0) * 0.8 + 0.2);
-    sky = mix(sky, cloudLit, cloudMask * 0.55);
+  // Below horizon subtle ocean/ground bounce so lower sky dome matches horizon seamlessly
+  if (dir.y < 0.0) {
+    vec3 lowerBounce = mix(skyHLin * 0.55, vec3(0.03, 0.06, 0.09), clamp(-dir.y * 2.5, 0.0, 1.0));
+    sky = mix(sky, lowerBounce, clamp(-dir.y * 4.0, 0.0, 1.0));
   }
 
-  // Twinkling stars at Neon Night
-  if (uNightFactor > 0.15 && dir.y > 0.08) {
-    vec2 starGrid = floor(dir.xz / (dir.y + 0.25) * 95.0);
+  // Multi-octave procedural clouds with sun rim scattering
+  if (dir.y > 0.02) {
+    vec2 cloudUv = dir.xz / (dir.y + 0.19) * 1.45 + vec2(uTime * 0.011, uTime * 0.0045);
+    float density = fbmClouds(cloudUv);
+    float cloudMask = smoothstep(0.49, 0.82, density) * smoothstep(0.02, 0.22, dir.y);
+    float sunSilver = pow(sunDot, 3.0) * 0.85 + 0.15;
+    vec3 cloudShadow = mix(skyZLin * 0.95, skyHLin * 0.75, 0.45);
+    vec3 cloudLit = sunLin * (1.55 * sunSilver) + skyHLin * 0.35;
+    vec3 cloudCol = mix(cloudShadow, cloudLit, smoothstep(0.45, 0.78, density) * 0.75 + sunSilver * 0.25);
+    sky = mix(sky, cloudCol, cloudMask * 0.62);
+  }
+
+  // Twinkling stars & faint night sky glow
+  if (uNightFactor > 0.12 && dir.y > 0.06) {
+    vec2 starGrid = floor(dir.xz / (dir.y + 0.24) * 105.0);
     float s = hash21(starGrid);
-    if (s > 0.992) {
-      float twinkle = 0.65 + 0.35 * sin(uTime * 3.0 + s * 60.0);
-      sky += vec3(0.9, 0.95, 1.0) * uNightFactor * twinkle * smoothstep(0.08, 0.35, dir.y);
+    if (s > 0.991) {
+      float twinkle = 0.60 + 0.40 * sin(uTime * 3.1 + s * 62.0);
+      sky += vec3(0.85, 0.92, 1.0) * (1.45 * uNightFactor * twinkle * smoothstep(0.06, 0.35, dir.y));
     }
   }
 
-  gl_FragColor = vec4(sky, 1.0);
+  vec3 mapped = acesFilmicToneMap(sky * 1.05);
+  gl_FragColor = vec4(toSrgb(mapped), 1.0);
 }
 """
 
@@ -232,8 +277,29 @@ uniform float uHeadlightOn;
 
 uniform sampler2D uShadowMap;
 uniform float uHasShadowMap;
+uniform float uShadowTexelSize;
 uniform sampler2D uBaseTex;
 uniform float uUseBaseTex;
+uniform float uMapId;
+
+const float PI = 3.14159265;
+
+vec3 toLinear(vec3 c) {
+  return pow(max(c, vec3(0.0001)), vec3(2.2));
+}
+
+vec3 toSrgb(vec3 c) {
+  return pow(max(c, vec3(0.0)), vec3(1.0 / 2.2));
+}
+
+vec3 acesFilmicToneMap(vec3 x) {
+  float a = 2.51;
+  float b = 0.03;
+  float c = 2.43;
+  float d = 0.59;
+  float e = 0.14;
+  return clamp((x * (a * x + b)) / (x * (c * x + d) + e), 0.0, 1.0);
+}
 
 float hash21(vec2 p) {
   p = fract(p * vec2(127.1, 311.7));
@@ -252,179 +318,358 @@ float noise2(vec2 p) {
   );
 }
 
-float computeShadow(vec4 shadowCoord, vec3 n, vec3 l) {
+// 9-tap rotated Poisson PCF soft shadow filtering (PCFSoftShadowMap equivalent)
+float sampleShadowTap(vec2 uv, float compareZ) {
+  float depth = texture2D(uShadowMap, clamp(uv, vec2(0.001), vec2(0.999))).r;
+  return (compareZ <= depth) ? 1.0 : 0.0;
+}
+
+float computeSoftShadow(vec4 shadowCoord, vec3 n, vec3 l) {
   if (uHasShadowMap < 0.5) return 1.0;
   vec3 proj = shadowCoord.xyz / shadowCoord.w;
   proj = proj * 0.5 + 0.5;
-  if (proj.z > 1.0 || proj.x < 0.0 || proj.x > 1.0 || proj.y < 0.0 || proj.y > 1.0) {
+  if (proj.z > 0.998 || proj.x < 0.002 || proj.x > 0.998 || proj.y < 0.002 || proj.y > 0.998) {
     return 1.0;
   }
-  float bias = max(0.0028 * (1.0 - dot(n, l)), 0.0009);
-  vec2 texel = vec2(1.0 / 1024.0);
-  float lit = 0.0;
-  float d0 = texture2D(uShadowMap, proj.xy + vec2(-1.0, -1.0) * texel).r;
-  float d1 = texture2D(uShadowMap, proj.xy + vec2(1.0, -1.0) * texel).r;
-  float d2 = texture2D(uShadowMap, proj.xy + vec2(-1.0, 1.0) * texel).r;
-  float d3 = texture2D(uShadowMap, proj.xy + vec2(1.0, 1.0) * texel).r;
-  lit += (proj.z - bias <= d0) ? 1.0 : 0.34;
-  lit += (proj.z - bias <= d1) ? 1.0 : 0.34;
-  lit += (proj.z - bias <= d2) ? 1.0 : 0.34;
-  lit += (proj.z - bias <= d3) ? 1.0 : 0.34;
-  return lit * 0.25;
+
+  float ndotl = max(dot(n, l), 0.0);
+  float bias = max(0.0019 * (1.0 - ndotl), 0.00042);
+  float compareZ = proj.z - bias;
+  float texel = (uShadowTexelSize > 0.00005) ? uShadowTexelSize : (1.0 / 2048.0);
+  float radius = texel * 1.85;
+
+  // Per-fragment noise rotation removes PCF grid pattern
+  float angle = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) * 6.283185;
+  float s = sin(angle);
+  float c = cos(angle);
+  mat2 rot = mat2(c, -s, s, c);
+
+  float sum = 0.0;
+  sum += sampleShadowTap(proj.xy + rot * vec2(-0.326, -0.405) * radius, compareZ);
+  sum += sampleShadowTap(proj.xy + rot * vec2(-0.840, -0.074) * radius, compareZ);
+  sum += sampleShadowTap(proj.xy + rot * vec2(-0.696,  0.457) * radius, compareZ);
+  sum += sampleShadowTap(proj.xy + rot * vec2(-0.203,  0.621) * radius, compareZ);
+  sum += sampleShadowTap(proj.xy + rot * vec2( 0.962, -0.195) * radius, compareZ);
+  sum += sampleShadowTap(proj.xy + rot * vec2( 0.473, -0.480) * radius, compareZ);
+  sum += sampleShadowTap(proj.xy + rot * vec2( 0.519,  0.767) * radius, compareZ);
+  sum += sampleShadowTap(proj.xy + rot * vec2( 0.185, -0.893) * radius, compareZ);
+  sum += sampleShadowTap(proj.xy, compareZ);
+
+  float pcf = sum / 9.0;
+  float edgeFadeX = smoothstep(0.0, 0.06, proj.x) * (1.0 - smoothstep(0.94, 1.0, proj.x));
+  float edgeFadeY = smoothstep(0.0, 0.06, proj.y) * (1.0 - smoothstep(0.94, 1.0, proj.y));
+  return mix(1.0, mix(0.22, 1.0, pcf), edgeFadeX * edgeFadeY);
 }
 
-vec3 proceduralAlbedo(vec3 base, int matType, vec3 wp, vec3 wn) {
+// Cook-Torrance GGX PBR functions (MeshStandardMaterial)
+float distributionGGX(float NdotH, float roughness) {
+  float a = roughness * roughness;
+  float a2 = a * a;
+  float NdotH2 = NdotH * NdotH;
+  float denom = NdotH2 * (a2 - 1.0) + 1.0;
+  return a2 / max(PI * denom * denom, 0.0001);
+}
+
+float geometrySchlickGGX(float NdotV, float roughness) {
+  float r = roughness + 1.0;
+  float k = (r * r) * 0.125;
+  return NdotV / max(NdotV * (1.0 - k) + k, 0.0001);
+}
+
+float geometrySmith(float NdotV, float NdotL, float roughness) {
+  return geometrySchlickGGX(NdotV, roughness) * geometrySchlickGGX(NdotL, roughness);
+}
+
+vec3 fresnelSchlick(float cosTheta, vec3 F0) {
+  return F0 + (1.0 - F0) * pow(clamp(1.0 - cosTheta, 0.0, 1.0), 5.0);
+}
+
+vec3 fresnelSchlickRoughness(float cosTheta, vec3 F0, float roughness) {
+  return F0 + (max(vec3(1.0 - roughness), F0) - F0) * pow(clamp(1.0 - cosTheta, 0.0, 1.0), 5.0);
+}
+
+vec3 sampleEnvRadiance(vec3 R, float roughness, vec3 sunDirN, vec3 sunLin, vec3 skyZLin, vec3 skyHLin, float nightF) {
+  float h = clamp(R.y, -1.0, 1.0);
+  vec3 skyCol = mix(skyHLin, skyZLin, pow(clamp(h, 0.0, 1.0), 0.55));
+  vec3 groundCol = mix(skyHLin * 0.36, vec3(0.07, 0.065, 0.055), clamp(-h * 2.0, 0.0, 1.0));
+  vec3 env = (h >= 0.0) ? skyCol : mix(skyHLin * 0.72, groundCol, clamp(-h * 3.0, 0.0, 1.0));
+
+  // Roughness-broadened sun reflection lobe from skybox
+  float sunCos = max(dot(normalize(R), sunDirN), 0.0);
+  float lobeExp = mix(110.0, 4.0, clamp(roughness * roughness, 0.0, 1.0));
+  float lobeEnergy = mix(1.45, 0.14, roughness);
+  env += sunLin * pow(sunCos, lobeExp) * lobeEnergy * (1.0 - nightF * 0.55);
+  return env;
+}
+
+void computeSurfacePbr(
+  vec3 base,
+  int matType,
+  vec3 wp,
+  vec3 wn,
+  float baseRough,
+  float baseMetal,
+  out vec3 outAlbedo,
+  out float outRough,
+  out float outMetal,
+  out vec3 outNormal
+) {
   vec2 worldXZ = wp.xz;
+  outAlbedo = base;
+  outRough = clamp(baseRough, 0.04, 1.0);
+  outMetal = clamp(baseMetal, 0.0, 1.0);
+  outNormal = wn;
+
   if (matType == 0) {
     float n1 = noise2(worldXZ * 0.45);
     float n2 = noise2(worldXZ * 2.2);
-    return base * (0.82 + n1 * 0.26 + n2 * 0.12);
+    outAlbedo = base * (0.82 + n1 * 0.26 + n2 * 0.12);
+    outRough = clamp(mix(baseRough, 0.88 - n2 * 0.12, 0.65), 0.55, 0.96);
+    outMetal = 0.0;
+    outNormal = normalize(wn + vec3((n2 - 0.5) * 0.12, 0.0, (n1 - 0.5) * 0.12));
   } else if (matType == 1) {
     float grain = hash21(floor(worldXZ * 18.0));
     float patchN = noise2(worldXZ * 0.35);
-    return base * (0.86 + grain * 0.16 + patchN * 0.08);
+    outAlbedo = base * (0.86 + grain * 0.16 + patchN * 0.08);
+    outRough = clamp(mix(0.56, 0.80, patchN * 0.65 + grain * 0.35), 0.42, 0.90);
+    outMetal = max(baseMetal, 0.04);
+    outNormal = normalize(wn + vec3((grain - 0.5) * 0.08, 0.0, (patchN - 0.5) * 0.06));
   } else if (matType == 2) {
     float ripple = sin(worldXZ.y * 4.5 + noise2(worldXZ * 0.8) * 3.0) * 0.04;
     float grain = hash21(floor(worldXZ * 14.0)) * 0.06;
-    return base + vec3(ripple + grain);
+    outAlbedo = base + vec3(ripple + grain);
+    outRough = clamp(0.84 + grain * 0.12, 0.70, 0.96);
+    outMetal = 0.0;
   } else if (matType == 3) {
+    // Building Stucco & Masonry Walls (MeshStandardMaterial roughness & subtle normal relief)
     vec2 wallUv = abs(wn.y) > 0.6 ? wp.xz : (abs(wn.x) > 0.6 ? wp.zy : wp.xy);
-    float micro = noise2(wallUv * 6.0);
-    return base * (0.93 + micro * 0.10);
+    float micro = noise2(wallUv * 5.5);
+    float course = smoothstep(0.90, 0.98, abs(fract(wallUv.y * 0.72) - 0.5) * 2.0);
+    outAlbedo = base * (0.93 + micro * 0.10) * (1.0 - course * 0.08);
+    outRough = clamp(mix(baseRough, 0.84 + micro * 0.10, 0.55), 0.45, 0.96);
+    outMetal = clamp(baseMetal, 0.0, 0.25);
+    outNormal = normalize(wn + vec3((micro - 0.5) * 0.07, course * 0.04, (micro - 0.5) * 0.07));
   } else if (matType == 4) {
+    // Timber / Gabled Wood Planks
     vec2 pUv = abs(wn.y) > 0.6 ? wp.xz : wp.xy;
     float plank = sin(pUv.x * 11.0 + noise2(pUv * 1.8) * 1.4);
     float seam = smoothstep(0.92, 1.0, abs(fract(pUv.x * 2.5) - 0.5) * 2.0);
-    return base * (0.88 + plank * 0.08) * (1.0 - seam * 0.28);
+    outAlbedo = base * (0.88 + plank * 0.08) * (1.0 - seam * 0.28);
+    outRough = clamp(mix(baseRough, 0.64 + seam * 0.24 - plank * 0.05, 0.65), 0.40, 0.92);
+    outMetal = 0.02;
+    outNormal = normalize(wn + vec3(seam * 0.09, 0.0, plank * 0.04));
   } else if (matType == 5) {
+    // Architectural Floor & Plaza Tiles (polished stone tiles + matte grout)
     vec2 g = abs(fract(worldXZ * 0.85) - 0.5);
-    float grout = smoothstep(0.46, 0.50, max(g.x, g.y));
-    return mix(base, base * 0.72, grout * 0.65);
+    float grout = smoothstep(0.45, 0.50, max(g.x, g.y));
+    float speckle = noise2(worldXZ * 3.8);
+    outAlbedo = mix(base * (0.94 + speckle * 0.12), base * 0.70, grout * 0.68);
+    outRough = clamp(mix(min(baseRough, 0.34), 0.86, grout), 0.18, 0.92);
+    outMetal = mix(max(baseMetal, 0.06), 0.0, grout);
   } else if (matType == 7) {
     float leaf = noise2(wp.xz * 2.5 + wp.y);
-    return base * (0.85 + leaf * 0.30);
+    outAlbedo = base * (0.85 + leaf * 0.30);
+    outRough = clamp(0.68 + leaf * 0.16, 0.48, 0.90);
+    outMetal = 0.0;
+  } else if (matType == 11) {
+    // Architectural Slate / Brushed Metal Panels / Structural Steel
+    vec2 panelUv = abs(wn.y) > 0.6 ? wp.xz : (abs(wn.x) > 0.6 ? wp.zy : wp.xy);
+    float brush = noise2(panelUv * vec2(2.0, 12.0));
+    float seam = smoothstep(0.94, 1.0, abs(fract(panelUv.x * 0.5) - 0.5) * 2.0);
+    outAlbedo = base * (0.94 + brush * 0.10) * (1.0 - seam * 0.14);
+    outRough = clamp(baseRough + (brush - 0.5) * 0.10 + seam * 0.18, 0.12, 0.94);
+    outMetal = clamp(baseMetal * (1.0 - seam * 0.35), 0.0, 1.0);
   } else if (matType == 13) {
     float weave = sin(vUv.x * 90.0) * sin(vUv.y * 90.0) * 0.018 + (noise2(vUv * 18.0) - 0.5) * 0.03;
-    return base * (1.0 + weave);
+    outAlbedo = base * (1.0 + weave);
   } else if (matType == 14) {
+    // Undulating Island Terrain with Biome PBR Roughness & Micro-Normal Relief
     float macro = noise2(worldXZ * 0.07);
     float micro = noise2(worldXZ * 0.55);
+    float detail = noise2(worldXZ * 2.6);
     float alt = wp.y;
     float slope = clamp(wn.y, 0.0, 1.0);
-    // Warm sand near ocean shore & coastal shallows
-    vec3 sandCol = vec3(0.84, 0.75, 0.56) * (0.90 + micro * 0.16);
-    vec3 grassCol = mix(vec3(0.24, 0.43, 0.23), vec3(0.35, 0.51, 0.27), macro);
 
-    // Farmtopia: terracotta & sage crop patchwork
-    if (wp.x > -130.0 && wp.x < -28.0 && wp.z > -46.0 && wp.z < 64.0) {
+    vec3 sandCol = vec3(0.84, 0.75, 0.56) * (0.90 + micro * 0.16);
+    vec3 grassCol = mix(vec3(0.24, 0.43, 0.23), vec3(0.35, 0.51, 0.27), macro) * (0.92 + detail * 0.14);
+    float grassRough = mix(0.82, 0.92, detail);
+    float indiaSnowMask = 0.0;
+
+    if (uMapId >= 0.5) {
+      // India 3D Landmark Biomes: Kashmir snow, Thar desert, Deccan ochre, Assam & South emerald
+      grassCol = mix(vec3(0.20, 0.50, 0.21), vec3(0.34, 0.62, 0.24), macro) * (0.92 + detail * 0.14);
+      grassRough = mix(0.78, 0.90, detail);
+      if (wp.z < -160.0) {
+        // Kashmir Pine Valleys & Snow-capped Himalayas
+        grassCol = mix(vec3(0.18, 0.42, 0.24), vec3(0.28, 0.50, 0.30), macro);
+        indiaSnowMask = smoothstep(5.4, 9.2, alt) * smoothstep(-160.0, -182.0, wp.z);
+      } else if (wp.x < -76.0 && wp.z > -158.0 && wp.z < -58.0) {
+        // Golden Thar Desert around Jaisalmer Fort
+        grassCol = mix(vec3(0.84, 0.69, 0.36), vec3(0.75, 0.59, 0.30), macro) * (0.92 + micro * 0.14);
+        grassRough = 0.88;
+      } else if (wp.x > -88.0 && wp.x < 10.0 && wp.z > -48.0 && wp.z < 52.0) {
+        // Central Deccan Highlands (rich terracotta-emerald mix)
+        float patchVal = smoothstep(0.36, 0.68, macro);
+        grassCol = mix(vec3(0.30, 0.52, 0.23), vec3(0.56, 0.44, 0.24), patchVal * 0.55);
+        grassRough = 0.84;
+      } else if (wp.x > 105.0 && wp.z < -15.0) {
+        // Kaziranga National Park Lush Assam Jungle
+        grassCol = mix(vec3(0.16, 0.48, 0.19), vec3(0.26, 0.62, 0.24), macro);
+        grassRough = 0.78;
+      }
+    } else if (wp.x > -130.0 && wp.x < -28.0 && wp.z > -46.0 && wp.z < 64.0) {
       float patchVal = step(0.48, fract(wp.x * 0.055 + wp.z * 0.032 + macro * 0.25));
       vec3 cropSoil = vec3(0.64, 0.42, 0.24) * (0.92 + micro * 0.14);
       vec3 cropGreen = vec3(0.32, 0.52, 0.25) * (0.92 + micro * 0.14);
       grassCol = mix(cropSoil, cropGreen, patchVal);
+      grassRough = mix(0.90, 0.80, patchVal);
     } else if (wp.x > 105.0 && wp.z > -128.0 && wp.z < 92.0) {
-      // Mortar Ruins & Rust Town: arid sandy wasteland
       grassCol = mix(vec3(0.72, 0.62, 0.45), vec3(0.62, 0.52, 0.36), macro) * (0.92 + micro * 0.14);
+      grassRough = 0.88;
     } else if (length(wp.xz - vec2(154.0, 148.0)) < 28.0) {
-      // Mud Site: warm earthen clay & quarry gravel
       grassCol = mix(vec3(0.56, 0.46, 0.34), vec3(0.46, 0.39, 0.30), macro);
+      grassRough = mix(0.68, 0.88, detail);
     } else if (length(wp.xz - vec2(24.0, 172.0)) < 30.0) {
-      // Deca Square: iconic pink / rose mosaic plaza stone
       grassCol = mix(vec3(0.84, 0.56, 0.72), vec3(0.76, 0.48, 0.66), micro * 0.6 + macro * 0.4);
+      grassRough = 0.42;
     } else if (wp.z < -105.0) {
-      // Intellect Center & Twin Bridge: lush highland olive turf
       grassCol = mix(vec3(0.22, 0.44, 0.24), vec3(0.33, 0.52, 0.28), macro);
+      grassRough = 0.82;
     }
 
-    vec3 col = mix(sandCol, grassCol, smoothstep(0.18, 0.85, alt));
-    // Wet darker sand below tide line
-    col = mix(vec3(0.38, 0.42, 0.34), col, smoothstep(-0.35, 0.20, alt));
+    float grassBlend = smoothstep(0.18, 0.85, alt);
+    vec3 col = mix(sandCol, grassCol, grassBlend);
+    float terrainRough = mix(0.86, grassRough, grassBlend);
 
-    // Exposed coastal granite / sandstone cliffs on steep slopes & bluffs
+    // Wet tidal shoreline sand has authentic glossy water sheen (low roughness)
+    float dryFactor = smoothstep(-0.35, 0.22, alt);
+    col = mix(vec3(0.38, 0.42, 0.34), col, dryFactor);
+    terrainRough = mix(0.26, terrainRough, dryFactor);
+
+    // Steep coastal granite & sandstone cliffs
     float rockMask = clamp(smoothstep(0.84, 0.55, slope) + smoothstep(10.0, 20.0, alt) * 0.75, 0.0, 1.0);
-    vec3 rockCol = (wp.x > 105.0 && wp.z > -128.0 && wp.z < 92.0)
-      ? vec3(0.62, 0.53, 0.40) * (0.86 + micro * 0.22)
-      : vec3(0.44, 0.46, 0.47) * (0.84 + micro * 0.24);
+    vec3 rockCol =
+      (uMapId >= 0.5 && wp.z < -165.0)
+        ? vec3(0.36, 0.42, 0.50) * (0.88 + micro * 0.20)
+        : ((uMapId < 0.5 && wp.x > 105.0 && wp.z > -128.0 && wp.z < 92.0)
+            ? vec3(0.62, 0.53, 0.40) * (0.86 + micro * 0.22)
+            : vec3(0.44, 0.46, 0.47) * (0.84 + micro * 0.24));
     float strata = sin(alt * 2.1 + micro * 1.4) * 0.05;
     rockCol += vec3(strata);
     col = mix(col, rockCol, rockMask);
-    return col;
+    if (indiaSnowMask > 0.01) {
+      vec3 snowCol = vec3(0.93, 0.96, 1.0) * (0.94 + micro * 0.08);
+      float snowSlope = smoothstep(0.42, 0.78, slope);
+      col = mix(col, snowCol, indiaSnowMask * (0.55 + 0.45 * snowSlope));
+    }
+    outAlbedo = col;
+    outRough = clamp(mix(mix(terrainRough, 0.72 + detail * 0.14, rockMask), 0.34, indiaSnowMask * 0.65), 0.22, 0.96);
+    outMetal = mix(0.02, 0.08, rockMask * 0.5 + (1.0 - dryFactor) * 0.25);
+
+    vec3 cliffPerturb = vec3((detail - 0.5) * 0.16, 0.0, (micro - 0.5) * 0.16) * (0.45 + rockMask * 0.75);
+    outNormal = normalize(wn + cliffPerturb);
   }
-  return base;
 }
 
 void main() {
-  vec3 N = normalize(vWorldNormal);
+  vec3 rawN = normalize(vWorldNormal);
   vec3 V = normalize(uCamPos - vWorldPos);
   vec3 L = normalize(uSunDir);
 
-  vec3 albedo = proceduralAlbedo(uBaseColor, uMaterialType, vWorldPos, N);
+  vec3 albedoSrgb;
+  float roughness;
+  float metallic;
+  vec3 N;
+  computeSurfacePbr(uBaseColor, uMaterialType, vWorldPos, rawN, uRoughness, uMetallic, albedoSrgb, roughness, metallic, N);
+
   float fragAlpha = uAlpha;
   if (uUseBaseTex > 0.5) {
     vec4 texel = texture2D(uBaseTex, vUv);
-    albedo = texel.rgb * uBaseColor;
+    albedoSrgb = texel.rgb * uBaseColor;
     fragAlpha *= texel.a;
     if (fragAlpha < 0.08) {
       discard;
     }
   }
 
-  if (uEmissive > 0.01) {
-    vec3 glow = albedo * (1.0 + uEmissive * 1.4);
-    gl_FragColor = vec4(glow, fragAlpha);
-    return;
-  }
+  vec3 albedoLin = toLinear(albedoSrgb);
+  vec3 sunLin = toLinear(uSunColor);
+  vec3 skyZLin = toLinear(uSkyZenith);
+  vec3 skyHLin = toLinear(uSkyHorizon);
 
-  float shadow = computeShadow(vShadowCoord, N, L);
-
-  float hemi = N.y * 0.5 + 0.5;
-  vec3 ambientColor = mix(uSkyZenith * 0.34 + vec3(0.08, 0.06, 0.10), uSkyHorizon * 0.52 + vec3(0.18), hemi);
-  vec3 ambient = albedo * ambientColor * (1.0 - uNightFactor * 0.42);
-
-  float rawDot = dot(N, L);
-  float nDotL = max(rawDot, 0.0);
-  vec3 diffuse;
-  if (uMaterialType == 12) {
-    float wrap = clamp((rawDot + 0.42) / 1.42, 0.0, 1.0);
-    float sssBand = smoothstep(-0.35, 0.20, rawDot) * (1.0 - smoothstep(0.08, 0.55, rawDot));
-    vec3 skinBounce = albedo * vec3(1.05, 0.56, 0.44) * sssBand * 0.30;
-    diffuse = (albedo * uSunColor * wrap * 0.94 + skinBounce) * mix(0.65, 1.0, shadow);
-    ambient *= 1.15;
-  } else {
-    diffuse = albedo * uSunColor * nDotL * shadow;
-  }
-
+  float shadow = computeSoftShadow(vShadowCoord, N, L);
+  float NdotV = max(dot(N, V), 0.001);
+  float rawNdotL = dot(N, L);
+  float NdotL = max(rawNdotL, 0.0);
   vec3 H = normalize(L + V);
-  float shininess = mix(128.0, 14.0, clamp(uRoughness, 0.05, 1.0));
-  float specPow = pow(max(dot(N, H), 0.0001), shininess);
-  float specStrength = (uMaterialType == 12) ? 0.34 : mix(0.25, 1.15, uMetallic);
-  vec3 specular = uSunColor * specPow * specStrength * shadow * (1.0 - uRoughness * 0.65);
+  float NdotH = max(dot(N, H), 0.0);
+  float HdotV = max(dot(H, V), 0.0);
 
-  float fresnel = pow(max(1.0 - max(dot(N, V), 0.0), 0.0001), 3.5);
-  float envStrength = (uMaterialType == 12) ? 0.20 : ((uMaterialType == 13) ? 0.24 : (uMetallic * 0.65 + (uMaterialType == 10 ? 0.85 : 0.10)));
-  vec3 envReflect = mix(uSkyHorizon, uSkyZenith, 0.35) * fresnel * envStrength;
+  // Cook-Torrance GGX PBR Direct Sun Light
+  vec3 F0 = mix(vec3(0.04), albedoLin, metallic);
+  vec3 sunRadiance = sunLin * mix(2.55, 1.55, uNightFactor);
+
+  vec3 directLight;
+  if (uMaterialType == 12) {
+    float wrap = clamp((rawNdotL + 0.42) / 1.42, 0.0, 1.0);
+    float sssBand = smoothstep(-0.35, 0.20, rawNdotL) * (1.0 - smoothstep(0.08, 0.55, rawNdotL));
+    vec3 skinBounce = albedoLin * vec3(0.95, 0.34, 0.22) * sssBand * 0.26;
+    float NDF = distributionGGX(NdotH, max(roughness, 0.38));
+    float G = geometrySmith(NdotV, max(wrap, 0.05), max(roughness, 0.38));
+    vec3 F = fresnelSchlick(HdotV, vec3(0.032));
+    vec3 spec = (NDF * G * F) / max(4.0 * NdotV * max(wrap, 0.12), 0.001);
+    directLight = ((albedoLin / PI) * wrap * 1.15 + spec * 0.65 + skinBounce) * sunRadiance * mix(0.62, 1.0, shadow);
+  } else {
+    float NDF = distributionGGX(NdotH, roughness);
+    float G = geometrySmith(NdotV, NdotL, roughness);
+    vec3 F = fresnelSchlick(HdotV, F0);
+    vec3 specular = (NDF * G * F) / max(4.0 * NdotV * NdotL, 0.001);
+    vec3 kD = (vec3(1.0) - F) * (1.0 - metallic);
+    directLight = (kD * albedoLin / PI + specular) * sunRadiance * NdotL * shadow;
+  }
+
+  // Realistic Skybox Environment Lighting (Hemisphere Diffuse IBL + GGX Skybox Specular Reflection)
+  float hemi = N.y * 0.5 + 0.5;
+  vec3 groundBounceLin = mix(skyHLin * 0.26, vec3(0.09, 0.075, 0.065), 0.55);
+  vec3 envIrradiance = mix(groundBounceLin, mix(skyHLin, skyZLin, 0.45), hemi) * mix(0.88, 0.42, uNightFactor);
+  envIrradiance += vec3(0.025, 0.030, 0.052) * uNightFactor;
+
+  vec3 F_env = fresnelSchlickRoughness(NdotV, F0, roughness);
+  vec3 kD_env = (vec3(1.0) - F_env) * (1.0 - metallic);
+  float cavityAO = (uMaterialType == 12) ? 1.12 : (0.78 + 0.22 * hemi);
+  vec3 ambientDiffuse = kD_env * albedoLin * envIrradiance * cavityAO;
+
+  vec3 R = reflect(-V, N);
+  vec3 envRad = sampleEnvRadiance(R, roughness, L, sunLin, skyZLin, skyHLin, uNightFactor);
+  float envSpecWeight = (uMaterialType == 10) ? 1.05 : mix(0.78, 0.16, roughness * roughness);
+  vec3 ambientSpec = F_env * envRad * envSpecWeight * mix(0.45, 1.0, shadow * 0.4 + 0.6);
 
   vec3 headlightAdd = vec3(0.0);
   if (uHeadlightOn > 0.5) {
     vec3 toFrag = vWorldPos - uHeadlightPos;
     float dist = length(toFrag);
-    if (dist < 28.0 && dist > 0.3) {
+    if (dist < 30.0 && dist > 0.3) {
       vec3 dirToFrag = toFrag / dist;
       float cone = smoothstep(0.62, 0.94, dot(dirToFrag, normalize(uHeadlightDir)));
       float atten = 1.0 / (1.0 + 0.04 * dist + 0.014 * dist * dist);
       float beam = cone * atten * max(dot(N, -dirToFrag), 0.15);
-      headlightAdd = albedo * vec3(0.75, 0.92, 1.0) * beam * (1.2 + uNightFactor * 1.4);
+      headlightAdd = albedoLin * vec3(0.62, 0.86, 1.0) * beam * (1.35 + uNightFactor * 1.85);
     }
   }
 
-  vec3 color = ambient + diffuse + specular + envReflect + headlightAdd;
+  vec3 emissiveAdd = (uEmissive > 0.01) ? albedoLin * (1.1 + uEmissive * 2.2) : vec3(0.0);
+  vec3 colorLin = ambientDiffuse + ambientSpec + directLight + headlightAdd + emissiveAdd;
 
+  // Atmospheric Distance Aerial Perspective with Solar In-Scattering
   float distCam = length(uCamPos - vWorldPos);
-  float fogD = distCam * 0.0046;
+  float fogD = distCam * 0.0044;
   float fog = 1.0 - exp(-(fogD * fogD));
-  vec3 fogColor = mix(uSkyHorizon * 0.85, uSkyZenith * 0.75, 0.25);
-  color = mix(color, fogColor, clamp(fog, 0.0, 0.82));
+  float viewSunCos = max(dot(-V, L), 0.0);
+  vec3 fogColorLin = mix(skyHLin * 0.88, skyZLin * 0.78, 0.24) + sunLin * pow(viewSunCos, 6.0) * 0.18 * (1.0 - uNightFactor * 0.6);
+  colorLin = mix(colorLin, fogColorLin, clamp(fog, 0.0, 0.84));
 
-  gl_FragColor = vec4(color, fragAlpha);
+  vec3 mapped = acesFilmicToneMap(colorLin * 1.08);
+  gl_FragColor = vec4(toSrgb(mapped), fragAlpha);
 }
 """
 
@@ -473,11 +718,29 @@ uniform vec3 uSkyZenith;
 uniform vec3 uSkyHorizon;
 uniform vec3 uWaterTint;
 uniform float uIsOcean;
+uniform float uMapId;
 uniform float uWeatherStorm;
 uniform float uLightning;
 uniform vec4 uRipple0;
 uniform vec4 uRipple1;
 uniform vec4 uRipple2;
+
+vec3 toLinear(vec3 c) {
+  return pow(max(c, vec3(0.0001)), vec3(2.2));
+}
+
+vec3 toSrgb(vec3 c) {
+  return pow(max(c, vec3(0.0)), vec3(1.0 / 2.2));
+}
+
+vec3 acesFilmicToneMap(vec3 x) {
+  float a = 2.51;
+  float b = 0.03;
+  float c = 2.43;
+  float d = 0.59;
+  float e = 0.14;
+  return clamp((x * (a * x + b)) / (x * (c * x + d) + e), 0.0, 1.0);
+}
 
 float rippleRing(vec2 p, vec4 r) {
   if (r.w <= 0.01) return 0.0;
@@ -505,38 +768,119 @@ void main() {
   vec3 N = normalize(vec3(nx, 1.0, nz));
   vec3 V = normalize(uCamPos - vWorldPos);
   vec3 L = normalize(uSunDir);
+  vec3 R = reflect(-V, N);
 
-  float fresnel = pow(max(1.0 - max(dot(N, V), 0.0), 0.0001), 3.6);
-  vec3 skyReflect = mix(uSkyHorizon, uSkyZenith, 0.30) + vec3(uLightning * 0.55);
+  vec3 skyZLin = toLinear(uSkyZenith);
+  vec3 skyHLin = toLinear(uSkyHorizon);
+  vec3 sunLin = toLinear(uSunColor);
 
-  vec3 baseWater = uWaterTint;
+  float NdotV = max(dot(N, V), 0.001);
+  float fresnel = 0.02 + 0.98 * pow(1.0 - NdotV, 5.0);
+  vec3 skyReflect = mix(skyHLin, skyZLin, pow(clamp(R.y, 0.0, 1.0), 0.55)) + vec3(uLightning * 0.65);
+
+  vec3 baseWater = toLinear(uWaterTint);
   if (uIsOcean > 0.5) {
-    float dBay = boxEdgeDist(vWorldPos.xz, vec2(0.0, 0.0), vec2(64.0, 65.0));
-    float dEast = boxEdgeDist(vWorldPos.xz, vec2(148.0, 0.0), vec2(64.0, 65.0));
-    float dWest = boxEdgeDist(vWorldPos.xz, vec2(-148.0, 0.0), vec2(64.0, 65.0));
-    float dMarket = boxEdgeDist(vWorldPos.xz, vec2(265.0, -1.0), vec2(43.0, 58.0));
-    float dCanyon = boxEdgeDist(vWorldPos.xz, vec2(-265.0, -3.0), vec2(43.0, 59.0));
-    float dNorth = boxEdgeDist(vWorldPos.xz, vec2(0.0, -144.0), vec2(296.0, 68.0));
-    float dAtoll = boxEdgeDist(vWorldPos.xz, vec2(0.0, 178.0), vec2(36.0, 32.0));
-    float distIsland = min(min(min(dBay, dEast), min(dWest, dMarket)), min(min(dCanyon, dNorth), dAtoll));
+    float distIsland;
+    if (uMapId >= 0.5) {
+      float dMain = boxEdgeDist(vWorldPos.xz, vec2(-46.0, -34.0), vec2(84.0, 114.0));
+      float dGuj = boxEdgeDist(vWorldPos.xz, vec2(-156.0, -38.0), vec2(44.0, 32.0));
+      float dSouth = boxEdgeDist(vWorldPos.xz, vec2(-54.0, 128.0), vec2(38.0, 74.0));
+      float dAssam = boxEdgeDist(vWorldPos.xz, vec2(174.0, -68.0), vec2(52.0, 44.0));
+      float dLak = boxEdgeDist(vWorldPos.xz, vec2(-170.0, 134.0), vec2(24.0, 18.0));
+      float dAnd = boxEdgeDist(vWorldPos.xz, vec2(178.0, 154.0), vec2(22.0, 48.0));
+      distIsland = min(min(dMain, dGuj), min(min(dSouth, dAssam), min(dLak, dAnd)));
+    } else {
+      float dBay = boxEdgeDist(vWorldPos.xz, vec2(0.0, 0.0), vec2(64.0, 65.0));
+      float dEast = boxEdgeDist(vWorldPos.xz, vec2(148.0, 0.0), vec2(64.0, 65.0));
+      float dWest = boxEdgeDist(vWorldPos.xz, vec2(-148.0, 0.0), vec2(64.0, 65.0));
+      float dMarket = boxEdgeDist(vWorldPos.xz, vec2(265.0, -1.0), vec2(43.0, 58.0));
+      float dCanyon = boxEdgeDist(vWorldPos.xz, vec2(-265.0, -3.0), vec2(43.0, 59.0));
+      float dNorth = boxEdgeDist(vWorldPos.xz, vec2(0.0, -144.0), vec2(296.0, 68.0));
+      float dAtoll = boxEdgeDist(vWorldPos.xz, vec2(0.0, 178.0), vec2(36.0, 32.0));
+      distIsland = min(min(min(dBay, dEast), min(dWest, dMarket)), min(min(dCanyon, dNorth), dAtoll));
+    }
     float shallow = 1.0 - smoothstep(0.0, 26.0, max(distIsland, 0.0));
     float shoreFoam = (1.0 - smoothstep(0.0, 3.2, abs(distIsland))) * (0.45 + 0.35 * sin(uTime * 3.0 + vWorldPos.x * 0.25));
-    baseWater = mix(vec3(0.04, 0.17, 0.33), vec3(0.08, 0.64, 0.74), shallow);
-    baseWater += vec3(0.75, 0.90, 0.96) * clamp(shoreFoam, 0.0, 0.45);
+    baseWater = mix(vec3(0.006, 0.032, 0.11), vec3(0.014, 0.36, 0.49), shallow);
+    baseWater += vec3(0.65, 0.85, 0.95) * clamp(shoreFoam, 0.0, 0.45);
   }
 
   vec3 H = normalize(L + V);
-  float sparkle = pow(max(dot(N, H), 0.0001), 140.0) * (1.85 - uWeatherStorm * 0.7);
-  vec3 color = mix(baseWater, skyReflect, clamp(fresnel * 0.88 + 0.14, 0.0, 0.94));
-  color += uSunColor * sparkle;
-  color += vec3(0.78, 0.94, 1.0) * clamp(rip * 0.55, 0.0, 0.65);
+  float sparkle = pow(max(dot(N, H), 0.0001), 180.0) * (2.6 - uWeatherStorm * 1.1);
+  vec3 colorLin = mix(baseWater, skyReflect, clamp(fresnel * 0.90 + 0.12, 0.0, 0.95));
+  colorLin += sunLin * sparkle;
+  colorLin += vec3(0.62, 0.86, 1.0) * clamp(rip * 0.55, 0.0, 0.65);
 
   float distCam = length(uCamPos - vWorldPos);
   float fogD = distCam * 0.0042;
   float fog = 1.0 - exp(-(fogD * fogD));
-  color = mix(color, mix(uSkyHorizon * 0.85, uSkyZenith * 0.75, 0.25), clamp(fog, 0.0, 0.88));
+  vec3 fogColorLin = mix(skyHLin * 0.88, skyZLin * 0.78, 0.24);
+  colorLin = mix(colorLin, fogColorLin, clamp(fog, 0.0, 0.88));
 
-  gl_FragColor = vec4(color, uIsOcean > 0.5 ? 0.93 : 0.84);
+  vec3 mapped = acesFilmicToneMap(colorLin * 1.08);
+  gl_FragColor = vec4(toSrgb(mapped), uIsOcean > 0.5 ? 0.93 : 0.84);
 }
 """
+
+  fun worldVertex(useLogDepth: Boolean): String =
+    if (!useLogDepth) {
+      WORLD_VERTEX
+    } else {
+      WORLD_VERTEX
+        .replace(
+          "varying vec4 vShadowCoord;",
+          "varying vec4 vShadowCoord;\nvarying float vFragDepth;",
+        )
+        .replace(
+          "  gl_Position = uViewProj * wp;\n}",
+          "  gl_Position = uViewProj * wp;\n  vFragDepth = 1.0 + gl_Position.w;\n}",
+        )
+    }
+
+  fun worldFragment(useLogDepth: Boolean): String =
+    if (!useLogDepth) {
+      WORLD_FRAGMENT
+    } else {
+      "#extension GL_EXT_frag_depth : enable\n#define USE_LOG_DEPTH\n" +
+        WORLD_FRAGMENT
+          .replace(
+            "varying vec4 vShadowCoord;",
+            "varying vec4 vShadowCoord;\nvarying float vFragDepth;\nuniform float uLogDepthBufFC;",
+          )
+          .replace(
+            "  gl_FragColor = vec4(toSrgb(mapped), fragAlpha);\n}",
+            "  gl_FragColor = vec4(toSrgb(mapped), fragAlpha);\n  if (uLogDepthBufFC > 0.0) {\n    gl_FragDepthEXT = log2(max(1e-6, vFragDepth)) * uLogDepthBufFC * 0.5;\n  }\n}",
+          )
+    }
+
+  fun waterVertex(useLogDepth: Boolean): String =
+    if (!useLogDepth) {
+      WATER_VERTEX
+    } else {
+      WATER_VERTEX
+        .replace(
+          "varying vec2 vUv;",
+          "varying vec2 vUv;\nvarying float vFragDepth;",
+        )
+        .replace(
+          "  gl_Position = uViewProj * wp;\n}",
+          "  gl_Position = uViewProj * wp;\n  vFragDepth = 1.0 + gl_Position.w;\n}",
+        )
+    }
+
+  fun waterFragment(useLogDepth: Boolean): String =
+    if (!useLogDepth) {
+      WATER_FRAGMENT
+    } else {
+      "#extension GL_EXT_frag_depth : enable\n#define USE_LOG_DEPTH\n" +
+        WATER_FRAGMENT
+          .replace(
+            "varying vec2 vUv;",
+            "varying vec2 vUv;\nvarying float vFragDepth;\nuniform float uLogDepthBufFC;",
+          )
+          .replace(
+            "  gl_FragColor = vec4(toSrgb(mapped), uIsOcean > 0.5 ? 0.93 : 0.84);\n}",
+            "  gl_FragColor = vec4(toSrgb(mapped), uIsOcean > 0.5 ? 0.93 : 0.84);\n  if (uLogDepthBufFC > 0.0) {\n    gl_FragDepthEXT = log2(max(1e-6, vFragDepth)) * uLogDepthBufFC * 0.5;\n  }\n}",
+          )
+    }
 }

@@ -22,19 +22,40 @@ class ViceGlSurfaceView(context: Context, renderer: ViceGlRenderer) : GLSurfaceV
   init {
     holder.setFormat(PixelFormat.OPAQUE)
     setEGLContextClientVersion(2)
-    setEGLConfigChooser(ResilientEglConfigChooser())
+    setEGLConfigChooser(ResilientEglConfigChooser(context.resources.displayMetrics.density))
     preserveEGLContextOnPause = true
     setRenderer(renderer)
     renderMode = RENDERMODE_CONTINUOUSLY
   }
 }
 
+private fun isEmulatorEnvironment(): Boolean {
+  val fp = android.os.Build.FINGERPRINT.lowercase()
+  val model = android.os.Build.MODEL.lowercase()
+  val hw = android.os.Build.HARDWARE.lowercase()
+  val prod = android.os.Build.PRODUCT.lowercase()
+  val brand = android.os.Build.BRAND.lowercase()
+  return fp.contains("generic") ||
+    fp.contains("emulator") ||
+    model.contains("emulator") ||
+    model.contains("sdk_gphone") ||
+    model.contains("android sdk built for") ||
+    hw.contains("goldfish") ||
+    hw.contains("ranchu") ||
+    hw.contains("cuttlefish") ||
+    prod.contains("sdk") ||
+    prod.contains("emulator") ||
+    prod.contains("vsoc") ||
+    brand.contains("generic")
+}
+
 /**
- * Selects the best available OpenGL ES 2/3 compatible EGLConfig without crashing with
- * "IllegalArgumentException: No config chosen" on devices/emulators that expose 16-bit depth,
- * non-alpha, or non-exact EGL configurations.
+ * Selects the best available High/Ultra OpenGL ES 2/3 EGLConfig preferring 4x MSAA antialiasing
+ * on physical GPUs while avoiding software/emulator MSAA stalls that can delay SurfaceSyncGroup.
  */
-private class ResilientEglConfigChooser : GLSurfaceView.EGLConfigChooser {
+private class ResilientEglConfigChooser(
+  private val devicePixelRatio: Float,
+) : GLSurfaceView.EGLConfigChooser {
   override fun chooseConfig(egl: EGL10, display: EGLDisplay): EGLConfig {
     val numConfigs = IntArray(1)
     val esSpec =
@@ -66,6 +87,10 @@ private class ResilientEglConfigChooser : GLSurfaceView.EGLConfigChooser {
       return if (egl.eglGetConfigAttrib(display, cfg, attribute, value)) value[0] else 0
     }
 
+    val eglCoverageBuffersNv = 0x30E0
+    val eglCoverageSamplesNv = 0x30E1
+    val isEmulator = isEmulatorEnvironment()
+
     var bestConfig: EGLConfig? = null
     var bestScore = Int.MIN_VALUE
 
@@ -76,17 +101,40 @@ private class ResilientEglConfigChooser : GLSurfaceView.EGLConfigChooser {
       val b = attr(cfg, EGL10.EGL_BLUE_SIZE)
       val a = attr(cfg, EGL10.EGL_ALPHA_SIZE)
       val d = attr(cfg, EGL10.EGL_DEPTH_SIZE)
+      val sampleBuffers = attr(cfg, EGL10.EGL_SAMPLE_BUFFERS)
+      val samples = attr(cfg, EGL10.EGL_SAMPLES)
+      val nvBuffers = attr(cfg, eglCoverageBuffersNv)
+      val nvSamples = attr(cfg, eglCoverageSamplesNv)
       val caveat = attr(cfg, EGL10.EGL_CONFIG_CAVEAT)
       val surfaceType = attr(cfg, EGL10.EGL_SURFACE_TYPE)
 
       if ((surfaceType and EGL10.EGL_WINDOW_BIT) == 0) continue
+      if (d <= 0) continue
 
       var score = 0
-      if (d >= 24) score += 4000 else if (d >= 16) score += 2000 else if (d > 0) score += 500
-      if (r >= 8 && g >= 8 && b >= 8) score += 1000 else if (r >= 5 && g >= 6 && b >= 5) score += 300
+      if (d >= 24) score += 4000 else if (d >= 16) score += 2000 else score += 500
+      if (r >= 8 && g >= 8 && b >= 8) score += 1200 else if (r >= 5 && g >= 6 && b >= 5) score += 300
       if (a >= 8) score += 200
-      if (caveat == EGL10.EGL_NONE) score += 100
-      if (caveat == EGL10.EGL_SLOW_CONFIG) score -= 500
+
+      if (!isEmulator) {
+        if (sampleBuffers >= 1 && samples >= 4) {
+          score += 3200 - (samples - 4) * 50
+        } else if (sampleBuffers >= 1 && samples >= 2) {
+          score += 2200
+        } else if (nvBuffers >= 1 && nvSamples >= 2) {
+          score += 1800
+        }
+      } else {
+        // On emulator GPUs, prefer non-MSAA window configs so eglSwapBuffers completes <16ms
+        if (sampleBuffers == 0 && samples == 0) {
+          score += 1500
+        } else {
+          score -= 1200
+        }
+      }
+
+      if (caveat == EGL10.EGL_NONE) score += 150
+      if (caveat == EGL10.EGL_SLOW_CONFIG) score -= 900
 
       if (score > bestScore) {
         bestScore = score
@@ -96,11 +144,13 @@ private class ResilientEglConfigChooser : GLSurfaceView.EGLConfigChooser {
 
     val chosen = bestConfig ?: configs.firstOrNull { it != null }
       ?: throw IllegalArgumentException("No usable EGL config found among $total configs")
+    val msaaSamples = attr(chosen, EGL10.EGL_SAMPLES)
     Log.i(
       "ViceGL",
-      "Chosen EGL config: R=${attr(chosen, EGL10.EGL_RED_SIZE)} G=${attr(chosen, EGL10.EGL_GREEN_SIZE)} " +
+      "Chosen EGL config (pixelRatio=$devicePixelRatio, emulator=$isEmulator): " +
+        "R=${attr(chosen, EGL10.EGL_RED_SIZE)} G=${attr(chosen, EGL10.EGL_GREEN_SIZE)} " +
         "B=${attr(chosen, EGL10.EGL_BLUE_SIZE)} A=${attr(chosen, EGL10.EGL_ALPHA_SIZE)} " +
-        "D=${attr(chosen, EGL10.EGL_DEPTH_SIZE)}",
+        "D=${attr(chosen, EGL10.EGL_DEPTH_SIZE)} MSAA=${msaaSamples}x",
     )
     return chosen
   }

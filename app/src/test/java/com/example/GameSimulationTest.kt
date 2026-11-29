@@ -7,12 +7,14 @@ import com.example.game.state.CarSkin
 import com.example.game.state.ClothStyle
 import com.example.game.state.CombatMoveType
 import com.example.game.state.DropPhase
+import com.example.game.state.GameMapId
 import com.example.game.state.GameSimulation
 import com.example.game.state.GunSkin
 import com.example.game.state.HairCustomization
 import com.example.game.state.HitZone
 import com.example.game.state.HudElementId
 import com.example.game.state.HudLayoutConfig
+import com.example.game.state.IndiaDropZone
 import com.example.game.state.LandingReactionType
 import com.example.game.state.LobbyDropZone
 import com.example.game.state.LootCategory
@@ -23,6 +25,7 @@ import com.example.game.state.ParkourActionType
 import com.example.game.state.WeaponType
 import com.example.game.state.WeatherMode
 import com.example.game.world.BodyBuild
+import com.example.game.world.TerrainHeightfield
 import com.example.game.world.CartoonPresets
 import com.example.game.world.HairStyle
 import com.example.game.world.WorldBuilder
@@ -1554,5 +1557,282 @@ class GameSimulationTest {
     assertFalse("Moving >50m from all police units must stop the chase", sim.policeChaseActive)
     assertEquals("Wanted level must clear when escaped >50m", 0, sim.wantedLevel)
     assertTrue("No active chasing officers should remain", sim.policeOfficers.isEmpty())
+  }
+
+  @Test
+  fun highUltraGraphicsPbrShadersAndMaterialsAreConfigured() {
+    val worldSrc = com.example.game.gl.ViceShaders.WORLD_FRAGMENT
+    val skySrc = com.example.game.gl.ViceShaders.SKY_FRAGMENT
+    val waterSrc = com.example.game.gl.ViceShaders.WATER_FRAGMENT
+
+    assertTrue("World shader must implement Cook-Torrance GGX distribution", worldSrc.contains("distributionGGX"))
+    assertTrue("World shader must implement Schlick Fresnel", worldSrc.contains("fresnelSchlick"))
+    assertTrue("World shader must implement PCF soft shadows", worldSrc.contains("computeSoftShadow"))
+    assertTrue("World shader must implement skybox IBL environment radiance", worldSrc.contains("sampleEnvRadiance"))
+    assertTrue("World shader must implement procedural PBR surface roughness/metalness", worldSrc.contains("computeSurfacePbr"))
+
+    assertTrue("World shader must apply ACES Filmic tone mapping", worldSrc.contains("acesFilmicToneMap"))
+    assertTrue("Sky shader must apply ACES Filmic tone mapping", skySrc.contains("acesFilmicToneMap"))
+    assertTrue("Water shader must apply ACES Filmic tone mapping", waterSrc.contains("acesFilmicToneMap"))
+    assertTrue("Sky shader must implement FBM clouds and solar scattering", skySrc.contains("fbmClouds"))
+
+    val world = WorldBuilder.buildKeyBayside()
+    assertTrue(
+      "Buildings and props must use varied PBR roughness and metalness values",
+      world.staticBoxes.any { it.metallic > 0.4f } && world.staticBoxes.any { it.roughness in 0.2f..0.45f },
+    )
+  }
+
+  @Test
+  fun logarithmicDepthShadersAndNonCoplanarWorldMeshesAreValid() {
+    val worldFragLog = com.example.game.gl.ViceShaders.worldFragment(true)
+    val worldVertLog = com.example.game.gl.ViceShaders.worldVertex(true)
+    val waterFragLog = com.example.game.gl.ViceShaders.waterFragment(true)
+    val waterVertLog = com.example.game.gl.ViceShaders.waterVertex(true)
+
+    assertTrue(worldFragLog.startsWith("#extension GL_EXT_frag_depth : enable"))
+    assertTrue(waterFragLog.startsWith("#extension GL_EXT_frag_depth : enable"))
+    for (src in listOf(worldFragLog, waterFragLog)) {
+      assertTrue(src.contains("uLogDepthBufFC"))
+      assertTrue(src.contains("gl_FragDepthEXT"))
+      assertTrue(src.contains("vFragDepth"))
+      assertFalse(src.contains("#version 300 es"))
+    }
+    for (src in listOf(worldVertLog, waterVertLog)) {
+      assertTrue(src.contains("vFragDepth = 1.0 + gl_Position.w;"))
+      assertFalse(src.contains("#version 300 es"))
+    }
+
+    // Check axis-aligned architectural boxes for coplanar overlapping faces (shared face within < 0.004m AND significant overlap on the other 2 axes)
+    val world = WorldBuilder.buildKeyBayside()
+    val axisAlignedBoxes =
+      world.staticBoxes.filter { kotlin.math.abs(it.yawDeg) < 0.01f && it.surface != com.example.game.world.MaterialSurface.WATER }
+    val coplanarCollisions = mutableListOf<String>()
+    val eps = 0.004f
+    for (i in axisAlignedBoxes.indices) {
+      val a = axisAlignedBoxes[i]
+      val ax0 = a.cx - a.sx * 0.5f
+      val ax1 = a.cx + a.sx * 0.5f
+      val ay0 = a.cy - a.sy * 0.5f
+      val ay1 = a.cy + a.sy * 0.5f
+      val az0 = a.cz - a.sz * 0.5f
+      val az1 = a.cz + a.sz * 0.5f
+      for (j in i + 1 until axisAlignedBoxes.size) {
+        val b = axisAlignedBoxes[j]
+        val bx0 = b.cx - b.sx * 0.5f
+        val bx1 = b.cx + b.sx * 0.5f
+        val by0 = b.cy - b.sy * 0.5f
+        val by1 = b.cy + b.sy * 0.5f
+        val bz0 = b.cz - b.sz * 0.5f
+        val bz1 = b.cz + b.sz * 0.5f
+
+        val ox = minOf(ax1, bx1) - maxOf(ax0, bx0)
+        val oy = minOf(ay1, by1) - maxOf(ay0, by0)
+        val oz = minOf(az1, bz1) - maxOf(az0, bz0)
+        if (ox > 0.02f && oy > 0.02f && oz > 0.02f) {
+          val coplanarY = kotlin.math.abs(ay1 - by1) < eps || kotlin.math.abs(ay0 - by0) < eps
+          val coplanarX = kotlin.math.abs(ax1 - bx1) < eps || kotlin.math.abs(ax0 - bx0) < eps
+          val coplanarZ = kotlin.math.abs(az1 - bz1) < eps || kotlin.math.abs(az0 - bz0) < eps
+          if (coplanarY || coplanarX || coplanarZ) {
+            coplanarCollisions += "[$i vs $j]: a=(${a.cx},${a.cy},${a.cz} s=${a.sx}x${a.sy}x${a.sz}) b=(${b.cx},${b.cy},${b.cz} s=${b.sx}x${b.sy}x${b.sz})"
+          }
+        }
+      }
+    }
+    assertTrue("Found coplanar overlapping boxes:\n${coplanarCollisions.take(10).joinToString("\n")}", coplanarCollisions.isEmpty())
+  }
+
+  @Test
+  fun solidBuildingAndWallBoundingBoxesPreventPassThroughAndSlideSmoothly() {
+    val world = WorldBuilder.buildKeyBayside()
+    assertTrue("World must generate Box3 AABB colliders for buildings & walls", world.aabbColliders.size >= 120)
+    assertTrue("World must generate yaw-rotated OrientedBoxColliders for angled buildings & walls", world.orientedBoxColliders.size >= 12)
+    assertTrue("World must generate height-bounded CircleColliders for domes, pillars & towers", world.circleColliders.size >= 80)
+
+    // Verify Box3 helper builds accurate min/max bounds matching mesh dimensions
+    val sampleBox = CollisionSolver.box3FromCenterSize(10f, 1.5f, -5f, 4f, 3f, 2f, tag = "Test Wall")
+    assertEquals(8f, sampleBox.minX, 1e-4f)
+    assertEquals(12f, sampleBox.maxX, 1e-4f)
+    assertEquals(-6f, sampleBox.minZ, 1e-4f)
+    assertEquals(-4f, sampleBox.maxZ, 1e-4f)
+    assertEquals(0f, sampleBox.minY, 1e-4f)
+    assertEquals(3f, sampleBox.maxY, 1e-4f)
+
+    // Verify every major yaw-rotated obstacle (e.g. Mortar Amphitheater Tiers, Deca East Block, Rust Containers) has an OrientedBoxCollider
+    assertTrue(world.orientedBoxColliders.any { it.tag.contains("Mortar Amphitheater") })
+    assertTrue(world.orientedBoxColliders.any { it.tag.contains("Deca East Block") })
+    assertTrue(world.orientedBoxColliders.any { it.tag.contains("Rust Container") })
+
+    // 1. Axis-aligned solid thin wall stop & diagonal slide on Farmtopia Manor back wall (0.60m thick)
+    val manor = world.houses.first { it.name == "Farmtopia Manor" }
+    val manorBackWall =
+      world.aabbColliders.first {
+        it.tag == manor.name && (it.maxZ - it.minZ) in 0.50f..0.75f && it.minZ < manor.centerZ
+      }
+    val sim = GameSimulation(world)
+    sim.isPlaying = true
+    sim.dropPhase = DropPhase.GROUND
+
+    // Place player just behind the back wall and sprint perpendicularly straight into it at large dt (0.05f)
+    val startZ = manorBackWall.minZ - 1.2f
+    val wallMidX = (manorBackWall.minX + manorBackWall.maxX) * 0.5f
+    sim.teleportOnFootTo(wallMidX, startZ, 0f)
+    sim.input.sprintHeld = true
+    repeat(40) {
+      sim.camYawRad = kotlin.math.PI.toFloat() // forward (+Z when moveY = -1)
+      sim.input.moveX = 0f
+      sim.input.moveY = -1f
+      sim.step(0.05f)
+    }
+    assertTrue(
+      "Player must not pass through thin Farmtopia Manor wall (playerZ=${sim.playerZ}, wallMinZ=${manorBackWall.minZ})",
+      sim.playerZ <= manorBackWall.minZ - 0.35f,
+    )
+
+    // Diagonal movement against Farmtopia Manor back wall should slide smoothly along X while staying blocked in Z
+    sim.teleportOnFootTo(wallMidX - 1.5f, manorBackWall.minZ - 0.55f, 0f)
+    val slideStartX = sim.playerX
+    repeat(20) {
+      sim.camYawRad = kotlin.math.PI.toFloat()
+      sim.input.moveX = -1f // +X with camYawRad = PI
+      sim.input.moveY = -1f // +Z into wall
+      sim.step(0.03f)
+    }
+    assertTrue("Diagonal movement must slide along wall X (startX=$slideStartX, endX=${sim.playerX})", sim.playerX > slideStartX + 1.0f)
+    assertTrue("Diagonal slide must remain outside wall Z (playerZ=${sim.playerZ}, wallMinZ=${manorBackWall.minZ})", sim.playerZ <= manorBackWall.minZ - 0.35f)
+
+    // 2. Rotated OrientedBoxCollider stop & tangential slide (Deca East Block, yaw = 32 deg, halfX = 3.8, halfZ = 5.25)
+    val decaEast = world.orientedBoxColliders.first { it.tag == "Deca East Block" }
+    val yawRad = decaEast.yawDeg * (kotlin.math.PI.toFloat() / 180f)
+    val cosY = kotlin.math.cos(yawRad)
+    val sinY = kotlin.math.sin(yawRad)
+    val nx = sinY
+    val nz = cosY
+    val tx = cosY
+    val tz = -sinY
+    // Start 0.9m outside the +localZ face at localX = -2.2m so tangential sliding remains across the rotated wall face
+    var ox = decaEast.cx + tx * (-2.2f) + nx * (decaEast.halfZ + 0.9f)
+    var oz = decaEast.cz + tz * (-2.2f) + nz * (decaEast.halfZ + 0.9f)
+    val footY = sim.computeGroundHeight(ox, oz, 0f)
+    val initOx = ox
+    val initOz = oz
+    // Push diagonally inward (-normal) and tangentially (+tangent) along the rotated wall face
+    repeat(15) {
+      val (rx, rz, _) =
+        CollisionSolver.moveAndSlideXZ(
+          ox,
+          oz,
+          ox - nx * 0.28f + tx * 0.22f,
+          oz - nz * 0.28f + tz * 0.22f,
+          radius = 0.42f,
+          aabbs = world.aabbColliders,
+          circles = world.circleColliders,
+          orientedBoxes = world.orientedBoxColliders,
+          entityMinY = footY,
+          entityMaxY = footY + 1.98f,
+        )
+      ox = rx
+      oz = rz
+    }
+    val relX = ox - decaEast.cx
+    val relZ = oz - decaEast.cz
+    val localZ = relX * sinY + relZ * cosY
+    val tangTravel = (ox - initOx) * tx + (oz - initOz) * tz
+    assertTrue(
+      "OrientedBoxCollider must prevent penetration across rotated face (localZ=$localZ, halfZ=${decaEast.halfZ})",
+      localZ >= decaEast.halfZ + 0.35f,
+    )
+    assertTrue(
+      "OrientedBoxCollider must allow smooth tangential wall sliding (tangTravel=$tangTravel)",
+      tangTravel > 2.5f,
+    )
+
+    // 3. Open doorway on an enterable house remains enterable
+    val h = world.houses.first { it.facingSouth }
+    val doorWallZ = h.centerZ + h.depth * 0.5f
+    sim.teleportOnFootTo(h.centerX, doorWallZ + 1.5f, 0f)
+    sim.input.sprintHeld = false
+    repeat(45) {
+      sim.camYawRad = 0f // forward = -Z (into south-facing doorway)
+      sim.input.moveX = 0f
+      sim.input.moveY = -1f
+      sim.step(0.03f)
+    }
+    assertTrue(
+      "Player must be able to walk cleanly through open house doorway (playerZ=${sim.playerZ}, wallZ=$doorWallZ)",
+      sim.playerZ < doorWallZ - 0.5f,
+    )
+  }
+
+  @Test
+  fun switchingBetweenNexteraAndIndia3dMapLoadsAllLandmarksHousesIslandsAndDropZones() {
+    val sim = GameSimulation(WorldBuilder.buildKeyBayside())
+    assertEquals(GameMapId.NEXTERA, sim.activeMapId)
+    assertEquals(0, sim.worldVersion)
+
+    // Switch to India 3D Landmark Map from lobby
+    val indiaWorld = sim.switchMap(GameMapId.INDIA)
+    assertEquals(GameMapId.INDIA, sim.activeMapId)
+    assertEquals(GameMapId.INDIA, TerrainHeightfield.activeMap)
+    assertEquals(1, sim.worldVersion)
+    assertEquals(10, indiaWorld.houses.size)
+    assertTrue("India map should spawn 12 vehicles", sim.vehicles.size >= 12)
+    assertTrue("India map should spawn Mumbai/Lakshadweep/Andaman boats", sim.boats.size >= 6)
+    assertTrue("India map should spawn pedestrians and rivals", sim.pedestrians.size >= 12)
+
+    // Verify major Indian landmarks are built with solid colliders
+    val tags =
+      indiaWorld.aabbColliders.map { it.tag }.toSet() +
+        indiaWorld.circleColliders.map { it.tag }.toSet()
+    assertTrue("Should contain Kashmir Shrine", tags.any { it.contains("Kashmir") })
+    assertTrue("Should contain Jaisalmer Fort", tags.any { it.contains("Jaisalmer") })
+    assertTrue("Should contain Taj Mahal", tags.any { it.contains("Taj Mahal") })
+    assertTrue("Should contain India Gate", tags.any { it.contains("India Gate") })
+    assertTrue("Should contain Statue of Unity", tags.any { it.contains("Statue of Unity") })
+    assertTrue("Should contain Gateway of India", tags.any { it.contains("Gateway") })
+    assertTrue("Should contain Konark Sun Temple", tags.any { it.contains("Konark") })
+    assertTrue("Should contain Kaziranga Elephant", tags.any { it.contains("Kaziranga") })
+    assertTrue("Should contain Meenakshi Temple", tags.any { it.contains("Meenakshi") })
+    assertTrue("Should contain Kanyakumari Lighthouse", tags.any { it.contains("Kanyakumari") })
+    assertTrue("Should contain Police HQ", tags.any { it.contains("Police HQ") })
+    assertTrue("Should contain Vice Arms Gun Shop", tags.any { it.contains("Vice Arms") })
+
+    // Verify India terrain geography: Himalayas elevated, Lakshadweep & Andaman islands above sea level, Siliguri Bridge dry
+    assertTrue("Kashmir Himalayas peak must be elevated", TerrainHeightfield.elevationAt(-52f, -198f) > 8f)
+    assertTrue("Lakshadweep Island must be above sea level", TerrainHeightfield.elevationAt(-172f, 124f) > 0f)
+    assertTrue("Andaman Islands must be above sea level", TerrainHeightfield.elevationAt(166f, 134f) > 0f)
+    assertTrue("Deep Arabian sea must be below water", TerrainHeightfield.elevationAt(-210f, 160f) < -1.5f)
+    assertTrue("Siliguri Assam Bridge must be recognized", CollisionSolver.isOnBridge(99f, -62f))
+    assertTrue("Mumbai Harbor Pier must be recognized", CollisionSolver.isOnPierOrDock(-136f, 9.8f))
+
+    // Select India drop zone and start airplane drop
+    sim.selectIndiaDropZone(IndiaDropZone.INDIA_NORTH)
+    val hudBeforeDrop = sim.snapshotHud(isMuted = false)
+    assertEquals(GameMapId.INDIA, hudBeforeDrop.activeMapId)
+    assertEquals(IndiaDropZone.INDIA_NORTH.title, hudBeforeDrop.mapDropTitle)
+    sim.startAirplaneDrop()
+    assertTrue(sim.isPlaying)
+    assertEquals(IndiaDropZone.INDIA_NORTH.spawnPlaneX, sim.planeX, 0.1f)
+    assertEquals(IndiaDropZone.INDIA_NORTH.spawnPlaneZ, sim.planeZ, 0.1f)
+
+    // Solid collision check against Taj Mahal monument walls
+    val tajWall = indiaWorld.aabbColliders.first { it.tag.contains("Taj Mahal") }
+    sim.dropPhase = DropPhase.GROUND
+    sim.teleportOnFootTo(tajWall.minX - 0.8f, (tajWall.minZ + tajWall.maxZ) * 0.5f, 0f)
+    sim.input.sprintHeld = true
+    repeat(30) {
+      sim.camYawRad = (-kotlin.math.PI / 2.0).toFloat() // forward = +X into Taj Mahal west wall
+      sim.input.moveX = 0f
+      sim.input.moveY = -1f
+      sim.step(0.03f)
+    }
+    assertTrue("Player must stop cleanly outside Taj Mahal AABB", sim.playerX <= tajWall.minX - 0.35f)
+
+    // Switch cleanly back to Nextera Island
+    sim.returnToLobby()
+    sim.switchMap(GameMapId.NEXTERA)
+    assertEquals(GameMapId.NEXTERA, sim.activeMapId)
+    assertEquals(GameMapId.NEXTERA, TerrainHeightfield.activeMap)
+    assertEquals(2, sim.worldVersion)
   }
 }

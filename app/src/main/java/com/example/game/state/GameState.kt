@@ -253,6 +253,7 @@ data class BoatRuntimeState(
   val routeRadiusZ: Float = 96f,
   var routeAngle: Float = 0f,
   val routeCenterX: Float = 0f,
+  val routeCenterZ: Float = 0f,
   val captainShirtColor: FloatArray = floatArrayOf(0.96f, 0.85f, 0.25f),
   val appearance: CharacterAppearance = CartoonPresets.COASTAL_CAPTAIN,
   var forwardSpeed: Float = 0f,
@@ -378,6 +379,15 @@ data class PoliceCaptureSequenceState(
   var shotFired: Boolean = false,
 )
 
+enum class GameMapId(
+  val title: String,
+  val shortTag: String,
+  val subtitle: String,
+) {
+  NEXTERA("NEXTERA ISLAND", "NEXTERA", "Intellect · Farmtopia · Turbine · Rust Town"),
+  INDIA("INDIA 3D LANDMARK", "INDIA 3D", "Kashmir · Taj Mahal · India Gate · Gateway · Kanyakumari"),
+}
+
 enum class LobbyDropZone(
   val title: String,
   val subtitle: String,
@@ -388,6 +398,18 @@ enum class LobbyDropZone(
   KEY_BAYSIDE("FARMTOPIA DROP", "Farmtopia", -148f, 6f),
   GREEN_VALLEY("INTELLECT DROP", "Intellect Ctr", -130f, -150f),
   ROOFTOP_TOWN("RUST TOWN DROP", "Rust & Mortar", 40f, -20f),
+}
+
+enum class IndiaDropZone(
+  val title: String,
+  val subtitle: String,
+  val spawnPlaneX: Float,
+  val spawnPlaneZ: Float,
+) {
+  INDIA_FULL("INDIA 3D DROP", "All Bharat", -175f, -35f),
+  INDIA_NORTH("TAJ & KASHMIR", "North Heritage", -135f, -125f),
+  INDIA_WEST("GATEWAY & UNITY", "West Coast", -185f, -10f),
+  INDIA_SOUTH("SOUTH & ISLANDS", "Meenakshi & Cape", -135f, 118f),
 }
 
 data class LobbySquadMember(
@@ -422,7 +444,11 @@ data class HudSnapshot(
   val isGunShopOpen: Boolean = false,
   val heroPresetIndex: Int = 0,
   val heroPresetName: String = "VICE HERO",
+  val activeMapId: GameMapId = GameMapId.NEXTERA,
   val lobbyDropZone: LobbyDropZone = LobbyDropZone.FULL_WORLD,
+  val indiaDropZone: IndiaDropZone = IndiaDropZone.INDIA_FULL,
+  val mapDropTitle: String = "NEXTERA DROP",
+  val mapDropSubtitle: String = "Full Island",
   val lobbySquadMembers: List<LobbySquadMember> = emptyList(),
   val isDriving: Boolean = false,
   val isDrivingBoat: Boolean = false,

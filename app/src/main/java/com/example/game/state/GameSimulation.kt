@@ -10,6 +10,7 @@ import com.example.game.math.lerpAngleRad
 import com.example.game.math.normalizeAngleRad
 import com.example.game.world.HouseSpec
 import com.example.game.world.TerrainHeightfield
+import com.example.game.world.WorldBuilder
 import com.example.game.world.WorldData
 import kotlin.math.PI
 import kotlin.math.abs
@@ -20,8 +21,13 @@ import kotlin.math.min
 import kotlin.math.sin
 import kotlin.math.sqrt
 
-class GameSimulation(val world: WorldData) {
+class GameSimulation(var world: WorldData) {
   val input = InputState()
+
+  @Volatile
+  var activeMapId: GameMapId =
+    if (world.houses.any { it.id.startsWith("india_") }) GameMapId.INDIA else GameMapId.NEXTERA
+  @Volatile var worldVersion: Int = 0
 
   @Volatile var isPlaying: Boolean = false
   @Volatile var isPaused: Boolean = false
@@ -60,6 +66,7 @@ class GameSimulation(val world: WorldData) {
 
   var heroPresetIndex: Int = 0
   var lobbyDropZone: LobbyDropZone = LobbyDropZone.FULL_WORLD
+  var indiaDropZone: IndiaDropZone = IndiaDropZone.INDIA_FULL
   var lobbyHeroYawRad: Float = 0.16f
   val lobbySquadMembers = mutableListOf<LobbySquadMember>()
   private val remotePlayerPoses = linkedMapOf<String, RemotePlayerPose>()
@@ -184,8 +191,32 @@ class GameSimulation(val world: WorldData) {
   private var horizVelX: Float = 0f
   private var horizVelZ: Float = 0f
 
-  val vehicles: List<VehicleRuntimeState> =
-    world.vehicleSpawns.map {
+  var vehicles: List<VehicleRuntimeState> = createVehiclesFromWorld(world)
+    private set
+
+  var boats: List<BoatRuntimeState> = createBoatsFromWorld(world)
+    private set
+
+  var pedestrians: List<PedestrianRuntimeState> = createPedestriansFromWorld(world)
+    private set
+
+  val ejectedNpcs = mutableListOf<EjectedNpcState>()
+  var activeCarjack: CarjackSequenceState? = null
+  val policeCars = mutableListOf<VehicleRuntimeState>()
+  val policeOfficers = mutableListOf<PedestrianRuntimeState>()
+  var policeChaseActive: Boolean = false
+  var policeNearestDistMeters: Int = 0
+  var activePoliceCapture: PoliceCaptureSequenceState? = null
+  private var policeUnitSeq: Int = 0
+
+  init {
+    TerrainHeightfield.activeMap = activeMapId
+    populateHouseLoot()
+    resetPoliceSystem()
+  }
+
+  private fun createVehiclesFromWorld(w: WorldData): List<VehicleRuntimeState> =
+    w.vehicleSpawns.map {
       VehicleRuntimeState(
         id = it.id,
         displayName = it.displayName,
@@ -207,8 +238,8 @@ class GameSimulation(val world: WorldData) {
       )
     }
 
-  val boats: List<BoatRuntimeState> =
-    world.boatSpawns.map {
+  private fun createBoatsFromWorld(w: WorldData): List<BoatRuntimeState> =
+    w.boatSpawns.map {
       BoatRuntimeState(
         id = it.id,
         displayName = it.displayName,
@@ -223,13 +254,14 @@ class GameSimulation(val world: WorldData) {
         routeRadiusZ = it.routeRadiusZ,
         routeAngle = it.routePhase,
         routeCenterX = it.routeCenterX,
+        routeCenterZ = it.routeCenterZ,
         captainShirtColor = it.captainShirtColor,
         appearance = it.appearance,
       )
     }
 
-  val pedestrians: List<PedestrianRuntimeState> =
-    world.pedestrianSpawns.map {
+  private fun createPedestriansFromWorld(w: WorldData): List<PedestrianRuntimeState> =
+    w.pedestrianSpawns.map {
       val start = it.waypoints.first()
       val vDur =
         when (it.vestLevel) {
@@ -265,18 +297,36 @@ class GameSimulation(val world: WorldData) {
       )
     }
 
-  val ejectedNpcs = mutableListOf<EjectedNpcState>()
-  var activeCarjack: CarjackSequenceState? = null
-  val policeCars = mutableListOf<VehicleRuntimeState>()
-  val policeOfficers = mutableListOf<PedestrianRuntimeState>()
-  var policeChaseActive: Boolean = false
-  var policeNearestDistMeters: Int = 0
-  var activePoliceCapture: PoliceCaptureSequenceState? = null
-  private var policeUnitSeq: Int = 0
-
-  init {
-    populateHouseLoot()
-    resetPoliceSystem()
+  @Synchronized
+  fun switchMap(mapId: GameMapId): WorldData {
+    if (activeMapId == mapId) {
+      TerrainHeightfield.activeMap = mapId
+      showBanner("MAP: ${mapId.title}")
+      return world
+    }
+    activeMapId = mapId
+    TerrainHeightfield.activeMap = mapId
+    val nextWorld =
+      if (mapId == GameMapId.INDIA) {
+        WorldBuilder.buildIndiaMap()
+      } else {
+        WorldBuilder.buildKeyBayside()
+      }
+    world = nextWorld
+    vehicles = createVehiclesFromWorld(nextWorld)
+    boats = createBoatsFromWorld(nextWorld)
+    pedestrians = createPedestriansFromWorld(nextWorld)
+    livingWorld.onWorldChanged(nextWorld, mapId)
+    currentInsideHouse = null
+    nearbyVehicle = null
+    nearbyBoat = null
+    nearbyGunShop = false
+    nearbyFriendCandidate = null
+    nearbyMarketStallLabel = null
+    resetToSpawn()
+    worldVersion++
+    showBanner("MAP SELECTED: ${mapId.title}")
+    return nextWorld
   }
 
   var activeVehicle: VehicleRuntimeState? = null
@@ -549,9 +599,9 @@ class GameSimulation(val world: WorldData) {
     resetPoliceSystem()
     dropPhase = DropPhase.AIRPLANE
     planeTimerSec = 10.0f
-    planeX = lobbyDropZone.spawnPlaneX
+    planeX = if (activeMapId == GameMapId.INDIA) indiaDropZone.spawnPlaneX else lobbyDropZone.spawnPlaneX
     planeY = 68f
-    planeZ = lobbyDropZone.spawnPlaneZ
+    planeZ = if (activeMapId == GameMapId.INDIA) indiaDropZone.spawnPlaneZ else lobbyDropZone.spawnPlaneZ
     planeYawRad = 1.48f
     planeActiveInSky = true
     activateLobbyAiSquadmatesInWorld()
@@ -567,7 +617,8 @@ class GameSimulation(val world: WorldData) {
     airStartY = playerY
     camYawRad = normalizeAngleRad(planeYawRad + PI.toFloat())
     camPitchRad = 0.28f
-    showBanner("AIRPLANE DROP · TAP JUMP & LOOT HOUSES!")
+    val dropTitle = if (activeMapId == GameMapId.INDIA) indiaDropZone.title else lobbyDropZone.title
+    showBanner("$dropTitle · TAP JUMP & EXPLORE!")
   }
 
   @Synchronized
@@ -702,6 +753,7 @@ class GameSimulation(val world: WorldData) {
           world.circleColliders,
           entityMinY = groundH,
           entityMaxY = groundH + 1.8f,
+          orientedBoxes = world.orientedBoxColliders,
         )
       playerX = rx
       playerZ = rz
@@ -803,6 +855,15 @@ class GameSimulation(val world: WorldData) {
         }
         val tWall = intersectRayAabbXZ(b.prevX, b.prevZ, rdx, rdz, box.minX, box.minZ, box.maxX, box.maxZ)
         if (tWall != null && tWall in 0f..segLenXZ && b.y in box.minY..box.maxY) {
+          if (tWall < earliestWallT) {
+            earliestWallT = tWall
+            hitWall = true
+          }
+        }
+      }
+      for (obox in world.orientedBoxColliders) {
+        val tWall = CollisionSolver.intersectRayOrientedBoxXZ(b.prevX, b.prevZ, rdx, rdz, obox)
+        if (tWall != null && tWall in 0f..segLenXZ && b.y in obox.minY..obox.maxY) {
           if (tWall < earliestWallT) {
             earliestWallT = tWall
             hitWall = true
@@ -1582,6 +1643,35 @@ class GameSimulation(val world: WorldData) {
   }
 
   @Synchronized
+  fun selectLobbyDropZone(zone: LobbyDropZone) {
+    if (activeMapId != GameMapId.NEXTERA) {
+      switchMap(GameMapId.NEXTERA)
+    }
+    lobbyDropZone = zone
+    showBanner("NEXTERA: ${zone.title} · ${zone.subtitle.uppercase()}")
+  }
+
+  @Synchronized
+  fun selectIndiaDropZone(zone: IndiaDropZone) {
+    if (activeMapId != GameMapId.INDIA) {
+      switchMap(GameMapId.INDIA)
+    }
+    indiaDropZone = zone
+    showBanner("INDIA 3D: ${zone.title} · ${zone.subtitle.uppercase()}")
+  }
+
+  @Synchronized
+  fun cycleActiveDropZone() {
+    if (activeMapId == GameMapId.INDIA) {
+      val entries = IndiaDropZone.entries
+      indiaDropZone = entries[(indiaDropZone.ordinal + 1) % entries.size]
+      showBanner("INDIA 3D: ${indiaDropZone.title} · ${indiaDropZone.subtitle.uppercase()}")
+    } else {
+      cycleLobbyDropZone()
+    }
+  }
+
+  @Synchronized
   fun inviteAiBuddyToLobby(id: String, name: String, heroIdx: Int): Boolean {
     if (lobbySquadMembers.any { it.id == id }) {
       removeLobbySquadMember(id)
@@ -1814,8 +1904,24 @@ class GameSimulation(val world: WorldData) {
         playerYawRad = angleBetweenXZ(dx, dz)
         if (dist > 1.25f) {
           val lunge = min(0.40f, dist - 1.05f)
-          playerX += (dx / dist) * lunge
-          playerZ += (dz / dist) * lunge
+          val candX = playerX + (dx / dist) * lunge
+          val candZ = playerZ + (dz / dist) * lunge
+          val (lx, lz, _) =
+            CollisionSolver.moveAndSlideXZ(
+              playerX,
+              playerZ,
+              candX,
+              candZ,
+              0.44f,
+              world.aabbColliders,
+              world.circleColliders,
+              orientedBoxes = world.orientedBoxColliders,
+              entityMinY = playerY,
+              entityMaxY = playerY + 1.98f,
+            )
+          val gloo = resolveEntityVsGlooWalls(lx, lz, 0.44f, playerY)
+          playerX = gloo.first
+          playerZ = gloo.second
         }
       }
     }
@@ -2401,7 +2507,17 @@ class GameSimulation(val world: WorldData) {
             npc.yawRad = lerpAngleRad(npc.yawRad, angleBetweenXZ(dx, dz), (dt * 12f).coerceAtMost(1f))
             val nx = npc.x + dx * 5.6f * dt
             val nz = npc.z + dz * 5.6f * dt
-            val (rx, rz, _) = CollisionSolver.resolveAll(nx, nz, 0.42f, world.aabbColliders, world.circleColliders)
+            val (rx, rz, _) =
+              CollisionSolver.resolveAll(
+                nx,
+                nz,
+                0.42f,
+                world.aabbColliders,
+                world.circleColliders,
+                entityMinY = npc.y,
+                entityMaxY = npc.y + 1.75f,
+                orientedBoxes = world.orientedBoxColliders,
+              )
             val clamped = CollisionSolver.clampCarToIsland(rx, rz, margin = 2.0f)
             npc.x = clamped.first
             npc.z = clamped.second
@@ -2500,7 +2616,7 @@ class GameSimulation(val world: WorldData) {
       val angularSpeed = b.maxSpeed / ((b.routeRadiusX + b.routeRadiusZ) * 0.5f)
       b.routeAngle += angularSpeed * dt
       val nextX = b.routeCenterX + cos(b.routeAngle) * b.routeRadiusX
-      val nextZ = sin(b.routeAngle) * b.routeRadiusZ
+      val nextZ = b.routeCenterZ + sin(b.routeAngle) * b.routeRadiusZ
       val vx = -sin(b.routeAngle) * b.routeRadiusX * angularSpeed
       val vz = cos(b.routeAngle) * b.routeRadiusZ * angularSpeed
 
@@ -2588,7 +2704,16 @@ class GameSimulation(val world: WorldData) {
         val nextX = friend.x + nx * chaseSpeed * dt
         val nextZ = friend.z + nz * chaseSpeed * dt
         val (rx, rz, _) =
-          CollisionSolver.resolveAll(nextX, nextZ, 0.40f, world.aabbColliders, world.circleColliders)
+          CollisionSolver.resolveAll(
+            nextX,
+            nextZ,
+            0.40f,
+            world.aabbColliders,
+            world.circleColliders,
+            entityMinY = friend.y,
+            entityMaxY = friend.y + 1.75f,
+            orientedBoxes = world.orientedBoxColliders,
+          )
         val clamped = CollisionSolver.clampCarToIsland(rx, rz, margin = 2.0f)
         friend.x = clamped.first
         friend.z = clamped.second
@@ -2645,6 +2770,7 @@ class GameSimulation(val world: WorldData) {
             world.circleColliders,
             entityMinY = friend.y,
             entityMaxY = friend.y + 1.75f,
+            orientedBoxes = world.orientedBoxColliders,
           )
         val clamped = CollisionSolver.clampSwimmerToWorld(rx, rz)
         friend.x = clamped.first
@@ -3170,6 +3296,26 @@ class GameSimulation(val world: WorldData) {
       }
     val speed = mag * targetSpeed
 
+    dynamicVehicleColliders.clear()
+    for (v in vehicles + policeCars) {
+      if (playerY > v.y + 0.85f) continue // Standing on vehicle hood/roof or higher floors shouldn't be pushed out horizontally
+      val fx = sin(v.yawRad) * 1.1f
+      val fz = cos(v.yawRad) * 1.1f
+      dynamicVehicleColliders += CircleCollider(v.x + fx, v.z + fz, 1.15f, v.displayName)
+      dynamicVehicleColliders += CircleCollider(v.x - fx, v.z - fz, 1.15f, v.displayName)
+    }
+    for (p in pedestrians + policeOfficers) {
+      if (p.reactionState != NpcReactionState.KNOCKED_DOWN && abs(p.y - playerY) < 1.5f) {
+        dynamicVehicleColliders += CircleCollider(p.x, p.z, 0.35f, "Pedestrian")
+      }
+    }
+    val allObstacleCircles = world.circleColliders + dynamicVehicleColliders
+
+    val startPlayerX = playerX
+    val startPlayerZ = playerZ
+    var candX = playerX
+    var candZ = playerZ
+
     if (mag > 0.08f && !isSitting) {
       val fwdX = -sin(camYawRad)
       val fwdZ = -cos(camYawRad)
@@ -3187,8 +3333,8 @@ class GameSimulation(val world: WorldData) {
         playerYawRad = lerpAngleRad(playerYawRad, targetYaw, (dt * 12f).coerceAtMost(1f))
       }
 
-      playerX += dirX * speed * dt
-      playerZ += dirZ * speed * dt
+      candX += dirX * speed * dt
+      candZ += dirZ * speed * dt
       playerWalkCycle += dt * (if (isCrawlingProne) 4.8f else if (sprinting) 13.5f else 8.2f) * mag
       playerSpeedNorm = if (isCrawlingProne) 0.28f * mag else if (sprinting) 1f else 0.55f * mag
     } else {
@@ -3196,10 +3342,28 @@ class GameSimulation(val world: WorldData) {
     }
 
     if (isRolling) {
-      playerX += sin(playerYawRad) * 3.8f * dt
-      playerZ += cos(playerYawRad) * 3.8f * dt
+      candX += sin(playerYawRad) * 3.8f * dt
+      candZ += cos(playerYawRad) * 3.8f * dt
       playerSpeedNorm = max(playerSpeedNorm, 0.55f)
     }
+
+    // Apply swept horizontal wall-sliding BEFORE jump check & ground height sampling
+    val (slidX, slidZ, _) =
+      CollisionSolver.moveAndSlideXZ(
+        startPlayerX,
+        startPlayerZ,
+        candX,
+        candZ,
+        0.44f,
+        world.aabbColliders,
+        allObstacleCircles,
+        orientedBoxes = world.orientedBoxColliders,
+        entityMinY = playerY,
+        entityMaxY = playerY + 1.98f,
+      )
+    val glooSlid = resolveEntityVsGlooWalls(slidX, slidZ, 0.44f, playerY)
+    playerX = glooSlid.first
+    playerZ = glooSlid.second
 
     if (input.jumpQueued) {
       input.jumpQueued = false
@@ -3252,8 +3416,28 @@ class GameSimulation(val world: WorldData) {
     } else {
       val prevGrounded = isGrounded
       if (!prevGrounded && (abs(airborneLaunchVx) > 0.05f || abs(airborneLaunchVz) > 0.05f)) {
-        playerX += airborneLaunchVx * dt
-        playerZ += airborneLaunchVz * dt
+        val airCandX = playerX + airborneLaunchVx * dt
+        val airCandZ = playerZ + airborneLaunchVz * dt
+        val (airX, airZ, airHit) =
+          CollisionSolver.moveAndSlideXZ(
+            playerX,
+            playerZ,
+            airCandX,
+            airCandZ,
+            0.44f,
+            world.aabbColliders,
+            allObstacleCircles,
+            orientedBoxes = world.orientedBoxColliders,
+            entityMinY = playerY,
+            entityMaxY = playerY + 1.98f,
+          )
+        val glooAir = resolveEntityVsGlooWalls(airX, airZ, 0.44f, playerY)
+        playerX = glooAir.first
+        playerZ = glooAir.second
+        if (airHit) {
+          airborneLaunchVx *= 0.35f
+          airborneLaunchVz *= 0.35f
+        }
         val damp = max(0f, 1f - dt * 1.4f)
         airborneLaunchVx *= damp
         airborneLaunchVz *= damp
@@ -3296,29 +3480,17 @@ class GameSimulation(val world: WorldData) {
       }
     }
 
-    dynamicVehicleColliders.clear()
-    for (v in vehicles + policeCars) {
-      if (playerY > v.y + 0.85f) continue // Standing on vehicle hood/roof or higher floors shouldn't be pushed out horizontally
-      val fx = sin(v.yawRad) * 1.1f
-      val fz = cos(v.yawRad) * 1.1f
-      dynamicVehicleColliders += CircleCollider(v.x + fx, v.z + fz, 1.15f, v.displayName)
-      dynamicVehicleColliders += CircleCollider(v.x - fx, v.z - fz, 1.15f, v.displayName)
-    }
-    for (p in pedestrians + policeOfficers) {
-      if (p.reactionState != NpcReactionState.KNOCKED_DOWN && abs(p.y - playerY) < 1.5f) {
-        dynamicVehicleColliders += CircleCollider(p.x, p.z, 0.35f, "Pedestrian")
-      }
-    }
-
     val (rx, rz, _) =
       CollisionSolver.resolveAll(
         playerX,
         playerZ,
         0.44f,
         world.aabbColliders,
-        world.circleColliders + dynamicVehicleColliders,
+        allObstacleCircles,
         entityMinY = playerY,
         entityMaxY = playerY + 1.98f,
+        orientedBoxes = world.orientedBoxColliders,
+        iterations = 3,
       )
     val glooResolved = resolveEntityVsGlooWalls(rx, rz, 0.44f, playerY)
     val clamped = CollisionSolver.clampSwimmerToWorld(glooResolved.first, glooResolved.second)
@@ -3435,6 +3607,7 @@ class GameSimulation(val world: WorldData) {
         1.05f,
         world.aabbColliders,
         allCircles,
+        orientedBoxes = world.orientedBoxColliders,
       )
     if (hitF) {
       car.x = fx - fwdX * frontOffset
@@ -3449,6 +3622,7 @@ class GameSimulation(val world: WorldData) {
         1.05f,
         world.aabbColliders,
         allCircles,
+        orientedBoxes = world.orientedBoxColliders,
       )
     if (hitR) {
       car.x = rx - fwdX * rearOffset
@@ -3910,6 +4084,9 @@ class GameSimulation(val world: WorldData) {
           0.45f,
           world.aabbColliders,
           world.circleColliders,
+          entityMinY = currentCar.y,
+          entityMaxY = currentCar.y + 1.98f,
+          orientedBoxes = world.orientedBoxColliders,
         )
       val clamped = CollisionSolver.clampCarToIsland(rx, rz, margin = 0.6f)
       playerX = clamped.first
@@ -4093,12 +4270,21 @@ class GameSimulation(val world: WorldData) {
     isSitting = false
     isScoped = false
     sitProgress = 0f
-    playerX = -198f
-    playerZ = 90.0f
-    playerY = 0.24f
-    playerYawRad = 0f
-    camYawRad = PI.toFloat()
-    camPitchRad = 0.24f
+    if (activeMapId == GameMapId.INDIA) {
+      playerX = -140f
+      playerZ = 9.8f
+      playerY = 0.34f
+      playerYawRad = (-PI / 2.0).toFloat()
+      camYawRad = (PI / 2.0).toFloat()
+      camPitchRad = 0.24f
+    } else {
+      playerX = -198f
+      playerZ = 90.0f
+      playerY = 0.24f
+      playerYawRad = 0f
+      camYawRad = PI.toFloat()
+      camPitchRad = 0.24f
+    }
   }
 
   @Synchronized
@@ -4119,7 +4305,7 @@ class GameSimulation(val world: WorldData) {
   @Synchronized
   fun teleportToPoliceStation() {
     teleportOnFootTo(world.policeStationSpawnPos.first, world.policeStationSpawnPos.second, 0f)
-    showBanner("VICE PD POLICE STATION")
+    showBanner(if (activeMapId == GameMapId.INDIA) "BHARAT POLICE STATION" else "VICE PD POLICE STATION")
   }
 
   internal fun teleportOnFootTo(tx: Float, tz: Float, yaw: Float) {
@@ -4737,21 +4923,39 @@ class GameSimulation(val world: WorldData) {
         else -> 0f
       }
     val kmh = (speedMs * 3.6f).toInt()
-    val nexteraDistrict =
-      when {
-        hypot(playerX + 18f, playerZ + 180f) < 76f -> "INTELLECT CENTER"
-        hypot(playerX + 218f, playerZ - 6f) < 44f -> "TURBINE"
-        hypot(playerX + 178f, playerZ + 80f) < 52f -> "MUSEUM"
-        hypot(playerX + 158f, playerZ - 168f) < 58f -> "GRAV LABS"
-        hypot(playerX + 66f, playerZ - 152f) < 42f -> "PLAZARIA"
-        hypot(playerX - 24f, playerZ - 172f) < 48f -> "DECA SQUARE"
-        hypot(playerX - 154f, playerZ - 148f) < 48f -> "MUD SITE"
-        hypot(playerX - 76f, playerZ - 14f) < 44f -> "ZIPWAY"
-        hypot(playerX - 188f, playerZ - 22f) < 56f -> "RUST TOWN"
-        hypot(playerX - 172f, playerZ + 68f) < 48f -> "MORTAR RUINS"
-        hypot(playerX - 116f, playerZ + 148f) < 44f -> "TWIN BRIDGE"
-        hypot(playerX + 72f, playerZ - 6f) < 62f -> "FARMTOPIA"
-        else -> "NEXTERA ISLAND"
+    val districtName =
+      if (activeMapId == GameMapId.INDIA) {
+        when {
+          hypot(playerX + 52f, playerZ + 196f) < 48f -> "JAMMU & KASHMIR"
+          hypot(playerX + 122f, playerZ + 138f) < 42f -> "JAISALMER FORT"
+          hypot(playerX + 48f, playerZ + 134f) < 38f -> "TAJ MAHAL · AGRA"
+          hypot(playerX - 18f, playerZ + 104f) < 38f -> "INDIA GATE · DELHI"
+          hypot(playerX + 138f, playerZ + 48f) < 36f -> "STATUE OF UNITY"
+          hypot(playerX + 118f, playerZ - 10f) < 40f -> "GATEWAY OF INDIA"
+          hypot(playerX - 66f, playerZ + 58f) < 42f -> "KONARK SUN TEMPLE"
+          hypot(playerX - 178f, playerZ + 92f) < 58f -> "KAZIRANGA PARK"
+          hypot(playerX + 46f, playerZ - 108f) < 42f -> "MEENAKSHI TEMPLE"
+          hypot(playerX + 54f, playerZ - 206f) < 38f -> "KANYAKUMARI CAPE"
+          hypot(playerX + 172f, playerZ - 124f) < 34f -> "LAKSHADWEEP ISLANDS"
+          hypot(playerX - 166f, playerZ - 148f) < 48f -> "ANDAMAN & NICOBAR"
+          else -> "BHARAT 3D LAND"
+        }
+      } else {
+        when {
+          hypot(playerX + 18f, playerZ + 180f) < 76f -> "INTELLECT CENTER"
+          hypot(playerX + 218f, playerZ - 6f) < 44f -> "TURBINE"
+          hypot(playerX + 178f, playerZ + 80f) < 52f -> "MUSEUM"
+          hypot(playerX + 158f, playerZ - 168f) < 58f -> "GRAV LABS"
+          hypot(playerX + 66f, playerZ - 152f) < 42f -> "PLAZARIA"
+          hypot(playerX - 24f, playerZ - 172f) < 48f -> "DECA SQUARE"
+          hypot(playerX - 154f, playerZ - 148f) < 48f -> "MUD SITE"
+          hypot(playerX - 76f, playerZ - 14f) < 44f -> "ZIPWAY"
+          hypot(playerX - 188f, playerZ - 22f) < 56f -> "RUST TOWN"
+          hypot(playerX - 172f, playerZ + 68f) < 48f -> "MORTAR RUINS"
+          hypot(playerX - 116f, playerZ + 148f) < 44f -> "TWIN BRIDGE"
+          hypot(playerX + 72f, playerZ - 6f) < 62f -> "FARMTOPIA"
+          else -> "NEXTERA ISLAND"
+        }
       }
 
     val zone =
@@ -4761,11 +4965,13 @@ class GameSimulation(val world: WorldData) {
         dropPhase == DropPhase.PARACHUTE -> "PARACHUTE GLIDE"
         carjack != null -> "CARJACKING ${carjack.targetName.uppercase()}"
         isScoped -> "SCOPE ZOOM · ${equippedWeapon.displayName}"
-        boat != null -> "$nexteraDistrict WATERS"
-        isSwimming -> "SWIMMING · $nexteraDistrict"
+        boat != null -> "$districtName WATERS"
+        isSwimming -> "SWIMMING · $districtName"
         isSitting -> "SITTING · CHILL MODE"
         nearbyGunShop -> "VICE ARMS · GUN SHOP"
-        nearbyMarketStallLabel != null -> "FARMTOPIA · ${nearbyMarketStallLabel!!.uppercase()}"
+        nearbyMarketStallLabel != null ->
+          if (activeMapId == GameMapId.INDIA) "BHARAT BAZAAR · ${nearbyMarketStallLabel!!.uppercase()}"
+          else "FARMTOPIA · ${nearbyMarketStallLabel!!.uppercase()}"
         currentInsideHouse != null -> {
           val floorTag =
             when {
@@ -4776,11 +4982,20 @@ class GameSimulation(val world: WorldData) {
           "INSIDE ${currentInsideHouse!!.name.uppercase()}$floorTag"
         }
         CollisionSolver.isOnBridge(playerX, playerZ) ->
-          if (playerX < -140f && playerZ in -42f..50f) "TURBINE RED BRIDGE" else "INTELLECT MOAT BRIDGE"
-        CollisionSolver.isOnPierOrDock(playerX, playerZ) -> "GRAV LABS MARINA PIER"
-        CollisionSolver.distXZ(playerX, playerZ, -48f, -118f) < 22f -> "INTELLECT MOAT FALLS"
-        CollisionSolver.distXZ(playerX, playerZ, -196f, -12f) < 20f -> "TURBINE COVE FALLS"
-        else -> nexteraDistrict
+          if (activeMapId == GameMapId.INDIA) "SILIGURI ASSAM BRIDGE"
+          else if (playerX < -140f && playerZ in -42f..50f) "TURBINE RED BRIDGE"
+          else "INTELLECT MOAT BRIDGE"
+        CollisionSolver.isOnPierOrDock(playerX, playerZ) ->
+          if (activeMapId == GameMapId.INDIA) "MUMBAI GATEWAY PIER" else "GRAV LABS MARINA PIER"
+        activeMapId == GameMapId.INDIA && CollisionSolver.distXZ(playerX, playerZ, -42f, -176f) < 22f ->
+          "KASHMIR HIMALAYAN FALLS"
+        activeMapId == GameMapId.INDIA && CollisionSolver.distXZ(playerX, playerZ, 192f, -56f) < 22f ->
+          "KAZIRANGA ASSAM FALLS"
+        activeMapId == GameMapId.NEXTERA && CollisionSolver.distXZ(playerX, playerZ, -48f, -118f) < 22f ->
+          "INTELLECT MOAT FALLS"
+        activeMapId == GameMapId.NEXTERA && CollisionSolver.distXZ(playerX, playerZ, -196f, -12f) < 20f ->
+          "TURBINE COVE FALLS"
+        else -> districtName
       }
 
     val panicCount =
@@ -4817,7 +5032,11 @@ class GameSimulation(val world: WorldData) {
       isGunShopOpen = isGunShopOpen,
       heroPresetIndex = heroPresetIndex,
       heroPresetName = HERO_PRESETS.getOrNull(heroPresetIndex)?.first ?: "VICE HERO",
+      activeMapId = activeMapId,
       lobbyDropZone = lobbyDropZone,
+      indiaDropZone = indiaDropZone,
+      mapDropTitle = if (activeMapId == GameMapId.INDIA) indiaDropZone.title else lobbyDropZone.title,
+      mapDropSubtitle = if (activeMapId == GameMapId.INDIA) indiaDropZone.subtitle else lobbyDropZone.subtitle,
       lobbySquadMembers = lobbySquadMembers.toList(),
       isDriving = car != null || boat != null,
       isDrivingBoat = boat != null,
@@ -5017,7 +5236,14 @@ class GameSimulation(val world: WorldData) {
           val clamped = CollisionSolver.clampCarToIsland(candX, candZ, margin = 3.5f)
           if (CollisionSolver.isInDeepWater(clamped.first, clamped.second)) continue
           val (rx, rz, hit) =
-            CollisionSolver.resolveAll(clamped.first, clamped.second, 1.55f, world.aabbColliders, world.circleColliders)
+            CollisionSolver.resolveAll(
+              clamped.first,
+              clamped.second,
+              1.55f,
+              world.aabbColliders,
+              world.circleColliders,
+              orientedBoxes = world.orientedBoxColliders,
+            )
           val dToCrime = CollisionSolver.distXZ(rx, rz, crimeX, crimeZ)
           if (!hit && dToCrime in 18f..42f) {
             bestX = rx
@@ -5124,7 +5350,15 @@ class GameSimulation(val world: WorldData) {
       val fwdZ = cos(car.yawRad)
       val nextX = car.x + fwdX * car.forwardSpeed * dt
       val nextZ = car.z + fwdZ * car.forwardSpeed * dt
-      val (rx, rz, hit) = CollisionSolver.resolveAll(nextX, nextZ, 1.45f, world.aabbColliders, world.circleColliders)
+      val (rx, rz, hit) =
+        CollisionSolver.resolveAll(
+          nextX,
+          nextZ,
+          1.45f,
+          world.aabbColliders,
+          world.circleColliders,
+          orientedBoxes = world.orientedBoxColliders,
+        )
       val gloo = resolveEntityVsGlooWalls(rx, rz, 1.35f, car.y)
       val clamped = CollisionSolver.clampCarToIsland(gloo.first, gloo.second, margin = 2.0f)
       car.x = clamped.first
@@ -5206,7 +5440,17 @@ class GameSimulation(val world: WorldData) {
       officer.vz *= max(0f, 1f - dt * 6f)
       val candX = officer.x + (dirX * chaseSpeed + officer.vx) * dt
       val candZ = officer.z + (dirZ * chaseSpeed + officer.vz) * dt
-      val (rx, rz, _) = CollisionSolver.resolveAll(candX, candZ, 0.42f, world.aabbColliders, world.circleColliders)
+      val (rx, rz, _) =
+        CollisionSolver.resolveAll(
+          candX,
+          candZ,
+          0.42f,
+          world.aabbColliders,
+          world.circleColliders,
+          entityMinY = officer.y,
+          entityMaxY = officer.y + 1.98f,
+          orientedBoxes = world.orientedBoxColliders,
+        )
       val gloo = resolveEntityVsGlooWalls(rx, rz, 0.42f, officer.y)
       val clamped = CollisionSolver.clampCarToIsland(gloo.first, gloo.second, margin = 1.2f)
       officer.x = clamped.first

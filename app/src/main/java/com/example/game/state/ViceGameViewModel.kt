@@ -81,8 +81,20 @@ class ViceGameViewModel(
       simulation.updateRemotePlayerPose(pose)
     }
     voiceChatManager.onRemoteStartMatch = { zoneName ->
-      val zone = LobbyDropZone.entries.firstOrNull { it.name == zoneName }
-      simulation.startAirplaneDrop(zone)
+      val indiaZone =
+        IndiaDropZone.entries.firstOrNull {
+          it.name == zoneName || zoneName == "INDIA:${it.name}"
+        }
+      if (indiaZone != null) {
+        simulation.selectIndiaDropZone(indiaZone)
+        simulation.startAirplaneDrop()
+      } else {
+        if (simulation.activeMapId != GameMapId.NEXTERA) {
+          simulation.switchMap(GameMapId.NEXTERA)
+        }
+        val zone = LobbyDropZone.entries.firstOrNull { it.name == zoneName }
+        simulation.startAirplaneDrop(zone)
+      }
       refreshHudFromGlThread()
     }
     voiceChatManager.onSquadNotice = { notice ->
@@ -189,6 +201,11 @@ class ViceGameViewModel(
       carSkin = carSkin,
       ownedCarSkinsSet = ownedCarSkins,
     )
+    val savedMapName = prefs.getString("selected_map", GameMapId.NEXTERA.name).orEmpty()
+    val savedMap = runCatching { GameMapId.valueOf(savedMapName) }.getOrDefault(GameMapId.NEXTERA)
+    if (savedMap != simulation.activeMapId) {
+      simulation.switchMap(savedMap)
+    }
     lastSavedCash = cash.coerceAtLeast(0)
     lastSavedKo = koCount.coerceAtLeast(0)
     _hudState.value = simulation.snapshotHud(isMuted = soundEngine.isMuted)
@@ -197,6 +214,7 @@ class ViceGameViewModel(
   private fun saveLocalProgress(snap: HudSnapshot) {
     val prefs = localPrefs ?: return
     prefs.edit()
+      .putString("selected_map", snap.activeMapId.name)
       .putInt("hero_index", snap.heroPresetIndex)
       .putString("equipped_weapon", snap.equippedWeapon.name)
       .putStringSet("owned_weapons", snap.ownedWeapons.map { it.name }.toSet())
@@ -481,6 +499,7 @@ class ViceGameViewModel(
 
   fun startMatchFromLobby() {
     val zone = simulation.lobbyDropZone
+    val activeMap = simulation.activeMapId
     val sqId = activeSquadId
     if (sqId != null && currentUserId.isNotBlank() && currentSquadRoom?.hostUid == currentUserId) {
       lastLaunchedSquadMatchId = sqId
@@ -493,8 +512,14 @@ class ViceGameViewModel(
         )
       }
     }
-    voiceChatManager.broadcastStartMatch(zone.name)
-    simulation.startAirplaneDrop(zone)
+    val broadcastPayload =
+      if (activeMap == GameMapId.INDIA) "INDIA:${simulation.indiaDropZone.name}" else zone.name
+    voiceChatManager.broadcastStartMatch(broadcastPayload)
+    if (activeMap == GameMapId.INDIA) {
+      simulation.startAirplaneDrop()
+    } else {
+      simulation.startAirplaneDrop(zone)
+    }
     refreshHudFromGlThread()
   }
 

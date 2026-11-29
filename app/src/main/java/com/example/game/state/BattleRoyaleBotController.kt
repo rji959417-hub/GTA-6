@@ -22,7 +22,7 @@ class BattleRoyaleBotController(private val sim: GameSimulation) {
     data class RivalBotTarget(val bot: PedestrianRuntimeState) : BotTarget
   }
 
-  private val districtAnchors =
+  private val nexteraAnchors =
     listOf(
       Pair(-72f, 6f),     // Farmtopia Central
       Pair(-178f, -80f),  // Museum
@@ -37,6 +37,24 @@ class BattleRoyaleBotController(private val sim: GameSimulation) {
       Pair(168f, -68f),   // Mortar Ruins
       Pair(116f, -148f),  // Twin Bridge
     )
+
+  private val indiaAnchors =
+    listOf(
+      Pair(-54f, -172f),  // Jammu & Kashmir
+      Pair(-118f, -118f), // Jaisalmer Fort
+      Pair(-48f, -118f),  // Taj Mahal
+      Pair(18f, -88f),    // India Gate
+      Pair(-138f, -32f),  // Statue of Unity
+      Pair(-116f, 10f),   // Gateway of India
+      Pair(-18f, 8f),     // Central Deccan
+      Pair(58f, -34f),    // Konark Sun Temple
+      Pair(164f, -72f),   // Kaziranga Park
+      Pair(-44f, 128f),   // Meenakshi Temple
+      Pair(-54f, 186f),   // Kanyakumari
+    )
+
+  private val districtAnchors: List<Pair<Float, Float>>
+    get() = if (sim.activeMapId == GameMapId.INDIA) indiaAnchors else nexteraAnchors
 
   fun stepAllBots(dt: Float) {
     for (ped in sim.pedestrians) {
@@ -196,6 +214,7 @@ class BattleRoyaleBotController(private val sim: GameSimulation) {
         sim.world.circleColliders,
         entityMinY = ped.y,
         entityMaxY = ped.y + 1.75f,
+        orientedBoxes = sim.world.orientedBoxColliders,
       )
 
     var finalX = rx
@@ -212,6 +231,7 @@ class BattleRoyaleBotController(private val sim: GameSimulation) {
           sim.world.circleColliders,
           entityMinY = ped.y,
           entityMaxY = ped.y + 1.75f,
+          orientedBoxes = sim.world.orientedBoxColliders,
         )
       if (hypot(sideRes.first - ped.x, sideRes.second - ped.z) > hypot(rx - ped.x, rz - ped.z)) {
         finalX = sideRes.first
@@ -880,7 +900,14 @@ class BattleRoyaleBotController(private val sim: GameSimulation) {
     car.rollRad = (car.steerAngle * (car.forwardSpeed / 22f) * 0.045f).coerceIn(-0.06f, 0.06f)
 
     val (rx, rz, hit) =
-      CollisionSolver.resolveAll(car.x, car.z, 1.45f, sim.world.aabbColliders, sim.world.circleColliders)
+      CollisionSolver.resolveAll(
+        car.x,
+        car.z,
+        1.45f,
+        sim.world.aabbColliders,
+        sim.world.circleColliders,
+        orientedBoxes = sim.world.orientedBoxColliders,
+      )
     val glooResolved = sim.resolveEntityVsGlooWalls(rx, rz, 1.45f, 0.25f)
     val clamped = CollisionSolver.clampCarToIsland(glooResolved.first, glooResolved.second, margin = 2.0f)
     car.x = clamped.first
@@ -988,6 +1015,7 @@ class BattleRoyaleBotController(private val sim: GameSimulation) {
         sim.world.circleColliders,
         entityMinY = ped.y,
         entityMaxY = ped.y + 1.75f,
+        orientedBoxes = sim.world.orientedBoxColliders,
       )
     var finalX = rx
     var finalZ = rz
@@ -1005,6 +1033,7 @@ class BattleRoyaleBotController(private val sim: GameSimulation) {
           sim.world.circleColliders,
           entityMinY = ped.y,
           entityMaxY = ped.y + 1.75f,
+          orientedBoxes = sim.world.orientedBoxColliders,
         )
       if (hypot(sideRes.first - ped.x, sideRes.second - ped.z) > hypot(rx - ped.x, rz - ped.z)) {
         finalX = sideRes.first
@@ -1029,12 +1058,28 @@ class BattleRoyaleBotController(private val sim: GameSimulation) {
         sim.world.circleColliders,
         entityMinY = y,
         entityMaxY = y + 1.75f,
+        orientedBoxes = sim.world.orientedBoxColliders,
       )
     val glooResolved = sim.resolveEntityVsGlooWalls(rx, rz, 0.38f, y)
     return CollisionSolver.clampCarToIsland(glooResolved.first, glooResolved.second, margin = 1.9f)
   }
 
   private fun computeBridgeAwareWaypoint(curX: Float, curZ: Float, destX: Float, destZ: Float): Pair<Float, Float> {
+    if (sim.activeMapId == GameMapId.INDIA) {
+      val curInAssam = curX > 106f && curZ < -12f
+      val destInAssam = destX > 106f && destZ < -12f
+      if (curInAssam != destInAssam) {
+        val westGate = Pair(74f, -62f)
+        val eastGate = Pair(124f, -62f)
+        return if (curInAssam) {
+          if (hypot(curX - eastGate.first, curZ - eastGate.second) > 6.5f) eastGate else westGate
+        } else {
+          if (hypot(curX - westGate.first, curZ - westGate.second) > 6.5f) westGate else eastGate
+        }
+      }
+      return Pair(destX, destZ)
+    }
+
     // Crossing North Intellect Center moat (r around (-18, -184) < 88)
     val curInIntellect = hypot(curX + 18f, curZ + 184f) < 82f
     val destInIntellect = hypot(destX + 18f, destZ + 184f) < 82f

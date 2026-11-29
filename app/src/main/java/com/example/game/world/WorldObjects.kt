@@ -2,6 +2,7 @@ package com.example.game.world
 
 import com.example.game.math.AabbCollider
 import com.example.game.math.CircleCollider
+import com.example.game.math.OrientedBoxCollider
 import com.example.game.state.MarketStallSpec
 import com.example.game.state.WaterfallSpec
 import com.example.game.state.WeaponType
@@ -206,6 +207,7 @@ data class BoatSpawnSpec(
   val routeRadiusZ: Float = 96f,
   val routePhase: Float = 0f,
   val routeCenterX: Float = 0f,
+  val routeCenterZ: Float = 0f,
   val captainShirtColor: FloatArray = floatArrayOf(0.96f, 0.85f, 0.25f),
   val appearance: CharacterAppearance = CartoonPresets.COASTAL_CAPTAIN,
 )
@@ -233,6 +235,7 @@ data class WorldData(
   val glassBoxes: List<PropBoxSpec>,
   val aabbColliders: List<AabbCollider>,
   val circleColliders: List<CircleCollider>,
+  val orientedBoxColliders: List<OrientedBoxCollider> = emptyList(),
   val walkableFloors: List<WalkableFloorSpec>,
   val vehicleSpawns: List<VehicleSpawnSpec>,
   val boatSpawns: List<BoatSpawnSpec>,

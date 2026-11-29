@@ -27,6 +27,13 @@ class GlbGpuModel private constructor(
   val stats: ParsedGlbModel,
   private val runningFbxClip: FbxAnimationClip? = null,
 ) {
+  data class PreloadedGlbData(
+    val sourceLabel: String,
+    val parsed: ParsedGlbModel,
+    val runningFbxClip: FbxAnimationClip?,
+    val decodedBitmaps: List<Bitmap?>,
+  )
+
   private data class GpuPart(
     val mesh: Mesh,
     val material: GlbMaterialData,
@@ -576,11 +583,11 @@ class GlbGpuModel private constructor(
       }
     }
 
-    fun tryLoadFromAssets(
+    fun preloadFromAssets(
       context: Context?,
       assetPath: String = "/cyberpunk_character.glb",
       targetHeightMeters: Float = 2.02f,
-    ): GlbGpuModel? {
+    ): PreloadedGlbData? {
       if (context == null) return null
       val cleanName = assetPath.trimStart('/')
       val candidateAssetNames = listOf(cleanName, "public/$cleanName", "assets/$cleanName").distinct()
@@ -622,8 +629,39 @@ class GlbGpuModel private constructor(
 
       return try {
         val parsed = GlbLoader.parseGlbBytes(bytes, targetHeightMeters = targetHeightMeters)
+        val decodedBitmaps =
+          parsed.images.map { img ->
+            if (img.rawRgbaPixels != null) {
+              null
+            } else {
+              val encoded = img.encodedBytes ?: return@map null
+              val decoded = BitmapFactory.decodeByteArray(encoded, 0, encoded.size) ?: return@map null
+              val pot = ensurePowerOfTwo(decoded, maxDim = 1024)
+              if (pot !== decoded) decoded.recycle()
+              pot
+            }
+          }
+        val runningFbxClip = tryLoadFbxAnimation(context)
+        PreloadedGlbData(
+          sourceLabel = sourceLabel,
+          parsed = parsed,
+          runningFbxClip = runningFbxClip,
+          decodedBitmaps = decodedBitmaps,
+        )
+      } catch (t: Throwable) {
+        Log.e(TAG, "Failed to preload GLB from $sourceLabel", t)
+        null
+      }
+    }
+
+    fun uploadPreloaded(preloaded: PreloadedGlbData): GlbGpuModel? {
+      return try {
+        val parsed = preloaded.parsed
         val isDynamic = parsed.rig.hasLocomotionRig
-        val texIds = IntArray(parsed.images.size) { idx -> uploadImageTexture(parsed.images[idx]) }
+        val texIds =
+          IntArray(parsed.images.size) { idx ->
+            uploadImageTexture(parsed.images[idx], preloaded.decodedBitmaps.getOrNull(idx))
+          }
         val gpuParts =
           parsed.parts.map { part ->
             val texId = texIds.getOrElse(part.material.baseColorImageIndex) { 0 }
@@ -633,19 +671,27 @@ class GlbGpuModel private constructor(
               textureId = texId,
             )
           }
-        val runningFbxClip = tryLoadFbxAnimation(context)
         Log.i(
           TAG,
-          "Loaded $sourceLabel: ${parsed.parts.size} parts, ${parsed.totalTriangles} tris, " +
+          "Uploaded ${preloaded.sourceLabel}: ${parsed.parts.size} parts, ${parsed.totalTriangles} tris, " +
             "rig=${parsed.rig.hasLocomotionRig}, rotated180Y=${parsed.rotated180Y}, " +
-            "fbxRunClip=${runningFbxClip != null}, " +
+            "fbxRunClip=${preloaded.runningFbxClip != null}, " +
             "minY=${parsed.normalizedBounds.minY}, height=${"%.2f".format(parsed.normalizedBounds.height)}m",
         )
-        GlbGpuModel(gpuParts, texIds, parsed, runningFbxClip = runningFbxClip)
+        GlbGpuModel(gpuParts, texIds, parsed, runningFbxClip = preloaded.runningFbxClip)
       } catch (t: Throwable) {
-        Log.e(TAG, "Failed to load GLB from $sourceLabel", t)
+        Log.e(TAG, "Failed to upload preloaded GLB from ${preloaded.sourceLabel}", t)
         null
       }
+    }
+
+    fun tryLoadFromAssets(
+      context: Context?,
+      assetPath: String = "/cyberpunk_character.glb",
+      targetHeightMeters: Float = 2.02f,
+    ): GlbGpuModel? {
+      val preloaded = preloadFromAssets(context, assetPath, targetHeightMeters) ?: return null
+      return uploadPreloaded(preloaded)
     }
 
     private fun tryLoadFbxAnimation(context: Context): FbxAnimationClip? {
@@ -700,7 +746,7 @@ class GlbGpuModel private constructor(
       }.getOrNull()
     }
 
-    private fun uploadImageTexture(img: GlbImageData): Int {
+    private fun uploadImageTexture(img: GlbImageData, preDecodedPot: Bitmap? = null): Int {
       val tex = IntArray(1)
       GLES20.glGenTextures(1, tex, 0)
       val texId = tex[0]
@@ -729,25 +775,37 @@ class GlbGpuModel private constructor(
         return texId
       }
 
-      val encoded = img.encodedBytes ?: run {
-        GLES20.glDeleteTextures(1, tex, 0)
-        return 0
-      }
-      val decoded = BitmapFactory.decodeByteArray(encoded, 0, encoded.size) ?: run {
-        GLES20.glDeleteTextures(1, tex, 0)
-        return 0
-      }
-      val potBitmap = ensurePowerOfTwo(decoded, maxDim = 1024)
+      var ownsBitmap = false
+      val potBitmap =
+        if (preDecodedPot != null && !preDecodedPot.isRecycled) {
+          preDecodedPot
+        } else {
+          val encoded = img.encodedBytes ?: run {
+            GLES20.glDeleteTextures(1, tex, 0)
+            return 0
+          }
+          val decoded = BitmapFactory.decodeByteArray(encoded, 0, encoded.size) ?: run {
+            GLES20.glDeleteTextures(1, tex, 0)
+            return 0
+          }
+          val scaled = ensurePowerOfTwo(decoded, maxDim = 1024)
+          if (scaled !== decoded) decoded.recycle()
+          ownsBitmap = true
+          scaled
+        }
+
       GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, texId)
-      GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_LINEAR)
+      GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_LINEAR_MIPMAP_LINEAR)
       GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR)
       GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_REPEAT)
       GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_REPEAT)
       GLUtils.texImage2D(GLES20.GL_TEXTURE_2D, 0, potBitmap, 0)
+      GLES20.glGenerateMipmap(GLES20.GL_TEXTURE_2D)
       GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, 0)
 
-      if (potBitmap !== decoded) potBitmap.recycle()
-      decoded.recycle()
+      if (ownsBitmap || preDecodedPot != null) {
+        potBitmap.recycle()
+      }
       return texId
     }
 

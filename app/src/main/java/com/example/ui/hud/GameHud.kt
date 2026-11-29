@@ -349,7 +349,22 @@ fun ViceHorizonScreen(
           onHudForceRefresh()
         },
         onCycleDropZone = {
-          sim.cycleLobbyDropZone()
+          sim.cycleActiveDropZone()
+          onHudForceRefresh()
+          onSyncLobbyState()
+        },
+        onSelectMap = { mapId ->
+          sim.switchMap(mapId)
+          onHudForceRefresh()
+          onSyncLobbyState()
+        },
+        onSelectNexteraDropZone = { zone ->
+          sim.selectLobbyDropZone(zone)
+          onHudForceRefresh()
+          onSyncLobbyState()
+        },
+        onSelectIndiaDropZone = { zone ->
+          sim.selectIndiaDropZone(zone)
           onHudForceRefresh()
           onSyncLobbyState()
         },

@@ -1,9 +1,12 @@
 package com.example.game.world
 
 import com.example.game.math.AabbCollider
+import com.example.game.math.CircleCollider
 
 object WorldBuilder {
   fun buildKeyBayside(): WorldData = NexteraWorldBuilder.build()
+
+  fun buildIndiaMap(): WorldData = IndiaWorldBuilder.build()
 
   internal fun buildGunShopKiosk(
     cx: Float,
@@ -22,42 +25,42 @@ object WorldBuilder {
     val crimsonTrim = floatArrayOf(0.98f, 0.24f, 0.34f)
     val amberNeon = floatArrayOf(1.0f, 0.72f, 0.16f)
 
-    // Paved tile forecourt & raised plinth leading toward road
+    // Paved tile forecourt & raised plinth leading toward road (bottom +0.01m above ground)
     staticBoxes +=
       PropBoxSpec(
         cx = cx,
-        cy = 0.06f,
+        cy = 0.065f,
         cz = cz + 1.4f,
         sx = w + 2.4f,
-        sy = 0.12f,
+        sy = 0.11f,
         sz = d + 4.4f,
         color = floatArrayOf(0.28f, 0.29f, 0.34f),
         surface = MaterialSurface.TILE,
         castShadow = false,
       )
-    // Main tactical store enclosure (solid back & sides, open sales counter facing South +Z)
+    // Main tactical store enclosure (starts +0.01m above forecourt, ends -0.01m below roof)
     staticBoxes +=
       PropBoxSpec(
         cx = cx,
-        cy = wallH * 0.5f + 0.12f,
+        cy = 0.13f + (wallH - 0.02f) * 0.5f,
         cz = cz - 0.3f,
         sx = w,
-        sy = wallH,
+        sy = wallH - 0.02f,
         sz = d - 0.8f,
         color = darkWall,
         surface = MaterialSurface.STUCCO,
       )
     aabbs += AabbCollider(cx - hw, cz - hd + 0.1f, cx + hw, cz + hd - 0.7f, minY = 0f, maxY = wallH + 0.56f, tag = "Vice Arms Shop")
 
-    // Front counter bar + glowing gun display shelf
+    // Front counter bar + glowing gun display shelf (starts strictly in front of store enclosure)
     staticBoxes +=
       PropBoxSpec(
         cx = cx,
-        cy = 0.70f,
-        cz = cz + hd - 0.3f,
+        cy = 0.705f,
+        cz = cz + hd - 0.28f,
         sx = w - 0.8f,
         sy = 1.15f,
-        sz = 0.75f,
+        sz = 0.72f,
         color = floatArrayOf(0.24f, 0.20f, 0.18f),
         surface = MaterialSurface.WOOD,
       )
@@ -72,11 +75,11 @@ object WorldBuilder {
         tag = "Arms Counter",
       )
 
-    // Illuminated glass weapon rack display on counter front
+    // Illuminated glass weapon rack display on counter front (clear of counter top & roof)
     glassBoxes +=
       PropBoxSpec(
         cx = cx,
-        cy = 1.55f,
+        cy = 1.56f,
         cz = cz + hd - 0.1f,
         sx = w - 1.6f,
         sy = 0.52f,
@@ -86,14 +89,14 @@ object WorldBuilder {
         castShadow = false,
       )
 
-    // Roof canopy + Glowing Neon "GUN SHOP" Marquee Sign facing South
+    // Roof canopy + Glowing Neon "GUN SHOP" Marquee Sign facing South (clear of walls & roof fascia)
     staticBoxes +=
       PropBoxSpec(
         cx = cx,
-        cy = wallH + 0.35f,
+        cy = wallH + 0.34f,
         cz = cz + 0.2f,
         sx = w + 1.4f,
-        sy = 0.42f,
+        sy = 0.44f,
         sz = d + 1.4f,
         color = floatArrayOf(0.12f, 0.13f, 0.18f),
         surface = MaterialSurface.SLATE,
@@ -110,7 +113,7 @@ object WorldBuilder {
     staticBoxes +=
       PropBoxSpec(
         cx = cx,
-        cy = wallH + 0.72f,
+        cy = wallH + 0.89f,
         cz = cz + hd + 0.45f,
         sx = 4.6f,
         sy = 0.62f,
@@ -124,7 +127,7 @@ object WorldBuilder {
       PropBoxSpec(
         cx = cx,
         cy = wallH + 0.18f,
-        cz = cz + hd + 0.90f,
+        cz = cz + hd + 1.00f,
         sx = w + 1.42f,
         sy = 0.14f,
         sz = 0.16f,
@@ -147,6 +150,7 @@ object WorldBuilder {
     staticCylinders: MutableList<PropCylinderSpec>,
     glassBoxes: MutableList<PropBoxSpec>,
     aabbs: MutableList<AabbCollider>,
+    circles: MutableList<CircleCollider>,
     walkableFloors: MutableList<WalkableFloorSpec>,
   ) {
     val stoneLight = floatArrayOf(0.86f, 0.88f, 0.92f)
@@ -158,14 +162,14 @@ object WorldBuilder {
     val goldBadge = floatArrayOf(0.96f, 0.78f, 0.22f)
     val steelStair = floatArrayOf(0.46f, 0.50f, 0.56f)
 
-    // 1. Wide Concrete Precinct Forecourt & Patrol Cruiser Parking Apron
-    staticBoxes += PropBoxSpec(cx + 2.0f, 0.06f, cz - 1.5f, 34f, 0.12f, 24f, concretePlinth, MaterialSurface.ASPHALT, castShadow = false)
+    // 1. Wide Concrete Precinct Forecourt & Patrol Cruiser Parking Apron (bottom +0.01m above terrain)
+    staticBoxes += PropBoxSpec(cx + 2.0f, 0.065f, cz - 1.5f, 34f, 0.11f, 24f, concretePlinth, MaterialSurface.ASPHALT, castShadow = false)
     walkableFloors += WalkableFloorSpec(cx - 15f, cz - 13.5f, cx + 19f, cz + 10.5f, 0.12f, tag = "Police Station Plaza")
 
-    // East Patrol Cruiser Parking Bay Markings
+    // East Patrol Cruiser Parking Bay Markings (raised cleanly above forecourt, non-overlapping at corners)
     for (bx in listOf(cx + 11.4f, cx + 16.2f)) {
-      staticBoxes += PropBoxSpec(bx, 0.125f, cz - 7.8f, 0.18f, 0.02f, 6.2f, policeBlueGlow, MaterialSurface.EMISSIVE, emissive = 0.55f, castShadow = false)
-      staticBoxes += PropBoxSpec(bx + 2.3f, 0.125f, cz - 4.7f, 4.6f, 0.02f, 0.18f, goldBadge, MaterialSurface.EMISSIVE, emissive = 0.45f, castShadow = false)
+      staticBoxes += PropBoxSpec(bx, 0.132f, cz - 7.8f, 0.18f, 0.018f, 6.0f, policeBlueGlow, MaterialSurface.EMISSIVE, emissive = 0.55f, castShadow = false)
+      staticBoxes += PropBoxSpec(bx + 2.3f, 0.132f, cz - 4.7f, 4.4f, 0.018f, 0.18f, goldBadge, MaterialSurface.EMISSIVE, emissive = 0.45f, castShadow = false)
     }
 
     // 2. Main 2-Story Precinct Headquarters Mass (20m wide x 12.6m deep x 7.4m tall, centered at cz + 3.5)
@@ -176,70 +180,75 @@ object WorldBuilder {
     val hbd = bd * 0.5f
     val wallH = 7.4f
 
-    // Raised precinct podium floor + monumental North entry steps
-    staticBoxes += PropBoxSpec(cx, 0.24f, bCz, bw + 1.2f, 0.24f, bd + 2.6f, stoneLight, MaterialSurface.TILE)
+    // Raised precinct podium floor (+0.01m above forecourt) + monumental North entry steps (non-overlapping in Z)
+    staticBoxes += PropBoxSpec(cx, 0.245f, bCz, bw + 1.2f, 0.23f, bd + 2.6f, stoneLight, MaterialSurface.TILE, metallic = 0.08f, roughness = 0.34f)
     walkableFloors += WalkableFloorSpec(cx - hbw - 0.6f, bCz - hbd - 1.3f, cx + hbw + 0.6f, bCz + hbd + 1.3f, 0.36f, tag = "Police Station Podium")
-    staticBoxes += PropBoxSpec(cx, 0.18f, bCz - hbd - 1.85f, 9.2f, 0.14f, 1.4f, stoneLight, MaterialSurface.TILE)
+    staticBoxes += PropBoxSpec(cx, 0.185f, bCz - hbd - 2.02f, 9.2f, 0.11f, 1.4f, stoneLight, MaterialSurface.TILE, metallic = 0.08f, roughness = 0.36f)
 
-    // Solid outer structural wings (leaving grand open recessed front vestibule in middle 5.4m facing North -Z)
+    // Solid outer structural wings (+0.01m above podium, -0.01m below roof; center back hall trimmed so wings never intersect)
     val leftWingW = 7.2f
     val rightWingW = 7.2f
-    staticBoxes += PropBoxSpec(cx - hbw + leftWingW * 0.5f, 0.36f + wallH * 0.5f, bCz, leftWingW, wallH, bd, stoneLight, MaterialSurface.STUCCO)
-    staticBoxes += PropBoxSpec(cx + hbw - rightWingW * 0.5f, 0.36f + wallH * 0.5f, bCz, rightWingW, wallH, bd, stoneLight, MaterialSurface.STUCCO)
+    val wingSpanH = wallH - 0.02f
+    val wingCenterY = 0.37f + wingSpanH * 0.5f
+    staticBoxes += PropBoxSpec(cx - hbw + leftWingW * 0.5f, wingCenterY, bCz, leftWingW, wingSpanH, bd, stoneLight, MaterialSurface.STUCCO, metallic = 0.02f, roughness = 0.80f)
+    staticBoxes += PropBoxSpec(cx + hbw - rightWingW * 0.5f, wingCenterY, bCz, rightWingW, wingSpanH, bd, stoneLight, MaterialSurface.STUCCO, metallic = 0.02f, roughness = 0.80f)
     aabbs += AabbCollider(cx - hbw, bCz - hbd, cx - 2.8f, bCz + hbd, 0f, wallH + 0.6f, "Police HQ West Wing")
     aabbs += AabbCollider(cx + 2.8f, bCz - hbd, cx + hbw, bCz + hbd, 0f, wallH + 0.6f, "Police HQ East Wing")
 
-    // Center Back Hall + Upper 2nd Story Bridge over Lobby Entryway (allows entering front desk lobby!)
-    staticBoxes += PropBoxSpec(cx, 0.36f + wallH * 0.5f, bCz + 2.6f, 5.8f, wallH, bd - 5.2f, stoneLight, MaterialSurface.STUCCO)
+    // Center Back Hall + Upper 2nd Story Bridge strictly between wings (sx = 5.56m -> 0.02m clear of wings)
+    staticBoxes += PropBoxSpec(cx, wingCenterY, bCz + 2.6f, 5.56f, wingSpanH, bd - 5.22f, stoneLight, MaterialSurface.STUCCO, metallic = 0.02f, roughness = 0.80f)
     aabbs += AabbCollider(cx - 2.9f, bCz - 1.2f, cx + 2.9f, bCz + hbd, 0f, wallH + 0.6f, "Police HQ Center Core")
-    staticBoxes += PropBoxSpec(cx, 3.8f + (wallH - 3.44f) * 0.5f, bCz - hbd + 2.6f, 5.8f, wallH - 3.44f, 5.2f, precinctNavy, MaterialSurface.STUCCO)
+    staticBoxes += PropBoxSpec(cx, 3.81f + (wallH - 3.47f) * 0.5f, bCz - hbd + 2.6f, 5.56f, wallH - 3.47f, 5.18f, precinctNavy, MaterialSurface.STUCCO, metallic = 0.06f, roughness = 0.68f)
 
     // Front Desk Counter & Dispatch Screen inside Recessed Lobby
-    staticBoxes += PropBoxSpec(cx, 0.92f, bCz - 2.2f, 4.4f, 1.12f, 0.85f, darkSlate, MaterialSurface.WOOD)
+    staticBoxes += PropBoxSpec(cx, 0.93f, bCz - 2.2f, 4.4f, 1.12f, 0.85f, darkSlate, MaterialSurface.WOOD, metallic = 0.04f, roughness = 0.54f)
     aabbs += AabbCollider(cx - 2.2f, bCz - 2.65f, cx + 2.2f, bCz - 1.75f, 0f, 1.5f, "Police Dispatch Desk")
     staticBoxes += PropBoxSpec(cx, 2.25f, bCz - 1.32f, 3.4f, 1.05f, 0.14f, policeBlueGlow, MaterialSurface.EMISSIVE, emissive = 0.85f, castShadow = false)
 
-    // Deep Navy Police Banding & Cornice Trim around 2nd Story
-    staticBoxes += PropBoxSpec(cx, 4.15f, bCz - hbd - 0.08f, bw + 0.3f, 0.72f, 0.22f, precinctNavy, MaterialSurface.STUCCO)
-    staticBoxes += PropBoxSpec(cx, 4.15f, bCz + hbd + 0.08f, bw + 0.3f, 0.72f, 0.22f, precinctNavy, MaterialSurface.STUCCO)
-    staticBoxes += PropBoxSpec(cx - hbw - 0.08f, 4.15f, bCz, 0.22f, 0.72f, bd + 0.3f, precinctNavy, MaterialSurface.STUCCO)
-    staticBoxes += PropBoxSpec(cx + hbw + 0.08f, 4.15f, bCz, 0.22f, 0.72f, bd + 0.3f, precinctNavy, MaterialSurface.STUCCO)
+    // Deep Navy Police Banding & Cornice Trim around 2nd Story (side trims shortened to avoid 4-corner coplanar overlap)
+    staticBoxes += PropBoxSpec(cx, 4.15f, bCz - hbd - 0.12f, bw + 0.44f, 0.72f, 0.22f, precinctNavy, MaterialSurface.STUCCO, metallic = 0.08f, roughness = 0.62f)
+    staticBoxes += PropBoxSpec(cx, 4.15f, bCz + hbd + 0.12f, bw + 0.44f, 0.72f, 0.22f, precinctNavy, MaterialSurface.STUCCO, metallic = 0.08f, roughness = 0.62f)
+    staticBoxes += PropBoxSpec(cx - hbw - 0.12f, 4.15f, bCz, 0.22f, 0.72f, bd - 0.02f, precinctNavy, MaterialSurface.STUCCO, metallic = 0.08f, roughness = 0.62f)
+    staticBoxes += PropBoxSpec(cx + hbw + 0.12f, 4.15f, bCz, 0.22f, 0.72f, bd - 0.02f, precinctNavy, MaterialSurface.STUCCO, metallic = 0.08f, roughness = 0.62f)
 
-    // Illuminated Front & Side Glass Windows (Ground + 2F)
+    // Illuminated Front & Side Glass Windows (Ground + 2F, offset cleanly proud of front wall)
     for (wx in listOf(cx - 7.8f, cx - 4.8f, cx + 4.8f, cx + 7.8f)) {
-      glassBoxes += PropBoxSpec(wx, 2.2f, bCz - hbd - 0.04f, 2.1f, 1.65f, 0.16f, floatArrayOf(0.45f, 0.78f, 0.98f), MaterialSurface.GLASS, castShadow = false)
-      glassBoxes += PropBoxSpec(wx, 5.75f, bCz - hbd - 0.04f, 2.1f, 1.75f, 0.16f, floatArrayOf(0.45f, 0.78f, 0.98f), MaterialSurface.GLASS, castShadow = false)
+      glassBoxes += PropBoxSpec(wx, 2.2f, bCz - hbd - 0.09f, 2.1f, 1.65f, 0.14f, floatArrayOf(0.45f, 0.78f, 0.98f), MaterialSurface.GLASS, metallic = 0.82f, roughness = 0.06f, castShadow = false)
+      glassBoxes += PropBoxSpec(wx, 5.75f, bCz - hbd - 0.09f, 2.1f, 1.75f, 0.14f, floatArrayOf(0.45f, 0.78f, 0.98f), MaterialSurface.GLASS, metallic = 0.82f, roughness = 0.06f, castShadow = false)
     }
 
-    // Grand Front Portico Columns & Canopy overhanging North entrance
-    val porticoZ = bCz - hbd - 1.15f
-    staticBoxes += PropBoxSpec(cx, 3.92f, porticoZ, 9.4f, 0.42f, 2.6f, precinctNavy, MaterialSurface.SLATE)
+    // Grand Front Portico Columns & Canopy overhanging North entrance (columns end below canopy bottom)
+    val porticoZ = bCz - hbd - 1.32f
+    staticBoxes += PropBoxSpec(cx, 3.92f, porticoZ, 9.4f, 0.42f, 2.58f, precinctNavy, MaterialSurface.SLATE, metallic = 0.58f, roughness = 0.32f)
     for (px in listOf(cx - 4.1f, cx - 2.3f, cx + 2.3f, cx + 4.1f)) {
-      staticCylinders += PropCylinderSpec(px, 2.14f, porticoZ - 0.95f, 0.26f, 3.55f, stoneLight, MaterialSurface.STUCCO)
+      staticCylinders += PropCylinderSpec(px, 2.03f, porticoZ - 0.95f, 0.26f, 3.32f, stoneLight, MaterialSurface.STUCCO, metallic = 0.04f, roughness = 0.72f)
+      circles += CircleCollider(px, porticoZ - 0.95f, 0.28f, tag = "Police Portico Column", minY = 0.35f, maxY = 3.72f)
     }
 
-    // 3. Walkable Rooftop Helipad Deck & Parapet
+    // 3. Walkable Rooftop Helipad Deck & Parapet (starts strictly at roofY, +0.01m above wing tops)
     val roofY = 0.36f + wallH
-    staticBoxes += PropBoxSpec(cx, roofY + 0.20f, bCz, bw + 0.8f, 0.40f, bd + 0.8f, darkSlate, MaterialSurface.SLATE)
+    staticBoxes += PropBoxSpec(cx, roofY + 0.20f, bCz, bw + 0.8f, 0.40f, bd + 0.8f, darkSlate, MaterialSurface.SLATE, metallic = 0.24f, roughness = 0.52f)
     walkableFloors += WalkableFloorSpec(cx - hbw - 0.4f, bCz - hbd - 0.4f, cx + hbw + 0.4f, bCz + hbd + 0.4f, roofY + 0.40f, tag = "Police HQ Rooftop")
 
-    // Helipad "H" & Gold Ring on Roof
-    staticCylinders += PropCylinderSpec(cx, roofY + 0.41f, bCz + 0.8f, 3.8f, 0.04f, floatArrayOf(0.24f, 0.27f, 0.33f), MaterialSurface.ASPHALT)
-    staticBoxes += PropBoxSpec(cx - 1.1f, roofY + 0.435f, bCz + 0.8f, 0.42f, 0.03f, 3.2f, goldBadge, MaterialSurface.EMISSIVE, emissive = 0.55f, castShadow = false)
-    staticBoxes += PropBoxSpec(cx + 1.1f, roofY + 0.435f, bCz + 0.8f, 0.42f, 0.03f, 3.2f, goldBadge, MaterialSurface.EMISSIVE, emissive = 0.55f, castShadow = false)
-    staticBoxes += PropBoxSpec(cx, roofY + 0.435f, bCz + 0.8f, 2.2f, 0.03f, 0.42f, goldBadge, MaterialSurface.EMISSIVE, emissive = 0.55f, castShadow = false)
+    // Helipad "H" & Gold Ring on Roof (each stacked +0.015m above layer below; "H" cross-bar clear of verticals)
+    staticCylinders += PropCylinderSpec(cx, roofY + 0.43f, bCz + 0.8f, 3.8f, 0.04f, floatArrayOf(0.24f, 0.27f, 0.33f), MaterialSurface.ASPHALT, metallic = 0.04f, roughness = 0.68f)
+    staticBoxes += PropBoxSpec(cx - 1.1f, roofY + 0.47f, bCz + 0.8f, 0.42f, 0.025f, 3.2f, goldBadge, MaterialSurface.EMISSIVE, emissive = 0.55f, castShadow = false)
+    staticBoxes += PropBoxSpec(cx + 1.1f, roofY + 0.47f, bCz + 0.8f, 0.42f, 0.025f, 3.2f, goldBadge, MaterialSurface.EMISSIVE, emissive = 0.55f, castShadow = false)
+    staticBoxes += PropBoxSpec(cx, roofY + 0.47f, bCz + 0.8f, 1.76f, 0.025f, 0.42f, goldBadge, MaterialSurface.EMISSIVE, emissive = 0.55f, castShadow = false)
 
-    // Glowing "POLICE" Roof Sign Board + Red/Blue Roof Siren Beacons + Radio Mast
-    staticBoxes += PropBoxSpec(cx, roofY + 1.25f, bCz - hbd + 0.35f, 10.6f, 1.35f, 0.42f, precinctNavy, MaterialSurface.SLATE)
-    staticBoxes += PropBoxSpec(cx, roofY + 1.25f, bCz - hbd + 0.12f, 9.6f, 0.92f, 0.18f, policeBlueGlow, MaterialSurface.EMISSIVE, emissive = 1.15f, castShadow = false)
-    staticBoxes += PropBoxSpec(cx - 4.4f, roofY + 2.20f, bCz - hbd + 0.35f, 1.25f, 0.52f, 0.52f, sirenRed, MaterialSurface.EMISSIVE, emissive = 1.45f, castShadow = false)
-    staticBoxes += PropBoxSpec(cx + 4.4f, roofY + 2.20f, bCz - hbd + 0.35f, 1.25f, 0.52f, 0.52f, policeBlueGlow, MaterialSurface.EMISSIVE, emissive = 1.45f, castShadow = false)
-    staticCylinders += PropCylinderSpec(cx + 6.8f, roofY + 2.4f, bCz + 3.2f, 0.14f, 4.2f, steelStair, MaterialSurface.SLATE, metallic = 0.7f)
-    staticBoxes += PropBoxSpec(cx + 6.8f, roofY + 4.6f, bCz + 3.2f, 0.36f, 0.36f, 0.36f, sirenRed, MaterialSurface.EMISSIVE, emissive = 1.3f, castShadow = false)
+    // Glowing "POLICE" Roof Sign Board + Red/Blue Roof Siren Beacons + Radio Mast (all separated >= 0.02m)
+    staticBoxes += PropBoxSpec(cx, roofY + 1.10f, bCz - hbd + 0.35f, 10.6f, 1.35f, 0.42f, precinctNavy, MaterialSurface.SLATE, metallic = 0.62f, roughness = 0.28f)
+    aabbs += AabbCollider(cx - 5.3f, bCz - hbd + 0.12f, cx + 5.3f, bCz - hbd + 0.58f, minY = roofY + 0.40f, maxY = roofY + 1.80f, tag = "Police Roof Sign")
+    staticBoxes += PropBoxSpec(cx, roofY + 1.10f, bCz - hbd + 0.04f, 9.6f, 0.92f, 0.16f, policeBlueGlow, MaterialSurface.EMISSIVE, emissive = 1.15f, castShadow = false)
+    staticBoxes += PropBoxSpec(cx - 4.4f, roofY + 2.05f, bCz - hbd + 0.35f, 1.25f, 0.50f, 0.52f, sirenRed, MaterialSurface.EMISSIVE, emissive = 1.45f, castShadow = false)
+    staticBoxes += PropBoxSpec(cx + 4.4f, roofY + 2.05f, bCz - hbd + 0.35f, 1.25f, 0.50f, 0.52f, policeBlueGlow, MaterialSurface.EMISSIVE, emissive = 1.45f, castShadow = false)
+    staticCylinders += PropCylinderSpec(cx + 6.8f, roofY + 2.52f, bCz + 3.2f, 0.14f, 4.2f, steelStair, MaterialSurface.SLATE, metallic = 0.84f, roughness = 0.22f)
+    circles += CircleCollider(cx + 6.8f, bCz + 3.2f, 0.22f, tag = "Police Radio Mast", minY = roofY + 0.40f, maxY = roofY + 5.0f)
+    staticBoxes += PropBoxSpec(cx + 6.8f, roofY + 4.82f, bCz + 3.2f, 0.36f, 0.36f, 0.36f, sirenRed, MaterialSurface.EMISSIVE, emissive = 1.3f, castShadow = false)
 
     // 4. Exterior West Steel Staircase leading cleanly onto the Police HQ Rooftop
-    val stairX = cx - hbw - 1.15f
-    staticBoxes += PropBoxSpec(stairX, roofY * 0.5f + 0.18f, bCz, 2.0f, 0.24f, 10.2f, steelStair, MaterialSurface.SLATE, metallic = 0.5f)
+    val stairX = cx - hbw - 1.42f
+    staticBoxes += PropBoxSpec(stairX, roofY * 0.5f + 0.18f, bCz, 2.0f, 0.24f, 10.2f, steelStair, MaterialSurface.SLATE, metallic = 0.72f, roughness = 0.28f)
     walkableFloors +=
       WalkableFloorSpec(
         minX = stairX - 1.0f,
@@ -281,10 +290,10 @@ object WorldBuilder {
     staticBoxes +=
       PropBoxSpec(
         cx = cx,
-        cy = floorY * 0.5f,
+        cy = floorY * 0.5f + 0.005f,
         cz = cz,
         sx = h.width + 1.2f,
-        sy = floorY,
+        sy = floorY - 0.01f,
         sz = h.depth + 1.6f,
         color = floatArrayOf(0.78f, 0.74f, 0.69f),
         surface = MaterialSurface.TILE,
@@ -292,24 +301,28 @@ object WorldBuilder {
         castShadow = false,
       )
 
-    val walkZ = if (h.facingSouth) cz + hd + 5.2f else cz - hd - 5.2f
-    staticBoxes +=
-      PropBoxSpec(
-        cx = cx,
-        cy = 0.03f,
-        cz = walkZ,
-        sx = 3.6f,
-        sy = 0.05f,
-        sz = 9.2f,
-        color = floatArrayOf(0.72f, 0.69f, 0.65f),
-        surface = MaterialSurface.TILE,
-        castShadow = false,
-      )
+    if (!h.hasPool) {
+      val walkDir = if (h.facingSouth) 1f else -1f
+      val walkLen = 8.4f
+      val walkZ = cz + walkDir * (hd + 0.82f + walkLen * 0.5f)
+      staticBoxes +=
+        PropBoxSpec(
+          cx = cx,
+          cy = 0.035f,
+          cz = walkZ,
+          sx = 3.6f,
+          sy = 0.05f,
+          sz = walkLen,
+          color = floatArrayOf(0.72f, 0.69f, 0.65f),
+          surface = MaterialSurface.TILE,
+          castShadow = false,
+        )
+    }
 
     staticBoxes +=
       PropBoxSpec(
         cx = cx,
-        cy = floorY + 0.02f,
+        cy = floorY + 0.025f,
         cz = cz,
         sx = h.width * 0.52f,
         sy = 0.03f,
@@ -319,6 +332,12 @@ object WorldBuilder {
         castShadow = false,
       )
 
+    // Side walls sit strictly between front and back walls; corner piers & window spandrels are non-overlapping
+    val sideSpanZ = (h.depth - wallT * 2f).coerceAtLeast(3.0f)
+    val pierLenZ = 1.68f
+    val winSpanZ = (sideSpanZ - pierLenZ * 2f - 0.02f).coerceAtLeast(0.8f)
+    val wallSpanH = wh - 0.02f
+    val wallCenterY = floorY + 0.01f + wallSpanH * 0.5f
     for (side in listOf(-1f, 1f)) {
       val wx = cx + side * (hw - wallT * 0.5f)
       staticBoxes +=
@@ -326,9 +345,9 @@ object WorldBuilder {
           cx = wx,
           cy = floorY + 0.55f,
           cz = cz,
-          sx = wallT,
-          sy = 1.1f,
-          sz = h.depth,
+          sx = wallT - 0.02f,
+          sy = 1.08f,
+          sz = winSpanZ,
           color = h.primaryColor,
           surface = MaterialSurface.STUCCO,
         )
@@ -337,9 +356,9 @@ object WorldBuilder {
           cx = wx,
           cy = floorY + wh - 0.55f,
           cz = cz,
-          sx = wallT,
-          sy = 1.1f,
-          sz = h.depth,
+          sx = wallT - 0.02f,
+          sy = 1.08f,
+          sz = winSpanZ,
           color = h.primaryColor,
           surface = MaterialSurface.STUCCO,
         )
@@ -347,11 +366,11 @@ object WorldBuilder {
         staticBoxes +=
           PropBoxSpec(
             cx = wx,
-            cy = floorY + wh * 0.5f,
-            cz = cz + corner * (hd - 1.1f),
+            cy = wallCenterY,
+            cz = cz + corner * (sideSpanZ * 0.5f - pierLenZ * 0.5f),
             sx = wallT,
-            sy = wh,
-            sz = 2.2f,
+            sy = wallSpanH,
+            sz = pierLenZ,
             color = h.primaryColor,
             surface = MaterialSurface.STUCCO,
           )
@@ -362,29 +381,29 @@ object WorldBuilder {
           cy = floorY + wh * 0.5f,
           cz = cz,
           sx = 0.08f,
-          sy = wh - 2.1f,
-          sz = h.depth - 4.3f,
+          sy = wh - 2.22f,
+          sz = winSpanZ - 0.04f,
           color = floatArrayOf(0.55f, 0.85f, 0.96f),
           surface = MaterialSurface.GLASS,
           roughness = 0.08f,
           castShadow = false,
         )
-      aabbs += AabbCollider(wx - 0.30f, cz - hd, wx + 0.30f, cz + hd, tag = h.name)
+      aabbs += AabbCollider(wx - 0.30f, cz - hd, wx + 0.30f, cz + hd, minY = 0f, maxY = floorY + wh + 0.49f, tag = h.name)
     }
 
     val backZ = if (h.facingSouth) cz - hd + wallT * 0.5f else cz + hd - wallT * 0.5f
     staticBoxes +=
       PropBoxSpec(
         cx = cx,
-        cy = floorY + wh * 0.5f,
+        cy = wallCenterY,
         cz = backZ,
         sx = h.width,
-        sy = wh,
+        sy = wallSpanH,
         sz = wallT,
         color = h.primaryColor,
         surface = MaterialSurface.STUCCO,
       )
-    aabbs += AabbCollider(cx - hw, backZ - 0.30f, cx + hw, backZ + 0.30f, tag = h.name)
+    aabbs += AabbCollider(cx - hw, backZ - 0.30f, cx + hw, backZ + 0.30f, minY = 0f, maxY = floorY + wh + 0.49f, tag = h.name)
 
     val frontZ = if (h.facingSouth) cz + hd - wallT * 0.5f else cz - hd + wallT * 0.5f
     val doorHalf = 1.45f
@@ -392,42 +411,42 @@ object WorldBuilder {
     staticBoxes +=
       PropBoxSpec(
         cx = cx - doorHalf - segWidth * 0.5f,
-        cy = floorY + wh * 0.5f,
+        cy = wallCenterY,
         cz = frontZ,
         sx = segWidth,
-        sy = wh,
+        sy = wallSpanH,
         sz = wallT,
         color = h.primaryColor,
         surface = MaterialSurface.STUCCO,
       )
-    aabbs += AabbCollider(cx - hw, frontZ - 0.30f, cx - doorHalf, frontZ + 0.30f, tag = h.name)
+    aabbs += AabbCollider(cx - hw, frontZ - 0.30f, cx - doorHalf, frontZ + 0.30f, minY = 0f, maxY = floorY + wh + 0.49f, tag = h.name)
 
     staticBoxes +=
       PropBoxSpec(
         cx = cx + doorHalf + segWidth * 0.5f,
-        cy = floorY + wh * 0.5f,
+        cy = wallCenterY,
         cz = frontZ,
         sx = segWidth,
-        sy = wh,
+        sy = wallSpanH,
         sz = wallT,
         color = h.primaryColor,
         surface = MaterialSurface.STUCCO,
       )
-    aabbs += AabbCollider(cx + doorHalf, frontZ - 0.30f, cx + hw, frontZ + 0.30f, tag = h.name)
+    aabbs += AabbCollider(cx + doorHalf, frontZ - 0.30f, cx + hw, frontZ + 0.30f, minY = 0f, maxY = floorY + wh + 0.49f, tag = h.name)
 
     staticBoxes +=
       PropBoxSpec(
         cx = cx,
         cy = floorY + wh - 0.65f,
         cz = frontZ,
-        sx = doorHalf * 2f,
-        sy = 1.3f,
-        sz = wallT,
+        sx = doorHalf * 2f - 0.02f,
+        sy = 1.28f,
+        sz = wallT - 0.02f,
         color = h.accentColor,
         surface = MaterialSurface.STUCCO,
       )
 
-    val signOffset = if (h.facingSouth) 0.28f else -0.28f
+    val signOffset = if (h.facingSouth) 0.30f else -0.30f
     staticBoxes +=
       PropBoxSpec(
         cx = cx,
@@ -445,20 +464,21 @@ object WorldBuilder {
     staticBoxes +=
       PropBoxSpec(
         cx = cx,
-        cy = floorY + wh + 0.24f,
+        cy = floorY + wh + 0.25f,
         cz = cz,
         sx = h.width + 1.8f,
         sy = 0.48f,
         sz = h.depth + 2.0f,
         color = h.roofColor,
         surface = MaterialSurface.SLATE,
-        roughness = 0.50f,
+        metallic = 0.22f,
+        roughness = 0.42f,
       )
     staticBoxes +=
       PropBoxSpec(
         cx = cx,
-        cy = floorY + wh + 0.08f,
-        cz = frontZ + (if (h.facingSouth) 1.0f else -1.0f),
+        cy = floorY + wh + 0.09f,
+        cz = frontZ + (if (h.facingSouth) 1.02f else -1.02f),
         sx = h.width + 1.82f,
         sy = 0.12f,
         sz = 0.14f,
@@ -473,25 +493,25 @@ object WorldBuilder {
       staticBoxes +=
         PropBoxSpec(
           cx = px,
-          cy = floorY + wh * 0.5f,
+          cy = wallCenterY,
           cz = porchZ,
           sx = 0.36f,
-          sy = wh,
+          sy = wallSpanH,
           sz = 0.36f,
           color = h.accentColor,
           surface = MaterialSurface.STUCCO,
         )
-      aabbs += AabbCollider(px - 0.25f, porchZ - 0.25f, px + 0.25f, porchZ + 0.25f, tag = h.name)
+      aabbs += AabbCollider(px - 0.25f, porchZ - 0.25f, px + 0.25f, porchZ + 0.25f, minY = 0f, maxY = floorY + wh + 0.49f, tag = h.name)
     }
 
     val sofaZ = if (h.facingSouth) cz - 1.9f else cz + 1.9f
     staticBoxes +=
       PropBoxSpec(
         cx = cx - 1.8f,
-        cy = floorY + 0.32f,
+        cy = floorY + 0.30f,
         cz = sofaZ,
         sx = 3.2f,
-        sy = 0.55f,
+        sy = 0.56f,
         sz = 1.15f,
         color = floatArrayOf(0.92f, 0.89f, 0.84f),
         surface = MaterialSurface.STUCCO,
@@ -499,21 +519,21 @@ object WorldBuilder {
     staticBoxes +=
       PropBoxSpec(
         cx = cx - 1.8f,
-        cy = floorY + 0.72f,
+        cy = floorY + 0.84f,
         cz = sofaZ + (if (h.facingSouth) -0.42f else 0.42f),
-        sx = 3.2f,
-        sy = 0.50f,
+        sx = 3.16f,
+        sy = 0.48f,
         sz = 0.30f,
         color = h.accentColor,
         surface = MaterialSurface.STUCCO,
       )
     aabbs +=
-      AabbCollider(cx - 3.4f, sofaZ - 0.60f, cx - 0.2f, sofaZ + 0.60f, tag = "${h.name} Sofa")
+      AabbCollider(cx - 3.4f, sofaZ - 0.60f, cx - 0.2f, sofaZ + 0.60f, minY = floorY, maxY = floorY + 1.15f, tag = "${h.name} Sofa")
 
     staticBoxes +=
       PropBoxSpec(
         cx = cx + 2.2f,
-        cy = floorY + 0.28f,
+        cy = floorY + 0.25f,
         cz = cz,
         sx = 1.8f,
         sy = 0.46f,
@@ -521,9 +541,9 @@ object WorldBuilder {
         color = floatArrayOf(0.55f, 0.34f, 0.20f),
         surface = MaterialSurface.WOOD,
       )
-    aabbs += AabbCollider(cx + 1.25f, cz - 0.55f, cx + 3.15f, cz + 0.55f, tag = "${h.name} Table")
+    aabbs += AabbCollider(cx + 1.25f, cz - 0.55f, cx + 3.15f, cz + 0.55f, minY = floorY, maxY = floorY + 1.0f, tag = "${h.name} Table")
 
-    val artZ = if (h.facingSouth) backZ + 0.26f else backZ - 0.26f
+    val artZ = if (h.facingSouth) backZ + 0.28f else backZ - 0.28f
     staticBoxes +=
       PropBoxSpec(
         cx = cx,
@@ -540,7 +560,7 @@ object WorldBuilder {
     staticBoxes +=
       PropBoxSpec(
         cx = cx,
-        cy = floorY + wh - 0.14f,
+        cy = floorY + wh - 0.08f,
         cz = cz,
         sx = 1.6f,
         sy = 0.12f,
@@ -556,10 +576,10 @@ object WorldBuilder {
       staticBoxes +=
         PropBoxSpec(
           cx = cx,
-          cy = 0.06f,
+          cy = 0.065f,
           cz = poolCz,
           sx = 11.5f,
-          sy = 0.14f,
+          sy = 0.11f,
           sz = 7.4f,
           color = floatArrayOf(0.84f, 0.82f, 0.78f),
           surface = MaterialSurface.TILE,
@@ -568,10 +588,10 @@ object WorldBuilder {
       staticBoxes +=
         PropBoxSpec(
           cx = cx,
-          cy = 0.11f,
+          cy = 0.15f,
           cz = poolCz,
           sx = 8.4f,
-          sy = 0.08f,
+          sy = 0.04f,
           sz = 4.6f,
           color = floatArrayOf(0.08f, 0.78f, 0.90f),
           surface = MaterialSurface.WATER,
@@ -602,16 +622,19 @@ object WorldBuilder {
     val floor1Y = 0.14f
     val floor2Y = floor1Y + wh // e.g., 3.54f
     val roofY = floor2Y + wh   // e.g., 6.94f
-    val totalWallH = wh * 2f
+    // Exterior walls stop cleanly 0.01m below rooftop slab when hasRooftop=true, or 0.01m below flat roof
+    val wallTopY = if (h.hasRooftop) roofY - 0.25f else roofY - 0.01f
+    val totalWallH = wallTopY - (floor1Y + 0.01f)
+    val wallCenterY = (floor1Y + 0.01f) + totalWallH * 0.5f
 
-    // 1. Ground Floor Slab + Entrance Walkway
+    // 1. Ground Floor Slab (+0.01m above ground) + Entrance Walkway (clear of floor slab & any pool)
     staticBoxes +=
       PropBoxSpec(
         cx = cx,
-        cy = floor1Y * 0.5f,
+        cy = floor1Y * 0.5f + 0.005f,
         cz = cz,
         sx = h.width + 1.2f,
-        sy = floor1Y,
+        sy = floor1Y - 0.01f,
         sz = h.depth + 1.6f,
         color = floatArrayOf(0.78f, 0.75f, 0.71f),
         surface = MaterialSurface.TILE,
@@ -628,54 +651,63 @@ object WorldBuilder {
         tag = "${h.name} 1F",
       )
 
-    val walkZ = if (h.facingSouth) cz + hd + 5.2f else cz - hd - 5.2f
-    staticBoxes +=
-      PropBoxSpec(
-        cx = cx,
-        cy = 0.03f,
-        cz = walkZ,
-        sx = 3.8f,
-        sy = 0.05f,
-        sz = 9.2f,
-        color = floatArrayOf(0.72f, 0.70f, 0.66f),
-        surface = MaterialSurface.TILE,
-        castShadow = false,
-      )
+    if (!h.hasPool) {
+      val walkDir = if (h.facingSouth) 1f else -1f
+      val walkLen = 8.4f
+      val walkZ = cz + walkDir * (hd + 0.82f + walkLen * 0.5f)
+      staticBoxes +=
+        PropBoxSpec(
+          cx = cx,
+          cy = 0.035f,
+          cz = walkZ,
+          sx = 3.8f,
+          sy = 0.05f,
+          sz = walkLen,
+          color = floatArrayOf(0.72f, 0.70f, 0.66f),
+          surface = MaterialSurface.TILE,
+          castShadow = false,
+        )
+    }
 
-    // 2. Side Walls (2 stories tall with picture windows on both floors!)
+    // 2. Side Walls (sit strictly between front & back walls; corner piers clear of recessed spandrels)
+    val sideSpanZ = (h.depth - wallT * 2f).coerceAtLeast(3.0f)
+    val pierLenZ = 1.68f
+    val winSpanZ = (sideSpanZ - pierLenZ * 2f - 0.02f).coerceAtLeast(1.0f)
     for (side in listOf(-1f, 1f)) {
       val wx = cx + side * (hw - wallT * 0.5f)
       for (floorBase in listOf(floor1Y, floor2Y)) {
+        val spandrelTopH = if (floorBase == floor2Y && h.hasRooftop) 0.66f else 0.88f
+        val spandrelTopY = if (floorBase == floor2Y && h.hasRooftop) wallTopY - spandrelTopH * 0.5f else floorBase + wh - 0.45f
         staticBoxes +=
           PropBoxSpec(
             cx = wx,
-            cy = floorBase + 0.52f,
+            cy = floorBase + 0.53f,
             cz = cz,
-            sx = wallT,
-            sy = 1.04f,
-            sz = h.depth,
+            sx = wallT - 0.02f,
+            sy = 1.02f,
+            sz = winSpanZ,
             color = h.primaryColor,
             surface = MaterialSurface.STUCCO,
           )
         staticBoxes +=
           PropBoxSpec(
             cx = wx,
-            cy = floorBase + wh - 0.45f,
+            cy = spandrelTopY,
             cz = cz,
-            sx = wallT,
-            sy = 0.90f,
-            sz = h.depth,
+            sx = wallT - 0.02f,
+            sy = spandrelTopH,
+            sz = winSpanZ,
             color = h.primaryColor,
             surface = MaterialSurface.STUCCO,
           )
         glassBoxes +=
           PropBoxSpec(
             cx = wx,
-            cy = floorBase + wh * 0.52f,
+            cy = floorBase + wh * 0.50f,
             cz = cz,
             sx = 0.08f,
-            sy = wh - 1.94f,
-            sz = h.depth - 4.2f,
+            sy = (wh - 2.12f).coerceAtLeast(0.8f),
+            sz = winSpanZ - 0.04f,
             color = floatArrayOf(0.55f, 0.86f, 0.96f),
             surface = MaterialSurface.GLASS,
             roughness = 0.08f,
@@ -686,11 +718,11 @@ object WorldBuilder {
         staticBoxes +=
           PropBoxSpec(
             cx = wx,
-            cy = floor1Y + totalWallH * 0.5f,
-            cz = cz + corner * (hd - 1.05f),
+            cy = wallCenterY,
+            cz = cz + corner * (sideSpanZ * 0.5f - pierLenZ * 0.5f),
             sx = wallT,
             sy = totalWallH,
-            sz = 2.1f,
+            sz = pierLenZ,
             color = h.primaryColor,
             surface = MaterialSurface.STUCCO,
           )
@@ -698,12 +730,12 @@ object WorldBuilder {
       aabbs += AabbCollider(wx - 0.30f, cz - hd, wx + 0.30f, cz + hd, minY = 0f, maxY = roofY, tag = h.name)
     }
 
-    // 3. Solid Back Wall (full 2 stories)
+    // 3. Solid Back Wall (full 2 stories, clear of floor & roof slabs)
     val backZ = if (h.facingSouth) cz - hd + wallT * 0.5f else cz + hd - wallT * 0.5f
     staticBoxes +=
       PropBoxSpec(
         cx = cx,
-        cy = floor1Y + totalWallH * 0.5f,
+        cy = wallCenterY,
         cz = backZ,
         sx = h.width,
         sy = totalWallH,
@@ -720,7 +752,7 @@ object WorldBuilder {
     staticBoxes +=
       PropBoxSpec(
         cx = cx - doorHalf - segWidth * 0.5f,
-        cy = floor1Y + totalWallH * 0.5f,
+        cy = wallCenterY,
         cz = frontZ,
         sx = segWidth,
         sy = totalWallH,
@@ -733,7 +765,7 @@ object WorldBuilder {
     staticBoxes +=
       PropBoxSpec(
         cx = cx + doorHalf + segWidth * 0.5f,
-        cy = floor1Y + totalWallH * 0.5f,
+        cy = wallCenterY,
         cz = frontZ,
         sx = segWidth,
         sy = totalWallH,
@@ -744,14 +776,16 @@ object WorldBuilder {
     aabbs += AabbCollider(cx + doorHalf, frontZ - 0.30f, cx + hw, frontZ + 0.30f, minY = 0f, maxY = roofY, tag = h.name)
 
     for (floorBase in listOf(floor1Y, floor2Y)) {
+      val headerH = if (floorBase == floor2Y && h.hasRooftop) 0.72f else 0.94f
+      val headerCy = if (floorBase == floor2Y && h.hasRooftop) wallTopY - headerH * 0.5f else floorBase + wh - 0.48f
       staticBoxes +=
         PropBoxSpec(
           cx = cx,
-          cy = floorBase + wh - 0.48f,
+          cy = headerCy,
           cz = frontZ,
-          sx = doorHalf * 2f,
-          sy = 0.96f,
-          sz = wallT,
+          sx = doorHalf * 2f - 0.02f,
+          sy = headerH,
+          sz = wallT - 0.02f,
           color = h.accentColor,
           surface = MaterialSurface.STUCCO,
         )
@@ -790,18 +824,21 @@ object WorldBuilder {
       staticBoxes +=
         PropBoxSpec(
           cx = stairCx,
-          cy = floor1Y + (sy - floor1Y) * 0.5f,
+          cy = floor1Y + 0.01f + (sy - floor1Y) * 0.5f,
           cz = szPos,
-          sx = stairWidth - 0.1f,
-          sy = (sy - floor1Y) + stepRise * 0.5f,
-          sz = kotlin.math.abs(stepRunZ) + 0.08f,
+          sx = stairWidth - 0.12f,
+          sy = (sy - floor1Y) + stepRise * 0.5f - 0.02f,
+          sz = kotlin.math.abs(stepRunZ) - 0.02f,
           color = floatArrayOf(0.62f, 0.40f, 0.23f),
           surface = MaterialSurface.WOOD,
         )
     }
 
-    val leftLoftW = stairMinX - (cx - hw + wallT * 0.5f)
-    val leftLoftCx = (cx - hw + wallT * 0.5f) + leftLoftW * 0.5f
+    // 2F Left Loft strictly inside exterior walls and strictly West of backLanding
+    val leftWallInnerX = cx - hw + wallT + 0.01f
+    val leftLoftMaxX = stairMinX - 0.01f
+    val leftLoftW = (leftLoftMaxX - leftWallInnerX).coerceAtLeast(1.0f)
+    val leftLoftCx = (leftWallInnerX + leftLoftMaxX) * 0.5f
     staticBoxes +=
       PropBoxSpec(
         cx = leftLoftCx,
@@ -809,7 +846,7 @@ object WorldBuilder {
         cz = cz,
         sx = leftLoftW,
         sy = 0.24f,
-        sz = h.depth - wallT,
+        sz = h.depth - wallT * 2f - 0.02f,
         color = floatArrayOf(0.84f, 0.78f, 0.68f),
         surface = MaterialSurface.WOOD,
       )
@@ -823,16 +860,22 @@ object WorldBuilder {
         tag = "${h.name} 2F",
       )
 
-    val backLandDepth = kotlin.math.abs(backZ - stairTopZ) - wallT * 0.4f
-    val backLandCz = (backZ + stairTopZ) * 0.5f
+    val backInnerZ = if (h.facingSouth) cz - hd + wallT + 0.01f else cz + hd - wallT - 0.01f
+    val backLandZ0 = kotlin.math.min(backInnerZ, stairTopZ)
+    val backLandZ1 = kotlin.math.max(backInnerZ, stairTopZ)
+    val backLandDepth = (backLandZ1 - backLandZ0 - 0.02f).coerceAtLeast(1.6f)
+    val backLandCz = (backLandZ0 + backLandZ1) * 0.5f
+    val rightWallInnerX = cx + hw - wallT - 0.01f
+    val backLandW = (rightWallInnerX - (stairMinX + 0.01f)).coerceAtLeast(1.6f)
+    val backLandCx = (stairMinX + 0.01f + rightWallInnerX) * 0.5f
     staticBoxes +=
       PropBoxSpec(
-        cx = stairCx,
+        cx = backLandCx,
         cy = floor2Y - 0.12f,
         cz = backLandCz,
-        sx = stairWidth + 0.3f,
+        sx = backLandW,
         sy = 0.24f,
-        sz = backLandDepth.coerceAtLeast(1.8f),
+        sz = backLandDepth,
         color = floatArrayOf(0.84f, 0.78f, 0.68f),
         surface = MaterialSurface.WOOD,
       )
@@ -851,10 +894,10 @@ object WorldBuilder {
     staticBoxes +=
       PropBoxSpec(
         cx = stairMinX - 0.08f,
-        cy = floor2Y + 0.52f,
+        cy = floor2Y + 0.53f,
         cz = (stairZMin + stairZMax) * 0.5f,
         sx = 0.14f,
-        sy = 1.04f,
+        sy = 1.02f,
         sz = stairZMax - stairZMin,
         color = h.accentColor,
         surface = MaterialSurface.STUCCO,
@@ -870,23 +913,25 @@ object WorldBuilder {
         tag = "${h.name} Stair Rail",
       )
 
-    // 6. Outdoor 2F Panoramic Balcony Overhanging Front Porch!
+    // 6. Outdoor 2F Panoramic Balcony Overhanging Front Porch (starts strictly outside front wall!)
     val balcSign = if (h.facingSouth) 1f else -1f
-    val balcDepth = 2.9f
-    val balcCz = frontZ + balcSign * (balcDepth * 0.5f + 0.15f)
+    val balcDepth = 2.86f
+    val balcStartZ = frontZ + balcSign * (wallT * 0.5f + 0.02f)
+    val balcCz = balcStartZ + balcSign * (balcDepth * 0.5f)
     staticBoxes +=
       PropBoxSpec(
         cx = cx,
         cy = floor2Y - 0.12f,
         cz = balcCz,
-        sx = h.width,
+        sx = h.width - 0.02f,
         sy = 0.24f,
         sz = balcDepth,
         color = floatArrayOf(0.76f, 0.74f, 0.70f),
         surface = MaterialSurface.TILE,
       )
-    val balcZMin = kotlin.math.min(frontZ, frontZ + balcSign * balcDepth)
-    val balcZMax = kotlin.math.max(frontZ, frontZ + balcSign * balcDepth)
+    val outerBalcZ = balcStartZ + balcSign * balcDepth
+    val balcZMin = kotlin.math.min(frontZ, outerBalcZ)
+    val balcZMax = kotlin.math.max(frontZ, outerBalcZ)
     walkableFloors +=
       WalkableFloorSpec(
         minX = cx - hw + 0.3f,
@@ -897,14 +942,13 @@ object WorldBuilder {
         tag = "${h.name} 2F Balcony",
       )
 
-    val outerBalcZ = frontZ + balcSign * balcDepth
     staticBoxes +=
       PropBoxSpec(
         cx = cx,
-        cy = floor2Y + 0.52f,
-        cz = outerBalcZ,
-        sx = h.width,
-        sy = 1.04f,
+        cy = floor2Y + 0.53f,
+        cz = outerBalcZ - balcSign * 0.09f,
+        sx = h.width - 0.40f,
+        sy = 1.02f,
         sz = 0.18f,
         color = h.accentColor,
         surface = MaterialSurface.STUCCO,
@@ -919,15 +963,15 @@ object WorldBuilder {
         maxY = floor2Y + 1.2f,
         tag = "${h.name} Balcony Rail",
       )
-    for (bx in listOf(cx - hw + 0.15f, cx + hw - 0.15f)) {
+    for (bx in listOf(cx - hw + 0.10f, cx + hw - 0.10f)) {
       staticBoxes +=
         PropBoxSpec(
           cx = bx,
-          cy = floor2Y + 0.52f,
+          cy = floor2Y + 0.53f,
           cz = balcCz,
           sx = 0.18f,
-          sy = 1.04f,
-          sz = balcDepth,
+          sy = 1.02f,
+          sz = balcDepth - 0.02f,
           color = h.accentColor,
           surface = MaterialSurface.STUCCO,
         )
@@ -943,15 +987,19 @@ object WorldBuilder {
         )
     }
 
+    // Porch support pillars terminate strictly below balcony slab bottom (floor2Y - 0.25f)
     val porchPillarZ = outerBalcZ - balcSign * 0.25f
+    val porchPillarTop = floor2Y - 0.25f
+    val porchPillarH = porchPillarTop - (floor1Y + 0.01f)
+    val porchPillarCy = floor1Y + 0.01f + porchPillarH * 0.5f
     for (px in listOf(cx - hw + 0.6f, cx + hw - 0.6f)) {
       staticBoxes +=
         PropBoxSpec(
           cx = px,
-          cy = floor1Y + wh * 0.5f,
+          cy = porchPillarCy,
           cz = porchPillarZ,
           sx = 0.38f,
-          sy = wh,
+          sy = porchPillarH,
           sz = 0.38f,
           color = h.accentColor,
           surface = MaterialSurface.STUCCO,
@@ -1000,18 +1048,21 @@ object WorldBuilder {
         staticBoxes +=
           PropBoxSpec(
             cx = rStairCx,
-            cy = floor2Y + (sy - floor2Y) * 0.5f,
+            cy = floor2Y + 0.01f + (sy - floor2Y) * 0.5f,
             cz = szPos,
-            sx = rStairW - 0.1f,
-            sy = (sy - floor2Y) + rRise * 0.5f,
-            sz = kotlin.math.abs(rRunZ) + 0.08f,
+            sx = rStairW - 0.12f,
+            sy = (sy - floor2Y) + rRise * 0.5f - 0.02f,
+            sz = kotlin.math.abs(rRunZ) - 0.02f,
             color = floatArrayOf(0.76f, 0.74f, 0.69f),
             surface = MaterialSurface.STUCCO,
           )
       }
 
-      val mainRoofW = (cx + hw + 0.6f) - rStairMaxX
-      val mainRoofCx = rStairMaxX + mainRoofW * 0.5f
+      // Main Roof Slab & Roof Landing split cleanly at rStairMaxX without overlap, seated 0.01m above exterior wall tops
+      val mainRoofMinX = rStairMaxX + 0.01f
+      val mainRoofMaxX = cx + hw + 0.6f
+      val mainRoofW = mainRoofMaxX - mainRoofMinX
+      val mainRoofCx = (mainRoofMinX + mainRoofMaxX) * 0.5f
       staticBoxes +=
         PropBoxSpec(
           cx = mainRoofCx,
@@ -1037,12 +1088,14 @@ object WorldBuilder {
       val rLandZ0 = kotlin.math.min(frontZ, rTopZ)
       val rLandZ1 = kotlin.math.max(frontZ, rTopZ)
       val rLandDepth = (rLandZ1 - rLandZ0).coerceAtLeast(2.0f)
+      val rLandMinX = cx - hw - 0.4f
+      val rLandMaxX = rStairMaxX - 0.01f
       staticBoxes +=
         PropBoxSpec(
-          cx = rStairCx,
+          cx = (rLandMinX + rLandMaxX) * 0.5f,
           cy = roofY - 0.12f,
           cz = (rLandZ0 + rLandZ1) * 0.5f,
-          sx = rStairW + 0.6f,
+          sx = rLandMaxX - rLandMinX,
           sy = 0.24f,
           sz = rLandDepth,
           color = h.roofColor,
@@ -1061,10 +1114,10 @@ object WorldBuilder {
       staticBoxes +=
         PropBoxSpec(
           cx = rStairMaxX + 0.08f,
-          cy = roofY + 0.48f,
+          cy = roofY + 0.49f,
           cz = (rZMin + rZMax) * 0.5f,
           sx = 0.16f,
-          sy = 0.96f,
+          sy = 0.94f,
           sz = rZMax - rZMin,
           color = h.accentColor,
           surface = MaterialSurface.STUCCO,
@@ -1080,19 +1133,20 @@ object WorldBuilder {
           tag = "${h.name} Roof Rail",
         )
 
+      // Rooftop parapets raised +0.01m above roofY and Z-parapets shortened to avoid 4-corner coplanar overlap
       for (rx in listOf(cx - hw + 0.14f, cx + hw - 0.14f)) {
-        staticBoxes += PropBoxSpec(rx, roofY + 0.42f, cz, 0.28f, 0.84f, h.depth, h.primaryColor, MaterialSurface.STUCCO)
+        staticBoxes += PropBoxSpec(rx, roofY + 0.43f, cz, 0.28f, 0.84f, h.depth, h.primaryColor, MaterialSurface.STUCCO)
         aabbs += AabbCollider(rx - 0.22f, cz - hd, rx + 0.22f, cz + hd, minY = roofY, maxY = roofY + 1.15f, tag = "${h.name} Parapet")
       }
       for (rz in listOf(cz - hd + 0.14f, cz + hd - 0.14f)) {
-        staticBoxes += PropBoxSpec(cx, roofY + 0.42f, rz, h.width, 0.84f, 0.28f, h.primaryColor, MaterialSurface.STUCCO)
+        staticBoxes += PropBoxSpec(cx, roofY + 0.43f, rz, h.width - 0.60f, 0.84f, 0.28f, h.primaryColor, MaterialSurface.STUCCO)
         aabbs += AabbCollider(cx - hw, rz - 0.22f, cx + hw, rz + 0.22f, minY = roofY, maxY = roofY + 1.15f, tag = "${h.name} Parapet")
       }
     } else {
       staticBoxes +=
         PropBoxSpec(
           cx = cx,
-          cy = roofY + 0.24f,
+          cy = roofY + 0.25f,
           cz = cz,
           sx = h.width + 1.8f,
           sy = 0.48f,
@@ -1105,8 +1159,8 @@ object WorldBuilder {
     staticBoxes +=
       PropBoxSpec(
         cx = cx,
-        cy = roofY + 0.08f,
-        cz = frontZ + balcSign * 1.0f,
+        cy = roofY + 0.12f,
+        cz = cz + balcSign * (hd + 1.09f),
         sx = h.width + 1.2f,
         sy = 0.14f,
         sz = 0.16f,
@@ -1118,11 +1172,11 @@ object WorldBuilder {
     staticBoxes +=
       PropBoxSpec(
         cx = cx,
-        cy = floor2Y - 0.04f,
-        cz = outerBalcZ,
+        cy = floor2Y - 0.12f,
+        cz = outerBalcZ + balcSign * 0.12f,
         sx = h.width,
         sy = 0.12f,
-        sz = 0.22f,
+        sz = 0.18f,
         color = h.neonColor,
         surface = MaterialSurface.EMISSIVE,
         emissive = 0.78f,
@@ -1134,7 +1188,7 @@ object WorldBuilder {
     staticBoxes +=
       PropBoxSpec(
         cx = cx - 2.6f,
-        cy = floor1Y + 0.32f,
+        cy = floor1Y + 0.29f,
         cz = sofa1Z,
         sx = 3.2f,
         sy = 0.55f,
@@ -1156,7 +1210,7 @@ object WorldBuilder {
     staticBoxes +=
       PropBoxSpec(
         cx = cx - 3.0f,
-        cy = floor2Y + 0.26f,
+        cy = floor2Y + 0.24f,
         cz = cz,
         sx = 2.0f,
         sy = 0.45f,
@@ -1175,7 +1229,7 @@ object WorldBuilder {
         tag = "${h.name} 2F Table",
       )
 
-    for (ceilY in listOf(floor2Y - 0.30f, roofY - 0.14f)) {
+    for (ceilY in listOf(floor2Y - 0.30f, roofY - 0.30f)) {
       staticBoxes +=
         PropBoxSpec(
           cx = cx - 1.5f,
@@ -1196,10 +1250,10 @@ object WorldBuilder {
       staticBoxes +=
         PropBoxSpec(
           cx = cx,
-          cy = 0.06f,
+          cy = 0.065f,
           cz = poolCz,
           sx = 11.5f,
-          sy = 0.14f,
+          sy = 0.11f,
           sz = 7.4f,
           color = floatArrayOf(0.84f, 0.82f, 0.78f),
           surface = MaterialSurface.TILE,
@@ -1208,10 +1262,10 @@ object WorldBuilder {
       staticBoxes +=
         PropBoxSpec(
           cx = cx,
-          cy = 0.11f,
+          cy = 0.15f,
           cz = poolCz,
           sx = 8.4f,
-          sy = 0.08f,
+          sy = 0.04f,
           sz = 4.6f,
           color = floatArrayOf(0.08f, 0.82f, 0.76f),
           surface = MaterialSurface.WATER,

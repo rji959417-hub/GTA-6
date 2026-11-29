@@ -13,7 +13,7 @@ import kotlin.math.min
 import kotlin.math.sin
 import kotlin.random.Random
 
-class LivingWorldController(private val world: WorldData) {
+class LivingWorldController(private var world: WorldData) {
   var weatherMode: WeatherMode = WeatherMode.CLEAR_BREEZE
   var autoWeatherCycle: Boolean = false
   var rainIntensity: Float = 0f
@@ -27,44 +27,86 @@ class LivingWorldController(private val world: WorldData) {
 
   val trainState = TrainRuntimeState()
 
-  val helicopters: List<HelicopterRuntimeState> =
-    listOf(
-      HelicopterRuntimeState(
-        id = "heli_intellect_patrol",
-        waypoints =
-          listOf(
-            Triple(-18f, 26f, -180f),   // Intellect Center
-            Triple(116f, 26f, -148f),   // Twin Bridge
-            Triple(172f, 26f, -68f),    // Mortar Ruins
-            Triple(188f, 26f, 22f),     // Rust Town
-            Triple(76f, 24f, 14f),      // Zipway
-            Triple(-72f, 24f, 6f),      // Farmtopia
-            Triple(-178f, 24f, -80f),   // Museum
-          ),
-        bodyColor = floatArrayOf(0.14f, 0.72f, 0.88f),
-        stripeColor = floatArrayOf(1.0f, 0.80f, 0.22f),
-        x = -18f,
-        y = 26f,
-        z = -180f,
-      ),
-      HelicopterRuntimeState(
-        id = "heli_grav_rescue",
-        waypoints =
-          listOf(
-            Triple(-158f, 24f, 168f),   // Grav Labs
-            Triple(-66f, 24f, 152f),    // Plazaria
-            Triple(24f, 24f, 172f),     // Deca Square
-            Triple(154f, 24f, 148f),    // Mud Site
-            Triple(188f, 26f, 22f),     // Rust Town
-            Triple(-218f, 26f, 6f),     // Turbine
-          ),
-        bodyColor = floatArrayOf(0.94f, 0.34f, 0.28f),
-        stripeColor = floatArrayOf(0.96f, 0.96f, 0.98f),
-        x = -158f,
-        y = 24f,
-        z = 168f,
-      ),
-    )
+  var helicopters: List<HelicopterRuntimeState> = buildHelicopters(GameMapId.NEXTERA)
+    private set
+
+  private fun buildHelicopters(mapId: GameMapId): List<HelicopterRuntimeState> =
+    if (mapId == GameMapId.INDIA) {
+      listOf(
+        HelicopterRuntimeState(
+          id = "heli_india_north",
+          waypoints =
+            listOf(
+              Triple(-52f, 28f, -196f),   // Jammu & Kashmir
+              Triple(-48f, 26f, -134f),   // Taj Mahal
+              Triple(18f, 26f, -104f),    // India Gate
+              Triple(66f, 26f, -58f),     // Konark Sun Temple
+              Triple(178f, 28f, -92f),    // Kaziranga National Park
+              Triple(-14f, 24f, -12f),    // Central Deccan
+            ),
+          bodyColor = floatArrayOf(0.96f, 0.52f, 0.16f),
+          stripeColor = floatArrayOf(0.16f, 0.72f, 0.36f),
+          x = -48f,
+          y = 26f,
+          z = -134f,
+        ),
+        HelicopterRuntimeState(
+          id = "heli_india_south_west",
+          waypoints =
+            listOf(
+              Triple(-118f, 24f, 10f),    // Gateway of India
+              Triple(-138f, 26f, -48f),   // Statue of Unity
+              Triple(-122f, 26f, -138f),  // Jaisalmer Fort
+              Triple(-46f, 24f, 108f),    // Meenakshi Temple
+              Triple(-54f, 24f, 206f),    // Kanyakumari
+              Triple(-172f, 24f, 124f),   // Lakshadweep Islands
+            ),
+          bodyColor = floatArrayOf(0.14f, 0.72f, 0.88f),
+          stripeColor = floatArrayOf(1.0f, 0.80f, 0.22f),
+          x = -118f,
+          y = 24f,
+          z = 10f,
+        ),
+      )
+    } else {
+      listOf(
+        HelicopterRuntimeState(
+          id = "heli_intellect_patrol",
+          waypoints =
+            listOf(
+              Triple(-18f, 26f, -180f),   // Intellect Center
+              Triple(116f, 26f, -148f),   // Twin Bridge
+              Triple(172f, 26f, -68f),    // Mortar Ruins
+              Triple(188f, 26f, 22f),     // Rust Town
+              Triple(76f, 24f, 14f),      // Zipway
+              Triple(-72f, 24f, 6f),      // Farmtopia
+              Triple(-178f, 24f, -80f),   // Museum
+            ),
+          bodyColor = floatArrayOf(0.14f, 0.72f, 0.88f),
+          stripeColor = floatArrayOf(1.0f, 0.80f, 0.22f),
+          x = -18f,
+          y = 26f,
+          z = -180f,
+        ),
+        HelicopterRuntimeState(
+          id = "heli_grav_rescue",
+          waypoints =
+            listOf(
+              Triple(-158f, 24f, 168f),   // Grav Labs
+              Triple(-66f, 24f, 152f),    // Plazaria
+              Triple(24f, 24f, 172f),     // Deca Square
+              Triple(154f, 24f, 148f),    // Mud Site
+              Triple(188f, 26f, 22f),     // Rust Town
+              Triple(-218f, 26f, 6f),     // Turbine
+            ),
+          bodyColor = floatArrayOf(0.94f, 0.34f, 0.28f),
+          stripeColor = floatArrayOf(0.96f, 0.96f, 0.98f),
+          x = -158f,
+          y = 24f,
+          z = 168f,
+        ),
+      )
+    }
 
   val ambientAirplanes: List<AmbientAirplaneState> =
     listOf(
@@ -94,19 +136,35 @@ class LivingWorldController(private val world: WorldData) {
       ),
     )
 
-  val birds: List<BirdRuntimeState> =
+  var birds: List<BirdRuntimeState> = buildBirds(GameMapId.NEXTERA)
+    private set
+
+  private fun buildBirds(mapId: GameMapId): List<BirdRuntimeState> =
     buildList {
       val flockZones =
-        listOf(
-          Triple(-198f, 76f, BirdKind.SEAGULL),    // Grav Labs Marina Pier
-          Triple(-170f, 4f, BirdKind.SEAGULL),     // Turbine Cove Bridge
-          Triple(24f, 212f, BirdKind.SEAGULL),     // South Coast Deca Square
-          Triple(196f, 96f, BirdKind.SEAGULL),     // East Coast Mud Site
-          Triple(-48f, -118f, BirdKind.SEAGULL),   // Intellect Moat Falls
-          Triple(-18f, -180f, BirdKind.EAGLE),     // Intellect Center Citadel
-          Triple(156f, -158f, BirdKind.EAGLE),     // NE Twin Bridge Ridge
-          Triple(-218f, 6f, BirdKind.EAGLE),       // Turbine Bluff
-        )
+        if (mapId == GameMapId.INDIA) {
+          listOf(
+            Triple(-130f, 12f, BirdKind.SEAGULL),    // Mumbai Gateway Pier
+            Triple(-172f, 124f, BirdKind.SEAGULL),   // Lakshadweep Islands
+            Triple(166f, 148f, BirdKind.SEAGULL),    // Andaman Islands
+            Triple(-54f, 208f, BirdKind.SEAGULL),    // Kanyakumari Cape
+            Triple(-42f, -168f, BirdKind.SEAGULL),   // Kashmir Valley Falls
+            Triple(-52f, -198f, BirdKind.EAGLE),     // Himalayan Peaks
+            Triple(178f, -92f, BirdKind.EAGLE),      // Kaziranga Assam
+            Triple(-48f, -134f, BirdKind.EAGLE),     // Taj Mahal Gardens
+          )
+        } else {
+          listOf(
+            Triple(-198f, 76f, BirdKind.SEAGULL),    // Grav Labs Marina Pier
+            Triple(-170f, 4f, BirdKind.SEAGULL),     // Turbine Cove Bridge
+            Triple(24f, 212f, BirdKind.SEAGULL),     // South Coast Deca Square
+            Triple(196f, 96f, BirdKind.SEAGULL),     // East Coast Mud Site
+            Triple(-48f, -118f, BirdKind.SEAGULL),   // Intellect Moat Falls
+            Triple(-18f, -180f, BirdKind.EAGLE),     // Intellect Center Citadel
+            Triple(156f, -158f, BirdKind.EAGLE),     // NE Twin Bridge Ridge
+            Triple(-218f, 6f, BirdKind.EAGLE),       // Turbine Bluff
+          )
+        }
       for ((idx, zone) in flockZones.withIndex()) {
         for (sub in 0..1) {
           val n = idx * 2 + sub
@@ -162,7 +220,15 @@ class LivingWorldController(private val world: WorldData) {
 
   val waterRipples = mutableListOf<WaterRippleState>()
 
-  private val railwayMetrics: RailwayMetrics by lazy { computeRailwayMetrics(world.railwayLoopWaypoints) }
+  private var railwayMetrics: RailwayMetrics = computeRailwayMetrics(world.railwayLoopWaypoints)
+
+  fun onWorldChanged(newWorld: WorldData, mapId: GameMapId) {
+    world = newWorld
+    railwayMetrics = computeRailwayMetrics(newWorld.railwayLoopWaypoints)
+    helicopters = buildHelicopters(mapId)
+    birds = buildBirds(mapId)
+    waterRipples.clear()
+  }
 
   private class RailwayMetrics(
     val waypoints: List<Pair<Float, Float>>,

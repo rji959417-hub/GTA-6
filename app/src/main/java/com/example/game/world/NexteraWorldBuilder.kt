@@ -2,6 +2,7 @@ package com.example.game.world
 
 import com.example.game.math.AabbCollider
 import com.example.game.math.CircleCollider
+import com.example.game.math.OrientedBoxCollider
 import com.example.game.state.MarketStallKind
 import com.example.game.state.MarketStallSpec
 import com.example.game.state.WaterfallSpec
@@ -23,6 +24,7 @@ object NexteraWorldBuilder {
     val glassBoxes = mutableListOf<PropBoxSpec>()
     val aabbs = mutableListOf<AabbCollider>()
     val circles = mutableListOf<CircleCollider>()
+    val orientedBoxes = mutableListOf<OrientedBoxCollider>()
     val walkableFloors = mutableListOf<WalkableFloorSpec>()
     val trees = mutableListOf<TreeSpec>()
     val streetLights = mutableListOf<StreetLightSpec>()
@@ -34,41 +36,53 @@ object NexteraWorldBuilder {
     // 1. ROAD NETWORK (matching Nextera winding highways & cross-roads)
     val roadColor = floatArrayOf(0.24f, 0.25f, 0.28f)
     val stripeColor = floatArrayOf(0.92f, 0.88f, 0.72f)
-    for (seg in TerrainHeightfield.roadSegments) {
+    for ((segIdx, seg) in TerrainHeightfield.roadSegments.withIndex()) {
       val dx = seg.x2 - seg.x1
       val dz = seg.z2 - seg.z1
       val len = hypot(dx, dz)
       val yawDeg = (atan2(dx, dz) * 180.0 / PI).toFloat()
       val mx = (seg.x1 + seg.x2) * 0.5f
       val mz = (seg.z1 + seg.z2) * 0.5f
-      staticBoxes +=
-        PropBoxSpec(
-          cx = mx,
-          cy = 0.025f,
-          cz = mz,
-          sx = seg.halfWidth * 2.0f,
-          sy = 0.05f,
-          sz = len + 2.4f,
-          color = roadColor,
-          surface = MaterialSurface.ASPHALT,
-          yawDeg = yawDeg,
-          roughness = 0.74f,
-          castShadow = false,
-        )
-      // Dashed center lane markers
+      val layerOffY = (segIdx % 9) * 0.003f
+      val isTurbineBridge = segIdx == 1
+      val isIntellectBridge = segIdx in 18..20
+      if (!isTurbineBridge) {
+        staticBoxes +=
+          PropBoxSpec(
+            cx = mx,
+            cy = 0.055f + layerOffY,
+            cz = mz,
+            sx = seg.halfWidth * 2.0f,
+            sy = 0.06f,
+            sz = len + 2.4f,
+            color = roadColor,
+            surface = MaterialSurface.ASPHALT,
+            yawDeg = yawDeg,
+            roughness = 0.74f,
+            castShadow = false,
+          )
+      }
+      // Dashed center lane markers (+0.01f above road segment or bridge deck top)
       val dashStep = 7.5f
       var d = 3.5f
       while (d < len - 3.0f) {
         val t = d / len
         val sx = seg.x1 + dx * t
         val sz = seg.z1 + dz * t
+        val dashCy =
+          when {
+            isTurbineBridge -> 0.298f
+            isIntellectBridge && sz >= -134f && sz <= -82f -> 0.318f
+            segIdx == 19 || segIdx == 20 -> 0.318f
+            else -> 0.103f + layerOffY
+          }
         staticBoxes +=
           PropBoxSpec(
             cx = sx,
-            cy = 0.055f,
+            cy = dashCy,
             cz = sz,
             sx = 0.24f,
-            sy = 0.015f,
+            sy = 0.016f,
             sz = 2.6f,
             color = stripeColor,
             surface = MaterialSurface.STUCCO,
@@ -84,7 +98,7 @@ object NexteraWorldBuilder {
     buildIntellectMoatBridges(staticBoxes, aabbs, walkableFloors)
 
     // 3. MARINA PIER & BOAT DOCK (SW Bay near Grav Labs / Turbine Cove)
-    buildMarinaBoatPier(staticBoxes, walkableFloors)
+    buildMarinaBoatPier(staticBoxes, aabbs, walkableFloors)
 
     // 4. GUN SHOP (-46, -14), POLICE STATION (-12, 44) & FARMTOPIA PRODUCE MARKET STALLS (-50, 24)
     WorldBuilder.buildGunShopKiosk(
@@ -102,6 +116,7 @@ object NexteraWorldBuilder {
       staticCylinders = staticCylinders,
       glassBoxes = glassBoxes,
       aabbs = aabbs,
+      circles = circles,
       walkableFloors = walkableFloors,
     )
     val marketStalls = buildFarmtopiaMarket(staticBoxes, aabbs, walkableFloors)
@@ -323,6 +338,7 @@ object NexteraWorldBuilder {
       staticCylinders = staticCylinders,
       aabbs = aabbs,
       circles = circles,
+      orientedBoxes = orientedBoxes,
       walkableFloors = walkableFloors,
       gabledRoofs = gabledRoofs,
       boulders = boulders,
@@ -734,6 +750,7 @@ object NexteraWorldBuilder {
       glassBoxes = glassBoxes,
       aabbColliders = aabbs,
       circleColliders = circles,
+      orientedBoxColliders = orientedBoxes,
       walkableFloors = walkableFloors,
       vehicleSpawns = vehicleSpawns,
       boatSpawns = boatSpawns,
@@ -778,23 +795,24 @@ object NexteraWorldBuilder {
     staticBoxes += PropBoxSpec(bx, 0.10f, 4f, 9.6f, 0.36f, 84f, darkRoad, MaterialSurface.ASPHALT, castShadow = false)
     walkableFloors += WalkableFloorSpec(bx - 4.8f, -38f, bx + 4.8f, 46f, 0.28f, tag = "Turbine Red Bridge")
 
-    // Red Suspension Side Trusses & Bridge Towers
+    // Red Suspension Side Trusses & Bridge Towers (clear of deck & crossbars)
     for (sx in listOf(bx - 4.8f, bx + 4.8f)) {
-      staticBoxes += PropBoxSpec(sx, 0.72f, 4f, 0.45f, 1.0f, 84f, deckRed, MaterialSurface.SLATE, metallic = 0.4f)
+      staticBoxes += PropBoxSpec(sx, 0.79f, 4f, 0.45f, 1.0f, 84f, deckRed, MaterialSurface.SLATE, metallic = 0.4f)
       aabbs += AabbCollider(sx - 0.3f, -38f, sx + 0.3f, 46f, 0f, 1.4f, "Red Bridge Rail")
       for (tz in listOf(-22f, 28f)) {
-        staticBoxes += PropBoxSpec(sx, 4.6f, tz, 0.75f, 9.2f, 0.75f, deckRed, MaterialSurface.SLATE)
-        staticBoxes += PropBoxSpec(sx, 9.3f, tz, 0.55f, 0.4f, 0.55f, glowCyan, MaterialSurface.EMISSIVE, emissive = 0.9f, castShadow = false)
+        staticBoxes += PropBoxSpec(sx, 5.25f, tz, 0.75f, 7.90f, 0.75f, deckRed, MaterialSurface.SLATE)
+        aabbs += AabbCollider(sx - 0.38f, tz - 0.38f, sx + 0.38f, tz + 0.38f, minY = 0f, maxY = 9.6f, tag = "Red Bridge Tower")
+        staticBoxes += PropBoxSpec(sx, 9.41f, tz, 0.55f, 0.40f, 0.55f, glowCyan, MaterialSurface.EMISSIVE, emissive = 0.9f, castShadow = false)
       }
     }
-    // Overhead Red Crossbars on Towers
+    // Overhead Red Crossbars trimmed cleanly between tower inner faces
     for (tz in listOf(-22f, 28f)) {
-      staticBoxes += PropBoxSpec(bx, 8.2f, tz, 10.2f, 0.65f, 0.65f, deckRed, MaterialSurface.SLATE)
+      staticBoxes += PropBoxSpec(bx, 8.2f, tz, 8.83f, 0.65f, 0.65f, deckRed, MaterialSurface.SLATE)
     }
     // Support Piers standing in water
     for (pz in listOf(-22f, 4f, 28f)) {
-      staticCylinders += PropCylinderSpec(bx - 3.8f, -0.7f, pz, 0.8f, 1.6f, floatArrayOf(0.42f, 0.44f, 0.46f), MaterialSurface.SLATE)
-      staticCylinders += PropCylinderSpec(bx + 3.8f, -0.7f, pz, 0.8f, 1.6f, floatArrayOf(0.42f, 0.44f, 0.46f), MaterialSurface.SLATE)
+      staticCylinders += PropCylinderSpec(bx - 3.8f, -0.89f, pz, 0.8f, 1.6f, floatArrayOf(0.42f, 0.44f, 0.46f), MaterialSurface.SLATE)
+      staticCylinders += PropCylinderSpec(bx + 3.8f, -0.89f, pz, 0.8f, 1.6f, floatArrayOf(0.42f, 0.44f, 0.46f), MaterialSurface.SLATE)
     }
   }
 
@@ -806,42 +824,45 @@ object NexteraWorldBuilder {
     val bridgeDeck = floatArrayOf(0.32f, 0.34f, 0.38f)
     val railLight = floatArrayOf(0.84f, 0.82f, 0.76f)
 
-    // 1. South Center Bridge (-16, -132..-84)
-    staticBoxes += PropBoxSpec(-16f, 0.12f, -108f, 9.8f, 0.36f, 50f, bridgeDeck, MaterialSurface.ASPHALT, castShadow = false)
+    // 1. South Center Bridge (-16, -133..-83), raised clear above ground road segment
+    staticBoxes += PropBoxSpec(-16f, 0.21f, -108f, 9.8f, 0.18f, 50f, bridgeDeck, MaterialSurface.ASPHALT, castShadow = false)
     walkableFloors += WalkableFloorSpec(-20.9f, -133f, -11.1f, -83f, 0.30f, tag = "Intellect South Bridge")
     for (sx in listOf(-20.9f, -11.1f)) {
-      staticBoxes += PropBoxSpec(sx, 0.68f, -108f, 0.42f, 0.9f, 50f, railLight, MaterialSurface.STUCCO)
+      staticBoxes += PropBoxSpec(sx, 0.76f, -108f, 0.42f, 0.90f, 50f, railLight, MaterialSurface.STUCCO)
       aabbs += AabbCollider(sx - 0.25f, -133f, sx + 0.25f, -83f, 0f, 1.3f, "Intellect Bridge Rail")
     }
 
-    // 2. SW & East Moat Bridges (angled spans)
+    // 2. SW & East Moat Bridges (angled spans strictly above ground road segments)
     val angledSpans =
       listOf(
-        floatArrayOf(-96f, -92f, -58f, -142f),
-        floatArrayOf(66f, -148f, 24f, -162f),
+        floatArrayOf(-96f, -92f, -58f, -142f, 0.22f, 0.16f),
+        floatArrayOf(66f, -148f, 24f, -162f, 0.23f, 0.14f),
       )
     for (sp in angledSpans) {
       val mx = (sp[0] + sp[2]) * 0.5f
       val mz = (sp[1] + sp[3]) * 0.5f
       val len = hypot(sp[2] - sp[0], sp[3] - sp[1])
       val yawDeg = (atan2(sp[2] - sp[0], sp[3] - sp[1]) * 180.0 / PI).toFloat()
-      staticBoxes += PropBoxSpec(mx, 0.12f, mz, 9.2f, 0.36f, len + 2f, bridgeDeck, MaterialSurface.ASPHALT, yawDeg = yawDeg, castShadow = false)
-      walkableFloors += WalkableFloorSpec(minOf(sp[0], sp[2]) - 4.5f, minOf(sp[1], sp[3]) - 4.5f, maxOf(sp[0], sp[2]) + 4.5f, maxOf(sp[1], sp[3]) + 4.5f, 0.30f, tag = "Intellect Side Bridge")
+      staticBoxes += PropBoxSpec(mx, sp[4], mz, 9.2f, sp[5], len + 2f, bridgeDeck, MaterialSurface.ASPHALT, yawDeg = yawDeg, castShadow = false)
+      walkableFloors += WalkableFloorSpec(minOf(sp[0], sp[2]) - 4.5f, minOf(sp[1], sp[3]) - 4.5f, maxOf(sp[0], sp[2]) + 4.5f, maxOf(sp[1], sp[3]) + 4.5f, sp[4] + sp[5] * 0.5f, tag = "Intellect Side Bridge")
     }
   }
 
   private fun buildMarinaBoatPier(
     staticBoxes: MutableList<PropBoxSpec>,
+    aabbs: MutableList<AabbCollider>,
     walkableFloors: MutableList<WalkableFloorSpec>,
   ) {
     val wood = floatArrayOf(0.56f, 0.38f, 0.24f)
-    staticBoxes += PropBoxSpec(-198f, 0.12f, 76f, 5.6f, 0.24f, 30f, wood, MaterialSurface.WOOD)
+    // Trim main pier at z = 87.58f so T-head dock (87.60..92.80) never overlaps coplanar!
+    staticBoxes += PropBoxSpec(-198f, 0.12f, 74.29f, 5.6f, 0.24f, 26.58f, wood, MaterialSurface.WOOD)
     staticBoxes += PropBoxSpec(-198f, 0.12f, 90.2f, 16.5f, 0.24f, 5.2f, wood, MaterialSurface.WOOD)
     walkableFloors += WalkableFloorSpec(-201f, 61f, -195f, 92.8f, 0.24f, tag = "Nextera Marina Pier")
     walkableFloors += WalkableFloorSpec(-206.5f, 87.5f, -189.5f, 92.9f, 0.24f, tag = "Nextera Marina Dock")
     for (px in listOf(-205.5f, -190.5f)) {
-      staticBoxes += PropBoxSpec(px, 1.0f, 92.0f, 0.32f, 1.6f, 0.32f, floatArrayOf(0.20f, 0.22f, 0.26f), MaterialSurface.SLATE)
-      staticBoxes += PropBoxSpec(px, 1.9f, 92.0f, 0.38f, 0.26f, 0.38f, floatArrayOf(0.18f, 0.94f, 0.96f), MaterialSurface.EMISSIVE, emissive = 0.95f, castShadow = false)
+      staticBoxes += PropBoxSpec(px, 1.05f, 92.0f, 0.32f, 1.6f, 0.32f, floatArrayOf(0.20f, 0.22f, 0.26f), MaterialSurface.SLATE)
+      staticBoxes += PropBoxSpec(px, 1.99f, 92.0f, 0.38f, 0.26f, 0.38f, floatArrayOf(0.18f, 0.94f, 0.96f), MaterialSurface.EMISSIVE, emissive = 0.95f, castShadow = false)
+      aabbs += AabbCollider(px - 0.20f, 91.80f, px + 0.20f, 92.20f, minY = 0.24f, maxY = 2.15f, tag = "Marina Pier Lamp")
     }
   }
 
@@ -852,8 +873,8 @@ object NexteraWorldBuilder {
   ): List<MarketStallSpec> {
     val cx = -50f
     val cz = 24f
-    staticBoxes += PropBoxSpec(cx, 0.06f, cz, 18f, 0.12f, 14f, floatArrayOf(0.76f, 0.70f, 0.60f), MaterialSurface.TILE, castShadow = false)
-    walkableFloors += WalkableFloorSpec(cx - 9f, cz - 7f, cx + 9f, cz + 7f, 0.12f, tag = "Farmtopia Produce Market")
+    staticBoxes += PropBoxSpec(cx, 0.08f, cz, 18f, 0.14f, 14f, floatArrayOf(0.76f, 0.70f, 0.60f), MaterialSurface.TILE, castShadow = false)
+    walkableFloors += WalkableFloorSpec(cx - 9f, cz - 7f, cx + 9f, cz + 7f, 0.15f, tag = "Farmtopia Produce Market")
 
     val specs =
       listOf(
@@ -867,9 +888,9 @@ object NexteraWorldBuilder {
 
     for (st in specs) {
       val wood = floatArrayOf(0.52f, 0.34f, 0.20f)
-      staticBoxes += PropBoxSpec(st.x, 0.55f, st.z, 3.4f, 0.95f, 1.6f, wood, MaterialSurface.WOOD)
-      staticBoxes += PropBoxSpec(st.x, 2.35f, st.z, 3.8f, 0.18f, 2.3f, st.kind.canopyColor, MaterialSurface.CLOTH)
-      staticBoxes += PropBoxSpec(st.x, 1.15f, st.z, 2.2f, 0.32f, 1.0f, st.kind.crateColor, MaterialSurface.WOOD)
+      staticBoxes += PropBoxSpec(st.x, 0.635f, st.z, 3.4f, 0.95f, 1.6f, wood, MaterialSurface.WOOD)
+      staticBoxes += PropBoxSpec(st.x, 2.40f, st.z, 3.8f, 0.18f, 2.3f, st.kind.canopyColor, MaterialSurface.CLOTH)
+      staticBoxes += PropBoxSpec(st.x, 1.28f, st.z, 2.2f, 0.32f, 1.0f, st.kind.crateColor, MaterialSurface.WOOD)
       aabbs += AabbCollider(st.x - 1.8f, st.z - 0.9f, st.x + 1.8f, st.z + 0.9f, 0f, 1.3f, st.name)
     }
     return specs

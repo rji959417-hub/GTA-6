@@ -7,6 +7,7 @@ import android.opengl.Matrix
 import android.util.Log
 import com.example.game.state.BoatRuntimeState
 import com.example.game.state.DropPhase
+import com.example.game.state.GameMapId
 import com.example.game.state.GameSimulation
 import com.example.game.state.LootCategory
 import com.example.game.state.NpcReactionState
@@ -66,7 +67,21 @@ class ViceGlRenderer(
   private var surfaceReady = false
   private var worldInitStage = 0
   private var glVersionCached = ""
-  private val shadowSize = 1024
+  private var supportsFragDepth = false
+  private var worldLogDepthActive = false
+  private var waterLogDepthActive = false
+  private val shadowSize = 2048
+  private val nearPlane = 0.45f
+  private val farPlane = 640f
+  private val logDepthBufFC = (2.0 / kotlin.math.log2((farPlane + 1f).toDouble())).toFloat()
+
+  @Volatile private var preloadedTerrain: List<MeshBuilder.TerrainChunkCpuData>? = null
+  @Volatile private var preloadedTerrainVersion = -1
+  private var loadedTerrainWorldVersion = -1
+  @Volatile private var terrainReloadRunning = false
+  @Volatile private var pendingTerrainReload: Pair<Int, List<MeshBuilder.TerrainChunkCpuData>>? = null
+  @Volatile private var preloadedGlb: GlbGpuModel.PreloadedGlbData? = null
+  @Volatile private var preloadRunning = false
 
   private var viewWidth = 1280
   private var viewHeight = 720
@@ -83,6 +98,8 @@ class ViceGlRenderer(
   private val tmpMat = FloatArray(16)
   private val mvpMat = FloatArray(16)
   private val skyViewMat = FloatArray(16)
+  private val lightWorldFocus = FloatArray(4)
+  private val lightViewFocus = FloatArray(4)
 
   private val sunDir = FloatArray(3)
   private val sunColor = FloatArray(3)
@@ -100,10 +117,14 @@ class ViceGlRenderer(
     surfaceReady = false
     hasShadowMap = false
     worldInitStage = 0
+    cyberpunkHeroModel = null
+    startBackgroundPreloadIfNeeded()
     try {
       glVersionCached = GLES20.glGetString(GLES20.GL_VERSION).orEmpty()
+      val extensions = GLES20.glGetString(GLES20.GL_EXTENSIONS).orEmpty()
+      supportsFragDepth = extensions.contains("GL_EXT_frag_depth")
       val renderer = GLES20.glGetString(GLES20.GL_RENDERER).orEmpty()
-      Log.i("ViceGL", "GL_VERSION=$glVersionCached | GL_RENDERER=$renderer")
+      Log.i("ViceGL", "GL_VERSION=$glVersionCached | GL_RENDERER=$renderer | frag_depth=$supportsFragDepth")
 
       GLES20.glEnable(GLES20.GL_DEPTH_TEST)
       GLES20.glEnable(GLES20.GL_CULL_FACE)
@@ -120,64 +141,96 @@ class ViceGlRenderer(
     }
   }
 
-  private fun completeDeferredSceneInit() {
-    try {
-      worldShader = ShaderProgram(ViceShaders.WORLD_VERTEX, ViceShaders.WORLD_FRAGMENT)
-      shadowShader = ShaderProgram(ViceShaders.SHADOW_VERTEX, ViceShaders.SHADOW_FRAGMENT)
-      waterShader = ShaderProgram(ViceShaders.WATER_VERTEX, ViceShaders.WATER_FRAGMENT)
-
-      boxMesh = MeshBuilder.createUnitBox()
-      cylinderMesh = MeshBuilder.createCylinder(segments = 16)
-      sphereMesh = MeshBuilder.createSphere(rings = 12, sectors = 18, inverted = false)
-      palmFrondMesh = MeshBuilder.createPalmFrond()
-      carBodyMesh = MeshBuilder.createSportsCarBody()
-      boatHullMesh = MeshBuilder.createBoatHull()
-      leftWingMesh = MeshBuilder.createSweptWing(rightSide = false)
-      rightWingMesh = MeshBuilder.createSweptWing(rightSide = true)
-      waterOceanMesh = MeshBuilder.createWaterPlane(size = 980f, grid = 48)
-      terrainChunks =
-        listOf(
-          MeshBuilder.createTerrainChunkMesh(-300f, 0f, -300f, 0f, segsX = 68, segsZ = 68),
-          MeshBuilder.createTerrainChunkMesh(0f, 300f, -300f, 0f, segsX = 68, segsZ = 68),
-          MeshBuilder.createTerrainChunkMesh(-300f, 0f, 0f, 300f, segsX = 68, segsZ = 68),
-          MeshBuilder.createTerrainChunkMesh(0f, 300f, 0f, 300f, segsX = 68, segsZ = 68),
-        )
-      gabledRoofMesh = MeshBuilder.createGabledRoofMesh()
-      coneMesh = MeshBuilder.createConeMesh(segments = 12)
-      boulderMesh = MeshBuilder.createRuggedBoulderMesh()
-      domeMesh = MeshBuilder.createDomeMesh(rings = 8, sectors = 18)
-      val characterMeshes = CharacterMeshBuilder.CharacterMeshes(boxMesh, cylinderMesh, sphereMesh)
-      characterRenderer = CartoonCharacterRenderer(characterMeshes)
-      expandedRenderer =
-        ExpandedWorldRenderer(
-          boxMesh = boxMesh,
-          cylinderMesh = cylinderMesh,
-          sphereMesh = sphereMesh,
-          leftWingMesh = leftWingMesh,
-          rightWingMesh = rightWingMesh,
-          characterRenderer = characterRenderer,
-        )
-
-      cyberpunkHeroModel?.release()
-      cyberpunkHeroModel =
-        GlbGpuModel.tryLoadFromAssets(
-          context = appContext,
-          assetPath = "/cyberpunk_character.glb",
-          targetHeightMeters = 2.02f,
-        )
-
-      initShadowFbo(glVersionCached)
-      surfaceReady = ::worldShader.isInitialized && worldShader.programId != 0
-      worldInitStage = 2
-      lastFrameNs = System.nanoTime()
-      Log.i(
-        "ViceGL",
-        "Shaders ready: world=${worldShader.programId}, sky=${skyShader.programId}, water=${waterShader.programId}, shadow=$hasShadowMap",
+  private fun startBackgroundPreloadIfNeeded() {
+    if (preloadRunning) return
+    val needTerrain = preloadedTerrain == null
+    val needGlb = cyberpunkHeroModel == null && preloadedGlb == null
+    if (!needTerrain && !needGlb) return
+    preloadRunning = true
+    val ctx = appContext
+    val worker =
+      Thread(
+        {
+          try {
+            if (preloadedTerrain == null) {
+              runCatching {
+                val targetVer = sim.worldVersion
+                TerrainHeightfield.activeMap = sim.activeMapId
+                val chunks =
+                  listOf(
+                    MeshBuilder.createTerrainChunkCpuData(-300f, 0f, -300f, 0f, segsX = 64, segsZ = 64),
+                    MeshBuilder.createTerrainChunkCpuData(0f, 300f, -300f, 0f, segsX = 64, segsZ = 64),
+                    MeshBuilder.createTerrainChunkCpuData(-300f, 0f, 0f, 300f, segsX = 64, segsZ = 64),
+                    MeshBuilder.createTerrainChunkCpuData(0f, 300f, 0f, 300f, segsX = 64, segsZ = 64),
+                  )
+                preloadedTerrainVersion = targetVer
+                preloadedTerrain = chunks
+              }.onFailure { err ->
+                Log.e("ViceGL", "Background terrain preload failed", err)
+              }
+            }
+            if (cyberpunkHeroModel == null && preloadedGlb == null) {
+              runCatching {
+                preloadedGlb =
+                  GlbGpuModel.preloadFromAssets(
+                    context = ctx,
+                    assetPath = "/cyberpunk_character.glb",
+                    targetHeightMeters = 2.02f,
+                  )
+              }.onFailure { err ->
+                Log.e("ViceGL", "Background GLB preload failed", err)
+              }
+            }
+          } finally {
+            preloadRunning = false
+          }
+        },
+        "ViceScenePreload",
       )
-    } catch (t: Throwable) {
-      Log.e("ViceGL", "Failed in completeDeferredSceneInit", t)
-      surfaceReady = false
+    worker.isDaemon = true
+    worker.start()
+  }
+
+  private fun initBaseMeshesAndLightShaders() {
+    shadowShader = ShaderProgram(ViceShaders.SHADOW_VERTEX, ViceShaders.SHADOW_FRAGMENT)
+    if (supportsFragDepth) {
+      val logWater = ShaderProgram(ViceShaders.waterVertex(true), ViceShaders.waterFragment(true))
+      if (logWater.programId != 0) {
+        waterShader = logWater
+        waterLogDepthActive = true
+      } else {
+        waterShader = ShaderProgram(ViceShaders.WATER_VERTEX, ViceShaders.WATER_FRAGMENT)
+        waterLogDepthActive = false
+      }
+    } else {
+      waterShader = ShaderProgram(ViceShaders.WATER_VERTEX, ViceShaders.WATER_FRAGMENT)
+      waterLogDepthActive = false
     }
+
+    boxMesh = MeshBuilder.createUnitBox()
+    cylinderMesh = MeshBuilder.createCylinder(segments = 16)
+    sphereMesh = MeshBuilder.createSphere(rings = 12, sectors = 18, inverted = false)
+    palmFrondMesh = MeshBuilder.createPalmFrond()
+    carBodyMesh = MeshBuilder.createSportsCarBody()
+    boatHullMesh = MeshBuilder.createBoatHull()
+    leftWingMesh = MeshBuilder.createSweptWing(rightSide = false)
+    rightWingMesh = MeshBuilder.createSweptWing(rightSide = true)
+    waterOceanMesh = MeshBuilder.createWaterPlane(size = 980f, grid = 48)
+    gabledRoofMesh = MeshBuilder.createGabledRoofMesh()
+    coneMesh = MeshBuilder.createConeMesh(segments = 12)
+    boulderMesh = MeshBuilder.createRuggedBoulderMesh()
+    domeMesh = MeshBuilder.createDomeMesh(rings = 8, sectors = 18)
+    val characterMeshes = CharacterMeshBuilder.CharacterMeshes(boxMesh, cylinderMesh, sphereMesh)
+    characterRenderer = CartoonCharacterRenderer(characterMeshes)
+    expandedRenderer =
+      ExpandedWorldRenderer(
+        boxMesh = boxMesh,
+        cylinderMesh = cylinderMesh,
+        sphereMesh = sphereMesh,
+        leftWingMesh = leftWingMesh,
+        rightWingMesh = rightWingMesh,
+        characterRenderer = characterRenderer,
+      )
   }
 
   private fun initShadowFbo(glVersion: String) {
@@ -270,6 +323,33 @@ class ViceGlRenderer(
     GLES20.glViewport(0, 0, viewWidth, viewHeight)
   }
 
+  private fun renderBootSkyFrame() {
+    try {
+      updateAtmosphere()
+      val aspect = (viewWidth.toFloat() / viewHeight.coerceAtLeast(1).toFloat()).coerceIn(0.25f, 4.0f)
+      Matrix.perspectiveM(projMat, 0, sim.camFovDeg.coerceIn(15f, 110f), aspect, nearPlane, farPlane)
+      Matrix.setLookAtM(
+        viewMat,
+        0,
+        sim.camPos.x,
+        sim.camPos.y,
+        sim.camPos.z,
+        sim.camLookAt.x,
+        sim.camLookAt.y,
+        sim.camLookAt.z,
+        0f,
+        1f,
+        0f,
+      )
+      GLES20.glViewport(0, 0, viewWidth, viewHeight)
+      GLES20.glClearColor(skyHorizon[0], skyHorizon[1], skyHorizon[2], 1f)
+      GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT or GLES20.GL_DEPTH_BUFFER_BIT)
+      drawSkyDome()
+    } catch (t: Throwable) {
+      Log.e("ViceGL", "Boot sky frame error", t)
+    }
+  }
+
   override fun onDrawFrame(gl: GL10?) {
     if (!surfaceReady) {
       GLES20.glClearColor(0.08f, 0.06f, 0.14f, 1f)
@@ -277,40 +357,77 @@ class ViceGlRenderer(
       return
     }
 
-    if (worldInitStage == 0) {
-      // Frame 1: fast twilight sky clear + swap so SurfaceView SurfaceSyncGroup completes in <30ms
+    if (worldInitStage < 7) {
+      renderBootSkyFrame()
       try {
-        updateAtmosphere()
-        val aspect = (viewWidth.toFloat() / viewHeight.coerceAtLeast(1).toFloat()).coerceIn(0.25f, 4.0f)
-        Matrix.perspectiveM(projMat, 0, sim.camFovDeg.coerceIn(15f, 110f), aspect, 0.25f, 600f)
-        Matrix.setLookAtM(
-          viewMat,
-          0,
-          sim.camPos.x,
-          sim.camPos.y,
-          sim.camPos.z,
-          sim.camLookAt.x,
-          sim.camLookAt.y,
-          sim.camLookAt.z,
-          0f,
-          1f,
-          0f,
-        )
-        GLES20.glViewport(0, 0, viewWidth, viewHeight)
-        GLES20.glClearColor(skyHorizon[0], skyHorizon[1], skyHorizon[2], 1f)
-        GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT or GLES20.GL_DEPTH_BUFFER_BIT)
-        drawSkyDome()
+        when (worldInitStage) {
+          0, 1, 2 -> {
+            // Fast sky swaps let initial Window/Insets SurfaceSyncGroup transactions finish <50ms
+            worldInitStage++
+          }
+          3 -> {
+            initBaseMeshesAndLightShaders()
+            worldInitStage = 4
+          }
+          4 -> {
+            if (supportsFragDepth) {
+              val logWorld = ShaderProgram(ViceShaders.worldVertex(true), ViceShaders.worldFragment(true))
+              if (logWorld.programId != 0) {
+                worldShader = logWorld
+                worldLogDepthActive = true
+              } else {
+                worldShader = ShaderProgram(ViceShaders.WORLD_VERTEX, ViceShaders.WORLD_FRAGMENT)
+                worldLogDepthActive = false
+              }
+            } else {
+              worldShader = ShaderProgram(ViceShaders.WORLD_VERTEX, ViceShaders.WORLD_FRAGMENT)
+              worldLogDepthActive = false
+            }
+            if (worldShader.programId == 0) {
+              surfaceReady = false
+              return
+            }
+            worldInitStage = 5
+          }
+          5 -> {
+            initShadowFbo(glVersionCached)
+            worldInitStage = 6
+          }
+          6 -> {
+            val terrainData = preloadedTerrain
+            if (terrainData != null) {
+              terrainChunks = terrainData.map { Mesh(it.verts, it.indices) }
+              loadedTerrainWorldVersion = preloadedTerrainVersion
+              Log.i(
+                "ViceGL",
+                "Shaders ready: world=${worldShader.programId}, sky=${skyShader.programId}, water=${waterShader.programId}, shadow=$hasShadowMap",
+              )
+              worldInitStage = 7
+            }
+          }
+        }
       } catch (t: Throwable) {
-        Log.e("ViceGL", "First frame clear error", t)
+        Log.e("ViceGL", "Failed in staged scene init (stage=$worldInitStage)", t)
+        surfaceReady = false
       }
-      worldInitStage = 1
       lastFrameNs = System.nanoTime()
       return
     }
 
-    if (worldInitStage == 1) {
-      completeDeferredSceneInit()
-      if (!surfaceReady || worldInitStage < 2) return
+    if (cyberpunkHeroModel == null) {
+      val readyGlb = preloadedGlb
+      if (readyGlb != null) {
+        preloadedGlb = null
+        cyberpunkHeroModel = GlbGpuModel.uploadPreloaded(readyGlb)
+      }
+    }
+
+    val readyTerrainReload = pendingTerrainReload
+    if (readyTerrainReload != null) {
+      pendingTerrainReload = null
+      terrainChunks.forEach { it.release() }
+      terrainChunks = readyTerrainReload.second.map { Mesh(it.verts, it.indices) }
+      loadedTerrainWorldVersion = readyTerrainReload.first
     }
 
     val now = System.nanoTime()
@@ -318,6 +435,7 @@ class ViceGlRenderer(
     lastFrameNs = now
 
     sim.step(dt)
+    startTerrainReloadIfNeeded()
     hudAccumSec += dt
     if (hudAccumSec >= 0.045f) {
       hudAccumSec = 0f
@@ -329,7 +447,7 @@ class ViceGlRenderer(
 
       val aspect = (viewWidth.toFloat() / viewHeight.coerceAtLeast(1).toFloat()).coerceIn(0.25f, 4.0f)
       val fov = sim.camFovDeg.coerceIn(15f, 110f)
-      Matrix.perspectiveM(projMat, 0, fov, aspect, 0.25f, 820f)
+      Matrix.perspectiveM(projMat, 0, fov, aspect, nearPlane, farPlane)
       Matrix.setLookAtM(
         viewMat,
         0,
@@ -357,20 +475,39 @@ class ViceGlRenderer(
           sim.dropPhase != DropPhase.GROUND || sim.isSpectatingKiller -> sim.camLookAt.z
           else -> sim.playerZ
         }
+      // Texel-snapped directional shadow frustum to eliminate shadow-edge shimmering on moving camera
       Matrix.setLookAtM(
         lightViewMat,
         0,
-        focusX + sunDir[0] * 68f,
-        sunDir[1] * 68f,
-        focusZ + sunDir[2] * 68f,
-        focusX,
+        sunDir[0] * 420f,
+        sunDir[1] * 420f,
+        sunDir[2] * 420f,
         0f,
-        focusZ,
+        0f,
+        0f,
         0f,
         1f,
         0f,
       )
-      Matrix.orthoM(lightProjMat, 0, -72f, 72f, -72f, 72f, 5f, 160f)
+      lightWorldFocus[0] = focusX
+      lightWorldFocus[1] = 0f
+      lightWorldFocus[2] = focusZ
+      lightWorldFocus[3] = 1f
+      Matrix.multiplyMV(lightViewFocus, 0, lightViewMat, 0, lightWorldFocus, 0)
+      val texelStep = 144f / shadowSize.toFloat()
+      val snapLx = kotlin.math.floor((lightViewFocus[0] / texelStep).toDouble()).toFloat() * texelStep
+      val snapLy = kotlin.math.floor((lightViewFocus[1] / texelStep).toDouble()).toFloat() * texelStep
+      val centerDist = -lightViewFocus[2]
+      Matrix.orthoM(
+        lightProjMat,
+        0,
+        snapLx - 72f,
+        snapLx + 72f,
+        snapLy - 72f,
+        snapLy + 72f,
+        (centerDist - 85f).coerceAtLeast(1f),
+        centerDist + 95f,
+      )
       Matrix.multiplyMM(lightViewProjMat, 0, lightProjMat, 0, lightViewMat, 0)
 
       updateGlbHeroPoseForFrame(dt)
@@ -485,6 +622,22 @@ class ViceGlRenderer(
       GLES20.glUniformMatrix4fv(uLightMvp, 1, false, mvpMat, 0)
       cylinderMesh.draw()
     }
+    for (roof in sim.world.gabledRoofs) {
+      setBoxModel(roof.cx, roof.cy, roof.cz, roof.width, roof.height, roof.length, roof.yawDeg)
+      Matrix.multiplyMM(mvpMat, 0, lightViewProjMat, 0, modelMat, 0)
+      GLES20.glUniformMatrix4fv(uLightMvp, 1, false, mvpMat, 0)
+      gabledRoofMesh.draw()
+    }
+    for (boulder in sim.world.boulders) {
+      Matrix.setIdentityM(modelMat, 0)
+      Matrix.translateM(modelMat, 0, boulder.x, boulder.y, boulder.z)
+      Matrix.rotateM(modelMat, 0, boulder.yawDeg, 0f, 1f, 0f)
+      Matrix.rotateM(modelMat, 0, boulder.pitchDeg, 1f, 0f, 0f)
+      Matrix.scaleM(modelMat, 0, boulder.rx * 2f, boulder.ry * 2f, boulder.rz * 2f)
+      Matrix.multiplyMM(mvpMat, 0, lightViewProjMat, 0, modelMat, 0)
+      GLES20.glUniformMatrix4fv(uLightMvp, 1, false, mvpMat, 0)
+      boulderMesh.draw()
+    }
 
     for (tree in sim.world.trees) {
       val groundY = TerrainHeightfield.elevationAt(tree.x, tree.z)
@@ -537,7 +690,8 @@ class ViceGlRenderer(
     }
 
     GLES20.glUniform1f(uWind, 0f)
-    for (v in sim.vehicles) {
+    val shadowPoliceCars = synchronized(sim) { sim.policeCars.toList() }
+    for (v in sim.vehicles + shadowPoliceCars) {
       Matrix.setIdentityM(modelMat, 0)
       Matrix.translateM(modelMat, 0, v.x, v.y + 0.04f, v.z)
       Matrix.rotateM(modelMat, 0, Math.toDegrees(v.yawRad.toDouble()).toFloat(), 0f, 1f, 0f)
@@ -583,17 +737,21 @@ class ViceGlRenderer(
     GLES20.glUniform1f(uAlpha, 1.0f)
     GLES20.glUniform1f(uWind, 0f)
 
-    // 0. Continuous 3D Undulating Terrain Heightfield Chunks
+    // 0. Continuous 3D Undulating Terrain Heightfield Chunks (PBR ground)
     Matrix.setIdentityM(modelMat, 0)
     GLES20.glUniformMatrix4fv(uModel, 1, false, modelMat, 0)
     GLES20.glUniform3fv(uBaseColor, 1, floatArrayOf(0.26f, 0.48f, 0.24f), 0)
     GLES20.glUniform1i(uMaterialType, MaterialSurface.TERRAIN.id)
     GLES20.glUniform1f(uEmissive, 0f)
-    GLES20.glUniform1f(uMetallic, 0f)
-    GLES20.glUniform1f(uRoughness, 0.90f)
+    GLES20.glUniform1f(uMetallic, 0.02f)
+    GLES20.glUniform1f(uRoughness, 0.86f)
+    // Slight polygon depth offset keeps flat roads/plazas/foundations crisp above terrain triangles
+    GLES20.glEnable(GLES20.GL_POLYGON_OFFSET_FILL)
+    GLES20.glPolygonOffset(1.5f, 2.0f)
     for (chunk in terrainChunks) {
       chunk.draw()
     }
+    GLES20.glDisable(GLES20.GL_POLYGON_OFFSET_FILL)
 
     // 1. Static Boxes & Static Cylinders (Gazebos, Water Tanks, Water Tower, POI Foundations)
     for (box in sim.world.staticBoxes) {
@@ -620,9 +778,10 @@ class ViceGlRenderer(
 
     // 1B. Pitched Gabled Roofs (Farmtopia Barn, Cottages, Watchtowers, Rust Hangar)
     GLES20.glUniform1f(uEmissive, 0f)
-    GLES20.glUniform1f(uMetallic, 0.08f)
-    GLES20.glUniform1f(uRoughness, 0.62f)
     for (roof in sim.world.gabledRoofs) {
+      val isMetalRoof = (roof.surface == MaterialSurface.SLATE)
+      GLES20.glUniform1f(uMetallic, if (isMetalRoof) 0.28f else 0.02f)
+      GLES20.glUniform1f(uRoughness, if (isMetalRoof) 0.44f else 0.66f)
       setBoxModel(roof.cx, roof.cy, roof.cz, roof.width, roof.height, roof.length, roof.yawDeg)
       GLES20.glUniformMatrix4fv(uModel, 1, false, modelMat, 0)
       GLES20.glUniform3fv(uBaseColor, 1, roof.color, 0)
@@ -1736,6 +1895,14 @@ class ViceGlRenderer(
     GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA)
 
     waterShader.use()
+    val uWaterLog = waterShader.loc("uLogDepthBufFC")
+    if (uWaterLog >= 0) {
+      GLES20.glUniform1f(uWaterLog, if (waterLogDepthActive) logDepthBufFC else 0f)
+    }
+    val uWaterMapId = waterShader.loc("uMapId")
+    if (uWaterMapId >= 0) {
+      GLES20.glUniform1f(uWaterMapId, if (sim.activeMapId == GameMapId.INDIA) 1f else 0f)
+    }
     GLES20.glUniformMatrix4fv(waterShader.loc("uViewProj"), 1, false, viewProjMat, 0)
     GLES20.glUniform1f(waterShader.loc("uTime"), sim.worldTimeSec)
     GLES20.glUniform3f(waterShader.loc("uCamPos"), sim.camPos.x, sim.camPos.y, sim.camPos.z)
@@ -1907,6 +2074,10 @@ class ViceGlRenderer(
   }
 
   private fun bindCommonWorldUniforms() {
+    val uWorldLog = worldShader.loc("uLogDepthBufFC")
+    if (uWorldLog >= 0) {
+      GLES20.glUniform1f(uWorldLog, if (worldLogDepthActive) logDepthBufFC else 0f)
+    }
     GLES20.glUniformMatrix4fv(worldShader.loc("uViewProj"), 1, false, viewProjMat, 0)
     GLES20.glUniformMatrix4fv(worldShader.loc("uLightViewProj"), 1, false, lightViewProjMat, 0)
     GLES20.glUniform1f(worldShader.loc("uTime"), sim.worldTimeSec)
@@ -1933,6 +2104,10 @@ class ViceGlRenderer(
       GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, shadowDepthTex)
       GLES20.glUniform1i(worldShader.loc("uShadowMap"), 0)
       GLES20.glUniform1f(worldShader.loc("uHasShadowMap"), 1f)
+      val uShadowTexelSize = worldShader.loc("uShadowTexelSize")
+      if (uShadowTexelSize >= 0) {
+        GLES20.glUniform1f(uShadowTexelSize, 1f / shadowSize.toFloat())
+      }
     } else {
       GLES20.glUniform1f(worldShader.loc("uHasShadowMap"), 0f)
     }
@@ -1940,6 +2115,40 @@ class ViceGlRenderer(
     if (uUseBaseTex >= 0) {
       GLES20.glUniform1f(uUseBaseTex, 0f)
     }
+    val uMapId = worldShader.loc("uMapId")
+    if (uMapId >= 0) {
+      GLES20.glUniform1f(uMapId, if (sim.activeMapId == GameMapId.INDIA) 1f else 0f)
+    }
+  }
+
+  private fun startTerrainReloadIfNeeded() {
+    val targetVer = sim.worldVersion
+    if (loadedTerrainWorldVersion == targetVer || terrainReloadRunning) return
+    val targetMap = sim.activeMapId
+    terrainReloadRunning = true
+    val worker =
+      Thread(
+        {
+          try {
+            TerrainHeightfield.activeMap = targetMap
+            val chunks =
+              listOf(
+                MeshBuilder.createTerrainChunkCpuData(-300f, 0f, -300f, 0f, segsX = 64, segsZ = 64),
+                MeshBuilder.createTerrainChunkCpuData(0f, 300f, -300f, 0f, segsX = 64, segsZ = 64),
+                MeshBuilder.createTerrainChunkCpuData(-300f, 0f, 0f, 300f, segsX = 64, segsZ = 64),
+                MeshBuilder.createTerrainChunkCpuData(0f, 300f, 0f, 300f, segsX = 64, segsZ = 64),
+              )
+            pendingTerrainReload = targetVer to chunks
+          } catch (t: Throwable) {
+            Log.e("ViceGL", "Terrain reload failed for map=$targetMap", t)
+          } finally {
+            terrainReloadRunning = false
+          }
+        },
+        "ViceTerrainReload",
+      )
+    worker.isDaemon = true
+    worker.start()
   }
 
   private fun setBoxModel(

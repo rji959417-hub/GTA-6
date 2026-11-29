@@ -825,7 +825,7 @@ object TownAndValleyBuilder {
       staticBoxes +=
         PropBoxSpec(
           cx = x.toFloat(),
-          cy = 0.13f,
+          cy = 0.140f,
           cz = zCenter,
           sx = 2.8f,
           sy = 0.02f,
@@ -841,7 +841,7 @@ object TownAndValleyBuilder {
       staticBoxes +=
         PropBoxSpec(
           cx = xCenter,
-          cy = 0.32f,
+          cy = 0.34f,
           cz = railZ,
           sx = 24f,
           sy = 0.42f,
@@ -902,11 +902,11 @@ object TownAndValleyBuilder {
       staticBoxes +=
         PropBoxSpec(
           cx = px,
-          cy = 4.9f,
+          cy = 5.08f,
           cz = zCenter,
           sx = 0.48f,
           sy = 0.34f,
-          sz = 9.4f,
+          sz = 8.23f,
           color = accentNeon,
           surface = MaterialSurface.EMISSIVE,
           emissive = 0.95f,
@@ -945,9 +945,12 @@ object TownAndValleyBuilder {
 
     val frontX = cx + dirX * (hw - wallT * 0.5f)
     val backX = cx - dirX * (hw - wallT * 0.5f)
+    val frontOuterEdgeX = frontX + dirX * (wallT * 0.5f)
     val balcDepthX = 3.2f
-    val balcCenterX = frontX + dirX * (balcDepthX * 0.5f + 0.10f)
     val balcOuterX = frontX + dirX * balcDepthX
+    val balcStartX = frontOuterEdgeX + dirX * 0.01f
+    val balcLenX = kotlin.math.abs(balcOuterX - balcStartX)
+    val balcCenterX = (balcStartX + balcOuterX) * 0.5f
     val balcMinX = min(frontX, balcOuterX)
     val balcMaxX = max(frontX, balcOuterX)
 
@@ -956,15 +959,16 @@ object TownAndValleyBuilder {
     val woodCrate = floatArrayOf(0.60f, 0.42f, 0.24f)
     val ironRail = floatArrayOf(0.24f, 0.26f, 0.30f)
 
-    // 1. 1F Ground Slab + Checkered Porch Veranda Floor
+    // 1. 1F Ground Slab + Checkered Porch Veranda Floor (non-overlapping, bottom +0.01f above terrain)
+    val backOuterEdgeX = cx - dirX * (hw + 0.30f)
     staticBoxes +=
       PropBoxSpec(
-        cx = cx,
-        cy = floor1Y * 0.5f,
+        cx = (backOuterEdgeX + frontOuterEdgeX) * 0.5f,
+        cy = (0.01f + floor1Y) * 0.5f,
         cz = cz,
-        sx = h.width + 0.8f,
-        sy = floor1Y,
-        sz = h.depth + 0.8f,
+        sx = kotlin.math.abs(frontOuterEdgeX - backOuterEdgeX),
+        sy = floor1Y - 0.01f,
+        sz = h.depth + 0.6f,
         color = concreteTone,
         surface = MaterialSurface.TILE,
         castShadow = false,
@@ -972,10 +976,10 @@ object TownAndValleyBuilder {
     staticBoxes +=
       PropBoxSpec(
         cx = balcCenterX,
-        cy = 0.07f,
+        cy = (0.01f + floor1Y) * 0.5f,
         cz = cz,
-        sx = balcDepthX,
-        sy = 0.14f,
+        sx = balcLenX,
+        sy = floor1Y - 0.01f,
         sz = h.depth + 0.4f,
         color = checkTile,
         surface = MaterialSurface.TILE,
@@ -991,33 +995,43 @@ object TownAndValleyBuilder {
         tag = "${h.name} 1F",
       )
 
-    // 2. Front Courtyard Compound Wall + Open Wide Gate (gate leaves doorway + stair foot unobstructed)
+    // 2. Front Courtyard Compound Wall + Open Wide Gate (side walls stop 0.01f shy of street wall)
     val yardWallX = balcOuterX + dirX * 5.8f
     val yardMinX = min(balcOuterX, yardWallX)
     val yardMaxX = max(balcOuterX, yardWallX)
-    // Courtyard side walls (North & South edges)
+    val yardSideStart = balcOuterX + dirX * 0.01f
+    val yardSideEnd = yardWallX - dirX * 0.19f
     for (szSign in listOf(-1f, 1f)) {
       val wz = cz + szSign * (hd + 0.2f)
-      staticBoxes += PropBoxSpec((balcOuterX + yardWallX) * 0.5f, 0.58f, wz, 5.8f, 1.16f, 0.36f, concreteTone, MaterialSurface.STUCCO)
+      staticBoxes +=
+        PropBoxSpec(
+          cx = (yardSideStart + yardSideEnd) * 0.5f,
+          cy = 0.01f + 0.57f,
+          cz = wz,
+          sx = kotlin.math.abs(yardSideEnd - yardSideStart),
+          sy = 1.14f,
+          sz = 0.36f,
+          color = concreteTone,
+          surface = MaterialSurface.STUCCO,
+        )
       aabbs += AabbCollider(yardMinX, wz - 0.22f, yardMaxX, wz + 0.22f, minY = 0f, maxY = 1.3f, tag = "${h.name} Yard Wall")
     }
-    // Front street-facing yard wall pieces leaving central 7.6m wide gate opening [cz - 2.6 .. cz + 5.2]
-    staticBoxes += PropBoxSpec(yardWallX, 0.58f, cz - 4.4f, 0.36f, 1.16f, 3.6f, concreteTone, MaterialSurface.STUCCO)
+    staticBoxes += PropBoxSpec(yardWallX, 0.01f + 0.57f, cz - 4.4f, 0.36f, 1.14f, 3.6f, concreteTone, MaterialSurface.STUCCO)
     aabbs += AabbCollider(yardWallX - 0.22f, cz - 6.2f, yardWallX + 0.22f, cz - 2.6f, minY = 0f, maxY = 1.3f, tag = "${h.name} Gate")
-    staticBoxes += PropBoxSpec(yardWallX, 0.58f, cz + 5.75f, 0.36f, 1.16f, 1.1f, concreteTone, MaterialSurface.STUCCO)
+    staticBoxes += PropBoxSpec(yardWallX, 0.01f + 0.57f, cz + 5.75f, 0.36f, 1.14f, 1.1f, concreteTone, MaterialSurface.STUCCO)
     aabbs += AabbCollider(yardWallX - 0.22f, cz + 5.2f, yardWallX + 0.22f, cz + 6.3f, minY = 0f, maxY = 1.3f, tag = "${h.name} Gate")
 
-    // Striped porch awning above 1F veranda doorway
+    // Striped porch awning above 1F veranda doorway (starts outside front wall face)
     val awningCz = cz - 1.5f
     for (stripeIdx in -2..2) {
       val stripeColor =
         if (stripeIdx % 2 == 0) floatArrayOf(0.16f, 0.44f, 0.88f) else floatArrayOf(0.96f, 0.96f, 0.98f)
       staticBoxes +=
         PropBoxSpec(
-          cx = frontX + dirX * 1.45f,
+          cx = frontOuterEdgeX + dirX * 1.32f,
           cy = floor1Y + 2.45f,
           cz = awningCz + stripeIdx * 0.64f,
-          sx = 2.6f,
+          sx = 2.60f,
           sy = 0.14f,
           sz = 0.62f,
           color = stripeColor,
@@ -1025,33 +1039,47 @@ object TownAndValleyBuilder {
         )
     }
 
-    // 3. Back Wall & Side Walls (full 2 stories with glazed windows on 1F & 2F)
+    // 3. Back Wall & Side Walls (stop 0.01f below roof slab bottom; side walls sit strictly between Front & Back walls)
+    val wallTopY = roofY - 0.25f
+    val wallFullH = wallTopY - (floor1Y + 0.01f)
     staticBoxes +=
       PropBoxSpec(
         cx = backX,
-        cy = floor1Y + totalWallH * 0.5f,
+        cy = (floor1Y + 0.01f + wallTopY) * 0.5f,
         cz = cz,
         sx = wallT,
-        sy = totalWallH,
+        sy = wallFullH,
         sz = h.depth,
         color = h.primaryColor,
         surface = MaterialSurface.STUCCO,
       )
     aabbs += AabbCollider(backX - 0.28f, cz - hd, backX + 0.28f, cz + hd, minY = 0f, maxY = roofY, tag = h.name)
 
+    val sideInnerLenX = h.width - wallT * 2f - 0.02f
+    val pierW = 1.80f
+    val pierOffsetX = h.width * 0.5f - wallT - 0.01f - pierW * 0.5f
+    val winSpanX = sideInnerLenX - pierW * 2f - 0.02f
+    val f1TopY = floor2Y - 0.01f
+    val f2BotY = floor2Y + 0.01f
+
     for (zSide in listOf(-1f, 1f)) {
       val wz = cz + zSide * (hd - wallT * 0.5f)
-      for (floorBase in listOf(floor1Y, floor2Y)) {
-        val tone = if (floorBase == floor1Y) h.primaryColor else h.accentColor
-        staticBoxes += PropBoxSpec(cx, floorBase + 0.52f, wz, h.width, 1.04f, wallT, tone, MaterialSurface.STUCCO)
-        staticBoxes += PropBoxSpec(cx, floorBase + wh - 0.45f, wz, h.width, 0.90f, wallT, tone, MaterialSurface.STUCCO)
+      for ((fIdx, floorPair) in listOf(Pair(floor1Y + 0.01f, f1TopY), Pair(f2BotY, wallTopY)).withIndex()) {
+        val fBot = floorPair.first
+        val fTop = floorPair.second
+        val fH = fTop - fBot
+        val tone = if (fIdx == 0) h.primaryColor else h.accentColor
+        val sillTop = fBot + 1.02f
+        val headBot = fTop - 0.86f
+        staticBoxes += PropBoxSpec(cx, (fBot + sillTop) * 0.5f, wz, winSpanX, sillTop - fBot, wallT - 0.02f, tone, MaterialSurface.STUCCO)
+        staticBoxes += PropBoxSpec(cx, (headBot + fTop) * 0.5f, wz, winSpanX, fTop - headBot, wallT - 0.02f, tone, MaterialSurface.STUCCO)
         glassBoxes +=
           PropBoxSpec(
             cx = cx,
-            cy = floorBase + wh * 0.52f,
+            cy = (sillTop + headBot) * 0.5f,
             cz = wz,
-            sx = h.width - 4.4f,
-            sy = wh - 1.94f,
+            sx = winSpanX - 0.02f,
+            sy = (headBot - sillTop - 0.02f).coerceAtLeast(0.4f),
             sz = 0.08f,
             color = floatArrayOf(0.54f, 0.84f, 0.95f),
             surface = MaterialSurface.GLASS,
@@ -1062,11 +1090,11 @@ object TownAndValleyBuilder {
       for (cornerX in listOf(-1f, 1f)) {
         staticBoxes +=
           PropBoxSpec(
-            cx = cx + cornerX * (hw - 1.1f),
-            cy = floor1Y + totalWallH * 0.5f,
+            cx = cx + cornerX * pierOffsetX,
+            cy = (floor1Y + 0.01f + wallTopY) * 0.5f,
             cz = wz,
-            sx = 2.2f,
-            sy = totalWallH,
+            sx = pierW,
+            sy = wallFullH,
             sz = wallT,
             color = h.primaryColor,
             surface = MaterialSurface.STUCCO,
@@ -1085,68 +1113,22 @@ object TownAndValleyBuilder {
     val northWallEnd = doorCz - doorHalfZ   // cz - 3.0
     val northSegLen = northWallEnd - northWallStart
 
-    staticBoxes +=
-      PropBoxSpec(
-        cx = frontX,
-        cy = floor1Y + wh * 0.5f,
-        cz = (northWallStart + northWallEnd) * 0.5f,
-        sx = wallT,
-        sy = wh,
-        sz = northSegLen,
-        color = h.primaryColor,
-        surface = MaterialSurface.STUCCO,
-      )
-    staticBoxes +=
-      PropBoxSpec(
-        cx = frontX,
-        cy = floor2Y + wh * 0.5f,
-        cz = (northWallStart + northWallEnd) * 0.5f,
-        sx = wallT,
-        sy = wh,
-        sz = northSegLen,
-        color = h.accentColor,
-        surface = MaterialSurface.STUCCO,
-      )
+    val wall1FH = f1TopY - (floor1Y + 0.01f)
+    val wall1FCy = (floor1Y + 0.01f + f1TopY) * 0.5f
+    val wall2FH = wallTopY - f2BotY
+    val wall2FCy = (f2BotY + wallTopY) * 0.5f
+
+    staticBoxes += PropBoxSpec(frontX, wall1FCy, (northWallStart + northWallEnd) * 0.5f, wallT, wall1FH, northSegLen, h.primaryColor, MaterialSurface.STUCCO)
+    staticBoxes += PropBoxSpec(frontX, wall2FCy, (northWallStart + northWallEnd) * 0.5f, wallT, wall2FH, northSegLen, h.accentColor, MaterialSurface.STUCCO)
     aabbs += AabbCollider(frontX - 0.28f, northWallStart, frontX + 0.28f, northWallEnd, minY = 0f, maxY = roofY, tag = h.name)
 
-    staticBoxes +=
-      PropBoxSpec(
-        cx = frontX,
-        cy = floor1Y + wh * 0.5f,
-        cz = (southWallStart + southWallEnd) * 0.5f,
-        sx = wallT,
-        sy = wh,
-        sz = southSegLen,
-        color = h.primaryColor,
-        surface = MaterialSurface.STUCCO,
-      )
-    staticBoxes +=
-      PropBoxSpec(
-        cx = frontX,
-        cy = floor2Y + wh * 0.5f,
-        cz = (southWallStart + southWallEnd) * 0.5f,
-        sx = wallT,
-        sy = wh,
-        sz = southSegLen,
-        color = h.accentColor,
-        surface = MaterialSurface.STUCCO,
-      )
+    staticBoxes += PropBoxSpec(frontX, wall1FCy, (southWallStart + southWallEnd) * 0.5f, wallT, wall1FH, southSegLen, h.primaryColor, MaterialSurface.STUCCO)
+    staticBoxes += PropBoxSpec(frontX, wall2FCy, (southWallStart + southWallEnd) * 0.5f, wallT, wall2FH, southSegLen, h.accentColor, MaterialSurface.STUCCO)
     aabbs += AabbCollider(frontX - 0.28f, southWallStart, frontX + 0.28f, southWallEnd, minY = 0f, maxY = roofY, tag = h.name)
 
-    // Doorways Headers (1F & 2F)
-    for (floorBase in listOf(floor1Y, floor2Y)) {
-      staticBoxes +=
-        PropBoxSpec(
-          cx = frontX,
-          cy = floorBase + wh - 0.45f,
-          cz = doorCz,
-          sx = wallT,
-          sy = 0.90f,
-          sz = doorHalfZ * 2f,
-          color = h.accentColor,
-          surface = MaterialSurface.STUCCO,
-        )
-    }
+    // Doorways Headers (1F & 2F, trimmed strictly between north/south wall segments)
+    staticBoxes += PropBoxSpec(frontX, f1TopY - 0.45f, doorCz, wallT, 0.90f, doorHalfZ * 2f - 0.02f, h.accentColor, MaterialSurface.STUCCO)
+    staticBoxes += PropBoxSpec(frontX, wallTopY - 0.36f, doorCz, wallT, 0.72f, doorHalfZ * 2f - 0.02f, h.accentColor, MaterialSurface.STUCCO)
 
     // 5. WIDE EXTERIOR FRONT CONCRETE STAIRCASE (yard foot -> 2F Front Terrace Balcony!)
     val extStairZMin = cz + 2.15f
@@ -1179,23 +1161,23 @@ object TownAndValleyBuilder {
       staticBoxes +=
         PropBoxSpec(
           cx = sxPos,
-          cy = floor1Y + (sy - floor1Y) * 0.5f,
+          cy = floor1Y + 0.01f + (sy - floor1Y) * 0.5f,
           cz = extStairCz,
-          sx = kotlin.math.abs(extStepRunX) + 0.10f,
-          sy = (sy - floor1Y) + extStepRise * 0.5f,
+          sx = kotlin.math.abs(extStepRunX) - 0.01f,
+          sy = (sy - floor1Y) + extStepRise * 0.5f - 0.01f,
           sz = extStairW - 0.14f,
           color = concreteTone,
           surface = MaterialSurface.STUCCO,
         )
     }
 
-    // 6. 2F Balcony Terrace Overhanging Front Porch (walkable + perimeter rails leaving stair top open!)
+    // 6. 2F Balcony Terrace Overhanging Front Porch (starts outside front wall face!)
     staticBoxes +=
       PropBoxSpec(
         cx = balcCenterX,
         cy = floor2Y - 0.12f,
         cz = cz,
-        sx = balcDepthX,
+        sx = balcLenX,
         sy = 0.24f,
         sz = h.depth,
         color = concreteTone,
@@ -1210,38 +1192,42 @@ object TownAndValleyBuilder {
         baseElevationY = floor2Y,
         tag = "${h.name} 2F Balcony",
       )
-    // Porch pillars supporting 2F balcony corners
+    // Porch pillars supporting 2F balcony corners (stop 0.01f below balcony slab bottom!)
     val pillarX = balcOuterX - dirX * 0.24f
+    val pillarTopY = floor2Y - 0.25f
+    val pillarBotY = floor1Y + 0.01f
     for (pz in listOf(cz - hd + 0.55f, cz + 0.8f, cz + hd - 0.55f)) {
-      staticBoxes += PropBoxSpec(pillarX, floor1Y + wh * 0.5f, pz, 0.36f, wh, 0.36f, concreteTone, MaterialSurface.STUCCO)
+      staticBoxes += PropBoxSpec(pillarX, (pillarBotY + pillarTopY) * 0.5f, pz, 0.36f, pillarTopY - pillarBotY, 0.36f, concreteTone, MaterialSurface.STUCCO)
       aabbs += AabbCollider(pillarX - 0.24f, pz - 0.24f, pillarX + 0.24f, pz + 0.24f, minY = 0f, maxY = floor2Y, tag = h.name)
     }
-    // 2F Balcony railings: Outer North rail [cz - hd .. extStairZMin], plus North & South side rails
+    // 2F Balcony railings (lift +0.01f above deck, shorten side rails so outer X rail doesn't overlap corners)
     val northRailLen = extStairZMin - (cz - hd)
     val northRailCz = (cz - hd + extStairZMin) * 0.5f
-    staticBoxes += PropBoxSpec(balcOuterX, floor2Y + 0.45f, northRailCz, 0.16f, 0.90f, northRailLen, ironRail, MaterialSurface.SLATE)
+    staticBoxes += PropBoxSpec(balcOuterX, floor2Y + 0.45f, northRailCz, 0.16f, 0.88f, northRailLen, ironRail, MaterialSurface.SLATE)
     aabbs += AabbCollider(balcOuterX - 0.18f, cz - hd, balcOuterX + 0.18f, extStairZMin, minY = floor2Y, maxY = floor2Y + 1.15f, tag = "${h.name} Balcony Rail")
 
     val southRailLen = (cz + hd) - extStairZMax
     if (southRailLen > 0.2f) {
       val southRailCz = (extStairZMax + cz + hd) * 0.5f
-      staticBoxes += PropBoxSpec(balcOuterX, floor2Y + 0.45f, southRailCz, 0.16f, 0.90f, southRailLen, ironRail, MaterialSurface.SLATE)
+      staticBoxes += PropBoxSpec(balcOuterX, floor2Y + 0.45f, southRailCz, 0.16f, 0.88f, southRailLen, ironRail, MaterialSurface.SLATE)
       aabbs += AabbCollider(balcOuterX - 0.18f, extStairZMax, balcOuterX + 0.18f, cz + hd, minY = floor2Y, maxY = floor2Y + 1.15f, tag = "${h.name} Balcony Rail")
     }
+    val balcSideStartX = balcStartX
+    val balcSideEndX = balcOuterX - dirX * 0.09f
     for (zRail in listOf(cz - hd + 0.14f, cz + hd - 0.14f)) {
-      staticBoxes += PropBoxSpec(balcCenterX, floor2Y + 0.45f, zRail, balcDepthX, 0.90f, 0.16f, ironRail, MaterialSurface.SLATE)
+      staticBoxes += PropBoxSpec((balcSideStartX + balcSideEndX) * 0.5f, floor2Y + 0.45f, zRail, kotlin.math.abs(balcSideEndX - balcSideStartX), 0.88f, 0.16f, ironRail, MaterialSurface.SLATE)
       aabbs += AabbCollider(balcMinX, zRail - 0.18f, balcMaxX, zRail + 0.18f, minY = floor2Y, maxY = floor2Y + 1.15f, tag = "${h.name} Balcony Side")
     }
 
-    // 7. 2F Interior Floor Slab (solid across entire 2F interior, since 1F->2F stairs are outside!)
+    // 7. 2F Interior Floor Slab (strictly inside exterior walls so zero wall intersection!)
     staticBoxes +=
       PropBoxSpec(
         cx = cx,
         cy = floor2Y - 0.12f,
         cz = cz,
-        sx = h.width - wallT * 0.5f,
+        sx = h.width - wallT * 2f - 0.02f,
         sy = 0.24f,
-        sz = h.depth - wallT * 0.5f,
+        sz = h.depth - wallT * 2f - 0.02f,
         color = floatArrayOf(0.84f, 0.80f, 0.72f),
         surface = MaterialSurface.WOOD,
       )
@@ -1286,20 +1272,20 @@ object TownAndValleyBuilder {
       staticBoxes +=
         PropBoxSpec(
           cx = sxPos,
-          cy = floor2Y + (sy - floor2Y) * 0.5f,
+          cy = floor2Y + 0.01f + (sy - floor2Y) * 0.5f,
           cz = roofStairCz,
-          sx = kotlin.math.abs(roofStepRunX) + 0.08f,
-          sy = (sy - floor2Y) + roofStepRise * 0.5f,
+          sx = kotlin.math.abs(roofStepRunX) - 0.01f,
+          sy = (sy - floor2Y) + roofStepRise * 0.5f - 0.01f,
           sz = roofStairW - 0.12f,
           color = concreteTone,
           surface = MaterialSurface.STUCCO,
         )
     }
 
-    // Roof Slabs split around interior stairwell cutout:
-    // (A) Main North/Mid Rooftop Deck [cz - hd .. roofStairZMin] across full building width
-    val mainRoofDepthZ = roofStairZMin - (cz - hd)
-    val mainRoofCz = (cz - hd + roofStairZMin) * 0.5f
+    // Roof Slabs split cleanly around interior stairwell cutout with 0.01f seam:
+    val mainRoofEndZ = roofStairZMin - 0.005f
+    val mainRoofDepthZ = mainRoofEndZ - (cz - hd)
+    val mainRoofCz = (cz - hd + mainRoofEndZ) * 0.5f
     staticBoxes +=
       PropBoxSpec(
         cx = cx,
@@ -1321,15 +1307,15 @@ object TownAndValleyBuilder {
         tag = "${h.name} Rooftop",
       )
 
-    // (B) Rear Roof Landing Strip behind top of interior stairs [backX .. intTopX, roofStairZMin .. cz + hd]
     val rearRoofMinX = min(cx - dirX * (hw + 0.2f), intTopX)
     val rearRoofMaxX = max(cx - dirX * (hw + 0.2f), intTopX)
-    val rearRoofZSpan = (cz + hd) - roofStairZMin
+    val rearRoofStartZ = roofStairZMin + 0.005f
+    val rearRoofZSpan = (cz + hd) - rearRoofStartZ
     staticBoxes +=
       PropBoxSpec(
         cx = (rearRoofMinX + rearRoofMaxX) * 0.5f,
         cy = roofY - 0.12f,
-        cz = (roofStairZMin + cz + hd) * 0.5f,
+        cz = (rearRoofStartZ + cz + hd) * 0.5f,
         sx = rearRoofMaxX - rearRoofMinX,
         sy = 0.24f,
         sz = rearRoofZSpan,
@@ -1346,12 +1332,12 @@ object TownAndValleyBuilder {
         tag = "${h.name} Roof Landing",
       )
 
-    // Stairwell Safety Guardrail on Rooftop along z = roofStairZMin so player doesn't accidentally drop into shaft
+    // Stairwell Safety Guardrail on Rooftop (bottom +0.01f above roofY)
     staticBoxes +=
       PropBoxSpec(
         cx = (intMinX + intMaxX) * 0.5f,
-        cy = roofY + 0.50f,
-        cz = roofStairZMin - 0.08f,
+        cy = roofY + 0.51f,
+        cz = roofStairZMin - 0.09f,
         sx = intMaxX - intMinX + 0.2f,
         sy = 1.0f,
         sz = 0.16f,
@@ -1369,13 +1355,14 @@ object TownAndValleyBuilder {
         tag = "${h.name} Roof Stair Rail",
       )
 
-    // Rooftop Perimeter Parapets & Pipe Railings (height 0.95m, roof collision band minY = roofY..roofY + 1.2)
+    // Rooftop Perimeter Parapets (+0.01f above roofY; N/S parapets shortened strictly inside E/W parapets)
     for (pxSide in listOf(frontX, backX)) {
-      staticBoxes += PropBoxSpec(pxSide, roofY + 0.42f, cz, 0.28f, 0.84f, h.depth, concreteTone, MaterialSurface.STUCCO)
+      staticBoxes += PropBoxSpec(pxSide, roofY + 0.43f, cz, 0.28f, 0.84f, h.depth, concreteTone, MaterialSurface.STUCCO)
       aabbs += AabbCollider(pxSide - 0.22f, cz - hd, pxSide + 0.22f, cz + hd, minY = roofY, maxY = roofY + 1.2f, tag = "${h.name} Roof Parapet")
     }
+    val sideParapetLenX = h.width - wallT - 0.28f - 0.02f
     for (pzSide in listOf(cz - hd + 0.14f, cz + hd - 0.14f)) {
-      staticBoxes += PropBoxSpec(cx, roofY + 0.42f, pzSide, h.width, 0.84f, 0.28f, concreteTone, MaterialSurface.STUCCO)
+      staticBoxes += PropBoxSpec(cx, roofY + 0.43f, pzSide, sideParapetLenX, 0.84f, 0.28f, concreteTone, MaterialSurface.STUCCO)
       aabbs += AabbCollider(cx - hw, pzSide - 0.22f, cx + hw, pzSide + 0.22f, minY = roofY, maxY = roofY + 1.2f, tag = "${h.name} Roof Parapet")
     }
 
@@ -1384,14 +1371,14 @@ object TownAndValleyBuilder {
     val tankZ = cz - 3.6f
     for (lx in listOf(-0.42f, 0.42f)) {
       for (lz in listOf(-0.42f, 0.42f)) {
-        staticBoxes += PropBoxSpec(tankX + lx, roofY + 0.35f, tankZ + lz, 0.10f, 0.70f, 0.10f, ironRail, MaterialSurface.SLATE)
+        staticBoxes += PropBoxSpec(tankX + lx, roofY + 0.36f, tankZ + lz, 0.10f, 0.70f, 0.10f, ironRail, MaterialSurface.SLATE)
       }
     }
-    staticBoxes += PropBoxSpec(tankX, roofY + 0.68f, tankZ, 1.05f, 0.10f, 1.05f, ironRail, MaterialSurface.SLATE)
+    staticBoxes += PropBoxSpec(tankX, roofY + 0.77f, tankZ, 1.05f, 0.10f, 1.05f, ironRail, MaterialSurface.SLATE)
     staticCylinders +=
       PropCylinderSpec(
         cx = tankX,
-        cy = roofY + 1.32f,
+        cy = roofY + 1.44f,
         cz = tankZ,
         radius = 0.72f,
         height = 1.22f,
@@ -1402,16 +1389,16 @@ object TownAndValleyBuilder {
       )
     aabbs += AabbCollider(tankX - 0.75f, tankZ - 0.75f, tankX + 0.75f, tankZ + 0.75f, minY = roofY, maxY = roofY + 2.0f, tag = "${h.name} Water Tank")
 
-    // Wooden supply crates on Rooftop & Front Yard (climbable parkour blocks!)
+    // Wooden supply crates on Rooftop & Front Yard (0.01f above slabs!)
     val roofCrateX = cx - dirX * 2.2f
     val roofCrateZ = cz - 1.5f
-    staticBoxes += PropBoxSpec(roofCrateX, roofY + 0.38f, roofCrateZ, 0.85f, 0.76f, 0.85f, woodCrate, MaterialSurface.WOOD)
+    staticBoxes += PropBoxSpec(roofCrateX, roofY + 0.39f, roofCrateZ, 0.85f, 0.76f, 0.85f, woodCrate, MaterialSurface.WOOD)
     aabbs += AabbCollider(roofCrateX - 0.44f, roofCrateZ - 0.44f, roofCrateX + 0.44f, roofCrateZ + 0.44f, minY = roofY, maxY = roofY + 0.76f, tag = "${h.name} Roof Crate")
     walkableFloors += WalkableFloorSpec(roofCrateX - 0.44f, roofCrateZ - 0.44f, roofCrateX + 0.44f, roofCrateZ + 0.44f, baseElevationY = roofY + 0.76f, tag = "${h.name} Roof Crate")
 
-    val yardCrateX = frontX + dirX * 1.4f
+    val yardCrateX = frontOuterEdgeX + dirX * 1.4f
     val yardCrateZ = cz + 0.6f
-    staticBoxes += PropBoxSpec(yardCrateX, floor1Y + 0.38f, yardCrateZ, 0.82f, 0.76f, 0.82f, woodCrate, MaterialSurface.WOOD)
+    staticBoxes += PropBoxSpec(yardCrateX, floor1Y + 0.39f, yardCrateZ, 0.82f, 0.76f, 0.82f, woodCrate, MaterialSurface.WOOD)
     aabbs += AabbCollider(yardCrateX - 0.42f, yardCrateZ - 0.42f, yardCrateX + 0.42f, yardCrateZ + 0.42f, minY = floor1Y, maxY = floor1Y + 0.76f, tag = "${h.name} Yard Crate")
     walkableFloors += WalkableFloorSpec(yardCrateX - 0.42f, yardCrateZ - 0.42f, yardCrateX + 0.42f, yardCrateZ + 0.42f, baseElevationY = floor1Y + 0.76f, tag = "${h.name} Yard Crate")
 
@@ -1419,10 +1406,10 @@ object TownAndValleyBuilder {
     staticBoxes += PropBoxSpec(cx - dirX * 2.2f, floor1Y + 0.32f, cz - 2.2f, 1.4f, 0.62f, 2.8f, floatArrayOf(0.56f, 0.35f, 0.22f), MaterialSurface.WOOD)
     aabbs += AabbCollider(cx - dirX * 2.2f - 0.75f, cz - 3.6f, cx - dirX * 2.2f + 0.75f, cz - 0.8f, minY = floor1Y, maxY = floor1Y + 1.0f, tag = "${h.name} Table")
 
-    staticBoxes += PropBoxSpec(cx - dirX * 2.4f, floor2Y + 0.30f, cz - 2.0f, 1.2f, 0.56f, 2.6f, floatArrayOf(0.90f, 0.86f, 0.80f), MaterialSurface.STUCCO)
+    staticBoxes += PropBoxSpec(cx - dirX * 2.4f, floor2Y + 0.29f, cz - 2.0f, 1.2f, 0.56f, 2.6f, floatArrayOf(0.90f, 0.86f, 0.80f), MaterialSurface.STUCCO)
     aabbs += AabbCollider(cx - dirX * 2.4f - 0.65f, cz - 3.3f, cx - dirX * 2.4f + 0.65f, cz - 0.7f, minY = floor2Y, maxY = floor2Y + 1.0f, tag = "${h.name} 2F Sofa")
 
-    for (lampY in listOf(floor2Y - 0.26f, roofY - 0.26f)) {
+    for (lampY in listOf(floor2Y - 0.30f, roofY - 0.30f)) {
       staticBoxes +=
         PropBoxSpec(
           cx = cx,

@@ -1,8 +1,13 @@
 package com.example.game.math
 
+import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.ceil
+import kotlin.math.cos
+import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.sin
 import kotlin.math.sqrt
 
 data class AabbCollider(
@@ -15,14 +20,50 @@ data class AabbCollider(
   val tag: String = "",
 )
 
+/** Axis-aligned 3D Box3 alias matching standard 3D bounding box semantics. */
+typealias Box3 = AabbCollider
+
+/** Yaw-rotated 3D bounding box for angled buildings, walls, ruins, and containers. */
+data class OrientedBoxCollider(
+  val cx: Float,
+  val cz: Float,
+  val halfX: Float,
+  val halfZ: Float,
+  val yawDeg: Float,
+  val minY: Float = 0f,
+  val maxY: Float = 6f,
+  val tag: String = "",
+)
+
 data class CircleCollider(
   val x: Float,
   val z: Float,
   val radius: Float,
   val tag: String = "",
+  val minY: Float = -100f,
+  val maxY: Float = 100f,
 )
 
 object CollisionSolver {
+  fun box3FromCenterSize(
+    cx: Float,
+    cy: Float,
+    cz: Float,
+    sx: Float,
+    sy: Float,
+    sz: Float,
+    tag: String = "",
+  ): AabbCollider =
+    AabbCollider(
+      minX = cx - sx * 0.5f,
+      minZ = cz - sz * 0.5f,
+      maxX = cx + sx * 0.5f,
+      maxZ = cz + sz * 0.5f,
+      minY = cy - sy * 0.5f,
+      maxY = cy + sy * 0.5f,
+      tag = tag,
+    )
+
   fun resolveCircleVsAabb(
     cx: Float,
     cz: Float,
@@ -55,6 +96,119 @@ object CollisionSolver {
     }
   }
 
+  fun resolveCircleVsOrientedBox(
+    cx: Float,
+    cz: Float,
+    radius: Float,
+    box: OrientedBoxCollider,
+  ): Pair<Float, Float>? {
+    val yawRad = box.yawDeg * (PI.toFloat() / 180f)
+    val cosY = cos(yawRad)
+    val sinY = sin(yawRad)
+    // Transform world offset into local box coordinates (+yaw rotates local X/Z by OpenGL Y-rotation: x' = x*cos + z*sin, z' = -x*sin + z*cos)
+    val relX = cx - box.cx
+    val relZ = cz - box.cz
+    val localX = relX * cosY - relZ * sinY
+    val localZ = relX * sinY + relZ * cosY
+
+    val clampedX = max(-box.halfX, min(localX, box.halfX))
+    val clampedZ = max(-box.halfZ, min(localZ, box.halfZ))
+    val dx = localX - clampedX
+    val dz = localZ - clampedZ
+    val distSq = dx * dx + dz * dz
+    if (distSq >= radius * radius) return null
+
+    val localPushX: Float
+    val localPushZ: Float
+    if (distSq > 1e-6f) {
+      val dist = sqrt(distSq)
+      val push = radius - dist
+      localPushX = (dx / dist) * push
+      localPushZ = (dz / dist) * push
+    } else {
+      val leftPen = localX + box.halfX
+      val rightPen = box.halfX - localX
+      val topPen = localZ + box.halfZ
+      val bottomPen = box.halfZ - localZ
+      val minPen = min(min(leftPen, rightPen), min(topPen, bottomPen))
+      when (minPen) {
+        leftPen -> {
+          localPushX = -(leftPen + radius)
+          localPushZ = 0f
+        }
+        rightPen -> {
+          localPushX = rightPen + radius
+          localPushZ = 0f
+        }
+        topPen -> {
+          localPushX = 0f
+          localPushZ = -(topPen + radius)
+        }
+        else -> {
+          localPushX = 0f
+          localPushZ = bottomPen + radius
+        }
+      }
+    }
+
+    // Transform local push vector back to world XZ
+    val worldPushX = localPushX * cosY + localPushZ * sinY
+    val worldPushZ = -localPushX * sinY + localPushZ * cosY
+    return Pair(worldPushX, worldPushZ)
+  }
+
+  fun intersectRayOrientedBoxXZ(
+    ox: Float,
+    oz: Float,
+    dx: Float,
+    dz: Float,
+    box: OrientedBoxCollider,
+  ): Float? {
+    val yawRad = box.yawDeg * (PI.toFloat() / 180f)
+    val cosY = cos(yawRad)
+    val sinY = sin(yawRad)
+    val relX = ox - box.cx
+    val relZ = oz - box.cz
+    val lox = relX * cosY - relZ * sinY
+    val loz = relX * sinY + relZ * cosY
+    val ldx = dx * cosY - dz * sinY
+    val ldz = dx * sinY + dz * cosY
+
+    var tMin = 0f
+    var tMax = Float.MAX_VALUE
+    if (abs(ldx) < 1e-6f) {
+      if (lox < -box.halfX || lox > box.halfX) return null
+    } else {
+      val inv = 1f / ldx
+      var t1 = (-box.halfX - lox) * inv
+      var t2 = (box.halfX - lox) * inv
+      if (t1 > t2) {
+        val tmp = t1
+        t1 = t2
+        t2 = tmp
+      }
+      tMin = max(tMin, t1)
+      tMax = min(tMax, t2)
+      if (tMin > tMax) return null
+    }
+    if (abs(ldz) < 1e-6f) {
+      if (loz < -box.halfZ || loz > box.halfZ) return null
+    } else {
+      val inv = 1f / ldz
+      var t1 = (-box.halfZ - loz) * inv
+      var t2 = (box.halfZ - loz) * inv
+      if (t1 > t2) {
+        val tmp = t1
+        t1 = t2
+        t2 = tmp
+      }
+      tMin = max(tMin, t1)
+      tMax = min(tMax, t2)
+      if (tMin > tMax) return null
+    }
+    return tMin
+  }
+
   fun resolveCircleVsCircle(
     x1: Float,
     z1: Float,
@@ -85,11 +239,13 @@ object CollisionSolver {
     circles: List<CircleCollider>,
     entityMinY: Float = 0f,
     entityMaxY: Float = 1.8f,
+    orientedBoxes: List<OrientedBoxCollider> = emptyList(),
+    iterations: Int = 2,
   ): Triple<Float, Float, Boolean> {
     var rx = x
     var rz = z
     var hit = false
-    repeat(2) {
+    repeat(iterations) {
       for (box in aabbs) {
         if (box.maxY <= entityMinY + 0.38f || box.minY >= entityMaxY) continue
         val push = resolveCircleVsAabb(rx, rz, radius, box)
@@ -99,8 +255,18 @@ object CollisionSolver {
           hit = true
         }
       }
+      for (obox in orientedBoxes) {
+        if (obox.maxY <= entityMinY + 0.38f || obox.minY >= entityMaxY) continue
+        val push = resolveCircleVsOrientedBox(rx, rz, radius, obox)
+        if (push != null) {
+          rx += push.first
+          rz += push.second
+          hit = true
+        }
+      }
       for (c in circles) {
-        if (entityMinY >= 3.1f) continue // ground trees & streetlights do not block 2nd floor roaming
+        if (c.maxY <= entityMinY + 0.38f || c.minY >= entityMaxY) continue
+        if (entityMinY >= 3.1f && c.minY < -10f) continue // ground trees & streetlights do not block 2nd floor roaming
         val push = resolveCircleVsCircle(rx, rz, radius, c.x, c.z, c.radius)
         if (push != null) {
           rx += push.first
@@ -110,6 +276,67 @@ object CollisionSolver {
       }
     }
     return Triple(rx, rz, hit)
+  }
+
+  /**
+   * Sub-stepped swept sliding collision solver along XZ so fast sprints or diagonal movement
+   * never tunnel through thin walls and slide smoothly along wall tangents.
+   */
+  fun moveAndSlideXZ(
+    startX: Float,
+    startZ: Float,
+    targetX: Float,
+    targetZ: Float,
+    radius: Float,
+    aabbs: List<AabbCollider>,
+    circles: List<CircleCollider>,
+    orientedBoxes: List<OrientedBoxCollider> = emptyList(),
+    entityMinY: Float = 0f,
+    entityMaxY: Float = 1.98f,
+    maxStepDist: Float = 0.14f,
+  ): Triple<Float, Float, Boolean> {
+    val totalDx = targetX - startX
+    val totalDz = targetZ - startZ
+    val dist = hypot(totalDx, totalDz)
+    if (dist < 1e-5f) {
+      return resolveAll(
+        targetX,
+        targetZ,
+        radius,
+        aabbs,
+        circles,
+        entityMinY = entityMinY,
+        entityMaxY = entityMaxY,
+        orientedBoxes = orientedBoxes,
+        iterations = 3,
+      )
+    }
+
+    val steps = ceil(dist / maxStepDist).toInt().coerceIn(1, 12)
+    val stepDx = totalDx / steps
+    val stepDz = totalDz / steps
+    var rx = startX
+    var rz = startZ
+    var hitAny = false
+
+    for (s in 0 until steps) {
+      val (nx, nz, hit) =
+        resolveAll(
+          rx + stepDx,
+          rz + stepDz,
+          radius,
+          aabbs,
+          circles,
+          entityMinY = entityMinY,
+          entityMaxY = entityMaxY,
+          orientedBoxes = orientedBoxes,
+          iterations = 3,
+        )
+      rx = nx
+      rz = nz
+      if (hit) hitAny = true
+    }
+    return Triple(rx, rz, hitAny)
   }
 
   fun distXZ(x1: Float, z1: Float, x2: Float, z2: Float): Float {
@@ -130,6 +357,10 @@ object CollisionSolver {
   }
 
   fun isOnBridge(x: Float, z: Float): Boolean {
+    if (com.example.game.world.TerrainHeightfield.activeMap == com.example.game.state.GameMapId.INDIA) {
+      val onSiliguriBridge = abs(z + 62f) <= 5.2f && x in 76f..122f
+      return onSiliguriBridge
+    }
     val onTurbineRedBridge = abs(x + 170f) <= 5.4f && z in -38f..46f
     val onIntellectSouthBridge = abs(x + 16f) <= 5.4f && z in -132f..-84f
     val onIntellectSwBridge = distToSegment(x, z, -96f, -92f, -58f, -142f) <= 5.2f
@@ -138,6 +369,11 @@ object CollisionSolver {
   }
 
   fun isOnPierOrDock(x: Float, z: Float): Boolean {
+    if (com.example.game.world.TerrainHeightfield.activeMap == com.example.game.state.GameMapId.INDIA) {
+      val mumbaiPier = abs(z - 9.8f) <= 3.0f && x in -144.5f..-116f
+      val mumbaiDock = x in -145.5f..-139f && z in 1.5f..18f
+      return mumbaiPier || mumbaiDock
+    }
     val marinaPier = abs(x + 198f) <= 3.0f && z in 62f..92.5f
     val marinaDock = x in -206.5f..-189.5f && z in 87.5f..93.0f
     return marinaPier || marinaDock
@@ -187,10 +423,17 @@ object CollisionSolver {
     var hit = (bx != x || bz != z)
 
     val pierBoxes =
-      listOf(
-        AabbCollider(-201f, 62f, -195f, 92.8f, tag = "Nextera Marina Pier"),
-        AabbCollider(-206.8f, 87.2f, -189.2f, 93.2f, tag = "Nextera Marina Dock"),
-      )
+      if (com.example.game.world.TerrainHeightfield.activeMap == com.example.game.state.GameMapId.INDIA) {
+        listOf(
+          AabbCollider(-144.8f, 6.8f, -116f, 12.8f, tag = "Mumbai Marina Pier"),
+          AabbCollider(-145.6f, 1.5f, -139f, 18.0f, tag = "Mumbai Marina Dock"),
+        )
+      } else {
+        listOf(
+          AabbCollider(-201f, 62f, -195f, 92.8f, tag = "Nextera Marina Pier"),
+          AabbCollider(-206.8f, 87.2f, -189.2f, 93.2f, tag = "Nextera Marina Dock"),
+        )
+      }
     for (box in pierBoxes) {
       resolveCircleVsAabb(bx, bz, 1.9f, box)?.let { push ->
         bx += push.first

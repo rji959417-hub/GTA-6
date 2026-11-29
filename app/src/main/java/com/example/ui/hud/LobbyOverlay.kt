@@ -3,6 +3,7 @@ package com.example.ui.hud
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -24,14 +25,17 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
@@ -40,6 +44,7 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Checkroom
 import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.EventSeat
 import androidx.compose.material.icons.filled.FlightTakeoff
@@ -48,6 +53,7 @@ import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.RecordVoiceOver
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.ShoppingCart
@@ -67,9 +73,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -87,7 +97,10 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
+import com.example.game.state.GameMapId
 import com.example.game.state.HudSnapshot
+import com.example.game.state.IndiaDropZone
+import com.example.game.state.LobbyDropZone
 import com.example.game.state.TimeOfDayPreset
 import com.example.game.voice.VoiceChatUiState
 import com.example.ui.theme.ElectricCyan
@@ -182,6 +195,9 @@ fun ViceLobbyOverlay(
   onToggleSitPose: () -> Unit,
   onCycleTimePreset: () -> Unit,
   onCycleDropZone: () -> Unit,
+  onSelectMap: (GameMapId) -> Unit = {},
+  onSelectNexteraDropZone: (LobbyDropZone) -> Unit = {},
+  onSelectIndiaDropZone: (IndiaDropZone) -> Unit = {},
   onToggleAudioMute: () -> Unit,
   onToggleMicMute: () -> Unit,
   onToggleSpeakerMute: () -> Unit = {},
@@ -201,6 +217,7 @@ fun ViceLobbyOverlay(
   val haptics = LocalHapticFeedback.current
   var showVoiceDrawer by remember { mutableStateOf(false) }
   var showInviteRail by remember { mutableStateOf(true) }
+  var showMapPicker by remember { mutableStateOf(false) }
   var peerIdCopied by remember { mutableStateOf(false) }
 
   LaunchedEffect(peerIdCopied) {
@@ -821,6 +838,8 @@ fun ViceLobbyOverlay(
           verticalArrangement = Arrangement.spacedBy(4.dp),
           modifier = Modifier.align(Alignment.BottomEnd).width(s.rightPanelWidth),
         ) {
+          val isIndiaActive = hud.activeMapId == GameMapId.INDIA
+          val modeAccent = if (isIndiaActive) GoldenHour else ElectricCyan
           Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -829,10 +848,10 @@ fun ViceLobbyOverlay(
                 .height(s.modeCardHeight)
                 .clip(RoundedCornerShape(6.dp))
                 .background(ViceSurfaceSolid.copy(alpha = 0.88f))
-                .border(0.9.dp, ElectricCyan.copy(alpha = 0.55f), RoundedCornerShape(6.dp))
+                .border(0.9.dp, modeAccent.copy(alpha = 0.72f), RoundedCornerShape(6.dp))
                 .clickable {
                   haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                  onCycleDropZone()
+                  showMapPicker = true
                 }
                 .padding(horizontal = 7.dp)
                 .testTag("cycle_drop_zone_button"),
@@ -843,23 +862,23 @@ fun ViceLobbyOverlay(
               modifier = Modifier.weight(1f),
             ) {
               Icon(
-                imageVector = Icons.Filled.FlightTakeoff,
-                contentDescription = "Drop Mode",
-                tint = ElectricCyan,
+                imageVector = if (isIndiaActive) Icons.Filled.Public else Icons.Filled.FlightTakeoff,
+                contentDescription = "Select Map and Drop Zone",
+                tint = modeAccent,
                 modifier = Modifier.size(s.leftIconSize),
               )
               Column(verticalArrangement = Arrangement.Center) {
                 Text(
-                  text = hud.lobbyDropZone.title,
+                  text = hud.mapDropTitle,
                   style = MaterialTheme.typography.labelSmall.copy(fontSize = s.microSp, fontWeight = FontWeight.ExtraBold, lineHeight = s.microSp),
                   color = TextPrimary,
                   maxLines = 1,
                   overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                  text = hud.lobbyDropZone.subtitle,
+                  text = "${hud.activeMapId.shortTag} · ${hud.mapDropSubtitle}",
                   style = MaterialTheme.typography.labelSmall.copy(fontSize = (s.microSp.value - 0.8f).coerceAtLeast(6f).sp, lineHeight = s.microSp),
-                  color = ElectricCyan,
+                  color = modeAccent,
                   maxLines = 1,
                   overflow = TextOverflow.Ellipsis,
                 )
@@ -867,7 +886,7 @@ fun ViceLobbyOverlay(
             }
             Icon(
               imageVector = Icons.Filled.SwapHoriz,
-              contentDescription = "Switch map zone",
+              contentDescription = "Switch map or zone",
               tint = TextSecondary,
               modifier = Modifier.size(12.dp),
             )
@@ -956,6 +975,347 @@ fun ViceLobbyOverlay(
         }
       }
     }
+
+    // 3. Interactive Map & Drop Zone Selector Modal (Nextera Island vs India 3D Landmark)
+    AnimatedVisibility(
+      visible = showMapPicker,
+      enter = fadeIn(),
+      exit = fadeOut(),
+    ) {
+      LobbyMapPickerModal(
+        hud = hud,
+        onSelectMap = { mapId ->
+          haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+          onSelectMap(mapId)
+        },
+        onSelectNexteraDropZone = { zone ->
+          haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+          onSelectNexteraDropZone(zone)
+        },
+        onSelectIndiaDropZone = { zone ->
+          haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+          onSelectIndiaDropZone(zone)
+        },
+        onDismiss = { showMapPicker = false },
+      )
+    }
+  }
+}
+
+@Composable
+private fun LobbyMapPickerModal(
+  hud: HudSnapshot,
+  onSelectMap: (GameMapId) -> Unit,
+  onSelectNexteraDropZone: (LobbyDropZone) -> Unit,
+  onSelectIndiaDropZone: (IndiaDropZone) -> Unit,
+  onDismiss: () -> Unit,
+) {
+  BoxWithConstraints(
+    contentAlignment = Alignment.Center,
+    modifier =
+      Modifier.fillMaxSize()
+        .background(ViceVoid.copy(alpha = 0.78f))
+        .windowInsetsPadding(WindowInsets.safeDrawing)
+        .clickable(onClick = onDismiss)
+        .padding(10.dp)
+        .testTag("lobby_map_picker_modal"),
+  ) {
+    val compact = maxHeight <= 500.dp || maxWidth <= 920.dp
+    Column(
+      verticalArrangement = Arrangement.spacedBy(if (compact) 8.dp else 12.dp),
+      modifier =
+        Modifier.widthIn(max = 580.dp)
+          .fillMaxWidth()
+          .heightIn(max = maxHeight * 0.92f)
+          .clip(RoundedCornerShape(16.dp))
+          .background(ViceSurfaceSolid)
+          .border(1.4.dp, ElectricCyan.copy(alpha = 0.65f), RoundedCornerShape(16.dp))
+          .clickable(enabled = false) {}
+          .verticalScroll(rememberScrollState())
+          .padding(if (compact) 12.dp else 16.dp),
+    ) {
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        Column {
+          Text(
+            text = "SELECT 3D MAP & DROP ZONE",
+            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
+            color = TextPrimary,
+          )
+          Text(
+            text = "Tap Nextera Island or India 3D Landmark to switch playable 3D world",
+            style = MaterialTheme.typography.bodySmall,
+            color = TextSecondary,
+          )
+        }
+        Box(
+          contentAlignment = Alignment.Center,
+          modifier =
+            Modifier.size(34.dp)
+              .clip(CircleShape)
+              .background(ViceVoid.copy(alpha = 0.7f))
+              .border(1.dp, Color.White.copy(alpha = 0.25f), CircleShape)
+              .clickable(onClick = onDismiss)
+              .testTag("close_map_picker_button"),
+        ) {
+          Icon(
+            imageVector = Icons.Filled.Close,
+            contentDescription = "Close map picker",
+            tint = TextPrimary,
+            modifier = Modifier.size(18.dp),
+          )
+        }
+      }
+
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+      ) {
+        MapPreviewCard(
+          title = "NEXTERA ISLAND",
+          subtitle = "12 Districts · Red Bridge · Express Train · 10 Houses",
+          selected = hud.activeMapId == GameMapId.NEXTERA,
+          accentColor = ElectricCyan,
+          isIndia = false,
+          compact = compact,
+          onClick = { onSelectMap(GameMapId.NEXTERA) },
+          testTagName = "select_map_nextera",
+          modifier = Modifier.weight(1f),
+        )
+        MapPreviewCard(
+          title = "INDIA 3D LANDMARK",
+          subtitle = "Kashmir · Taj Mahal · India Gate · Unity · Gateway · Cape",
+          selected = hud.activeMapId == GameMapId.INDIA,
+          accentColor = GoldenHour,
+          isIndia = true,
+          compact = compact,
+          onClick = { onSelectMap(GameMapId.INDIA) },
+          testTagName = "select_map_india",
+          modifier = Modifier.weight(1f),
+        )
+      }
+
+      Text(
+        text = if (hud.activeMapId == GameMapId.INDIA) "INDIA 3D DROP ZONES" else "NEXTERA DROP ZONES",
+        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+        color = TextSecondary,
+      )
+
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+      ) {
+        if (hud.activeMapId == GameMapId.INDIA) {
+          IndiaDropZone.entries.forEach { zone ->
+            val active = hud.indiaDropZone == zone
+            DropZoneOptionPill(
+              title = zone.title,
+              subtitle = zone.subtitle,
+              active = active,
+              accent = GoldenHour,
+              onClick = { onSelectIndiaDropZone(zone) },
+              modifier = Modifier.weight(1f),
+            )
+          }
+        } else {
+          LobbyDropZone.entries.forEach { zone ->
+            val active = hud.lobbyDropZone == zone
+            DropZoneOptionPill(
+              title = zone.title,
+              subtitle = zone.subtitle,
+              active = active,
+              accent = ElectricCyan,
+              onClick = { onSelectNexteraDropZone(zone) },
+              modifier = Modifier.weight(1f),
+            )
+          }
+        }
+      }
+
+      Button(
+        onClick = onDismiss,
+        colors = ButtonDefaults.buttonColors(containerColor = GoldenHour, contentColor = ViceVoid),
+        shape = RoundedCornerShape(10.dp),
+        modifier = Modifier.fillMaxWidth().height(if (compact) 36.dp else 44.dp).testTag("confirm_map_picker_button"),
+      ) {
+        Icon(Icons.Filled.Check, contentDescription = null, modifier = Modifier.size(16.dp))
+        Spacer(modifier = Modifier.width(6.dp))
+        Text(
+          text = "READY ON ${hud.activeMapId.title}",
+          style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.ExtraBold),
+        )
+      }
+    }
+  }
+}
+
+@Composable
+private fun MapPreviewCard(
+  title: String,
+  subtitle: String,
+  selected: Boolean,
+  accentColor: Color,
+  isIndia: Boolean,
+  compact: Boolean,
+  onClick: () -> Unit,
+  testTagName: String,
+  modifier: Modifier = Modifier,
+) {
+  Column(
+    verticalArrangement = Arrangement.spacedBy(6.dp),
+    modifier =
+      modifier
+        .clip(RoundedCornerShape(12.dp))
+        .background(if (selected) accentColor.copy(alpha = 0.16f) else ViceVoid.copy(alpha = 0.7f))
+        .border(
+          width = if (selected) 2.dp else 1.dp,
+          color = if (selected) accentColor else Color.White.copy(alpha = 0.18f),
+          shape = RoundedCornerShape(12.dp),
+        )
+        .clickable(onClick = onClick)
+        .padding(8.dp)
+        .testTag(testTagName),
+  ) {
+    Box(
+      modifier =
+        Modifier.fillMaxWidth()
+          .height(if (compact) 74.dp else 98.dp)
+          .clip(RoundedCornerShape(8.dp))
+          .background(Color(0xFF0A243D))
+          .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(8.dp)),
+    ) {
+      Canvas(modifier = Modifier.fillMaxSize()) {
+        val w = size.width
+        val h = size.height
+        if (isIndia) {
+          // Stylized India 3D Peninsula + Kashmir Snow + Thar Gold + Assam + Islands
+          val indiaShape =
+            Path().apply {
+              moveTo(w * 0.42f, h * 0.06f) // Kashmir peak
+              lineTo(w * 0.50f, h * 0.12f)
+              lineTo(w * 0.52f, h * 0.24f)
+              lineTo(w * 0.67f, h * 0.34f)
+              lineTo(w * 0.72f, h * 0.36f)
+              lineTo(w * 0.84f, h * 0.28f) // Assam / Kaziranga
+              lineTo(w * 0.93f, h * 0.32f)
+              lineTo(w * 0.85f, h * 0.46f)
+              lineTo(w * 0.76f, h * 0.40f)
+              lineTo(w * 0.68f, h * 0.50f) // Konark coast
+              lineTo(w * 0.55f, h * 0.68f)
+              lineTo(w * 0.44f, h * 0.93f) // Kanyakumari
+              lineTo(w * 0.34f, h * 0.74f)
+              lineTo(w * 0.27f, h * 0.52f) // Mumbai
+              lineTo(w * 0.16f, h * 0.43f) // Gujarat
+              lineTo(w * 0.23f, h * 0.33f) // Thar
+              lineTo(w * 0.32f, h * 0.18f)
+              close()
+            }
+          drawPath(indiaShape, color = Color(0xFF2E7D32))
+          // Kashmir snow crown
+          drawCircle(color = Color(0xFFEAF2FA), radius = w * 0.07f, center = Offset(w * 0.43f, h * 0.13f))
+          // Thar desert
+          drawCircle(color = Color(0xFFD4A64A), radius = w * 0.08f, center = Offset(w * 0.27f, h * 0.31f))
+          // Lakshadweep & Andaman islands
+          drawCircle(color = Color(0xFF34D399), radius = w * 0.032f, center = Offset(w * 0.15f, h * 0.74f))
+          drawCircle(color = Color(0xFF34D399), radius = w * 0.025f, center = Offset(w * 0.84f, h * 0.76f))
+          drawCircle(color = Color(0xFF34D399), radius = w * 0.022f, center = Offset(w * 0.87f, h * 0.84f))
+          // Glowing landmarks (Taj, India Gate, Unity, Gateway, Konark, Kaziranga, Meenakshi, Cape)
+          val pins =
+            listOf(
+              Offset(w * 0.42f, h * 0.25f),
+              Offset(w * 0.54f, h * 0.32f),
+              Offset(w * 0.24f, h * 0.40f),
+              Offset(w * 0.29f, h * 0.51f),
+              Offset(w * 0.63f, h * 0.44f),
+              Offset(w * 0.84f, h * 0.35f),
+              Offset(w * 0.44f, h * 0.74f),
+              Offset(w * 0.44f, h * 0.89f),
+            )
+          for (p in pins) {
+            drawCircle(color = GoldenHour, radius = 3.2f, center = p)
+          }
+        } else {
+          // Stylized Nextera Island Archipelago
+          drawCircle(color = Color(0xFF155E75), radius = w * 0.28f, center = Offset(w * 0.50f, h * 0.52f))
+          drawCircle(color = Color(0xFF284D35), radius = w * 0.16f, center = Offset(w * 0.47f, h * 0.19f)) // Intellect
+          drawCircle(color = Color(0xFF284D35), radius = w * 0.23f, center = Offset(w * 0.48f, h * 0.53f)) // Central
+          drawCircle(color = Color(0xFF8E7A56), radius = w * 0.15f, center = Offset(w * 0.76f, h * 0.48f)) // Rust Town
+          drawCircle(color = Color(0xFF284D35), radius = w * 0.12f, center = Offset(w * 0.22f, h * 0.76f)) // Grav Labs
+          drawCircle(color = Color(0xFFD678B0), radius = w * 0.06f, center = Offset(w * 0.54f, h * 0.80f)) // Deca Square
+          drawLine(color = Color(0xFFDC2626), start = Offset(w * 0.24f, h * 0.44f), end = Offset(w * 0.24f, h * 0.59f), strokeWidth = 3f)
+          drawRect(color = Color(0xFF8C5332), topLeft = Offset(w * 0.34f, h * 0.45f), size = Size(w * 0.16f, h * 0.14f))
+        }
+      }
+      if (selected) {
+        Box(
+          modifier =
+            Modifier.align(Alignment.TopEnd)
+              .padding(5.dp)
+              .clip(RoundedCornerShape(50))
+              .background(accentColor)
+              .padding(horizontal = 6.dp, vertical = 2.dp),
+        ) {
+          Text(
+            text = "ACTIVE",
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.sp, fontWeight = FontWeight.ExtraBold),
+            color = ViceVoid,
+          )
+        }
+      }
+    }
+
+    Text(
+      text = title,
+      style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.ExtraBold),
+      color = if (selected) accentColor else TextPrimary,
+      maxLines = 1,
+      overflow = TextOverflow.Ellipsis,
+    )
+    Text(
+      text = subtitle,
+      style = MaterialTheme.typography.bodySmall.copy(fontSize = 9.5.sp, lineHeight = 12.sp),
+      color = TextSecondary,
+      maxLines = 2,
+      overflow = TextOverflow.Ellipsis,
+    )
+  }
+}
+
+@Composable
+private fun DropZoneOptionPill(
+  title: String,
+  subtitle: String,
+  active: Boolean,
+  accent: Color,
+  onClick: () -> Unit,
+  modifier: Modifier = Modifier,
+) {
+  Column(
+    modifier =
+      modifier
+        .clip(RoundedCornerShape(8.dp))
+        .background(if (active) accent.copy(alpha = 0.22f) else ViceVoid.copy(alpha = 0.65f))
+        .border(1.dp, if (active) accent else Color.White.copy(alpha = 0.16f), RoundedCornerShape(8.dp))
+        .clickable(onClick = onClick)
+        .padding(horizontal = 7.dp, vertical = 6.dp),
+  ) {
+    Text(
+      text = title,
+      style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, fontWeight = FontWeight.ExtraBold),
+      color = if (active) accent else TextPrimary,
+      maxLines = 1,
+      overflow = TextOverflow.Ellipsis,
+    )
+    Text(
+      text = subtitle,
+      style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.sp),
+      color = TextSecondary,
+      maxLines = 1,
+      overflow = TextOverflow.Ellipsis,
+    )
   }
 }
 

@@ -435,18 +435,24 @@ object MeshBuilder {
     return Mesh(verts.toFloatArray(), indices.toShortArray())
   }
 
+  data class TerrainChunkCpuData(
+    val verts: FloatArray,
+    val indices: ShortArray,
+  )
+
   /**
-   * Builds a high-resolution displaced 3D heightfield terrain chunk from [TerrainHeightfield].
+   * Builds a high-resolution displaced 3D heightfield terrain chunk from [TerrainHeightfield]
+   * on the CPU so it can be generated off the GL thread.
    * Keep (segsX + 1) * (segsZ + 1) well below 32767 so Short indices never overflow.
    */
-  fun createTerrainChunkMesh(
+  fun createTerrainChunkCpuData(
     minX: Float,
     maxX: Float,
     minZ: Float,
     maxZ: Float,
     segsX: Int = 72,
     segsZ: Int = 56,
-  ): Mesh {
+  ): TerrainChunkCpuData {
     val vertCount = (segsX + 1) * (segsZ + 1)
     val verts = FloatArray(vertCount * 8)
     val n = FloatArray(3)
@@ -483,7 +489,19 @@ object MeshBuilder {
         indices[ii++] = i1; indices[ii++] = i2; indices[ii++] = i3
       }
     }
-    return Mesh(verts, indices)
+    return TerrainChunkCpuData(verts, indices)
+  }
+
+  fun createTerrainChunkMesh(
+    minX: Float,
+    maxX: Float,
+    minZ: Float,
+    maxZ: Float,
+    segsX: Int = 72,
+    segsZ: Int = 56,
+  ): Mesh {
+    val cpu = createTerrainChunkCpuData(minX, maxX, minZ, maxZ, segsX, segsZ)
+    return Mesh(cpu.verts, cpu.indices)
   }
 
   /**

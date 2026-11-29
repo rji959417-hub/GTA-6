@@ -299,14 +299,17 @@ fun PauseMapModal(
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
       ) {
+        val isIndiaMap = hud.activeMapId == com.example.game.state.GameMapId.INDIA
         Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
           Text(
-            text = "NEXTERA WORLD MAP",
+            text = if (isIndiaMap) "INDIA 3D LANDMARK MAP" else "NEXTERA WORLD MAP",
             style = if (compactMobile) MaterialTheme.typography.titleMedium else MaterialTheme.typography.headlineMedium,
             color = TextPrimary,
           )
           Text(
-            text = "Intellect Center · Farmtopia · Turbine Red Bridge · Grav Labs · Deca Square · Rust Town",
+            text =
+              if (isIndiaMap) "Kashmir · Jaisalmer · Taj Mahal · India Gate · Unity · Gateway · Konark · Kaziranga · Meenakshi · Cape"
+              else "Intellect Center · Farmtopia · Turbine Red Bridge · Grav Labs · Deca Square · Rust Town",
             style = MaterialTheme.typography.bodySmall.copy(fontSize = if (compactMobile) 9.5.sp else 12.sp),
             color = TextSecondary,
           )
@@ -446,14 +449,16 @@ fun PauseMapModal(
             )
             Spacer(modifier = Modifier.width(10.dp))
             Column {
-              Text("Grav Labs Marina Pier", style = MaterialTheme.typography.titleMedium, color = TextPrimary)
-              Text("2 Docked Speedboats · SW Bay Sailing", style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
+              val isIndia = hud.activeMapId == com.example.game.state.GameMapId.INDIA
+              Text(if (isIndia) "Mumbai Gateway Pier" else "Grav Labs Marina Pier", style = MaterialTheme.typography.titleMedium, color = TextPrimary)
+              Text(if (isIndia) "Gateway Harbor Boats · Arabian Sea & Lakshadweep" else "2 Docked Speedboats · SW Bay Sailing", style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
             }
           }
           Text("SAIL", style = MaterialTheme.typography.labelLarge, color = PalmMint)
         }
 
-        // Nextera POI Fast Travel Cards: Farmtopia Market, Intellect Falls, Turbine Bluff
+        // POI Fast Travel Cards
+        val isIndiaPoi = hud.activeMapId == com.example.game.state.GameMapId.INDIA
         Row(
           modifier =
             Modifier.fillMaxWidth()
@@ -467,14 +472,14 @@ fun PauseMapModal(
           horizontalArrangement = Arrangement.SpaceBetween,
         ) {
           Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Filled.ShoppingBasket, contentDescription = "Farmtopia Produce Market", tint = PalmMint, modifier = Modifier.size(22.dp))
+            Icon(Icons.Filled.ShoppingBasket, contentDescription = "Produce Market", tint = PalmMint, modifier = Modifier.size(22.dp))
             Spacer(modifier = Modifier.width(10.dp))
             Column {
-              Text("Farmtopia Produce Market", style = MaterialTheme.typography.titleMedium, color = TextPrimary)
-              Text("Central Harvest Stalls, Fresh Veg & Custom Gear", style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
+              Text(if (isIndiaPoi) "Bharat Spice Bazaar" else "Farmtopia Produce Market", style = MaterialTheme.typography.titleMedium, color = TextPrimary)
+              Text(if (isIndiaPoi) "Sabzi Mandi, Masala & Handloom Stalls" else "Central Harvest Stalls, Fresh Veg & Custom Gear", style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
             }
           }
-          Text("FARMTOPIA", style = MaterialTheme.typography.labelLarge, color = PalmMint)
+          Text(if (isIndiaPoi) "BAZAAR" else "FARMTOPIA", style = MaterialTheme.typography.labelLarge, color = PalmMint)
         }
 
         Row(
@@ -490,14 +495,14 @@ fun PauseMapModal(
           horizontalArrangement = Arrangement.SpaceBetween,
         ) {
           Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Filled.Landscape, contentDescription = "Intellect Moat and Falls", tint = ElectricCyan, modifier = Modifier.size(22.dp))
+            Icon(Icons.Filled.Landscape, contentDescription = "Landmark Falls", tint = ElectricCyan, modifier = Modifier.size(22.dp))
             Spacer(modifier = Modifier.width(10.dp))
             Column {
-              Text("Intellect Moat & Falls", style = MaterialTheme.typography.titleMedium, color = TextPrimary)
-              Text("North Island Bridges, Citadel & Cascade Jharna", style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
+              Text(if (isIndiaPoi) "Kashmir Himalayas & Falls" else "Intellect Moat & Falls", style = MaterialTheme.typography.titleMedium, color = TextPrimary)
+              Text(if (isIndiaPoi) "Snow Peaks, Temple Shrine & Valley Cascade" else "North Island Bridges, Citadel & Cascade Jharna", style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
             }
           }
-          Text("INTELLECT", style = MaterialTheme.typography.labelLarge, color = ElectricCyan)
+          Text(if (isIndiaPoi) "KASHMIR" else "INTELLECT", style = MaterialTheme.typography.labelLarge, color = ElectricCyan)
         }
 
         Row(
@@ -513,14 +518,14 @@ fun PauseMapModal(
           horizontalArrangement = Arrangement.SpaceBetween,
         ) {
           Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Filled.DirectionsBoat, contentDescription = "Turbine Bluff and Red Bridge", tint = GoldenHour, modifier = Modifier.size(22.dp))
+            Icon(Icons.Filled.DirectionsBoat, contentDescription = "Island Fast Travel", tint = GoldenHour, modifier = Modifier.size(22.dp))
             Spacer(modifier = Modifier.width(10.dp))
             Column {
-              Text("Turbine Bluff & Red Bridge", style = MaterialTheme.typography.titleMedium, color = TextPrimary)
-              Text("West Headland Windmills, Cove & Suspension Bridge", style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
+              Text(if (isIndiaPoi) "Lakshadweep Coral Islands" else "Turbine Bluff & Red Bridge", style = MaterialTheme.typography.titleMedium, color = TextPrimary)
+              Text(if (isIndiaPoi) "Tropical Palms, Island Cottages & Arabian Lagoon" else "West Headland Windmills, Cove & Suspension Bridge", style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
             }
           }
-          Text("TURBINE", style = MaterialTheme.typography.labelLarge, color = GoldenHour)
+          Text(if (isIndiaPoi) "ISLANDS" else "TURBINE", style = MaterialTheme.typography.labelLarge, color = GoldenHour)
         }
       }
 

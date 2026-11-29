@@ -28,6 +28,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.game.state.DropPhase
+import com.example.game.state.GameMapId
 import com.example.game.state.HudSnapshot
 import com.example.game.state.LootCategory
 import com.example.game.world.HouseSpec
@@ -106,106 +107,213 @@ fun MinimapRadar(
             )
           }
 
-          // Coastal turquoise halo around Nextera lobes
-          val coastalLobes =
-            listOf(
-              Triple(-18f, -184f, 84f),  // Intellect Island
-              Triple(-218f, 6f, 46f),    // Turbine Island
-              Triple(-172f, -86f, 68f),  // Museum
-              Triple(-24f, 22f, 134f),   // Central Island
-              Triple(-158f, 166f, 74f),  // Grav Labs
-              Triple(-6f, 168f, 94f),    // Plazaria & Deca Square
-              Triple(146f, 134f, 78f),   // Mud Site
-              Triple(164f, -14f, 92f),   // Rust & Mortar East
-              Triple(126f, -146f, 68f),  // Twin Bridge
-            )
-          for ((lx, lz, lr) in coastalLobes) {
-            drawCircle(color = shallowReef, radius = lr * scale, center = toRadar(lx, lz))
-          }
+          if (hud.activeMapId == GameMapId.INDIA) {
+            // Coastal turquoise reefs around India mainland, Lakshadweep & Andaman
+            val indiaReefs =
+              listOf(
+                Triple(-52f, -192f, 54f),   // Kashmir
+                Triple(-122f, -124f, 58f),  // Rajasthan Thar
+                Triple(-144f, -34f, 54f),   // Gujarat
+                Triple(-20f, -68f, 118f),   // North-Central India
+                Triple(66f, -46f, 64f),     // Odisha coast
+                Triple(170f, -84f, 64f),    // Assam / Kaziranga
+                Triple(-54f, 68f, 94f),     // Deccan
+                Triple(-54f, 168f, 66f),    // South / Kanyakumari
+                Triple(-172f, 124f, 26f),   // Lakshadweep
+                Triple(166f, 148f, 36f),    // Andaman & Nicobar
+              )
+            for ((lx, lz, lr) in indiaReefs) {
+              drawCircle(color = shallowReef, radius = lr * scale, center = toRadar(lx, lz))
+            }
 
-          // Dry Nextera landmasses
-          drawCircle(color = oliveLand, radius = 71f * scale, center = toRadar(-18f, -184f))
-          drawCircle(color = oliveLand, radius = 37f * scale, center = toRadar(-218f, 6f))
-          drawCircle(color = oliveLand, radius = 58f * scale, center = toRadar(-172f, -86f))
-          drawRect(color = oliveLand, topLeft = toRadar(-148f, -96f), size = Size(248f * scale, 236f * scale))
-          drawCircle(color = oliveLand, radius = 63f * scale, center = toRadar(-158f, 166f))
-          drawCircle(color = oliveLand, radius = 84f * scale, center = toRadar(-6f, 168f))
-          drawCircle(color = oliveLand, radius = 68f * scale, center = toRadar(146f, 134f))
-          drawCircle(color = desertSand, radius = 80f * scale, center = toRadar(164f, -14f))
-          drawCircle(color = oliveLand, radius = 58f * scale, center = toRadar(126f, -146f))
+            // India Peninsula & Assam Silhouette
+            val indiaPoly =
+              Path().apply {
+                val p0 = toRadar(-52f, -218f)
+                moveTo(p0.x, p0.y)
+                listOf(
+                  Pair(-22f, -186f),
+                  Pair(-10f, -142f),
+                  Pair(60f, -100f),
+                  Pair(84f, -72f),
+                  Pair(122f, -76f),
+                  Pair(178f, -118f),
+                  Pair(216f, -96f),
+                  Pair(192f, -36f),
+                  Pair(148f, -48f),
+                  Pair(96f, -46f),
+                  Pair(76f, -6f),
+                  Pair(36f, 44f),
+                  Pair(-12f, 122f),
+                  Pair(-54f, 218f),
+                  Pair(-94f, 148f),
+                  Pair(-124f, 38f),
+                  Pair(-178f, -16f),
+                  Pair(-182f, -54f),
+                  Pair(-148f, -64f),
+                  Pair(-142f, -124f),
+                  Pair(-96f, -172f),
+                ).forEach { (wx, wz) ->
+                  val pt = toRadar(wx, wz)
+                  lineTo(pt.x, pt.y)
+                }
+                close()
+              }
+            drawPath(indiaPoly, color = oliveLand)
 
-          // Carve Turbine Cove & Intellect Center South Curved Moat
-          drawCircle(color = moatTurquoise, radius = 40f * scale, center = toRadar(-162f, 6f))
-          drawCircle(
-            color = moatTurquoise,
-            radius = 84f * scale,
-            center = toRadar(-18f, -182f),
-            style = Stroke(width = 24f * scale),
-          )
-          // Re-fill North Intellect Island core clean over moat ring
-          drawCircle(color = oliveLand, radius = 69f * scale, center = toRadar(-18f, -184f))
-          drawCircle(color = Color(0xFF4A5848), radius = 34f * scale, center = toRadar(-18f, -180f))
-          drawCircle(color = Color(0xFFCBD5E1), radius = 14f * scale, center = toRadar(-18f, -180f))
+            // Kashmir Himalayas Snow Crown & Thar Golden Desert
+            drawCircle(color = Color(0xFFEAF2FA), radius = 32f * scale, center = toRadar(-52f, -196f))
+            drawCircle(color = desertSand, radius = 38f * scale, center = toRadar(-122f, -126f))
+            // Lakshadweep & Andaman Islands
+            drawCircle(color = farmSage, radius = 15f * scale, center = toRadar(-172f, 124f))
+            drawCircle(color = farmSage, radius = 12f * scale, center = toRadar(166f, 134f))
+            drawCircle(color = farmSage, radius = 11f * scale, center = toRadar(168f, 162f))
 
-          // Farmtopia patchwork fields (terracotta & sage)
-          drawRect(color = farmTerracotta, topLeft = toRadar(-106f, -38f), size = Size(68f * scale, 84f * scale))
-          drawRect(color = farmSage, topLeft = toRadar(-94f, -16f), size = Size(44f * scale, 44f * scale))
-          drawRect(color = Color(0xFFE0A83E), topLeft = toRadar(-79f, -1f), size = Size(14f * scale, 14f * scale))
+            // Shared India Highway Network
+            for (seg in com.example.game.world.TerrainHeightfield.roadSegments) {
+              drawLine(
+                color = roadColor,
+                start = toRadar(seg.x1, seg.z1),
+                end = toRadar(seg.x2, seg.z2),
+                strokeWidth = (seg.halfWidth * 1.9f * scale).coerceAtLeast(1.8f),
+              )
+            }
 
-          // Museum white plaza & gold hall
-          drawRect(color = Color(0xFFEAE6DC), topLeft = toRadar(-194f, -96f), size = Size(32f * scale, 32f * scale))
-          drawRect(color = GoldenHour, topLeft = toRadar(-185f, -87f), size = Size(14f * scale, 14f * scale))
-
-          // Grav Labs golden reactor ring & geodesic dome
-          drawCircle(color = GoldenHour, radius = 24f * scale, center = toRadar(-158f, 168f))
-          drawCircle(color = Color(0xFF28303E), radius = 14f * scale, center = toRadar(-158f, 168f))
-          drawCircle(color = GoldenHour, radius = 12f * scale, center = toRadar(-134f, 168f))
-
-          // Grav Labs SW Marina Pier
-          drawRect(color = woodColor, topLeft = toRadar(-201f, 61f), size = Size(6f * scale, 32f * scale))
-          drawRect(color = woodColor, topLeft = toRadar(-206f, 87f), size = Size(16f * scale, 5.5f * scale))
-
-          // Plazaria courtyard
-          drawRect(color = Color(0xFFE5DFCE), topLeft = toRadar(-84f, 136f), size = Size(36f * scale, 30f * scale))
-          drawRect(color = GoldenHour.copy(alpha = 0.85f), topLeft = toRadar(-74f, 144f), size = Size(16f * scale, 14f * scale))
-
-          // Deca Square iconic pink mosaic plaza + central golden octagon
-          drawCircle(color = pinkMosaic, radius = 25f * scale, center = toRadar(24f, 172f))
-          drawCircle(color = GoldenHour, radius = 10f * scale, center = toRadar(24f, 172f))
-
-          // Mud Site earthen quarry terraces
-          drawCircle(color = mudClay, radius = 28f * scale, center = toRadar(154f, 148f))
-
-          // Mortar Ruins crater + Rust Town cranes
-          drawCircle(color = Color(0xFF5C4E38), radius = 17f * scale, center = toRadar(176f, -68f))
-          drawRect(color = Color(0xFFD49830), topLeft = toRadar(168f, 16f), size = Size(34f * scale, 8f * scale))
-
-          // Shared Nextera Highway Network from TerrainHeightfield.roadSegments
-          for (seg in com.example.game.world.TerrainHeightfield.roadSegments) {
+            // Siliguri Bridge & Mumbai Gateway Pier
             drawLine(
-              color = roadColor,
-              start = toRadar(seg.x1, seg.z1),
-              end = toRadar(seg.x2, seg.z2),
-              strokeWidth = (seg.halfWidth * 1.9f * scale).coerceAtLeast(1.8f),
+              color = Color(0xFFD1D5DB),
+              start = toRadar(76f, -62f),
+              end = toRadar(122f, -62f),
+              strokeWidth = (9f * scale).coerceAtLeast(2.2f),
             )
+            drawRect(color = woodColor, topLeft = toRadar(-146f, 4f), size = Size(28f * scale, 12f * scale))
+
+            // Bharat Produce Market & Waterfalls
+            drawCircle(color = PalmMint, radius = 4.6f * scale, center = toRadar(hud.marketMapPos.first, hud.marketMapPos.second))
+            drawCircle(color = ElectricCyan.copy(alpha = 0.9f), radius = 7f * scale, center = toRadar(-42f, -176f))
+            drawCircle(color = ElectricCyan.copy(alpha = 0.9f), radius = 7f * scale, center = toRadar(192f, -56f))
+
+            // Signature Landmark Pins (Taj, India Gate, Jaisalmer, Unity, Gateway, Konark, Kaziranga, Meenakshi, Cape)
+            val landmarkPins =
+              listOf(
+                Pair(-52f, -196f),
+                Pair(-122f, -138f),
+                Pair(-48f, -134f),
+                Pair(18f, -104f),
+                Pair(-138f, -48f),
+                Pair(-118f, 10f),
+                Pair(66f, -58f),
+                Pair(178f, -92f),
+                Pair(-46f, 108f),
+                Pair(-54f, 206f),
+              )
+            for ((lx, lz) in landmarkPins) {
+              val p = toRadar(lx, lz)
+              drawCircle(color = Color.White.copy(alpha = 0.9f), radius = 3.2f, center = p)
+              drawCircle(color = GoldenHour, radius = 2.0f, center = p)
+            }
+          } else {
+            // Coastal turquoise halo around Nextera lobes
+            val coastalLobes =
+              listOf(
+                Triple(-18f, -184f, 84f),  // Intellect Island
+                Triple(-218f, 6f, 46f),    // Turbine Island
+                Triple(-172f, -86f, 68f),  // Museum
+                Triple(-24f, 22f, 134f),   // Central Island
+                Triple(-158f, 166f, 74f),  // Grav Labs
+                Triple(-6f, 168f, 94f),    // Plazaria & Deca Square
+                Triple(146f, 134f, 78f),   // Mud Site
+                Triple(164f, -14f, 92f),   // Rust & Mortar East
+                Triple(126f, -146f, 68f),  // Twin Bridge
+              )
+            for ((lx, lz, lr) in coastalLobes) {
+              drawCircle(color = shallowReef, radius = lr * scale, center = toRadar(lx, lz))
+            }
+
+            // Dry Nextera landmasses
+            drawCircle(color = oliveLand, radius = 71f * scale, center = toRadar(-18f, -184f))
+            drawCircle(color = oliveLand, radius = 37f * scale, center = toRadar(-218f, 6f))
+            drawCircle(color = oliveLand, radius = 58f * scale, center = toRadar(-172f, -86f))
+            drawRect(color = oliveLand, topLeft = toRadar(-148f, -96f), size = Size(248f * scale, 236f * scale))
+            drawCircle(color = oliveLand, radius = 63f * scale, center = toRadar(-158f, 166f))
+            drawCircle(color = oliveLand, radius = 84f * scale, center = toRadar(-6f, 168f))
+            drawCircle(color = oliveLand, radius = 68f * scale, center = toRadar(146f, 134f))
+            drawCircle(color = desertSand, radius = 80f * scale, center = toRadar(164f, -14f))
+            drawCircle(color = oliveLand, radius = 58f * scale, center = toRadar(126f, -146f))
+
+            // Carve Turbine Cove & Intellect Center South Curved Moat
+            drawCircle(color = moatTurquoise, radius = 40f * scale, center = toRadar(-162f, 6f))
+            drawCircle(
+              color = moatTurquoise,
+              radius = 84f * scale,
+              center = toRadar(-18f, -182f),
+              style = Stroke(width = 24f * scale),
+            )
+            // Re-fill North Intellect Island core clean over moat ring
+            drawCircle(color = oliveLand, radius = 69f * scale, center = toRadar(-18f, -184f))
+            drawCircle(color = Color(0xFF4A5848), radius = 34f * scale, center = toRadar(-18f, -180f))
+            drawCircle(color = Color(0xFFCBD5E1), radius = 14f * scale, center = toRadar(-18f, -180f))
+
+            // Farmtopia patchwork fields (terracotta & sage)
+            drawRect(color = farmTerracotta, topLeft = toRadar(-106f, -38f), size = Size(68f * scale, 84f * scale))
+            drawRect(color = farmSage, topLeft = toRadar(-94f, -16f), size = Size(44f * scale, 44f * scale))
+            drawRect(color = Color(0xFFE0A83E), topLeft = toRadar(-79f, -1f), size = Size(14f * scale, 14f * scale))
+
+            // Museum white plaza & gold hall
+            drawRect(color = Color(0xFFEAE6DC), topLeft = toRadar(-194f, -96f), size = Size(32f * scale, 32f * scale))
+            drawRect(color = GoldenHour, topLeft = toRadar(-185f, -87f), size = Size(14f * scale, 14f * scale))
+
+            // Grav Labs golden reactor ring & geodesic dome
+            drawCircle(color = GoldenHour, radius = 24f * scale, center = toRadar(-158f, 168f))
+            drawCircle(color = Color(0xFF28303E), radius = 14f * scale, center = toRadar(-158f, 168f))
+            drawCircle(color = GoldenHour, radius = 12f * scale, center = toRadar(-134f, 168f))
+
+            // Grav Labs SW Marina Pier
+            drawRect(color = woodColor, topLeft = toRadar(-201f, 61f), size = Size(6f * scale, 32f * scale))
+            drawRect(color = woodColor, topLeft = toRadar(-206f, 87f), size = Size(16f * scale, 5.5f * scale))
+
+            // Plazaria courtyard
+            drawRect(color = Color(0xFFE5DFCE), topLeft = toRadar(-84f, 136f), size = Size(36f * scale, 30f * scale))
+            drawRect(color = GoldenHour.copy(alpha = 0.85f), topLeft = toRadar(-74f, 144f), size = Size(16f * scale, 14f * scale))
+
+            // Deca Square iconic pink mosaic plaza + central golden octagon
+            drawCircle(color = pinkMosaic, radius = 25f * scale, center = toRadar(24f, 172f))
+            drawCircle(color = GoldenHour, radius = 10f * scale, center = toRadar(24f, 172f))
+
+            // Mud Site earthen quarry terraces
+            drawCircle(color = mudClay, radius = 28f * scale, center = toRadar(154f, 148f))
+
+            // Mortar Ruins crater + Rust Town cranes
+            drawCircle(color = Color(0xFF5C4E38), radius = 17f * scale, center = toRadar(176f, -68f))
+            drawRect(color = Color(0xFFD49830), topLeft = toRadar(168f, 16f), size = Size(34f * scale, 8f * scale))
+
+            // Shared Nextera Highway Network from TerrainHeightfield.roadSegments
+            for (seg in com.example.game.world.TerrainHeightfield.roadSegments) {
+              drawLine(
+                color = roadColor,
+                start = toRadar(seg.x1, seg.z1),
+                end = toRadar(seg.x2, seg.z2),
+                strokeWidth = (seg.halfWidth * 1.9f * scale).coerceAtLeast(1.8f),
+              )
+            }
+
+            // Iconic Turbine Red Suspension Bridge
+            drawLine(
+              color = Color(0xFFDC2626),
+              start = toRadar(-170f, -38f),
+              end = toRadar(-170f, 46f),
+              strokeWidth = (10f * scale).coerceAtLeast(2.4f),
+            )
+            // Intellect Center 3 Moat Bridges
+            drawLine(color = Color(0xFFD1D5DB), start = toRadar(-16f, -84f), end = toRadar(-16f, -142f), strokeWidth = (8f * scale).coerceAtLeast(2.0f))
+            drawLine(color = Color(0xFFD1D5DB), start = toRadar(-96f, -92f), end = toRadar(-58f, -142f), strokeWidth = (8f * scale).coerceAtLeast(2.0f))
+            drawLine(color = Color(0xFFD1D5DB), start = toRadar(66f, -148f), end = toRadar(24f, -162f), strokeWidth = (8f * scale).coerceAtLeast(2.0f))
+
+            // Farmtopia Produce Market & Waterfalls
+            drawCircle(color = PalmMint, radius = 4.6f * scale, center = toRadar(hud.marketMapPos.first, hud.marketMapPos.second))
+            drawCircle(color = ElectricCyan.copy(alpha = 0.9f), radius = 8f * scale, center = toRadar(-48f, -118f))
+            drawCircle(color = ElectricCyan.copy(alpha = 0.9f), radius = 7f * scale, center = toRadar(-196f, -12f))
           }
-
-          // Iconic Turbine Red Suspension Bridge
-          drawLine(
-            color = Color(0xFFDC2626),
-            start = toRadar(-170f, -38f),
-            end = toRadar(-170f, 46f),
-            strokeWidth = (10f * scale).coerceAtLeast(2.4f),
-          )
-          // Intellect Center 3 Moat Bridges
-          drawLine(color = Color(0xFFD1D5DB), start = toRadar(-16f, -84f), end = toRadar(-16f, -142f), strokeWidth = (8f * scale).coerceAtLeast(2.0f))
-          drawLine(color = Color(0xFFD1D5DB), start = toRadar(-96f, -92f), end = toRadar(-58f, -142f), strokeWidth = (8f * scale).coerceAtLeast(2.0f))
-          drawLine(color = Color(0xFFD1D5DB), start = toRadar(66f, -148f), end = toRadar(24f, -162f), strokeWidth = (8f * scale).coerceAtLeast(2.0f))
-
-          // Farmtopia Produce Market & Waterfalls
-          drawCircle(color = PalmMint, radius = 4.6f * scale, center = toRadar(hud.marketMapPos.first, hud.marketMapPos.second))
-          drawCircle(color = ElectricCyan.copy(alpha = 0.9f), radius = 8f * scale, center = toRadar(-48f, -118f))
-          drawCircle(color = ElectricCyan.copy(alpha = 0.9f), radius = 7f * scale, center = toRadar(-196f, -12f))
 
           // All 10 Houses (2F & Rooftop houses highlighted in PalmMint + ElectricCyan stroke!)
           for (h in houses) {

@@ -1,5 +1,6 @@
 package com.example.game.world
 
+import com.example.game.state.GameMapId
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.atan2
@@ -13,20 +14,18 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 
 /**
- * Continuous procedural 3D undulating heightfield sculpted to match the Nextera island layout:
- * - North Intellect Center island separated by a curved turquoise moat & 3 crossing bridges
- * - West Turbine rocky bluff island separated by a bay cove & Red Suspension Bridge
- * - Main organic island wrapping Museum, Farmtopia, Grav Labs, Plazaria, Deca Square,
- *   Mud Site, Zipway, Twin Bridge, Mortar Ruins, and Rust Town.
+ * Continuous procedural 3D undulating heightfield sculpted for both playable maps:
+ * 1) NEXTERA: North Intellect island + curved moat, West Turbine headland, main organic island.
+ * 2) INDIA: Subcontinent silhouette with Kashmir Himalayas, Thar desert, Taj Mahal, India Gate,
+ *    Statue of Unity, Gateway of India, Konark, Siliguri bridge to Kaziranga, Meenakshi,
+ *    Kanyakumari cape, plus Lakshadweep & Andaman-Nicobar island chains.
  */
 object TerrainHeightfield {
   data class RoadSeg(val x1: Float, val z1: Float, val x2: Float, val z2: Float, val halfWidth: Float = 4.6f)
 
-  /**
-   * Shared road graph matching the Nextera map network so GL terrain shading, heightfield grading,
-   * 3D asphalt ribbons, and the Compose minimap stay 100% aligned.
-   */
-  val roadSegments: List<RoadSeg> =
+  @Volatile var activeMap: GameMapId = GameMapId.NEXTERA
+
+  val nexteraRoadSegments: List<RoadSeg> =
     listOf(
       // Outer West Coast: Museum -> Turbine Red Bridge -> Grav Labs -> South Coast
       RoadSeg(-178f, -80f, -170f, -38f, 4.6f),
@@ -73,6 +72,62 @@ object TerrainHeightfield {
       // Police Station Avenue connecting Central Highway (-12, 19) to Precinct Forecourt (-12, 34)
       RoadSeg(-12f, 18.5f, -12f, 34f, 4.8f),
     )
+
+  val indiaRoadSegments: List<RoadSeg> =
+    listOf(
+      // 0..2: North Crown — Kashmir Valley -> Jaisalmer Fort & Taj Mahal
+      RoadSeg(-58f, -162f, -94f, -138f, 4.3f),
+      RoadSeg(-94f, -138f, -118f, -112f, 4.4f),
+      RoadSeg(-58f, -162f, -48f, -118f, 4.4f),
+      // 3..4: Thar -> Taj Mahal
+      RoadSeg(-118f, -112f, -84f, -108f, 4.4f),
+      RoadSeg(-84f, -108f, -48f, -118f, 4.4f),
+      // 5..8: Taj Mahal -> India Gate -> Konark Sun Temple (Grand Trunk East)
+      RoadSeg(-48f, -118f, -12f, -96f, 4.5f),
+      RoadSeg(-12f, -96f, 18f, -88f, 4.6f),
+      RoadSeg(18f, -88f, 44f, -62f, 4.5f),
+      RoadSeg(44f, -62f, 58f, -34f, 4.5f),
+      // 9..12: Western Corridor — Jaisalmer -> Statue of Unity -> Gateway of India
+      RoadSeg(-118f, -112f, -132f, -74f, 4.5f),
+      RoadSeg(-132f, -74f, -146f, -42f, 4.5f),
+      RoadSeg(-146f, -42f, -126f, -10f, 4.5f),
+      RoadSeg(-126f, -10f, -116f, 10f, 4.6f),
+      // 13..19: Central Bharat Hub (-18, -16) & Lobby / Gun Shop / Police HQ / Market Spurs
+      RoadSeg(-48f, -118f, -36f, -64f, 4.4f),
+      RoadSeg(-36f, -64f, -18f, -16f, 4.5f),
+      RoadSeg(18f, -88f, 4f, -50f, 4.4f),
+      RoadSeg(4f, -50f, -18f, -16f, 4.4f),
+      RoadSeg(-146f, -42f, -86f, -26f, 4.4f),
+      RoadSeg(-86f, -26f, -18f, -16f, 4.5f),
+      RoadSeg(-116f, 10f, -66f, 4f, 4.5f),
+      RoadSeg(-66f, 4f, -18f, -16f, 4.5f),
+      RoadSeg(-18f, -16f, -18f, 18f, 4.6f),
+      RoadSeg(-18f, -16f, -48f, -22f, 4.3f), // Gun Shop Spur
+      RoadSeg(-18f, 18f, -48f, 30f, 4.3f),   // Bharat Produce Market Spur
+      RoadSeg(-18f, 18f, -12f, 34f, 4.6f),   // Police HQ Avenue
+      RoadSeg(58f, -34f, 24f, -14f, 4.5f),
+      RoadSeg(24f, -14f, -18f, -16f, 4.5f),
+      // 27..33: South Deccan & Coastal Loop -> Meenakshi Temple -> Kanyakumari Cape
+      RoadSeg(58f, -34f, 34f, 20f, 4.4f),
+      RoadSeg(34f, 20f, -6f, 68f, 4.4f),
+      RoadSeg(-6f, 68f, -44f, 128f, 4.5f),
+      RoadSeg(-116f, 10f, -96f, 58f, 4.4f),
+      RoadSeg(-96f, 58f, -74f, 100f, 4.4f),
+      RoadSeg(-74f, 100f, -44f, 128f, 4.5f),
+      RoadSeg(-18f, 18f, -20f, 72f, 4.4f),
+      RoadSeg(-20f, 72f, -44f, 128f, 4.4f),
+      RoadSeg(-44f, 128f, -54f, 196f, 4.4f),
+      // 36..40: Siliguri East-West Highway Bridge -> Kaziranga National Park (Assam)
+      RoadSeg(18f, -88f, 52f, -72f, 4.4f),
+      RoadSeg(52f, -72f, 76f, -62f, 4.5f),
+      RoadSeg(76f, -62f, 122f, -62f, 4.8f), // Siliguri Bridge (segIdx == 38)
+      RoadSeg(122f, -62f, 160f, -74f, 4.5f),
+      RoadSeg(160f, -74f, 194f, -84f, 4.3f),
+      RoadSeg(160f, -74f, 168f, -40f, 4.2f),
+    )
+
+  val roadSegments: List<RoadSeg>
+    get() = if (activeMap == GameMapId.INDIA) indiaRoadSegments else nexteraRoadSegments
 
   private fun hash2(ix: Int, iz: Int): Float {
     var n = ix * 374761393 + iz * 668265263
@@ -158,15 +213,16 @@ object TerrainHeightfield {
     return hypot(px - (x1 + t * dx), pz - (z1 + t * dz))
   }
 
-  /**
-   * Negative values lie inside dry land islands; positive values lie in turquoise coves or ocean.
-   * Matches the Nextera map silhouette: North Intellect island + curved moat, West Turbine cove,
-   * and organic coastline lobes around Museum, Grav Labs, Deca Square, Mud Site, Rust Town & Twin Bridge.
-   */
-  fun signedCoastDistance(x: Float, z: Float): Float {
+  fun signedCoastDistance(x: Float, z: Float): Float =
+    if (activeMap == GameMapId.INDIA) {
+      signedCoastDistanceIndia(x, z)
+    } else {
+      signedCoastDistanceNextera(x, z)
+    }
+
+  private fun signedCoastDistanceNextera(x: Float, z: Float): Float {
     val warp = (valueNoise(x * 0.036f + 2.3f, z * 0.036f - 1.7f) - 0.5f) * 11.5f
 
-    // Main Nextera landmass composed of organic overlapping lobes
     val dMuseum = sdEllipse(x, z, -172f, -86f, 62f, 56f)
     val dCenter = sdRoundBox(x, z, -24f, 22f, 126f, 118f, 34f)
     val dGrav = sdEllipse(x, z, -158f, 166f, 68f, 58f)
@@ -181,11 +237,9 @@ object TerrainHeightfield {
         min(min(dMud, dEast), dTwin),
       )
 
-    // Subtract Turbine Cove (deep turquoise bay between Museum coast and Grav Labs)
     val dTurbineCove = sdEllipse(x, z, -162f, 6f, 34f, 44f)
     mainland = max(mainland, -dTurbineCove)
 
-    // Subtract Intellect Center Curved Moat on South crescent of Intellect Island
     val rIntellect = hypot(x + 18f, z + 182f)
     val inSouthMoatArc = z > -186f && x in -116f..78f
     if (inSouthMoatArc) {
@@ -193,50 +247,156 @@ object TerrainHeightfield {
       mainland = max(mainland, -dMoat)
     }
 
-    // Separate Islands: Intellect Center (North) & Turbine Headland (West)
     val dIntellectIsland = sdEllipse(x, z, -18f, -184f, 74f, 66f)
     val dTurbineIsland = sdEllipse(x, z, -218f, 6f, 33f, 44f)
-
-    // Keep Marina Boat Pier spit solid at (-198, 62)
     val dPierApproach = sdBox(x, z, -198f, 62f, 8f, 10f)
 
     val landDist = min(min(mainland, min(dIntellectIsland, dTurbineIsland)), dPierApproach)
     return landDist + warp
   }
 
-  /**
-   * Distance from paved Nextera roads, bridges, Gun Shop, Market stalls, and enterable house lots
-   * where ground elevation smoothly flattens to keep buildings and vehicles flush.
-   */
-  private fun distanceToFlatInfrastructure(x: Float, z: Float): Float {
+  private fun signedCoastDistanceIndia(x: Float, z: Float): Float {
+    val warp = (valueNoise(x * 0.042f + 4.1f, z * 0.042f - 3.3f) - 0.5f) * 8.5f
+
+    // 1. North India: Jammu & Kashmir Crown + Himachal/Punjab + Gangetic Plains
+    val dKashmir = sdEllipse(x, z, -58f, -192f, 42f, 42f)
+    val dNorthPlains = sdEllipse(x, z, -64f, -148f, 54f, 44f)
+    val dThar = sdEllipse(x, z, -120f, -110f, 52f, 44f)
+    val dGangetic = sdRoundBox(x, z, -20f, -88f, 70f, 42f, 22f)
+    // 2. Gujarat Peninsula (Saurashtra & Kutch jutting west) + Central Deccan
+    val dGujaratOuter = sdEllipse(x, z, -172f, -34f, 42f, 34f)
+    val dGujaratInner = sdEllipse(x, z, -138f, -46f, 42f, 44f)
+    val dDeccan = sdRoundBox(x, z, -44f, 0f, 74f, 64f, 26f)
+    // 3. East Bengal / Odisha Coast (Konark) & Siliguri Western Head
+    val dEastCoast = sdEllipse(x, z, 44f, -44f, 44f, 48f)
+    val dSiliguriWest = sdEllipse(x, z, 68f, -64f, 18f, 15f)
+    // 4. South Indian Taper -> Meenakshi Temple -> Kanyakumari Cape
+    val dSouthUpper = sdEllipse(x, z, -54f, 92f, 54f, 66f)
+    val dSouthLower = sdEllipse(x, z, -54f, 166f, 32f, 48f)
+    val dCape = sdEllipse(x, z, -54f, 204f, 16f, 22f)
+    // Mumbai Harbor Approach
+    val dMumbaiApproach = sdBox(x, z, -114f, 10f, 10f, 9f)
+
+    val mainland =
+      min(
+        min(min(dKashmir, dNorthPlains), min(dThar, dGangetic)),
+        min(
+          min(min(dGujaratOuter, dGujaratInner), min(dDeccan, dEastCoast)),
+          min(min(dSiliguriWest, dSouthUpper), min(min(dSouthLower, dCape), dMumbaiApproach)),
+        ),
+      )
+
+    // 5. Northeast Assam / Kaziranga National Park (across Siliguri Bridge)
+    val dAssamBridgeHead = sdEllipse(x, z, 128f, -64f, 18f, 16f)
+    val dAssamMain = sdEllipse(x, z, 174f, -74f, 52f, 42f)
+    val dAssamSouth = sdEllipse(x, z, 166f, -34f, 24f, 32f)
+    val dAssamEast = sdEllipse(x, z, 208f, -92f, 26f, 24f)
+    val northeast = min(min(dAssamBridgeHead, dAssamMain), min(dAssamSouth, dAssamEast))
+
+    // 6. Lakshadweep Islands (SW Arabian Sea)
+    val dLak1 = sdEllipse(x, z, -172f, 124f, 15f, 14f)
+    val dLak2 = sdEllipse(x, z, -156f, 142f, 13f, 12f)
+    val dLak3 = sdEllipse(x, z, -184f, 142f, 11f, 10f)
+    val lakshadweep = min(dLak1, min(dLak2, dLak3))
+
+    // 7. Andaman & Nicobar Islands (SE Bay of Bengal)
+    val dAnd1 = sdEllipse(x, z, 176f, 112f, 14f, 13f)
+    val dAnd2 = sdEllipse(x, z, 164f, 136f, 12f, 11f)
+    val dAnd3 = sdEllipse(x, z, 186f, 152f, 13f, 13f)
+    val dAnd4 = sdEllipse(x, z, 172f, 176f, 13f, 12f)
+    val dAnd5 = sdEllipse(x, z, 192f, 196f, 12f, 11f)
+    val andaman = min(min(dAnd1, dAnd2), min(dAnd3, min(dAnd4, dAnd5)))
+
+    val landDist = min(min(mainland, northeast), min(lakshadweep, andaman))
+    return landDist + warp
+  }
+
+  private fun distanceToFlatInfrastructure(x: Float, z: Float): Float =
+    if (activeMap == GameMapId.INDIA) {
+      distanceToFlatIndiaInfrastructure(x, z)
+    } else {
+      distanceToFlatNexteraInfrastructure(x, z)
+    }
+
+  private fun distanceToFlatNexteraInfrastructure(x: Float, z: Float): Float {
     var d = Float.MAX_VALUE
 
-    for (seg in roadSegments) {
+    for (seg in nexteraRoadSegments) {
       d = min(d, distToSegment(x, z, seg.x1, seg.z1, seg.x2, seg.z2) - seg.halfWidth)
     }
 
-    // Gun Shop (-46, -14), Farmtopia Produce Market (-50, 24), Player Spawn Plaza (-56, 8), Police Station (-12, 44)
     d = min(d, sdBox(x, z, -46f, -14f, 8.5f, 8.5f))
     d = min(d, sdBox(x, z, -50f, 24f, 12f, 10f))
     d = min(d, sdBox(x, z, -56f, 8f, 10f, 10f))
     d = min(d, sdBox(x, z, -12f, 44f, 20f, 16f))
-
-    // Boat Pier approach at Grav Labs / Turbine Cove (-198, 62..72)
     d = min(d, sdBox(x, z, -198f, 66f, 6f, 12f))
 
-    // All 10 Enterable Multi-Story Houses (flat building pads padded by 4.5m for doorways & stairs)
     val houseLots =
       arrayOf(
-        floatArrayOf(-72f, -18f, 12f, 10f),   // Farmtopia Manor
-        floatArrayOf(-72f, 34f, 11f, 10f),    // Farmtopia Barn Villa
-        floatArrayOf(-154f, -66f, 12f, 10f),  // Museum Gallery House
-        floatArrayOf(-66f, 126f, 12f, 11f),   // Plazaria Courtyard Loft
-        floatArrayOf(24f, 144f, 12f, 10f),    // Deca Square Penthouse
-        floatArrayOf(-126f, 146f, 11f, 10f),  // Grav Labs Dormitory
-        floatArrayOf(164f, 26f, 14f, 11f),    // Rust Town Barracks (with front concrete stairs)
-        floatArrayOf(148f, -72f, 11f, 10f),   // Mortar Bunker House
-        floatArrayOf(154f, 122f, 12f, 10f),   // Mud Site Quarters
-        floatArrayOf(106f, -124f, 12f, 10f),  // Twin Bridge Villa
+        floatArrayOf(-72f, -18f, 12f, 10f),
+        floatArrayOf(-72f, 34f, 11f, 10f),
+        floatArrayOf(-154f, -66f, 12f, 10f),
+        floatArrayOf(-66f, 126f, 12f, 11f),
+        floatArrayOf(24f, 144f, 12f, 10f),
+        floatArrayOf(-126f, 146f, 11f, 10f),
+        floatArrayOf(164f, 26f, 14f, 11f),
+        floatArrayOf(148f, -72f, 11f, 10f),
+        floatArrayOf(154f, 122f, 12f, 10f),
+        floatArrayOf(106f, -124f, 12f, 10f),
+      )
+    for (lot in houseLots) {
+      d = min(d, sdBox(x, z, lot[0], lot[1], lot[2], lot[3]))
+    }
+
+    return d
+  }
+
+  private fun distanceToFlatIndiaInfrastructure(x: Float, z: Float): Float {
+    var d = Float.MAX_VALUE
+
+    for (seg in indiaRoadSegments) {
+      d = min(d, distToSegment(x, z, seg.x1, seg.z1, seg.x2, seg.z2) - seg.halfWidth)
+    }
+
+    // Lobby Stage & Central Bharat Plaza (-2, 8), Gun Shop (-48, -22), Market (-48, 30), Police Station (-12, 42)
+    d = min(d, sdBox(x, z, -6f, 8f, 16f, 14f))
+    d = min(d, sdBox(x, z, -48f, -22f, 9f, 9f))
+    d = min(d, sdBox(x, z, -48f, 30f, 12f, 10f))
+    d = min(d, sdBox(x, z, -12f, 42f, 20f, 16f))
+    // Mumbai Gateway Boat Pier approach
+    d = min(d, sdBox(x, z, -118f, 9.8f, 9f, 7f))
+
+    // Monument Pads kept level so colossal landmarks sit flush on terrain
+    val landmarkPads =
+      arrayOf(
+        floatArrayOf(-58f, -170f, 10f, 10f),  // Kashmir Shrine
+        floatArrayOf(-118f, -112f, 18f, 14f), // Jaisalmer Fort
+        floatArrayOf(-48f, -118f, 16f, 16f),  // Taj Mahal
+        floatArrayOf(18f, -88f, 14f, 14f),    // India Gate
+        floatArrayOf(-146f, -42f, 12f, 12f),  // Statue of Unity
+        floatArrayOf(-108f, 10f, 12f, 11f),   // Gateway of India
+        floatArrayOf(58f, -34f, 14f, 14f),    // Konark Sun Temple
+        floatArrayOf(188f, -84f, 14f, 12f),   // Kaziranga Elephant Clearing
+        floatArrayOf(-44f, 128f, 14f, 14f),   // Meenakshi Temple
+        floatArrayOf(-54f, 198f, 11f, 11f),   // Kanyakumari Lighthouse
+      )
+    for (pad in landmarkPads) {
+      d = min(d, sdBox(x, z, pad[0], pad[1], pad[2], pad[3]))
+    }
+
+    // 10 Enterable Houses across all regions of India
+    val houseLots =
+      arrayOf(
+        floatArrayOf(-76f, -158f, 11f, 10f),  // Kashmir Alpine Chalet
+        floatArrayOf(-138f, -92f, 11f, 10f),  // Jaisalmer Haveli
+        floatArrayOf(-72f, -96f, 11f, 10f),   // Agra Marble Courtyard
+        floatArrayOf(-6f, -64f, 12f, 10f),    // Delhi Central Manor
+        floatArrayOf(-168f, -24f, 11f, 10f),  // Gujarat River Villa
+        floatArrayOf(-56f, -2f, 12f, 10f),    // Deccan Heritage House
+        floatArrayOf(36f, -14f, 11f, 10f),    // Odisha Coastal Villa
+        floatArrayOf(166f, -72f, 11f, 10f),   // Kaziranga Ranger Lodge
+        floatArrayOf(-68f, 106f, 11f, 10f),   // Madurai Courtyard Home
+        floatArrayOf(-68f, 178f, 11f, 10f),   // Kanyakumari Cape House
       )
     for (lot in houseLots) {
       d = min(d, sdBox(x, z, lot[0], lot[1], lot[2], lot[3]))
@@ -251,11 +411,15 @@ object TerrainHeightfield {
     return height * exp(-d2 / (radius * radius) * 1.45f)
   }
 
-  /**
-   * True 3D Nextera terrain elevation in world meters.
-   */
-  fun elevationAt(x: Float, z: Float): Float {
-    val coast = signedCoastDistance(x, z)
+  fun elevationAt(x: Float, z: Float): Float =
+    if (activeMap == GameMapId.INDIA) {
+      elevationAtIndia(x, z)
+    } else {
+      elevationAtNextera(x, z)
+    }
+
+  private fun elevationAtNextera(x: Float, z: Float): Float {
+    val coast = signedCoastDistanceNextera(x, z)
     if (coast > 8.5f) {
       return -1.18f
     }
@@ -263,31 +427,21 @@ object TerrainHeightfield {
     val landBlend = 1f - smoothstep(-6.0f, 3.2f, coast)
     val coastalLip = -1.18f + 1.42f * landBlend
 
-    // Rolling undulating Nextera terrain + ridged hills + subtle micro-roughness
     val macroHills = (fbm(x * 0.018f + 3.7f, z * 0.018f - 1.9f) - 0.32f) * 7.8f
     val ridgeDetail = ridged(x * 0.042f - 2.1f, z * 0.042f + 4.4f) * 3.2f
     val microUneven = (valueNoise(x * 0.14f, z * 0.14f) - 0.5f) * 0.62f
     var hillHeight = max(0f, macroHills + ridgeDetail + microUneven) * smoothstep(-1.5f, -12.0f, coast)
 
-    // Biome hills & coastal ridges matching fmap.png
-    // 1. Intellect Center North Ridge & Citadel Rise
     hillHeight += gaussianPeak(x, z, -18f, -226f, 36f, 13.5f)
     hillHeight += gaussianPeak(x, z, -56f, -196f, 24f, 6.2f)
     hillHeight += gaussianPeak(x, z, 26f, -194f, 24f, 6.2f)
-
-    // 2. NE Twin Bridge & Mortar Ruins Bluff Ridge
     hillHeight += gaussianPeak(x, z, 156f, -158f, 32f, 17.5f)
     hillHeight += gaussianPeak(x, z, 198f, -94f, 28f, 14.5f)
-
-    // 3. West Turbine Rocky Coastal Bluff & Museum Headland
     hillHeight += gaussianPeak(x, z, -222f, -4f, 26f, 7.8f)
     hillHeight += gaussianPeak(x, z, -206f, -106f, 24f, 9.2f)
-
-    // 4. Central Zipway / Farmtopia Ridge & South Grav Headland
     hillHeight += gaussianPeak(x, z, 48f, -32f, 28f, 6.8f)
     hillHeight += gaussianPeak(x, z, -194f, 184f, 24f, 8.6f)
 
-    // 5. Mortar Ruins Artillery Crater near (176, -68)
     val distCrater = hypot(x - 176f, z + 68f)
     val craterMod =
       if (distCrater < 18f) {
@@ -298,26 +452,83 @@ object TerrainHeightfield {
 
     val rawElev = coastalLip + hillHeight + craterMod
 
-    // Flatten road corridors and enterable house lots smoothly
-    val dInfra = distanceToFlatInfrastructure(x, z)
+    val dInfra = distanceToFlatNexteraInfrastructure(x, z)
     val infraBlend = smoothstep(0.0f, 7.8f, dInfra)
     val flatTarget = if (coast > 1.5f) coastalLip else 0f
     var elev = flatTarget + (rawElev - flatTarget) * infraBlend
 
-    // Grade crisp terraced building pads for signature Nextera POIs
     val poiWeight = smoothstep(1.5f, 5.5f, dInfra)
     if (coast < 0f && poiWeight > 0.001f) {
-      elev = applyPoiTerrace(elev, x, z, cx = -18f, cz = -180f, radius = 22f, targetY = 3.4f, poiWeight) // Intellect Center Citadel
-      elev = applyPoiTerrace(elev, x, z, cx = -178f, cz = -80f, radius = 16f, targetY = 1.9f, poiWeight) // Museum
-      elev = applyPoiTerrace(elev, x, z, cx = -218f, cz = 6f, radius = 14f, targetY = 3.8f, poiWeight) // Turbine Bluff
-      elev = applyPoiTerrace(elev, x, z, cx = -158f, cz = 168f, radius = 21f, targetY = 1.6f, poiWeight) // Grav Labs
-      elev = applyPoiTerrace(elev, x, z, cx = -66f, cz = 152f, radius = 13f, targetY = 1.2f, poiWeight) // Plazaria
-      elev = applyPoiTerrace(elev, x, z, cx = 24f, cz = 172f, radius = 16f, targetY = 1.4f, poiWeight) // Deca Square
-      elev = applyPoiTerrace(elev, x, z, cx = 154f, cz = 148f, radius = 14f, targetY = 0.9f, poiWeight) // Mud Site
-      elev = applyPoiTerrace(elev, x, z, cx = 76f, cz = 14f, radius = 13f, targetY = 1.8f, poiWeight) // Zipway
-      elev = applyPoiTerrace(elev, x, z, cx = 188f, cz = 22f, radius = 18f, targetY = 1.5f, poiWeight) // Rust Town
-      elev = applyPoiTerrace(elev, x, z, cx = 116f, cz = -148f, radius = 12f, targetY = 2.6f, poiWeight) // Twin Bridge
-      elev = applyPoiTerrace(elev, x, z, cx = -72f, cz = 6f, radius = 13f, targetY = 0.8f, poiWeight) // Farmtopia Barn Pad
+      elev = applyPoiTerrace(elev, x, z, cx = -18f, cz = -180f, radius = 22f, targetY = 3.4f, poiWeight)
+      elev = applyPoiTerrace(elev, x, z, cx = -178f, cz = -80f, radius = 16f, targetY = 1.9f, poiWeight)
+      elev = applyPoiTerrace(elev, x, z, cx = -218f, cz = 6f, radius = 14f, targetY = 3.8f, poiWeight)
+      elev = applyPoiTerrace(elev, x, z, cx = -158f, cz = 168f, radius = 21f, targetY = 1.6f, poiWeight)
+      elev = applyPoiTerrace(elev, x, z, cx = -66f, cz = 152f, radius = 13f, targetY = 1.2f, poiWeight)
+      elev = applyPoiTerrace(elev, x, z, cx = 24f, cz = 172f, radius = 16f, targetY = 1.4f, poiWeight)
+      elev = applyPoiTerrace(elev, x, z, cx = 154f, cz = 148f, radius = 14f, targetY = 0.9f, poiWeight)
+      elev = applyPoiTerrace(elev, x, z, cx = 76f, cz = 14f, radius = 13f, targetY = 1.8f, poiWeight)
+      elev = applyPoiTerrace(elev, x, z, cx = 188f, cz = 22f, radius = 18f, targetY = 1.5f, poiWeight)
+      elev = applyPoiTerrace(elev, x, z, cx = 116f, cz = -148f, radius = 12f, targetY = 2.6f, poiWeight)
+      elev = applyPoiTerrace(elev, x, z, cx = -72f, cz = 6f, radius = 13f, targetY = 0.8f, poiWeight)
+    }
+    return elev
+  }
+
+  private fun elevationAtIndia(x: Float, z: Float): Float {
+    val coast = signedCoastDistanceIndia(x, z)
+    if (coast > 8.5f) {
+      return -1.18f
+    }
+
+    val landBlend = 1f - smoothstep(-5.5f, 3.0f, coast)
+    val coastalLip = -1.18f + 1.46f * landBlend
+
+    val macroHills = (fbm(x * 0.020f + 5.1f, z * 0.020f - 2.7f) - 0.30f) * 6.4f
+    val ridgeDetail = ridged(x * 0.048f + 1.7f, z * 0.048f - 4.2f) * 2.8f
+    val microUneven = (valueNoise(x * 0.14f, z * 0.14f) - 0.5f) * 0.50f
+    var hillHeight = max(0f, macroHills + ridgeDetail + microUneven) * smoothstep(-1.2f, -10.5f, coast)
+
+    // 1. Towering Snow-Capped Himalayan Peaks in Jammu & Kashmir (North Crown)
+    hillHeight += gaussianPeak(x, z, -52f, -214f, 26f, 18.5f)
+    hillHeight += gaussianPeak(x, z, -76f, -202f, 20f, 13.8f)
+    hillHeight += gaussianPeak(x, z, -30f, -196f, 22f, 15.2f)
+    hillHeight += gaussianPeak(x, z, -58f, -184f, 20f, 8.6f)
+
+    // 2. Thar Desert Golden Dunes (Rajasthan)
+    hillHeight += gaussianPeak(x, z, -142f, -126f, 22f, 4.8f)
+    hillHeight += gaussianPeak(x, z, -106f, -92f, 18f, 3.6f)
+
+    // 3. Central Vindhya / Deccan Highlands
+    hillHeight += gaussianPeak(x, z, -68f, -34f, 24f, 5.2f)
+    hillHeight += gaussianPeak(x, z, -18f, 56f, 24f, 4.4f)
+
+    // 4. Northeast Assam / Himalayan Foothills behind Kaziranga
+    hillHeight += gaussianPeak(x, z, 198f, -102f, 26f, 10.2f)
+    hillHeight += gaussianPeak(x, z, 154f, -98f, 20f, 7.4f)
+
+    // 5. Western Ghats ridge running along South-West coast
+    hillHeight += gaussianPeak(x, z, -88f, 86f, 22f, 5.8f)
+    hillHeight += gaussianPeak(x, z, -74f, 148f, 18f, 4.6f)
+
+    val rawElev = coastalLip + hillHeight
+
+    val dInfra = distanceToFlatIndiaInfrastructure(x, z)
+    val infraBlend = smoothstep(0.0f, 7.2f, dInfra)
+    val flatTarget = if (coast > 1.5f) coastalLip else 0f
+    var elev = flatTarget + (rawElev - flatTarget) * infraBlend
+
+    // Keep iconic landmarks slightly elevated on scenic terraced plinths when clear of roads
+    val poiWeight = smoothstep(1.2f, 5.0f, dInfra)
+    if (coast < 0f && poiWeight > 0.001f) {
+      elev = applyPoiTerrace(elev, x, z, cx = -118f, cz = -112f, radius = 16f, targetY = 1.4f, poiWeight) // Jaisalmer Fort
+      elev = applyPoiTerrace(elev, x, z, cx = -48f, cz = -118f, radius = 16f, targetY = 0.8f, poiWeight)  // Taj Mahal
+      elev = applyPoiTerrace(elev, x, z, cx = 18f, cz = -88f, radius = 14f, targetY = 0.6f, poiWeight)    // India Gate
+      elev = applyPoiTerrace(elev, x, z, cx = -146f, cz = -42f, radius = 13f, targetY = 0.8f, poiWeight) // Statue of Unity
+      elev = applyPoiTerrace(elev, x, z, cx = -108f, cz = 10f, radius = 12f, targetY = 0.4f, poiWeight)  // Gateway of India
+      elev = applyPoiTerrace(elev, x, z, cx = 58f, cz = -34f, radius = 14f, targetY = 0.8f, poiWeight)    // Konark
+      elev = applyPoiTerrace(elev, x, z, cx = 188f, cz = -84f, radius = 14f, targetY = 0.9f, poiWeight)   // Kaziranga
+      elev = applyPoiTerrace(elev, x, z, cx = -44f, cz = 128f, radius = 14f, targetY = 0.6f, poiWeight)   // Meenakshi
+      elev = applyPoiTerrace(elev, x, z, cx = -54f, cz = 198f, radius = 12f, targetY = 0.8f, poiWeight)   // Kanyakumari
     }
     return elev
   }
