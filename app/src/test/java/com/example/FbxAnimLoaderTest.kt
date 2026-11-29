@@ -140,6 +140,29 @@ class FbxAnimLoaderTest {
     assertEquals(FbxAnimKey.GAMEPLAY, mixer.currentKey)
   }
 
+  @Test
+  fun parsesUploadedMixamoFbxClipsFromPublicAssetsIfPresent() {
+    val baseDirs = listOf(
+      java.io.File("public/assets/aistudio"),
+      java.io.File("../public/assets/aistudio"),
+    )
+    val assetDir = baseDirs.firstOrNull { it.isDirectory } ?: return
+    val expected = listOf(
+      "Fast Run.fbx" to FbxPoseMode.RUN,
+      "Gunplay.fbx" to FbxPoseMode.GAMEPLAY,
+      "Shooting (1).fbx" to FbxPoseMode.SHOOT,
+    )
+    for ((fileName, mode) in expected) {
+      val f = java.io.File(assetDir, fileName)
+      assertTrue("Missing uploaded FBX file: ${f.absolutePath}", f.isFile)
+      val clip = FbxAnimLoader.parseFbxBytes(f.readBytes(), fallbackName = fileName)
+      assertTrue("$fileName must have positive duration", clip.durationSec > 0.1f)
+      assertTrue("$fileName must have Mixamo bones", clip.orderedBones.size >= 15)
+      val pose = clip.sampleAsHumanPose(clip.durationSec * 0.35f, mode = mode)
+      assertTrue("$fileName sampled pose must be finite", pose.torsoLeanDeg.isFinite())
+    }
+  }
+
   private fun buildSyntheticMixamoRunFbx(): ByteArray {
     val out = ByteArrayOutputStream()
     // Kaydara FBX Binary header (27 bytes total, version 7400 -> 32-bit record headers)

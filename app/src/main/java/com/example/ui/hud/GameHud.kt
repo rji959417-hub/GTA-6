@@ -527,6 +527,15 @@ fun ViceHorizonScreen(
                   }
                 }
 
+                val liveTelemetry =
+                  "${hud.gridCoordLabel.substringBefore(" ·")} · ${String.format(java.util.Locale.US, "%.1f", if (hud.speedMps > 0.1f) hud.speedMps else hud.maxSprintSpeedMps)}m/s · ${hud.distanceRunMeters}m"
+                Text(
+                  text = if (hud.playerInsideSafeZone) liveTelemetry else "$liveTelemetry · OUTSIDE ZONE",
+                  style = MaterialTheme.typography.labelSmall.copy(fontSize = if (compactLandscape) 7.5.sp else 8.5.sp, fontWeight = FontWeight.SemiBold),
+                  color = if (hud.playerInsideSafeZone) ElectricCyan else SunsetCoral,
+                  modifier = Modifier.testTag("hud_br_telemetry_text"),
+                )
+
                 if (hud.vestLevel >= 3 || hud.helmetLevel >= 3) {
                   Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -1336,6 +1345,36 @@ fun ViceHorizonScreen(
           sim.returnToLobby()
           onHudForceRefresh()
           onSyncLobbyState()
+        },
+        onToggleSkillKelly = {
+          haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+          sim.toggleSkillKelly()
+          onHudForceRefresh()
+        },
+        onToggleSkillAlok = {
+          haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+          sim.toggleSkillAlok()
+          onHudForceRefresh()
+        },
+        onToggleSkillJoseph = {
+          haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+          sim.toggleSkillJoseph()
+          onHudForceRefresh()
+        },
+        onShrinkSafeZone = {
+          haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+          sim.shrinkSafeZone()
+          onHudForceRefresh()
+        },
+        onResetRunProgress = {
+          haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+          sim.resetRunProgress()
+          onHudForceRefresh()
+        },
+        onTapTacticalMapAutoSprint = { wx, wz ->
+          haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+          sim.setMapAutoSprintDestination(wx, wz)
+          onHudForceRefresh()
         },
       )
     }

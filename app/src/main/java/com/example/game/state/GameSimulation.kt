@@ -209,10 +209,115 @@ class GameSimulation(var world: WorldData) {
   var activePoliceCapture: PoliceCaptureSequenceState? = null
   private var policeUnitSeq: Int = 0
 
+  // Free Fire Exact Speed, Skills, 8x8 Grid, Safe Zone & Map Auto-Sprint
+  var skillKellyEnabled: Boolean = false
+  var skillAlokEnabled: Boolean = false
+  var skillJosephEnabled: Boolean = false
+  var distanceRunMeters: Int = 0
+    private set
+  private var distanceRunAccum: Float = 0f
+  var safeZoneCenterX: Float = 0f
+    private set
+  var safeZoneCenterZ: Float = 0f
+    private set
+  var safeZoneRadius: Float = 240f
+    private set
+  var safeZoneStage: Int = 0
+    private set
+  var mapAutoSprintTarget: Pair<Float, Float>? = null
+    private set
+  val playerTrailHistory = mutableListOf<Pair<Float, Float>>()
+
   init {
     TerrainHeightfield.activeMap = activeMapId
     populateHouseLoot()
     resetPoliceSystem()
+    playerTrailHistory += Pair(playerX, playerZ)
+  }
+
+  fun currentSpeedBonusMultiplier(): Float {
+    var bonus = 1f
+    if (skillKellyEnabled) bonus += 0.06f
+    if (skillAlokEnabled) bonus += 0.15f
+    if (skillJosephEnabled) bonus += 0.15f
+    return bonus
+  }
+
+  fun currentBaseSprintSpeedMps(): Float = 6.2f * currentSpeedBonusMultiplier()
+
+  fun currentWalkSpeedMps(): Float = 4.4f * currentSpeedBonusMultiplier()
+
+  fun currentGridCellLabel(wx: Float = playerX, wz: Float = playerZ): String {
+    val colIdx = (((wx + 240f) / 480f) * 8f).toInt().coerceIn(0, 7)
+    val rowIdx = (((wz + 240f) / 480f) * 8f).toInt().coerceIn(0, 7)
+    val colChar = ('A'.code + colIdx).toChar()
+    return "$colChar${rowIdx + 1}"
+  }
+
+  @Synchronized
+  fun toggleSkillKelly(): Boolean {
+    skillKellyEnabled = !skillKellyEnabled
+    showBanner("KELLY +6% SPRINT: ${if (skillKellyEnabled) "ON" else "OFF"} (${String.format(java.util.Locale.US, "%.2f", currentBaseSprintSpeedMps())} m/s)")
+    return skillKellyEnabled
+  }
+
+  @Synchronized
+  fun toggleSkillAlok(): Boolean {
+    skillAlokEnabled = !skillAlokEnabled
+    showBanner("DJ ALOK +15% AURA: ${if (skillAlokEnabled) "ON" else "OFF"} (${String.format(java.util.Locale.US, "%.2f", currentBaseSprintSpeedMps())} m/s)")
+    return skillAlokEnabled
+  }
+
+  @Synchronized
+  fun toggleSkillJoseph(): Boolean {
+    skillJosephEnabled = !skillJosephEnabled
+    showBanner("JOSEPH +15% BOOST: ${if (skillJosephEnabled) "ON" else "OFF"} (${String.format(java.util.Locale.US, "%.2f", currentBaseSprintSpeedMps())} m/s)")
+    return skillJosephEnabled
+  }
+
+  @Synchronized
+  fun shrinkSafeZone() {
+    val radii = floatArrayOf(185f, 135f, 90f, 52f, 28f)
+    val nextIdx = safeZoneStage.coerceIn(0, radii.lastIndex)
+    safeZoneRadius = radii[nextIdx]
+    if (safeZoneStage < radii.lastIndex) {
+      safeZoneStage++
+    }
+    // Gently shift zone center toward a scenic hub as the match tightens
+    val shiftX = if (safeZoneStage >= 2) (-28f + safeZoneStage * 12f) else 0f
+    val shiftZ = if (safeZoneStage >= 2) (-16f + safeZoneStage * 9f) else 0f
+    safeZoneCenterX = shiftX.coerceIn(-90f, 90f)
+    safeZoneCenterZ = shiftZ.coerceIn(-90f, 90f)
+    val displayRadiusMeters = (safeZoneRadius * 4f).toInt()
+    showBanner("SAFE ZONE SHRUNK · RADIUS ${displayRadiusMeters}m")
+  }
+
+  @Synchronized
+  fun setMapAutoSprintDestination(wx: Float, wz: Float) {
+    val clampedX = wx.coerceIn(-234f, 234f)
+    val clampedZ = wz.coerceIn(-234f, 234f)
+    mapAutoSprintTarget = Pair(clampedX, clampedZ)
+    isSitting = false
+    isProne = false
+    isScoped = false
+    input.autoSprint = true
+    val distMeters = hypot(clampedX - playerX, clampedZ - playerZ).toInt()
+    val grid = currentGridCellLabel(clampedX, clampedZ)
+    showBanner("AUTO-SPRINT TO $grid (${distMeters}m)")
+  }
+
+  @Synchronized
+  fun resetRunProgress() {
+    distanceRunMeters = 0
+    distanceRunAccum = 0f
+    safeZoneCenterX = 0f
+    safeZoneCenterZ = 0f
+    safeZoneRadius = 240f
+    safeZoneStage = 0
+    mapAutoSprintTarget = null
+    playerTrailHistory.clear()
+    playerTrailHistory += Pair(playerX, playerZ)
+    showBanner("RUN STATS & SAFE ZONE RESET")
   }
 
   private fun createVehiclesFromWorld(w: WorldData): List<VehicleRuntimeState> =
@@ -324,6 +429,7 @@ class GameSimulation(var world: WorldData) {
     nearbyFriendCandidate = null
     nearbyMarketStallLabel = null
     resetToSpawn()
+    resetRunProgress()
     worldVersion++
     showBanner("MAP SELECTED: ${mapId.title}")
     return nextWorld
@@ -529,6 +635,13 @@ class GameSimulation(var world: WorldData) {
       nearbyLootLabel = null
     }
 
+    if (isPlaying && !isPlayerEliminated && dropPhase == DropPhase.GROUND && safeZoneRadius < 239f) {
+      val distFromZoneCenter = hypot(playerX - safeZoneCenterX, playerZ - safeZoneCenterZ)
+      if (distFromZoneCenter > safeZoneRadius) {
+        playerHealth = max(0f, playerHealth - 2.0f * dt)
+      }
+    }
+
     if (playerHealth <= 0f) {
       triggerPlayerElimination()
     }
@@ -617,6 +730,15 @@ class GameSimulation(var world: WorldData) {
     airStartY = playerY
     camYawRad = normalizeAngleRad(planeYawRad + PI.toFloat())
     camPitchRad = 0.28f
+    distanceRunMeters = 0
+    distanceRunAccum = 0f
+    safeZoneCenterX = 0f
+    safeZoneCenterZ = 0f
+    safeZoneRadius = 240f
+    safeZoneStage = 0
+    mapAutoSprintTarget = null
+    playerTrailHistory.clear()
+    playerTrailHistory += Pair(playerX, playerZ)
     val dropTitle = if (activeMapId == GameMapId.INDIA) indiaDropZone.title else lobbyDropZone.title
     showBanner("$dropTitle · TAP JUMP & EXPLORE!")
   }
@@ -1422,6 +1544,12 @@ class GameSimulation(var world: WorldData) {
     isScoped = false
     input.sprintHeld = false
     input.autoSprint = false
+    mapAutoSprintTarget = null
+    playerTrailHistory.clear()
+    safeZoneCenterX = 0f
+    safeZoneCenterZ = 0f
+    safeZoneRadius = 240f
+    safeZoneStage = 0
     sitProgress = 0f
     proneProgress = 0f
     lobbyHeroYawRad = 0.16f
@@ -3203,11 +3331,37 @@ class GameSimulation(var world: WorldData) {
     val rawMx = input.moveX.coerceIn(-1f, 1f)
     val rawMy = input.moveY.coerceIn(-1f, 1f)
     val rawMag = hypot(rawMx, rawMy).coerceAtMost(1f)
+    if (rawMag >= 0.14f) {
+      mapAutoSprintTarget = null
+    }
+    val activeMapTarget = mapAutoSprintTarget
     val autoSprintActive = input.autoSprint && !isSitting && !isScoped && activeAttackMove == null
+    var mapSteerDirX = 0f
+    var mapSteerDirZ = 0f
+    var hasMapSteerDir = false
     val mx: Float
     val my: Float
     val mag: Float
-    if (autoSprintActive && rawMag < 0.14f) {
+    if (activeMapTarget != null && rawMag < 0.14f && !isSitting && !isScoped && activeAttackMove == null) {
+      val tdx = activeMapTarget.first - playerX
+      val tdz = activeMapTarget.second - playerZ
+      val tDist = hypot(tdx, tdz)
+      if (tDist <= 2.4f) {
+        mapAutoSprintTarget = null
+        input.autoSprint = false
+        mx = 0f
+        my = 0f
+        mag = 0f
+        showBanner("ARRIVED AT ${currentGridCellLabel()}!")
+      } else {
+        mapSteerDirX = tdx / tDist
+        mapSteerDirZ = tdz / tDist
+        hasMapSteerDir = true
+        mx = 0f
+        my = -1f
+        mag = 1f
+      }
+    } else if (autoSprintActive && rawMag < 0.14f) {
       // One-tap Auto-Sprint runs straight ahead along camera heading without holding the joystick
       mx = 0f
       my = -1f
@@ -3226,7 +3380,7 @@ class GameSimulation(var world: WorldData) {
       isSitting = false
       if (inWater) isScoped = false
     }
-    if (inWater || input.jumpQueued || input.climbQueued || input.punchQueued || input.kickQueued || input.autoSprint || input.sprintHeld) {
+    if (inWater || input.jumpQueued || input.climbQueued || input.punchQueued || input.kickQueued || input.autoSprint || input.sprintHeld || hasMapSteerDir) {
       isProne = false
     }
     if (input.fireHeld || input.fireQueued) {
@@ -3283,7 +3437,7 @@ class GameSimulation(var world: WorldData) {
     val isRolling = activeLandingReaction == LandingReactionType.COMBAT_ROLL && landingReactionTimerSec > 0.08f
     val isStaggered = activeLandingReaction == LandingReactionType.HARD_STAGGER && landingReactionTimerSec > 0.30f
     val isCrawlingProne = isProne || proneProgress > 0.3f
-    val sprinting = (input.sprintHeld || input.autoSprint) && mag > 0.2f && !isSitting && !isCrawlingProne && !isScoped && activeAttackMove == null && !isStaggered
+    val sprinting = (input.sprintHeld || input.autoSprint || hasMapSteerDir) && mag > 0.2f && !isSitting && !isCrawlingProne && !isScoped && activeAttackMove == null && !isStaggered
     val targetSpeed =
       when {
         isSitting || sitProgress > 0.4f -> 0f
@@ -3291,8 +3445,8 @@ class GameSimulation(var world: WorldData) {
         isStaggered -> 1.1f
         inWater -> if (sprinting) 5.2f else 3.4f
         isScoped -> 2.8f
-        sprinting -> 9.8f
-        else -> 4.9f
+        sprinting -> currentBaseSprintSpeedMps()
+        else -> currentWalkSpeedMps()
       }
     val speed = mag * targetSpeed
 
@@ -3317,20 +3471,30 @@ class GameSimulation(var world: WorldData) {
     var candZ = playerZ
 
     if (mag > 0.08f && !isSitting) {
-      val fwdX = -sin(camYawRad)
-      val fwdZ = -cos(camYawRad)
-      val rightX = cos(camYawRad)
-      val rightZ = -sin(camYawRad)
+      val dirX: Float
+      val dirZ: Float
+      if (hasMapSteerDir) {
+        dirX = mapSteerDirX
+        dirZ = mapSteerDirZ
+      } else {
+        val fwdX = -sin(camYawRad)
+        val fwdZ = -cos(camYawRad)
+        val rightX = cos(camYawRad)
+        val rightZ = -sin(camYawRad)
 
-      val wishX = rightX * mx + fwdX * (-my)
-      val wishZ = rightZ * mx + fwdZ * (-my)
-      val wishLen = hypot(wishX, wishZ).coerceAtLeast(1e-5f)
-      val dirX = wishX / wishLen
-      val dirZ = wishZ / wishLen
+        val wishX = rightX * mx + fwdX * (-my)
+        val wishZ = rightZ * mx + fwdZ * (-my)
+        val wishLen = hypot(wishX, wishZ).coerceAtLeast(1e-5f)
+        dirX = wishX / wishLen
+        dirZ = wishZ / wishLen
+      }
 
       if (!isScoped) {
         val targetYaw = angleBetweenXZ(dirX, dirZ)
         playerYawRad = lerpAngleRad(playerYawRad, targetYaw, (dt * 12f).coerceAtMost(1f))
+        if (hasMapSteerDir && userLookCooldown <= 0f) {
+          camYawRad = lerpAngleRad(camYawRad, normalizeAngleRad(targetYaw + PI.toFloat()), (dt * 3.5f).coerceAtMost(1f))
+        }
       }
 
       candX += dirX * speed * dt
@@ -3364,6 +3528,19 @@ class GameSimulation(var world: WorldData) {
     val glooSlid = resolveEntityVsGlooWalls(slidX, slidZ, 0.44f, playerY)
     playerX = glooSlid.first
     playerZ = glooSlid.second
+
+    val stepMoved = hypot(playerX - startPlayerX, playerZ - startPlayerZ)
+    if (stepMoved > 0.001f) {
+      distanceRunAccum += stepMoved
+      distanceRunMeters = distanceRunAccum.toInt()
+      val lastTrail = playerTrailHistory.lastOrNull()
+      if (lastTrail == null || hypot(playerX - lastTrail.first, playerZ - lastTrail.second) >= 3.5f) {
+        if (playerTrailHistory.size >= 180) {
+          playerTrailHistory.removeAt(0)
+        }
+        playerTrailHistory += Pair(playerX, playerZ)
+      }
+    }
 
     if (input.jumpQueued) {
       input.jumpQueued = false
@@ -4103,6 +4280,7 @@ class GameSimulation(var world: WorldData) {
     isSitting = false
     isScoped = false
     input.autoSprint = false
+    mapAutoSprintTarget = null
     sitProgress = 0f
 
     val targetBoat = nearbyBoat
@@ -4391,6 +4569,9 @@ class GameSimulation(var world: WorldData) {
     isScoped = false
     input.sprintHeld = false
     input.autoSprint = false
+    mapAutoSprintTarget = null
+    playerTrailHistory.clear()
+    playerTrailHistory += Pair(world.playerSpawnX, world.playerSpawnZ)
     sitProgress = 0f
     activeAttackMove = null
     attackTimerSec = 0f
@@ -4919,25 +5100,33 @@ class GameSimulation(var world: WorldData) {
         dropPhase == DropPhase.PARACHUTE -> hypot(horizVelX, horizVelZ)
         boat != null -> hypot(boat.forwardSpeed, boat.lateralSpeed)
         car != null -> hypot(car.forwardSpeed, car.lateralSpeed)
-        playerSpeedNorm > 0.1f -> playerSpeedNorm * (if (isSwimming) 5.2f else 9.8f)
+        playerSpeedNorm > 0.1f ->
+          if (isSwimming) {
+            if (input.sprintHeld || input.autoSprint) 5.2f else 3.4f
+          } else if (playerSpeedNorm >= 0.8f) {
+            currentBaseSprintSpeedMps()
+          } else {
+            currentWalkSpeedMps() * (playerSpeedNorm / 0.55f).coerceIn(0f, 1.2f)
+          }
         else -> 0f
       }
     val kmh = (speedMs * 3.6f).toInt()
     val districtName =
       if (activeMapId == GameMapId.INDIA) {
         when {
-          hypot(playerX + 52f, playerZ + 196f) < 48f -> "JAMMU & KASHMIR"
-          hypot(playerX + 122f, playerZ + 138f) < 42f -> "JAISALMER FORT"
+          hypot(playerX + 52f, playerZ + 196f) < 48f -> "KASHMIR (Observatory)"
+          hypot(playerX + 122f, playerZ + 138f) < 42f -> "JAIPUR (Hangar)"
           hypot(playerX + 48f, playerZ + 134f) < 38f -> "TAJ MAHAL · AGRA"
-          hypot(playerX - 18f, playerZ + 104f) < 38f -> "INDIA GATE · DELHI"
-          hypot(playerX + 138f, playerZ + 48f) < 36f -> "STATUE OF UNITY"
-          hypot(playerX + 118f, playerZ - 10f) < 40f -> "GATEWAY OF INDIA"
-          hypot(playerX - 66f, playerZ + 58f) < 42f -> "KONARK SUN TEMPLE"
-          hypot(playerX - 178f, playerZ + 92f) < 58f -> "KAZIRANGA PARK"
-          hypot(playerX + 46f, playerZ - 108f) < 42f -> "MEENAKSHI TEMPLE"
-          hypot(playerX + 54f, playerZ - 206f) < 38f -> "KANYAKUMARI CAPE"
+          hypot(playerX - 18f, playerZ + 104f) < 38f -> "DELHI (Peak)"
+          hypot(playerX + 138f, playerZ + 48f) < 36f -> "GUJARAT (Shipyard)"
+          hypot(playerX + 118f, playerZ - 10f) < 40f -> "MUMBAI (Clock Tower)"
+          hypot(playerX - 66f, playerZ + 58f) < 42f -> "KOLKATA (Mill)"
+          hypot(playerX - 178f, playerZ + 92f) < 58f -> "ASSAM (Cape Town)"
+          hypot(playerX + 46f, playerZ - 108f) < 42f -> "BENGALURU (Factory)"
+          hypot(playerX + 54f, playerZ - 206f) < 38f -> "KANYAKUMARI (Mars)"
           hypot(playerX + 172f, playerZ - 124f) < 34f -> "LAKSHADWEEP ISLANDS"
-          hypot(playerX - 166f, playerZ - 148f) < 48f -> "ANDAMAN & NICOBAR"
+          hypot(playerX - 166f, playerZ - 148f) < 48f -> "ANDAMAN (Sentosa)"
+          hypot(playerX - 2f, playerZ + 2f) < 44f -> "LUCKNOW (Bimasakti)"
           else -> "BHARAT 3D LAND"
         }
       } else {
@@ -5160,6 +5349,19 @@ class GameSimulation(var world: WorldData) {
           .filter { it.hp > 0f && it.reactionState != NpcReactionState.KNOCKED_DOWN }
           .map { Pair(it.x, it.z) },
       isBeingArrestedByPolice = activePoliceCapture != null,
+      speedMps = speedMs,
+      maxSprintSpeedMps = currentBaseSprintSpeedMps(),
+      distanceRunMeters = distanceRunMeters,
+      gridCoordLabel = "${currentGridCellLabel()} · $districtName",
+      skillKellyEnabled = skillKellyEnabled,
+      skillAlokEnabled = skillAlokEnabled,
+      skillJosephEnabled = skillJosephEnabled,
+      safeZoneCenterX = safeZoneCenterX,
+      safeZoneCenterZ = safeZoneCenterZ,
+      safeZoneRadius = safeZoneRadius,
+      playerInsideSafeZone = hypot(playerX - safeZoneCenterX, playerZ - safeZoneCenterZ) <= safeZoneRadius,
+      mapAutoSprintTarget = mapAutoSprintTarget,
+      playerTrailMapPos = playerTrailHistory.toList(),
     )
   }
 

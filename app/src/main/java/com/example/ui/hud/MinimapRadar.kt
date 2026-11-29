@@ -91,18 +91,18 @@ fun MinimapRadar(
 
           drawRect(color = deepWater, topLeft = toRadar(-340f, -340f), size = Size(680f * scale, 680f * scale))
 
-          // Subtle Nextera 7x7 tactical map grid (B..H x J..P)
-          for (g in -240..240 step 80) {
+          // 8x8 Battle Royale tactical grid (A..H x 1..8 across 1.92 km)
+          for (g in -240..240 step 60) {
             drawLine(
-              color = Color.White.copy(alpha = 0.08f),
-              start = toRadar(g.toFloat(), -270f),
-              end = toRadar(g.toFloat(), 270f),
+              color = Color.White.copy(alpha = 0.09f),
+              start = toRadar(g.toFloat(), -240f),
+              end = toRadar(g.toFloat(), 240f),
               strokeWidth = 0.8f,
             )
             drawLine(
-              color = Color.White.copy(alpha = 0.08f),
-              start = toRadar(-270f, g.toFloat()),
-              end = toRadar(270f, g.toFloat()),
+              color = Color.White.copy(alpha = 0.09f),
+              start = toRadar(-240f, g.toFloat()),
+              end = toRadar(240f, g.toFloat()),
               strokeWidth = 0.8f,
             )
           }
@@ -179,12 +179,18 @@ fun MinimapRadar(
               )
             }
 
-            // Siliguri Bridge & Mumbai Gateway Pier
+            // Siliguri Bridge, Andaman Sentosa Bridge & Mumbai Gateway Pier
             drawLine(
               color = Color(0xFFD1D5DB),
               start = toRadar(76f, -62f),
               end = toRadar(122f, -62f),
               strokeWidth = (9f * scale).coerceAtLeast(2.2f),
+            )
+            drawLine(
+              color = GoldenHour.copy(alpha = 0.85f),
+              start = toRadar(28f, 118f),
+              end = toRadar(158f, 134f),
+              strokeWidth = (6f * scale).coerceAtLeast(1.8f),
             )
             drawRect(color = woodColor, topLeft = toRadar(-146f, 4f), size = Size(28f * scale, 12f * scale))
 
@@ -465,6 +471,52 @@ fun MinimapRadar(
               }
             drawPath(path = planePath, color = GoldenHour)
           }
+
+          // Golden Breadcrumb Trail of Player Movement
+          if (hud.playerTrailMapPos.size >= 2) {
+            val trailPath =
+              Path().apply {
+                val first = toRadar(hud.playerTrailMapPos.first().first, hud.playerTrailMapPos.first().second)
+                moveTo(first.x, first.y)
+                for (i in 1 until hud.playerTrailMapPos.size) {
+                  val pt = toRadar(hud.playerTrailMapPos[i].first, hud.playerTrailMapPos[i].second)
+                  lineTo(pt.x, pt.y)
+                }
+              }
+            drawPath(
+              path = trailPath,
+              color = GoldenHour.copy(alpha = 0.72f),
+              style = Stroke(width = 1.8f),
+            )
+          }
+
+          // Active Tap-to-Auto-Sprint Destination Pin & Guide Line
+          hud.mapAutoSprintTarget?.let { (tx, tz) ->
+            val pCenter = toRadar(hud.playerX, hud.playerZ)
+            val tCenter = toRadar(tx, tz)
+            drawLine(
+              color = GoldenHour.copy(alpha = 0.88f),
+              start = pCenter,
+              end = tCenter,
+              strokeWidth = 1.8f,
+              pathEffect = PathEffect.dashPathEffect(floatArrayOf(5f, 4f)),
+            )
+            drawCircle(color = ViceVoid, radius = 5.4f, center = tCenter)
+            drawCircle(color = GoldenHour, radius = 3.6f, center = tCenter)
+          }
+
+          // Safe Zone Ring
+          val szCenter = toRadar(hud.safeZoneCenterX, hud.safeZoneCenterZ)
+          val szColor = if (hud.playerInsideSafeZone) ElectricCyan else SunsetCoral
+          drawCircle(
+            color = szColor.copy(alpha = if (hud.safeZoneRadius < 239f) 0.9f else 0.45f),
+            radius = hud.safeZoneRadius * scale,
+            center = szCenter,
+            style = Stroke(
+              width = if (hud.safeZoneRadius < 239f) 2.2f else 1.2f,
+              pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 4f)),
+            ),
+          )
         }
 
         // Player directional triangle / icon at center

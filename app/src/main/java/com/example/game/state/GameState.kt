@@ -555,6 +555,19 @@ data class HudSnapshot(
   val policeCarsMapPos: List<Pair<Float, Float>> = emptyList(),
   val policeOfficersMapPos: List<Pair<Float, Float>> = emptyList(),
   val isBeingArrestedByPolice: Boolean = false,
+  val speedMps: Float = 0f,
+  val maxSprintSpeedMps: Float = 6.2f,
+  val distanceRunMeters: Int = 0,
+  val gridCoordLabel: String = "D4",
+  val skillKellyEnabled: Boolean = false,
+  val skillAlokEnabled: Boolean = false,
+  val skillJosephEnabled: Boolean = false,
+  val safeZoneCenterX: Float = 0f,
+  val safeZoneCenterZ: Float = 0f,
+  val safeZoneRadius: Float = 240f,
+  val playerInsideSafeZone: Boolean = true,
+  val mapAutoSprintTarget: Pair<Float, Float>? = null,
+  val playerTrailMapPos: List<Pair<Float, Float>> = emptyList(),
 )
 
 class InputState {

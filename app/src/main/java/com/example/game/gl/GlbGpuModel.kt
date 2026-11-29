@@ -48,8 +48,8 @@ enum class FbxAnimKey(
   ),
   GAMEPLAY(
     key = "gameplay",
-    primaryFileName = "Gameplay.fbx",
-    fallbackFileNames = listOf("Gameplay%20(1).fbx", "Idle.fbx"),
+    primaryFileName = "Gunplay.fbx",
+    fallbackFileNames = listOf("Gameplay.fbx", "Gameplay%20(1).fbx", "Gunplay%20(1).fbx", "Idle.fbx"),
     remoteUrl = "https://raw.githubusercontent.com/rj959417-hub/GTA-6/main/public/assets/aistudio/Gameplay.fbx",
     poseMode = FbxPoseMode.GAMEPLAY,
   ),

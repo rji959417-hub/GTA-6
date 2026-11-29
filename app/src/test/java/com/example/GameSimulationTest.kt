@@ -1835,4 +1835,52 @@ class GameSimulationTest {
     assertEquals(GameMapId.NEXTERA, TerrainHeightfield.activeMap)
     assertEquals(2, sim.worldVersion)
   }
+
+  @Test
+  fun freeFireSpeedSkillsSafeZoneGridAndMapAutoSprintWorkTogether() {
+    val sim = GameSimulation(WorldBuilder.buildIndiaMap())
+    sim.isPlaying = true
+    sim.dropPhase = DropPhase.GROUND
+
+    // Base Free Fire sprint speed is 6.20 m/s
+    assertEquals(6.20f, sim.currentBaseSprintSpeedMps(), 0.01f)
+
+    // Kelly (+6%) -> 6.572 m/s
+    sim.toggleSkillKelly()
+    assertEquals(6.20f * 1.06f, sim.currentBaseSprintSpeedMps(), 0.02f)
+
+    // Stack DJ Alok (+15%) and Joseph (+15%) -> 6.20 * 1.36 = 8.432 m/s
+    sim.toggleSkillAlok()
+    sim.toggleSkillJoseph()
+    assertEquals(8.432f, sim.currentBaseSprintSpeedMps(), 0.02f)
+
+    // 8x8 Grid coordinates A1..H8
+    assertEquals("A1", sim.currentGridCellLabel(-220f, -220f))
+    assertEquals("H8", sim.currentGridCellLabel(220f, 220f))
+
+    // Tap map to auto-sprint to an open flat coordinate nearby (Delhi plaza)
+    sim.teleportOnFootTo(0f, 0f, 0f)
+    sim.resetRunProgress()
+    assertEquals(0, sim.distanceRunMeters)
+
+    sim.setMapAutoSprintDestination(14f, 0f)
+    assertNotNull(sim.mapAutoSprintTarget)
+    repeat(80) { sim.step(0.05f) }
+    assertTrue("Player should advance east toward target pin", sim.playerX > 10f)
+    assertTrue("Distance run meters should accumulate", sim.distanceRunMeters >= 10)
+    assertTrue("Trail points should record movement", sim.playerTrailHistory.size >= 2)
+    assertNull("Target pin should clear on arrival", sim.mapAutoSprintTarget)
+
+    // Safe zone shrink & reset
+    val initialRadius = sim.safeZoneRadius
+    sim.shrinkSafeZone()
+    assertTrue("Safe zone radius must shrink", sim.safeZoneRadius < initialRadius)
+    val hud = sim.snapshotHud(isMuted = false)
+    assertTrue(hud.skillKellyEnabled && hud.skillAlokEnabled && hud.skillJosephEnabled)
+    assertTrue(hud.distanceRunMeters >= 10)
+
+    sim.resetRunProgress()
+    assertEquals(0, sim.distanceRunMeters)
+    assertEquals(240f, sim.safeZoneRadius, 0.1f)
+  }
 }
