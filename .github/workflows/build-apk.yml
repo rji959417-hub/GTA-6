@@ -29,7 +29,10 @@ jobs:
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
-
+        with:
+        android-api-level: 36
+        build-tools-version: '36.0.0'
+        cmdline-tools-version: '16.0'
       - name: Install Android SDK 36.1 and build tools
         run: |
           set +o pipefail
