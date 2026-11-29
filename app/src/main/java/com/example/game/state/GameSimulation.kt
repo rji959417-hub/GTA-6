@@ -67,7 +67,7 @@ class GameSimulation(var world: WorldData) {
   var heroPresetIndex: Int = 0
   var lobbyDropZone: LobbyDropZone = LobbyDropZone.FULL_WORLD
   var indiaDropZone: IndiaDropZone = IndiaDropZone.INDIA_FULL
-  var lobbyHeroYawRad: Float = 0.16f
+  var lobbyHeroYawRad: Float = 0f
   val lobbySquadMembers = mutableListOf<LobbySquadMember>()
   private val remotePlayerPoses = linkedMapOf<String, RemotePlayerPose>()
 
@@ -495,11 +495,11 @@ class GameSimulation(var world: WorldData) {
       }
 
       val camDist = 2.85f
-      val camX = lobbyStageX + 0.10f
+      val camX = lobbyStageX
       val camY = lobbyGroundY + 1.38f
       val camZ = lobbyStageZ + camDist
       camPos = Vec3(camX, camY, camZ)
-      camLookAt = Vec3(lobbyStageX + 0.04f, lobbyGroundY + 1.12f, lobbyStageZ - 1.5f)
+      camLookAt = Vec3(lobbyStageX, lobbyGroundY + 1.08f, lobbyStageZ - 1.5f)
       camFovDeg = 45f
       return
     }
@@ -1552,7 +1552,7 @@ class GameSimulation(var world: WorldData) {
     safeZoneStage = 0
     sitProgress = 0f
     proneProgress = 0f
-    lobbyHeroYawRad = 0.16f
+    lobbyHeroYawRad = 0f
     resetPoliceSystem()
     onEconomyChanged?.invoke()
   }

@@ -112,6 +112,7 @@ class CharacterAnimationMixer(
     hasSpecialOverride: Boolean,
     equippedWeapon: WeaponType,
     aimNorm: Float,
+    inLobby: Boolean = false,
   ): GlbCharacterPose {
     val safeDt = dtSec.coerceIn(0.001f, 0.1f)
     val desiredKey =
@@ -147,10 +148,11 @@ class CharacterAnimationMixer(
       clipTimesSec[prevK] = (clipTimesSec[prevK] ?: 0f) + safeDt * prevScale
     }
 
-    // Smoothly blend out to procedural basePose during skydiving, parachute, sit, prone, swim, punch, parkour
+    // Smoothly blend out to procedural straight basePose during Lobby standing and special overrides
+    val useBaseOverride = hasSpecialOverride || (inLobby && !isMovingOnFoot && !isShooting)
     val overrideStep = (safeDt / 0.18f).coerceIn(0f, 1f)
     overrideFadeWeight =
-      if (hasSpecialOverride) (overrideFadeWeight + overrideStep).coerceIn(0f, 1f)
+      if (useBaseOverride) (overrideFadeWeight + overrideStep).coerceIn(0f, 1f)
       else (overrideFadeWeight - overrideStep).coerceIn(0f, 1f)
 
     fun sampleKeyOrFallback(key: FbxAnimKey?): GlbCharacterPose {
@@ -255,6 +257,7 @@ class GlbGpuModel private constructor(
     airborneFallNorm: Float = 0f,
     landingReaction: LandingReactionType? = null,
     landingProgress: Float = 0f,
+    inLobby: Boolean = false,
   ) {
     if (!stats.rig.hasLocomotionRig) return
     val basePose =
@@ -309,6 +312,7 @@ class GlbGpuModel private constructor(
         hasSpecialOverride = hasSpecialOverride,
         equippedWeapon = equippedWeapon,
         aimNorm = aimNorm,
+        inLobby = inLobby,
       )
 
     poseWorkspace.evaluatePose(finalPose)
@@ -445,10 +449,10 @@ class GlbGpuModel private constructor(
       val bounceY =
         if (isSwimming || fallProgress > 0.1f || sitProgress > 0.1f || activeOverride || airborneFallNorm > 0.1f) 0f
         else abs(sin(walkCycle)) * 0.048f * strideAmp + breath * 0.006f * idleFactor
-      val pelvisSwayX = cos(walkCycle) * 0.024f * strideAmp + sin(worldTimeSec * 0.9f) * 0.014f * idleFactor
+      val pelvisSwayX = cos(walkCycle) * 0.024f * strideAmp + sin(worldTimeSec * 0.9f) * 0.004f * idleFactor
       val pelvisRollDeg =
         cos(walkCycle) * 3.2f * strideAmp +
-          sin(worldTimeSec * 0.9f) * 1.4f * idleFactor +
+          sin(worldTimeSec * 0.9f) * 0.45f * idleFactor +
           (if (isVaulting) 20f * vaultCurve else 0f) +
           (if (attackMove == CombatMoveType.KICK_ROUNDHOUSE) -16f * strikeCurve else 0f)
       val pelvisYawDeg =
@@ -482,7 +486,7 @@ class GlbGpuModel private constructor(
           isSprinting -> 13f
           clampedSpeed > 0.1f -> 4.2f * clampedSpeed
           aimNorm > 0.05f -> 6f * aimNorm
-          else -> 1.2f + breath * 1.0f + 11f * softLandCurve
+          else -> 0.5f + breath * 0.5f + 11f * softLandCurve
         }
 
       val proneP = proneProgress.coerceIn(0f, 1f)

@@ -110,62 +110,75 @@ class MainActivity : ComponentActivity() {
     }
   }
 
-  override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+  override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
     val sim = activeSimulation
     if (sim == null || !sim.isPlaying || sim.isPaused || sim.isGunShopOpen || sim.isBagOpen) {
       if (heldMovementKeys.isNotEmpty() || keyboardDrivingMovement || keyboardDrivingVehicle) {
         clearKeyboardMovement(sim)
       }
-      return super.dispatchKeyEvent(event)
+      return super.onKeyDown(keyCode, event)
     }
 
-    val keyCode = event.keyCode
-    val isDirectionalKey =
-      keyCode == KeyEvent.KEYCODE_W ||
-        keyCode == KeyEvent.KEYCODE_S ||
-        keyCode == KeyEvent.KEYCODE_A ||
-        keyCode == KeyEvent.KEYCODE_D ||
-        keyCode == KeyEvent.KEYCODE_DPAD_UP ||
-        keyCode == KeyEvent.KEYCODE_DPAD_DOWN ||
-        keyCode == KeyEvent.KEYCODE_DPAD_LEFT ||
-        keyCode == KeyEvent.KEYCODE_DPAD_RIGHT
+    val isDirectionalKey = isMovementDirectionKey(keyCode)
     val isSprintKey = keyCode == KeyEvent.KEYCODE_SHIFT_LEFT || keyCode == KeyEvent.KEYCODE_SHIFT_RIGHT
     val isJumpKey = keyCode == KeyEvent.KEYCODE_SPACE
 
     if (!isDirectionalKey && !isSprintKey && !isJumpKey) {
-      return super.dispatchKeyEvent(event)
+      return super.onKeyDown(keyCode, event)
     }
 
-    when (event.action) {
-      KeyEvent.ACTION_DOWN -> {
-        if (isJumpKey && event.repeatCount == 0) {
-          sim.input.jumpQueued = true
-        }
-        if (isSprintKey) {
-          heldMovementKeys.add(keyCode)
-          sim.input.sprintHeld = true
-        }
-        if (isDirectionalKey) {
-          heldMovementKeys.add(keyCode)
-          applyHeldKeysToSimulation(sim)
-        }
-        return true
-      }
-      KeyEvent.ACTION_UP -> {
-        heldMovementKeys.remove(keyCode)
-        if (isSprintKey) {
-          sim.input.sprintHeld =
-            heldMovementKeys.contains(KeyEvent.KEYCODE_SHIFT_LEFT) ||
-              heldMovementKeys.contains(KeyEvent.KEYCODE_SHIFT_RIGHT)
-        }
-        if (isDirectionalKey) {
-          applyHeldKeysToSimulation(sim)
-        }
-        return true
-      }
+    if (isJumpKey && event.repeatCount == 0) {
+      sim.input.jumpQueued = true
     }
-    return super.dispatchKeyEvent(event)
+    if (isSprintKey) {
+      heldMovementKeys.add(keyCode)
+      sim.input.sprintHeld = true
+    }
+    if (isDirectionalKey) {
+      heldMovementKeys.add(keyCode)
+      applyHeldKeysToSimulation(sim)
+    }
+    return true
   }
+
+  override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean {
+    val sim = activeSimulation
+    if (sim == null || !sim.isPlaying || sim.isPaused || sim.isGunShopOpen || sim.isBagOpen) {
+      if (heldMovementKeys.isNotEmpty() || keyboardDrivingMovement || keyboardDrivingVehicle) {
+        clearKeyboardMovement(sim)
+      }
+      return super.onKeyUp(keyCode, event)
+    }
+
+    val isDirectionalKey = isMovementDirectionKey(keyCode)
+    val isSprintKey = keyCode == KeyEvent.KEYCODE_SHIFT_LEFT || keyCode == KeyEvent.KEYCODE_SHIFT_RIGHT
+    val isJumpKey = keyCode == KeyEvent.KEYCODE_SPACE
+
+    if (!isDirectionalKey && !isSprintKey && !isJumpKey) {
+      return super.onKeyUp(keyCode, event)
+    }
+
+    heldMovementKeys.remove(keyCode)
+    if (isSprintKey) {
+      sim.input.sprintHeld =
+        heldMovementKeys.contains(KeyEvent.KEYCODE_SHIFT_LEFT) ||
+          heldMovementKeys.contains(KeyEvent.KEYCODE_SHIFT_RIGHT)
+    }
+    if (isDirectionalKey) {
+      applyHeldKeysToSimulation(sim)
+    }
+    return true
+  }
+
+  private fun isMovementDirectionKey(keyCode: Int): Boolean =
+    keyCode == KeyEvent.KEYCODE_W ||
+      keyCode == KeyEvent.KEYCODE_S ||
+      keyCode == KeyEvent.KEYCODE_A ||
+      keyCode == KeyEvent.KEYCODE_D ||
+      keyCode == KeyEvent.KEYCODE_DPAD_UP ||
+      keyCode == KeyEvent.KEYCODE_DPAD_DOWN ||
+      keyCode == KeyEvent.KEYCODE_DPAD_LEFT ||
+      keyCode == KeyEvent.KEYCODE_DPAD_RIGHT
 
   private fun applyHeldKeysToSimulation(sim: GameSimulation) {
     val up = heldMovementKeys.contains(KeyEvent.KEYCODE_W) || heldMovementKeys.contains(KeyEvent.KEYCODE_DPAD_UP)

@@ -2681,6 +2681,7 @@ class ViceGlRenderer(
       airborneFallNorm = sim.airborneFallNorm,
       landingReaction = sim.activeLandingReaction,
       landingProgress = sim.landingReactionProgress,
+      inLobby = !sim.isPlaying,
     )
     GlbGpuModel.computePlayerTransform(
       outMatrix = glbPlayerMat,

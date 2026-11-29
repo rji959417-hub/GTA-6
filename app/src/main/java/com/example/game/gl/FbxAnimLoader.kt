@@ -141,14 +141,10 @@ data class FbxAnimationClip(
     val rArm = boneEuler("rightarm", "rightupperarm", "r_upperarm", "r arm")
     val rFore = boneEuler("rightforearm", "rightlowerarm", "r_forearm", "r forearm")
 
-    // Mixamo legs swing around +X; note Mixamo T-pose arms drop ~65° along Z when lowered,
-    // while our GLB A-pose already has arms lowered by the sides -> retarget X/Y/Z cleanly per mode.
-    val lThighX = lThigh[0].coerceIn(-75f, 75f)
-    val rThighX = rThigh[0].coerceIn(-75f, 75f)
-    val minKnee = if (mode == FbxPoseMode.RUN) 4f else 2f
-    val lKneeX = max(minKnee, lKnee[0]).coerceIn(0f, 125f)
-    val rKneeX = max(minKnee, rKnee[0]).coerceIn(0f, 125f)
-
+    val lThighX: Float
+    val rThighX: Float
+    val lKneeX: Float
+    val rKneeX: Float
     val lArmSwing: Float
     val rArmSwing: Float
     val lElbow: Float
@@ -157,9 +153,21 @@ data class FbxAnimationClip(
     val rArmOut: Float
     val torsoLean: Float
     val strideBounce: Float
+    val pelvisSwayX: Float
+    val pelvisYawDeg: Float
+    val pelvisRollDeg: Float
+    val torsoYawDeg: Float
+    val headPitchDeg: Float
+    val headYawDeg: Float
+    val lAnklePitch: Float
+    val rAnklePitch: Float
 
     when (mode) {
       FbxPoseMode.RUN -> {
+        lThighX = lThigh[0].coerceIn(-75f, 75f)
+        rThighX = rThigh[0].coerceIn(-75f, 75f)
+        lKneeX = max(4f, lKnee[0]).coerceIn(0f, 125f)
+        rKneeX = max(4f, rKnee[0]).coerceIn(0f, 125f)
         lArmSwing = (lArm[0] - lArm[1] * 0.25f).coerceIn(-68f, 68f)
         rArmSwing = (rArm[0] + rArm[1] * 0.25f).coerceIn(-68f, 68f)
         lElbow = (-abs(lFore[1]) - abs(lFore[0]) * 0.6f - 28f).coerceIn(-115f, -10f)
@@ -168,8 +176,20 @@ data class FbxAnimationClip(
         rArmOut = 5f
         torsoLean = (10f + (spine1[0] + spine2[0]) * 0.55f).coerceIn(2f, 26f)
         strideBounce = (abs(sin((lThighX - rThighX) * (PI.toFloat() / 180f) * 0.5f)) * 0.048f).coerceIn(0f, 0.06f)
+        pelvisSwayX = sin(hips[1] * (PI.toFloat() / 180f)) * 0.025f
+        pelvisYawDeg = hips[1].coerceIn(-22f, 22f)
+        pelvisRollDeg = hips[2].coerceIn(-10f, 10f)
+        torsoYawDeg = (spine1[1] + spine2[1]).coerceIn(-26f, 26f)
+        headPitchDeg = (neck[0] + head[0]).coerceIn(-20f, 20f)
+        headYawDeg = (neck[1] + head[1]).coerceIn(-25f, 25f)
+        lAnklePitch = lFoot[0].coerceIn(-32f, 32f)
+        rAnklePitch = rFoot[0].coerceIn(-32f, 32f)
       }
       FbxPoseMode.SHOOT -> {
+        lThighX = lThigh[0].coerceIn(-75f, 75f)
+        rThighX = rThigh[0].coerceIn(-75f, 75f)
+        lKneeX = max(2f, lKnee[0]).coerceIn(0f, 125f)
+        rKneeX = max(2f, rKnee[0]).coerceIn(0f, 125f)
         // Shooting stance allows forward arm raise (-80..-95 deg) & shoulder recoil without sprint-lean clamping.
         val rawLArm = lArm[0] - lArm[1] * 0.35f
         val rawRArm = rArm[0] + rArm[1] * 0.35f
@@ -181,35 +201,55 @@ data class FbxAnimationClip(
         rArmOut = (4f + abs(rArm[2]) * 0.12f).coerceIn(2f, 20f)
         torsoLean = ((spine1[0] + spine2[0]) * 0.55f).coerceIn(-12f, 22f)
         strideBounce = (abs(sin((lThighX - rThighX) * (PI.toFloat() / 180f) * 0.5f)) * 0.025f).coerceIn(0f, 0.035f)
+        pelvisSwayX = sin(hips[1] * (PI.toFloat() / 180f)) * 0.015f
+        pelvisYawDeg = hips[1].coerceIn(-10f, 10f)
+        pelvisRollDeg = hips[2].coerceIn(-4f, 4f)
+        torsoYawDeg = (spine1[1] + spine2[1]).coerceIn(-16f, 16f)
+        headPitchDeg = (neck[0] + head[0]).coerceIn(-12f, 12f)
+        headYawDeg = (neck[1] + head[1]).coerceIn(-14f, 14f)
+        lAnklePitch = lFoot[0].coerceIn(-24f, 24f)
+        rAnklePitch = rFoot[0].coerceIn(-24f, 24f)
       }
       FbxPoseMode.GAMEPLAY -> {
-        // Calm idle/gameplay stance without forced sprint lean or heavy elbow tuck.
-        lArmSwing = (lArm[0] - lArm[1] * 0.25f).coerceIn(-68f, 68f)
-        rArmSwing = (rArm[0] + rArm[1] * 0.25f).coerceIn(-68f, 68f)
-        lElbow = (-abs(lFore[1]) - abs(lFore[0]) * 0.5f - 8f).coerceIn(-115f, -4f)
-        rElbow = (-abs(rFore[1]) - abs(rFore[0]) * 0.5f - 8f).coerceIn(-115f, -4f)
-        lArmOut = 4f
-        rArmOut = 4f
-        torsoLean = ((spine1[0] + spine2[0]) * 0.60f).coerceIn(-15f, 20f)
-        strideBounce = (abs(sin((lThighX - rThighX) * (PI.toFloat() / 180f) * 0.5f)) * 0.020f).coerceIn(0f, 0.03f)
+        // Straight, upright standing posture without crouch, sideways hip tilt, or twisted arms.
+        lThighX = (lThigh[0] * 0.12f).coerceIn(-5f, 5f)
+        rThighX = (rThigh[0] * 0.12f).coerceIn(-5f, 5f)
+        lKneeX = max(2f, lKnee[0] * 0.15f).coerceIn(2f, 7f)
+        rKneeX = max(2f, rKnee[0] * 0.15f).coerceIn(2f, 7f)
+        lArmSwing = (lArm[0] * 0.12f).coerceIn(-8f, 6f)
+        rArmSwing = (rArm[0] * 0.12f).coerceIn(-8f, 6f)
+        lElbow = -12f
+        rElbow = -12f
+        lArmOut = 3f
+        rArmOut = 3f
+        torsoLean = ((spine1[0] + spine2[0]) * 0.12f).coerceIn(-2f, 4f)
+        strideBounce = 0f
+        pelvisSwayX = 0f
+        pelvisYawDeg = (hips[1] * 0.12f).coerceIn(-3f, 3f)
+        pelvisRollDeg = 0f
+        torsoYawDeg = ((spine1[1] + spine2[1]) * 0.12f).coerceIn(-4f, 4f)
+        headPitchDeg = ((neck[0] + head[0]) * 0.12f).coerceIn(-5f, 5f)
+        headYawDeg = ((neck[1] + head[1]) * 0.12f).coerceIn(-5f, 5f)
+        lAnklePitch = (lFoot[0] * 0.2f).coerceIn(-8f, 8f)
+        rAnklePitch = (rFoot[0] * 0.2f).coerceIn(-8f, 8f)
       }
     }
 
     return GlbCharacterPose(
       pelvisBounceY = strideBounce,
-      pelvisSwayX = sin(hips[1] * (PI.toFloat() / 180f)) * 0.025f,
-      pelvisYawDeg = hips[1].coerceIn(-22f, 22f),
-      pelvisRollDeg = hips[2].coerceIn(-10f, 10f),
-      torsoYawDeg = (spine1[1] + spine2[1]).coerceIn(-26f, 26f),
+      pelvisSwayX = pelvisSwayX,
+      pelvisYawDeg = pelvisYawDeg,
+      pelvisRollDeg = pelvisRollDeg,
+      torsoYawDeg = torsoYawDeg,
       torsoLeanDeg = torsoLean,
-      headPitchDeg = (neck[0] + head[0]).coerceIn(-20f, 20f),
-      headYawDeg = (neck[1] + head[1]).coerceIn(-25f, 25f),
+      headPitchDeg = headPitchDeg,
+      headYawDeg = headYawDeg,
       leftThighPitchDeg = lThighX,
       leftKneeBendDeg = lKneeX,
-      leftAnklePitchDeg = lFoot[0].coerceIn(-32f, 32f),
+      leftAnklePitchDeg = lAnklePitch,
       rightThighPitchDeg = rThighX,
       rightKneeBendDeg = rKneeX,
-      rightAnklePitchDeg = rFoot[0].coerceIn(-32f, 32f),
+      rightAnklePitchDeg = rAnklePitch,
       leftArmPitchDeg = lArmSwing,
       leftArmOutDeg = lArmOut,
       leftForearmBendDeg = lElbow,

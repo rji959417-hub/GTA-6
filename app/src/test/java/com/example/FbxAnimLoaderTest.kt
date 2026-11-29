@@ -160,6 +160,14 @@ class FbxAnimLoaderTest {
       assertTrue("$fileName must have Mixamo bones", clip.orderedBones.size >= 15)
       val pose = clip.sampleAsHumanPose(clip.durationSec * 0.35f, mode = mode)
       assertTrue("$fileName sampled pose must be finite", pose.torsoLeanDeg.isFinite())
+      if (mode == FbxPoseMode.GAMEPLAY) {
+        assertTrue("Gameplay stance pelvisRollDeg must stay upright (${pose.pelvisRollDeg})", kotlin.math.abs(pose.pelvisRollDeg) <= 1f)
+        assertTrue("Gameplay stance pelvisYawDeg must stay straight (${pose.pelvisYawDeg})", kotlin.math.abs(pose.pelvisYawDeg) <= 4f)
+        assertTrue("Gameplay stance torsoLeanDeg must stay upright (${pose.torsoLeanDeg})", pose.torsoLeanDeg in -2f..4f)
+        assertTrue("Gameplay stance thighs must stay near vertical (${pose.leftThighPitchDeg}, ${pose.rightThighPitchDeg})", kotlin.math.abs(pose.leftThighPitchDeg) <= 6f && kotlin.math.abs(pose.rightThighPitchDeg) <= 6f)
+        assertTrue("Gameplay stance knees must stay straight (${pose.leftKneeBendDeg}, ${pose.rightKneeBendDeg})", pose.leftKneeBendDeg <= 8f && pose.rightKneeBendDeg <= 8f)
+        assertTrue("Gameplay stance head must stay centered (${pose.headPitchDeg}, ${pose.headYawDeg})", kotlin.math.abs(pose.headPitchDeg) <= 6f && kotlin.math.abs(pose.headYawDeg) <= 6f)
+      }
     }
   }
 
