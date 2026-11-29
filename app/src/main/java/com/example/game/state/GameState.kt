@@ -10,9 +10,9 @@ enum class TimeOfDayPreset(val label: String, val sunProgress: Float) {
 }
 
 enum class CameraDistanceMode(val label: String, val footDist: Float, val carDist: Float) {
-  STANDARD("STD CAM", 2.75f, 6.8f),
-  CLOSE("CLOSE CAM", 2.15f, 5.2f),
-  WIDE("WIDE CAM", 4.4f, 9.2f),
+  STANDARD("STD CAM", 2.95f, 6.8f),
+  CLOSE("CLOSE CAM", 2.25f, 5.2f),
+  WIDE("WIDE CAM", 4.40f, 9.2f),
 }
 
 enum class HitZone {

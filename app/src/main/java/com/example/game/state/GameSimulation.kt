@@ -15,6 +15,7 @@ import com.example.game.world.WorldData
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
+import kotlin.math.exp
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
@@ -245,7 +246,7 @@ class GameSimulation(var world: WorldData) {
 
   fun currentBaseSprintSpeedMps(): Float = 6.2f * currentSpeedBonusMultiplier()
 
-  fun currentWalkSpeedMps(): Float = 4.4f * currentSpeedBonusMultiplier()
+  fun currentWalkSpeedMps(): Float = 3.8f * currentSpeedBonusMultiplier()
 
   fun currentGridCellLabel(wx: Float = playerX, wz: Float = playerZ): String {
     val colIdx = (((wx + 240f) / 480f) * 8f).toInt().coerceIn(0, 7)
@@ -445,7 +446,8 @@ class GameSimulation(var world: WorldData) {
   var camPitchRad: Float = 0.16f
   var camPos: Vec3 = Vec3(playerX, 2.2f, playerZ + 2.85f)
   var camLookAt: Vec3 = Vec3(playerX, 1.5f, playerZ)
-  var camFovDeg: Float = 56f
+  var camFovDeg: Float = 50f
+  private var smoothedCamGroundY: Float = playerY
 
   val livingWorld = LivingWorldController(world)
   private val botController = BattleRoyaleBotController(this)
@@ -888,7 +890,8 @@ class GameSimulation(var world: WorldData) {
       activeLandingReaction = LandingReactionType.COMBAT_ROLL
       landingReactionDurationSec = 0.56f
       landingReactionTimerSec = 0.56f
-      camLandingDipY = -0.35f
+      camLandingDipY = -0.18f
+      smoothedCamGroundY = playerY
       dropPhase = DropPhase.GROUND
       camPitchRad = 0.16f
       onCombatSfx?.invoke(CombatSfxEvent.LAND_ROLL)
@@ -3491,15 +3494,17 @@ class GameSimulation(var world: WorldData) {
 
       if (!isScoped) {
         val targetYaw = angleBetweenXZ(dirX, dirZ)
-        playerYawRad = lerpAngleRad(playerYawRad, targetYaw, (dt * 12f).coerceAtMost(1f))
+        val yawAlpha = 1f - exp(-11f * dt)
+        playerYawRad = lerpAngleRad(playerYawRad, targetYaw, yawAlpha)
         if (hasMapSteerDir && userLookCooldown <= 0f) {
-          camYawRad = lerpAngleRad(camYawRad, normalizeAngleRad(targetYaw + PI.toFloat()), (dt * 3.5f).coerceAtMost(1f))
+          val camAlpha = 1f - exp(-3.5f * dt)
+          camYawRad = lerpAngleRad(camYawRad, normalizeAngleRad(targetYaw + PI.toFloat()), camAlpha)
         }
       }
 
       candX += dirX * speed * dt
       candZ += dirZ * speed * dt
-      playerWalkCycle += dt * (if (isCrawlingProne) 4.8f else if (sprinting) 13.5f else 8.2f) * mag
+      playerWalkCycle += dt * (if (isCrawlingProne) 4.4f else if (sprinting) 9.4f else 6.4f) * mag
       playerSpeedNorm = if (isCrawlingProne) 0.28f * mag else if (sprinting) 1f else 0.55f * mag
     } else {
       playerSpeedNorm = (playerSpeedNorm - dt * 6f).coerceAtLeast(0f)
@@ -4197,27 +4202,36 @@ class GameSimulation(var world: WorldData) {
         val dist = if (insideEnclosed) min(cameraMode.footDist, 2.35f) else cameraMode.footDist
         val pitch = if (insideEnclosed) camPitchRad.coerceIn(-0.05f, 0.34f) else camPitchRad
         val sitLookDrop = sitProgress * 0.38f + proneProgress * 0.96f
-        val shakeX = if (camImpactShake > 0.01f) sin(worldTimeSec * 46f) * camImpactShake * 0.22f else 0f
-        val shakeY = if (camImpactShake > 0.01f) cos(worldTimeSec * 53f) * camImpactShake * 0.16f else 0f
+        val dy = abs(playerY - smoothedCamGroundY)
+        if (dy > 5.0f) {
+          smoothedCamGroundY = playerY
+        } else {
+          val yRate = if (!isGrounded || dy > 0.65f) 20f else 9.5f
+          smoothedCamGroundY += (playerY - smoothedCamGroundY) * (1f - exp(-yRate * dt))
+        }
+        val shakeX = if (camImpactShake > 0.08f) sin(worldTimeSec * 40f) * camImpactShake * 0.14f else 0f
+        val shakeY = if (camImpactShake > 0.08f) cos(worldTimeSec * 46f) * camImpactShake * 0.10f else 0f
         val shoulderRightX = cos(camYawRad) * 0.20f
         val shoulderRightZ = -sin(camYawRad) * 0.20f
         val targetLook = Vec3(
           playerX + shoulderRightX + shakeX,
-          playerY + 1.56f - sitLookDrop + camLandingDipY + shakeY,
+          smoothedCamGroundY + 1.44f - sitLookDrop + camLandingDipY * 0.65f + shakeY,
           playerZ + shoulderRightZ,
         )
         val camX = targetLook.x + sin(camYawRad) * cos(pitch) * dist
         val camZ = targetLook.z + cos(camYawRad) * cos(pitch) * dist
-        val terrainClearY = TerrainHeightfield.elevationAt(camX, camZ) + 0.55f
-        val minH = max(playerY + 0.45f + camLandingDipY * 0.5f, terrainClearY)
-        val maxH = if (insideEnclosed) playerY + 3.25f else playerY + 26f
+        val terrainClearY = TerrainHeightfield.elevationAt(camX, camZ) + 0.60f
+        val minH = max(smoothedCamGroundY + 0.50f + camLandingDipY * 0.35f, terrainClearY)
+        val maxH = if (insideEnclosed) smoothedCamGroundY + 3.25f else smoothedCamGroundY + 26f
         val camY = (targetLook.y + sin(pitch) * dist).coerceIn(minH, max(minH, maxH))
 
-        val smooth = (dt * 14f).coerceAtMost(1f)
-        camPos = Vec3.lerp(camPos, Vec3(camX, camY, camZ), smooth)
-        camLookAt = Vec3.lerp(camLookAt, targetLook, smooth)
-        val targetFov = if (airborneFallNorm > 0.15f) 58f + airborneFallNorm * 8f else 56f
-        camFovDeg += (targetFov - camFovDeg) * (dt * 10f).coerceAtMost(1f)
+        // Frame-rate-independent exponential smoothing eliminates camera stutter and horizon shake
+        val lookSmooth = 1f - exp(-28f * dt)
+        val posSmooth = 1f - exp(-22f * dt)
+        camPos = Vec3.lerp(camPos, Vec3(camX, camY, camZ), posSmooth)
+        camLookAt = Vec3.lerp(camLookAt, targetLook, lookSmooth)
+        val targetFov = if (airborneFallNorm > 0.15f) 54f + airborneFallNorm * 6f else 50f
+        camFovDeg += (targetFov - camFovDeg) * (1f - exp(-8f * dt))
       }
     }
   }

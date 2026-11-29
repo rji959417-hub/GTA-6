@@ -38,6 +38,35 @@ data class GlbNodeDef(
   val bindPosX: Float,
   val bindPosY: Float,
   val bindPosZ: Float,
+  val bindT: FloatArray = floatArrayOf(0f, 0f, 0f),
+  val bindR: FloatArray = floatArrayOf(0f, 0f, 0f, 1f),
+  val bindS: FloatArray = floatArrayOf(1f, 1f, 1f),
+)
+
+enum class GlbInterpolation {
+  LINEAR,
+  STEP,
+  CUBICSPLINE,
+}
+
+data class GlbNodeAnimTrack(
+  val nodeIndex: Int,
+  val translationTimes: FloatArray? = null,
+  val translationValues: FloatArray? = null,
+  val translationInterp: GlbInterpolation = GlbInterpolation.LINEAR,
+  val rotationTimes: FloatArray? = null,
+  val rotationValues: FloatArray? = null,
+  val rotationInterp: GlbInterpolation = GlbInterpolation.LINEAR,
+  val scaleTimes: FloatArray? = null,
+  val scaleValues: FloatArray? = null,
+  val scaleInterp: GlbInterpolation = GlbInterpolation.LINEAR,
+)
+
+data class GlbAnimationClip(
+  val name: String,
+  val durationSec: Float,
+  val tracks: Map<Int, GlbNodeAnimTrack>,
+  val hasDynamicMotion: Boolean = true,
 )
 
 data class GlbSkinDef(
@@ -133,6 +162,7 @@ data class ParsedGlbModel(
   val appliedScale: Float,
   val groundShiftY: Float,
   val rotated180Y: Boolean,
+  val animations: List<GlbAnimationClip> = emptyList(),
 ) {
   val totalTriangles: Int
     get() = parts.sumOf { it.indices.size / 3 }
@@ -197,7 +227,8 @@ object GlbLoader {
 
     val nodesArr = root["nodes"] as? JArr
     val nodeCount = nodesArr?.items?.size ?: 0
-    val localMats = Array(nodeCount) { idx -> computeNodeMatrix(nodesArr!!.objAt(idx)!!) }
+    val nodeTrs = Array(nodeCount) { idx -> parseNodeLocalTrs(nodesArr!!.objAt(idx)!!) }
+    val localMats = Array(nodeCount) { idx -> nodeTrs[idx].matrix }
     val nodeNames = Array(nodeCount) { idx -> nodesArr!!.objAt(idx)?.str("name").orEmpty() }
     val parentIdx = IntArray(nodeCount) { -1 }
     val childrenList = Array(nodeCount) { IntArray(0) }
@@ -398,6 +429,9 @@ object GlbLoader {
           bindPosX = bindNorm[12],
           bindPosY = bindNorm[13],
           bindPosZ = bindNorm[14],
+          bindT = nodeTrs[idx].t,
+          bindR = nodeTrs[idx].r,
+          bindS = nodeTrs[idx].s,
         )
       }
 
@@ -535,6 +569,15 @@ object GlbLoader {
       )
     }
 
+    val animations =
+      parseAnimations(
+        animsArr = root["animations"] as? JArr,
+        nodeCount = nodeCount,
+        accessors = accessors,
+        bufferViews = bufferViews,
+        buffers = buffers,
+      )
+
     return ParsedGlbModel(
       parts = finalParts,
       images = images,
@@ -548,6 +591,7 @@ object GlbLoader {
       appliedScale = scale,
       groundShiftY = -groundY * scale,
       rotated180Y = rotated180Y,
+      animations = animations,
     )
   }
 
@@ -557,6 +601,19 @@ object GlbLoader {
   class PoseWorkspace(val model: ParsedGlbModel) {
     val nodeAnimMats = Array(model.nodes.size) { FloatArray(16) }
     val nodeDeltaMats = Array(model.nodes.size) { FloatArray(16) }
+    private val poseNodeMats = Array(model.nodes.size) { FloatArray(16) }
+    private val clipLocalMats = Array(model.nodes.size) { FloatArray(16) }
+    private val clipWorldMats = Array(model.nodes.size) { FloatArray(16) }
+    private val clipNormMats = Array(model.nodes.size) { FloatArray(16) }
+    private val clipGroundCorrectionCache = HashMap<GlbAnimationClip, Float>()
+    private val tmpVec3 = FloatArray(3)
+    private val tmpQuat = FloatArray(4)
+    private val tmpScale = FloatArray(3)
+    private val blendQ0 = FloatArray(4)
+    private val blendQ1 = FloatArray(4)
+    private val blendQOut = FloatArray(4)
+    private val blendRotMat = FloatArray(16)
+
     val skinAnimMats = model.skins.map { skin -> Array(skin.joints.size) { FloatArray(16) } }
     val partAnimatedVerts = model.parts.map { it.vertices.copyOf() }
     val rightHandPos = FloatArray(3)
@@ -568,22 +625,68 @@ object GlbLoader {
     private val localDelta = FloatArray(16)
 
     fun evaluatePose(pose: GlbCharacterPose) {
+      evaluatePoseWithEmbeddedClip(
+        pose = pose,
+        embeddedClip = null,
+        embeddedTimeSec = 0f,
+        embeddedWeight = 0f,
+      )
+    }
+
+    fun evaluatePoseWithEmbeddedClip(
+      pose: GlbCharacterPose,
+      embeddedClip: GlbAnimationClip?,
+      embeddedTimeSec: Float,
+      embeddedWeight: Float,
+    ) {
       val nodes = model.nodes
       val rig = model.rig
       if (nodes.isEmpty()) return
 
-      for (nodeIdx in model.dfsOrder) {
-        val node = nodes[nodeIdx]
-        val hasParent = node.parentIndex in nodes.indices
-        val parentDelta = if (hasParent) nodeDeltaMats[node.parentIndex] else null
+      val wEmbed = if (embeddedClip != null) embeddedWeight.coerceIn(0f, 1f) else 0f
+      val computePose = wEmbed < 0.999f
+      val computeClip = wEmbed > 0.001f && embeddedClip != null
 
-        computeNodeDelta(nodeIdx, rig, pose, localDelta)
-        if (parentDelta != null) {
-          mulMat4(nodeDeltaMats[nodeIdx], parentDelta, localDelta)
-        } else {
-          System.arraycopy(localDelta, 0, nodeDeltaMats[nodeIdx], 0, 16)
+      if (computePose) {
+        for (nodeIdx in model.dfsOrder) {
+          val node = nodes[nodeIdx]
+          val hasParent = node.parentIndex in nodes.indices
+          val parentDelta = if (hasParent) nodeDeltaMats[node.parentIndex] else null
+
+          computeNodeDelta(nodeIdx, rig, pose, localDelta)
+          if (parentDelta != null) {
+            mulMat4(nodeDeltaMats[nodeIdx], parentDelta, localDelta)
+          } else {
+            System.arraycopy(localDelta, 0, nodeDeltaMats[nodeIdx], 0, 16)
+          }
+          mulMat4(poseNodeMats[nodeIdx], nodeDeltaMats[nodeIdx], node.bindNormMatrix)
         }
-        mulMat4(nodeAnimMats[nodeIdx], nodeDeltaMats[nodeIdx], node.bindNormMatrix)
+      }
+
+      if (computeClip && embeddedClip != null) {
+        val groundCorrY =
+          clipGroundCorrectionCache.getOrPut(embeddedClip) {
+            computeClipGroundOffsetY(embeddedClip)
+          }
+        evaluateClipNodeMats(embeddedClip, embeddedTimeSec, groundCorrY)
+      }
+
+      when {
+        computeClip && !computePose -> {
+          for (i in nodes.indices) {
+            System.arraycopy(clipNormMats[i], 0, nodeAnimMats[i], 0, 16)
+          }
+        }
+        computeClip && computePose -> {
+          for (i in nodes.indices) {
+            blendRigidScaledMat4(nodeAnimMats[i], poseNodeMats[i], clipNormMats[i], wEmbed)
+          }
+        }
+        else -> {
+          for (i in nodes.indices) {
+            System.arraycopy(poseNodeMats[i], 0, nodeAnimMats[i], 0, 16)
+          }
+        }
       }
 
       if (rig.rightHand in nodeAnimMats.indices) {
@@ -760,6 +863,147 @@ object GlbLoader {
       out[14] = pz - (tmp2[2] * px + tmp2[6] * py + tmp2[10] * pz)
       out[15] = 1f
     }
+
+    private fun evaluateClipNodeMats(
+      clip: GlbAnimationClip,
+      timeSec: Float,
+      groundCorrY: Float,
+    ) {
+      val nodes = model.nodes
+      val rig = model.rig
+      val dur = clip.durationSec.coerceAtLeast(0.05f)
+      val t = ((timeSec % dur) + dur) % dur
+      val rootTransNode =
+        if (rig.hips >= 0) rig.hips
+        else model.dfsOrder.firstOrNull { clip.tracks[it]?.translationTimes != null } ?: -1
+
+      for (nodeIdx in model.dfsOrder) {
+        val node = nodes[nodeIdx]
+        val track = clip.tracks[nodeIdx]
+        if (track == null) {
+          System.arraycopy(node.localMatrix, 0, clipLocalMats[nodeIdx], 0, 16)
+        } else {
+          if (track.translationTimes != null && track.translationValues != null) {
+            sampleVec3Track(
+              track.translationTimes,
+              track.translationValues,
+              track.translationInterp,
+              t,
+              node.bindT[0],
+              node.bindT[1],
+              node.bindT[2],
+              tmpVec3,
+            )
+            // Strip horizontal XZ root-motion drift so hero runs cleanly in place at (playerX, playerZ)
+            if (nodeIdx == rootTransNode) {
+              tmpVec3[0] = node.bindT[0]
+              tmpVec3[2] = node.bindT[2]
+            }
+          } else {
+            tmpVec3[0] = node.bindT[0]
+            tmpVec3[1] = node.bindT[1]
+            tmpVec3[2] = node.bindT[2]
+          }
+
+          if (track.rotationTimes != null && track.rotationValues != null) {
+            sampleQuatTrack(
+              track.rotationTimes,
+              track.rotationValues,
+              track.rotationInterp,
+              t,
+              node.bindR,
+              tmpQuat,
+            )
+          } else {
+            tmpQuat[0] = node.bindR[0]
+            tmpQuat[1] = node.bindR[1]
+            tmpQuat[2] = node.bindR[2]
+            tmpQuat[3] = node.bindR[3]
+          }
+
+          if (track.scaleTimes != null && track.scaleValues != null) {
+            sampleVec3Track(
+              track.scaleTimes,
+              track.scaleValues,
+              track.scaleInterp,
+              t,
+              node.bindS[0],
+              node.bindS[1],
+              node.bindS[2],
+              tmpScale,
+            )
+          } else {
+            tmpScale[0] = node.bindS[0]
+            tmpScale[1] = node.bindS[1]
+            tmpScale[2] = node.bindS[2]
+          }
+
+          composeTrsMat4(clipLocalMats[nodeIdx], tmpVec3, tmpQuat, tmpScale)
+        }
+
+        val pIdx = node.parentIndex
+        if (pIdx in nodes.indices) {
+          mulMat4(clipWorldMats[nodeIdx], clipWorldMats[pIdx], clipLocalMats[nodeIdx])
+        } else {
+          System.arraycopy(clipLocalMats[nodeIdx], 0, clipWorldMats[nodeIdx], 0, 16)
+        }
+        mulMat4(clipNormMats[nodeIdx], model.normMatrix, clipWorldMats[nodeIdx])
+        if (abs(groundCorrY) > 1e-4f) {
+          clipNormMats[nodeIdx][13] += groundCorrY
+        }
+      }
+    }
+
+    private fun computeClipGroundOffsetY(clip: GlbAnimationClip): Float {
+      val rig = model.rig
+      val footNodes =
+        listOf(rig.leftFoot, rig.rightFoot, rig.leftToes, rig.rightToes).filter { it in model.nodes.indices }
+      if (footNodes.isEmpty()) return 0f
+
+      var bindFootMinY = Float.POSITIVE_INFINITY
+      for (fIdx in footNodes) {
+        bindFootMinY = min(bindFootMinY, model.nodes[fIdx].bindPosY)
+      }
+      if (!bindFootMinY.isFinite()) return 0f
+
+      val dur = clip.durationSec.coerceAtLeast(0.05f)
+      var clipMinFootY = Float.POSITIVE_INFINITY
+      val samples = 8
+      for (k in 0 until samples) {
+        val sampleT = (dur * k.toFloat()) / samples.toFloat()
+        evaluateClipNodeMats(clip, sampleT, 0f)
+        for (fIdx in footNodes) {
+          clipMinFootY = min(clipMinFootY, clipNormMats[fIdx][13])
+        }
+      }
+      if (!clipMinFootY.isFinite()) return 0f
+      val offset = (bindFootMinY - clipMinFootY).coerceIn(-0.65f, 0.65f)
+      return if (abs(offset) < 0.012f) 0f else offset
+    }
+
+    private fun blendRigidScaledMat4(dst: FloatArray, a: FloatArray, b: FloatArray, t: Float) {
+      val sAx = sqrt(a[0] * a[0] + a[1] * a[1] + a[2] * a[2]).coerceAtLeast(1e-5f)
+      val sAy = sqrt(a[4] * a[4] + a[5] * a[5] + a[6] * a[6]).coerceAtLeast(1e-5f)
+      val sAz = sqrt(a[8] * a[8] + a[9] * a[9] + a[10] * a[10]).coerceAtLeast(1e-5f)
+      val sBx = sqrt(b[0] * b[0] + b[1] * b[1] + b[2] * b[2]).coerceAtLeast(1e-5f)
+      val sBy = sqrt(b[4] * b[4] + b[5] * b[5] + b[6] * b[6]).coerceAtLeast(1e-5f)
+      val sBz = sqrt(b[8] * b[8] + b[9] * b[9] + b[10] * b[10]).coerceAtLeast(1e-5f)
+
+      mat3ToQuatNormalized(a, sAx, sAy, sAz, blendQ0)
+      mat3ToQuatNormalized(b, sBx, sBy, sBz, blendQ1)
+      slerpQuat(blendQ0, blendQ1, t, blendQOut)
+
+      val sx = sAx + (sBx - sAx) * t
+      val sy = sAy + (sBy - sAy) * t
+      val sz = sAz + (sBz - sAz) * t
+      tmpVec3[0] = a[12] + (b[12] - a[12]) * t
+      tmpVec3[1] = a[13] + (b[13] - a[13]) * t
+      tmpVec3[2] = a[14] + (b[14] - a[14]) * t
+      tmpScale[0] = sx
+      tmpScale[1] = sy
+      tmpScale[2] = sz
+      composeTrsMat4(dst, tmpVec3, blendQOut, tmpScale)
+    }
   }
 
   private fun evaluateBindPositions(
@@ -870,11 +1114,15 @@ object GlbLoader {
 
     fun isLeft(lc: String): Boolean =
       lc.contains("left") || lc.startsWith("l ") || lc.startsWith("l_") ||
-        lc.contains(".l") || lc.contains("_l_") || lc.contains("mixamorig:left")
+        lc.endsWith("_l") || lc.endsWith("-l") || lc.endsWith(".l") || lc.endsWith(" l") ||
+        lc.contains(".l") || lc.contains("_l_") || lc.contains("-l-") || lc.contains(" l ") ||
+        lc.contains("b_l_") || lc.contains("mixamorig:left")
 
     fun isRight(lc: String): Boolean =
       lc.contains("right") || lc.startsWith("r ") || lc.startsWith("r_") ||
-        lc.contains(".r") || lc.contains("_r_") || lc.contains("mixamorig:right")
+        lc.endsWith("_r") || lc.endsWith("-r") || lc.endsWith(".r") || lc.endsWith(" r") ||
+        lc.contains(".r") || lc.contains("_r_") || lc.contains("-r-") || lc.contains(" r ") ||
+        lc.contains("b_r_") || lc.contains("mixamorig:right")
 
     for (i in nodeNames.indices) {
       val lc = nodeNames[i].lowercase().trim()
@@ -883,31 +1131,31 @@ object GlbLoader {
       val right = isRight(lc)
 
       when {
-        hips < 0 && (lc.contains("hips") || lc.contains("pelvis")) -> hips = i
-        lc.contains("spine1") -> if (spine1 < 0) spine1 = i
-        lc.contains("spine2") -> if (spine2 < 0) spine2 = i
-        lc.contains("spine3") -> if (spine3 < 0) spine3 = i
+        hips < 0 && (lc.contains("hips") || lc.contains("pelvis") || lc == "bip01") -> hips = i
+        lc.contains("spine1") || lc.contains("spine_01") || lc.contains("spine.001") -> if (spine1 < 0) spine1 = i
+        lc.contains("spine2") || lc.contains("spine_02") || lc.contains("spine.002") || lc.contains("chest") -> if (spine2 < 0) spine2 = i
+        lc.contains("spine3") || lc.contains("spine_03") || lc.contains("spine.003") -> if (spine3 < 0) spine3 = i
         lc.contains("spine") && spine1 < 0 -> spine1 = i
         neck < 0 && lc.contains("neck") -> neck = i
-        head < 0 && (lc.startsWith("head") || lc.contains(":head") || lc.contains("_head") || lc.contains(" head")) ->
+        head < 0 && (lc == "head" || lc.startsWith("head") || lc.contains(":head") || lc.contains("_head") || lc.contains(" head")) ->
           if (!lc.contains("headtop") && !lc.contains("cpd_")) head = i
         left && !right -> when {
-          leftForearm < 0 && (lc.contains("forearm") || lc.contains("lowerarm")) -> leftForearm = i
-          leftArm < 0 && (lc.contains("upperarm") || (lc.contains("arm") && !lc.contains("forearm") && !lc.contains("armature"))) -> leftArm = i
+          leftForearm < 0 && (lc.contains("forearm") || lc.contains("lowerarm") || lc.contains("lower_arm")) -> leftForearm = i
+          leftArm < 0 && (lc.contains("upperarm") || lc.contains("upper_arm") || (lc.contains("arm") && !lc.contains("forearm") && !lc.contains("armature"))) -> leftArm = i
           leftHand < 0 && lc.contains("hand") -> leftHand = i
           leftToes < 0 && (lc.contains("toe") || lc.contains("toes")) -> leftToes = i
           leftFoot < 0 && (lc.contains("foot") || lc.contains("ankle")) -> leftFoot = i
-          leftShin < 0 && (lc.contains("knee") || lc.contains("shin") || lc.contains("calf") || lc.contains("lowerleg") || lc.contains("upleg") == false && lc.contains("leg") && (lc.contains("low") || lc.contains("2"))) -> leftShin = i
-          leftThigh < 0 && (lc.contains("thigh") || lc.contains("upleg") || (lc.contains("leg") && !lc.contains("lower"))) -> leftThigh = i
+          leftShin < 0 && (lc.contains("knee") || lc.contains("shin") || lc.contains("calf") || lc.contains("lowerleg") || lc.contains("lower_leg") || (lc.contains("leg") && (lc.contains("low") || lc.contains("2")))) -> leftShin = i
+          leftThigh < 0 && (lc.contains("thigh") || lc.contains("upleg") || lc.contains("upper_leg") || (lc.contains("leg") && !lc.contains("lower"))) -> leftThigh = i
         }
         right && !left -> when {
-          rightForearm < 0 && (lc.contains("forearm") || lc.contains("lowerarm")) -> rightForearm = i
-          rightArm < 0 && (lc.contains("upperarm") || (lc.contains("arm") && !lc.contains("forearm") && !lc.contains("armature"))) -> rightArm = i
+          rightForearm < 0 && (lc.contains("forearm") || lc.contains("lowerarm") || lc.contains("lower_arm")) -> rightForearm = i
+          rightArm < 0 && (lc.contains("upperarm") || lc.contains("upper_arm") || (lc.contains("arm") && !lc.contains("forearm") && !lc.contains("armature"))) -> rightArm = i
           rightHand < 0 && lc.contains("hand") -> rightHand = i
           rightToes < 0 && (lc.contains("toe") || lc.contains("toes")) -> rightToes = i
           rightFoot < 0 && (lc.contains("foot") || lc.contains("ankle")) -> rightFoot = i
-          rightShin < 0 && (lc.contains("knee") || lc.contains("shin") || lc.contains("calf") || lc.contains("lowerleg")) -> rightShin = i
-          rightThigh < 0 && (lc.contains("thigh") || lc.contains("upleg") || (lc.contains("leg") && !lc.contains("lower"))) -> rightThigh = i
+          rightShin < 0 && (lc.contains("knee") || lc.contains("shin") || lc.contains("calf") || lc.contains("lowerleg") || lc.contains("lower_leg") || (lc.contains("leg") && (lc.contains("low") || lc.contains("2")))) -> rightShin = i
+          rightThigh < 0 && (lc.contains("thigh") || lc.contains("upleg") || lc.contains("upper_leg") || (lc.contains("leg") && !lc.contains("lower"))) -> rightThigh = i
         }
       }
     }
@@ -1281,10 +1529,25 @@ object GlbLoader {
     return parentIdx.indices.filter { parentIdx[it] < 0 }
   }
 
-  private fun computeNodeMatrix(nodeObj: JObj): FloatArray {
+  private class NodeTrs(
+    val matrix: FloatArray,
+    val t: FloatArray,
+    val r: FloatArray,
+    val s: FloatArray,
+  )
+
+  private fun parseNodeLocalTrs(nodeObj: JObj): NodeTrs {
     val mArr = nodeObj["matrix"] as? JArr
     if (mArr != null && mArr.items.size == 16) {
-      return FloatArray(16) { mArr.floatAt(it, if (it % 5 == 0) 1f else 0f) }
+      val m = FloatArray(16) { mArr.floatAt(it, if (it % 5 == 0) 1f else 0f) }
+      val t = floatArrayOf(m[12], m[13], m[14])
+      val sx = sqrt(m[0] * m[0] + m[1] * m[1] + m[2] * m[2]).coerceAtLeast(1e-5f)
+      val sy = sqrt(m[4] * m[4] + m[5] * m[5] + m[6] * m[6]).coerceAtLeast(1e-5f)
+      val sz = sqrt(m[8] * m[8] + m[9] * m[9] + m[10] * m[10]).coerceAtLeast(1e-5f)
+      val r = FloatArray(4)
+      mat3ToQuatNormalized(m, sx, sy, sz, r)
+      val s = floatArrayOf(sx, sy, sz)
+      return NodeTrs(m, t, r, s)
     }
     val tArr = nodeObj["translation"] as? JArr
     val tx = tArr?.floatAt(0, 0f) ?: 0f
@@ -1308,16 +1571,437 @@ object GlbLoader {
     val sy = sArr?.floatAt(1, 1f) ?: 1f
     val sz = sArr?.floatAt(2, 1f) ?: 1f
 
+    val t = floatArrayOf(tx, ty, tz)
+    val r = floatArrayOf(qx, qy, qz, qw)
+    val s = floatArrayOf(sx, sy, sz)
+    val mat = FloatArray(16)
+    composeTrsMat4(mat, t, r, s)
+    return NodeTrs(mat, t, r, s)
+  }
+
+  private fun parseAnimations(
+    animsArr: JArr?,
+    nodeCount: Int,
+    accessors: List<AccessorDef>,
+    bufferViews: List<BufferViewDef>,
+    buffers: List<ByteArray>,
+  ): List<GlbAnimationClip> {
+    if (animsArr == null || nodeCount <= 0) return emptyList()
+
+    class SamplerData(
+      val times: FloatArray,
+      val values: FloatArray,
+      val interp: GlbInterpolation,
+    )
+
+    class TrackBuilder(val nodeIndex: Int) {
+      var tTimes: FloatArray? = null
+      var tVals: FloatArray? = null
+      var tInterp = GlbInterpolation.LINEAR
+      var rTimes: FloatArray? = null
+      var rVals: FloatArray? = null
+      var rInterp = GlbInterpolation.LINEAR
+      var sTimes: FloatArray? = null
+      var sVals: FloatArray? = null
+      var sInterp = GlbInterpolation.LINEAR
+    }
+
+    val clips = ArrayList<GlbAnimationClip>(animsArr.items.size)
+    animsArr.items.forEachIndexed { idx, item ->
+      val animObj = item as? JObj ?: return@forEachIndexed
+      val samplersArr = animObj["samplers"] as? JArr ?: return@forEachIndexed
+      val channelsArr = animObj["channels"] as? JArr ?: return@forEachIndexed
+
+      val samplers =
+        samplersArr.items.map { sItem ->
+          val sObj = sItem as? JObj ?: return@map null
+          val inIdx = sObj.int("input", -1)
+          val outIdx = sObj.int("output", -1)
+          if (inIdx !in accessors.indices || outIdx !in accessors.indices) return@map null
+          val times = readFloatAttribute(accessors[inIdx], 1, bufferViews, buffers)
+          val outAcc = accessors[outIdx]
+          val outComps = outAcc.numComponents.coerceIn(1, 4)
+          val values = readFloatAttribute(outAcc, outComps, bufferViews, buffers)
+          if (times.isEmpty() || values.isEmpty()) return@map null
+          val interp =
+            when (sObj.str("interpolation")?.uppercase()) {
+              "STEP" -> GlbInterpolation.STEP
+              "CUBICSPLINE" -> GlbInterpolation.CUBICSPLINE
+              else -> GlbInterpolation.LINEAR
+            }
+          SamplerData(times, values, interp)
+        }
+
+      val trackMap = LinkedHashMap<Int, TrackBuilder>()
+      var maxDuration = 0f
+
+      for (cItem in channelsArr.items) {
+        val cObj = cItem as? JObj ?: continue
+        val target = cObj["target"] as? JObj ?: continue
+        val nodeIdx = target.int("node", -1)
+        if (nodeIdx !in 0 until nodeCount) continue
+        val path = target.str("path")?.lowercase() ?: continue
+        val samplerIdx = cObj.int("sampler", -1)
+        val sampler = samplers.getOrNull(samplerIdx) ?: continue
+        val tb = trackMap.getOrPut(nodeIdx) { TrackBuilder(nodeIdx) }
+        val lastTime = sampler.times.lastOrNull() ?: 0f
+        if (lastTime > maxDuration) maxDuration = lastTime
+        when (path) {
+          "translation" -> if (sampler.values.size >= 3) {
+            tb.tTimes = sampler.times
+            tb.tVals = sampler.values
+            tb.tInterp = sampler.interp
+          }
+          "rotation" -> if (sampler.values.size >= 4) {
+            tb.rTimes = sampler.times
+            tb.rVals = sampler.values
+            tb.rInterp = sampler.interp
+          }
+          "scale" -> if (sampler.values.size >= 3) {
+            tb.sTimes = sampler.times
+            tb.sVals = sampler.values
+            tb.sInterp = sampler.interp
+          }
+        }
+      }
+
+      if (trackMap.isNotEmpty()) {
+        var hasDynamic = false
+        val builtTracks =
+          trackMap.mapValues { (_, tb) ->
+            val rV = tb.rVals
+            if (!hasDynamic && rV != null && rV.size >= 8 && tb.rInterp != GlbInterpolation.CUBICSPLINE) {
+              val qx0 = rV[0]; val qy0 = rV[1]; val qz0 = rV[2]; val qw0 = rV[3]
+              var off = 4
+              while (off + 3 < rV.size) {
+                val dot = abs(qx0 * rV[off] + qy0 * rV[off + 1] + qz0 * rV[off + 2] + qw0 * rV[off + 3])
+                if (1f - dot > 0.002f) {
+                  hasDynamic = true
+                  break
+                }
+                off += 4
+              }
+            } else if (!hasDynamic && rV != null && tb.rInterp == GlbInterpolation.CUBICSPLINE && rV.size >= 24) {
+              hasDynamic = true
+            }
+            GlbNodeAnimTrack(
+              nodeIndex = tb.nodeIndex,
+              translationTimes = tb.tTimes,
+              translationValues = tb.tVals,
+              translationInterp = tb.tInterp,
+              rotationTimes = tb.rTimes,
+              rotationValues = tb.rVals,
+              rotationInterp = tb.rInterp,
+              scaleTimes = tb.sTimes,
+              scaleValues = tb.sVals,
+              scaleInterp = tb.sInterp,
+            )
+          }
+        clips.add(
+          GlbAnimationClip(
+            name = animObj.str("name")?.takeIf { it.isNotBlank() } ?: "clip_$idx",
+            durationSec = maxDuration.coerceAtLeast(0.05f),
+            tracks = builtTracks,
+            hasDynamicMotion = hasDynamic && maxDuration >= 0.15f,
+          ),
+        )
+      }
+    }
+    return clips
+  }
+
+  private fun sampleVec3Track(
+    times: FloatArray,
+    values: FloatArray,
+    interp: GlbInterpolation,
+    t: Float,
+    defX: Float,
+    defY: Float,
+    defZ: Float,
+    out: FloatArray,
+  ) {
+    if (times.isEmpty()) {
+      out[0] = defX; out[1] = defY; out[2] = defZ
+      return
+    }
+    val strideComps = if (interp == GlbInterpolation.CUBICSPLINE) 9 else 3
+    val valueOff = if (interp == GlbInterpolation.CUBICSPLINE) 3 else 0
+    if (times.size == 1 || t <= times[0]) {
+      val off = valueOff
+      if (off + 2 < values.size) {
+        out[0] = values[off]; out[1] = values[off + 1]; out[2] = values[off + 2]
+      } else {
+        out[0] = defX; out[1] = defY; out[2] = defZ
+      }
+      return
+    }
+    val last = times.lastIndex
+    if (t >= times[last]) {
+      val off = last * strideComps + valueOff
+      if (off + 2 < values.size) {
+        out[0] = values[off]; out[1] = values[off + 1]; out[2] = values[off + 2]
+      } else {
+        out[0] = defX; out[1] = defY; out[2] = defZ
+      }
+      return
+    }
+
+    var lo = 0
+    var hi = last
+    while (lo + 1 < hi) {
+      val mid = (lo + hi) ushr 1
+      if (times[mid] <= t) lo = mid else hi = mid
+    }
+    val t0 = times[lo]
+    val t1 = times[hi]
+    val dt = (t1 - t0).coerceAtLeast(1e-6f)
+    val u = ((t - t0) / dt).coerceIn(0f, 1f)
+
+    if (interp == GlbInterpolation.STEP) {
+      val off = lo * 3
+      out[0] = values.getOrElse(off) { defX }
+      out[1] = values.getOrElse(off + 1) { defY }
+      out[2] = values.getOrElse(off + 2) { defZ }
+      return
+    }
+
+    if (interp == GlbInterpolation.CUBICSPLINE && hi * 9 + 5 < values.size) {
+      val u2 = u * u
+      val u3 = u2 * u
+      val h00 = 2f * u3 - 3f * u2 + 1f
+      val h10 = u3 - 2f * u2 + u
+      val h01 = -2f * u3 + 3f * u2
+      val h11 = u3 - u2
+      val p0 = lo * 9 + 3
+      val b0 = lo * 9 + 6
+      val a1 = hi * 9
+      val p1 = hi * 9 + 3
+      for (c in 0..2) {
+        out[c] =
+          h00 * values[p0 + c] +
+            h10 * dt * values[b0 + c] +
+            h01 * values[p1 + c] +
+            h11 * dt * values[a1 + c]
+      }
+      return
+    }
+
+    val i0 = lo * 3
+    val i1 = hi * 3
+    if (i1 + 2 >= values.size) {
+      out[0] = defX; out[1] = defY; out[2] = defZ
+      return
+    }
+    out[0] = values[i0] + (values[i1] - values[i0]) * u
+    out[1] = values[i0 + 1] + (values[i1 + 1] - values[i0 + 1]) * u
+    out[2] = values[i0 + 2] + (values[i1 + 2] - values[i0 + 2]) * u
+  }
+
+  private fun sampleQuatTrack(
+    times: FloatArray,
+    values: FloatArray,
+    interp: GlbInterpolation,
+    t: Float,
+    defQuat: FloatArray,
+    out: FloatArray,
+  ) {
+    if (times.isEmpty()) {
+      out[0] = defQuat[0]; out[1] = defQuat[1]; out[2] = defQuat[2]; out[3] = defQuat[3]
+      return
+    }
+    val strideComps = if (interp == GlbInterpolation.CUBICSPLINE) 12 else 4
+    val valueOff = if (interp == GlbInterpolation.CUBICSPLINE) 4 else 0
+    if (times.size == 1 || t <= times[0]) {
+      val off = valueOff
+      if (off + 3 < values.size) {
+        out[0] = values[off]; out[1] = values[off + 1]; out[2] = values[off + 2]; out[3] = values[off + 3]
+        normalizeQuat(out)
+      } else {
+        out[0] = defQuat[0]; out[1] = defQuat[1]; out[2] = defQuat[2]; out[3] = defQuat[3]
+      }
+      return
+    }
+    val last = times.lastIndex
+    if (t >= times[last]) {
+      val off = last * strideComps + valueOff
+      if (off + 3 < values.size) {
+        out[0] = values[off]; out[1] = values[off + 1]; out[2] = values[off + 2]; out[3] = values[off + 3]
+        normalizeQuat(out)
+      } else {
+        out[0] = defQuat[0]; out[1] = defQuat[1]; out[2] = defQuat[2]; out[3] = defQuat[3]
+      }
+      return
+    }
+
+    var lo = 0
+    var hi = last
+    while (lo + 1 < hi) {
+      val mid = (lo + hi) ushr 1
+      if (times[mid] <= t) lo = mid else hi = mid
+    }
+    val t0 = times[lo]
+    val t1 = times[hi]
+    val dt = (t1 - t0).coerceAtLeast(1e-6f)
+    val u = ((t - t0) / dt).coerceIn(0f, 1f)
+
+    if (interp == GlbInterpolation.STEP) {
+      val off = lo * 4
+      if (off + 3 < values.size) {
+        out[0] = values[off]; out[1] = values[off + 1]; out[2] = values[off + 2]; out[3] = values[off + 3]
+        normalizeQuat(out)
+      } else {
+        out[0] = defQuat[0]; out[1] = defQuat[1]; out[2] = defQuat[2]; out[3] = defQuat[3]
+      }
+      return
+    }
+
+    if (interp == GlbInterpolation.CUBICSPLINE && hi * 12 + 7 < values.size) {
+      val u2 = u * u
+      val u3 = u2 * u
+      val h00 = 2f * u3 - 3f * u2 + 1f
+      val h10 = u3 - 2f * u2 + u
+      val h01 = -2f * u3 + 3f * u2
+      val h11 = u3 - u2
+      val p0 = lo * 12 + 4
+      val b0 = lo * 12 + 8
+      val a1 = hi * 12
+      val p1 = hi * 12 + 4
+      for (c in 0..3) {
+        out[c] =
+          h00 * values[p0 + c] +
+            h10 * dt * values[b0 + c] +
+            h01 * values[p1 + c] +
+            h11 * dt * values[a1 + c]
+      }
+      normalizeQuat(out)
+      return
+    }
+
+    val i0 = lo * 4
+    val i1 = hi * 4
+    if (i1 + 3 >= values.size) {
+      out[0] = defQuat[0]; out[1] = defQuat[1]; out[2] = defQuat[2]; out[3] = defQuat[3]
+      return
+    }
+    val ax = values[i0]; val ay = values[i0 + 1]; val az = values[i0 + 2]; val aw = values[i0 + 3]
+    var bx = values[i1]; var by = values[i1 + 1]; var bz = values[i1 + 2]; var bw = values[i1 + 3]
+    var dot = ax * bx + ay * by + az * bz + aw * bw
+    if (dot < 0f) {
+      bx = -bx; by = -by; bz = -bz; bw = -bw
+      dot = -dot
+    }
+    if (dot > 0.9995f) {
+      out[0] = ax + (bx - ax) * u
+      out[1] = ay + (by - ay) * u
+      out[2] = az + (bz - az) * u
+      out[3] = aw + (bw - aw) * u
+      normalizeQuat(out)
+    } else {
+      val theta0 = kotlin.math.acos(dot.coerceIn(-1f, 1f))
+      val sinTheta0 = sin(theta0).coerceAtLeast(1e-5f)
+      val theta = theta0 * u
+      val s0 = cos(theta) - dot * sin(theta) / sinTheta0
+      val s1 = sin(theta) / sinTheta0
+      out[0] = s0 * ax + s1 * bx
+      out[1] = s0 * ay + s1 * by
+      out[2] = s0 * az + s1 * bz
+      out[3] = s0 * aw + s1 * bw
+      normalizeQuat(out)
+    }
+  }
+
+  private fun normalizeQuat(q: FloatArray) {
+    val len = sqrt(q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3])
+    if (len > 1e-6f) {
+      q[0] /= len; q[1] /= len; q[2] /= len; q[3] /= len
+    } else {
+      q[0] = 0f; q[1] = 0f; q[2] = 0f; q[3] = 1f
+    }
+  }
+
+  private fun slerpQuat(a: FloatArray, b: FloatArray, u: Float, out: FloatArray) {
+    val ax = a[0]; val ay = a[1]; val az = a[2]; val aw = a[3]
+    var bx = b[0]; var by = b[1]; var bz = b[2]; var bw = b[3]
+    var dot = ax * bx + ay * by + az * bz + aw * bw
+    if (dot < 0f) {
+      bx = -bx; by = -by; bz = -bz; bw = -bw
+      dot = -dot
+    }
+    if (dot > 0.9995f) {
+      out[0] = ax + (bx - ax) * u
+      out[1] = ay + (by - ay) * u
+      out[2] = az + (bz - az) * u
+      out[3] = aw + (bw - aw) * u
+      normalizeQuat(out)
+    } else {
+      val theta0 = kotlin.math.acos(dot.coerceIn(-1f, 1f))
+      val sinTheta0 = sin(theta0).coerceAtLeast(1e-5f)
+      val theta = theta0 * u
+      val s0 = cos(theta) - dot * sin(theta) / sinTheta0
+      val s1 = sin(theta) / sinTheta0
+      out[0] = s0 * ax + s1 * bx
+      out[1] = s0 * ay + s1 * by
+      out[2] = s0 * az + s1 * bz
+      out[3] = s0 * aw + s1 * bw
+      normalizeQuat(out)
+    }
+  }
+
+  private fun mat3ToQuatNormalized(m: FloatArray, sx: Float, sy: Float, sz: Float, out: FloatArray) {
+    val m00 = m[0] / sx; val m10 = m[1] / sx; val m20 = m[2] / sx
+    val m01 = m[4] / sy; val m11 = m[5] / sy; val m21 = m[6] / sy
+    val m02 = m[8] / sz; val m12 = m[9] / sz; val m22 = m[10] / sz
+    val trace = m00 + m11 + m22
+    if (trace > 0f) {
+      val s = sqrt(trace + 1f) * 2f
+      out[3] = 0.25f * s
+      out[0] = (m21 - m12) / s
+      out[1] = (m02 - m20) / s
+      out[2] = (m10 - m01) / s
+    } else if (m00 > m11 && m00 > m22) {
+      val s = sqrt((1f + m00 - m11 - m22).coerceAtLeast(1e-6f)) * 2f
+      out[3] = (m21 - m12) / s
+      out[0] = 0.25f * s
+      out[1] = (m01 + m10) / s
+      out[2] = (m02 + m20) / s
+    } else if (m11 > m22) {
+      val s = sqrt((1f + m11 - m00 - m22).coerceAtLeast(1e-6f)) * 2f
+      out[3] = (m02 - m20) / s
+      out[0] = (m01 + m10) / s
+      out[1] = 0.25f * s
+      out[2] = (m12 + m21) / s
+    } else {
+      val s = sqrt((1f + m22 - m00 - m11).coerceAtLeast(1e-6f)) * 2f
+      out[3] = (m10 - m01) / s
+      out[0] = (m02 + m20) / s
+      out[1] = (m12 + m21) / s
+      out[2] = 0.25f * s
+    }
+    normalizeQuat(out)
+  }
+
+  private fun composeTrsMat4(out: FloatArray, t: FloatArray, r: FloatArray, s: FloatArray) {
+    val qx = r[0]; val qy = r[1]; val qz = r[2]; val qw = r[3]
     val xx = qx * qx; val yy = qy * qy; val zz = qz * qz
     val xy = qx * qy; val xz = qx * qz; val yz = qy * qz
     val wx = qw * qx; val wy = qw * qy; val wz = qw * qz
-
-    return floatArrayOf(
-      (1f - 2f * (yy + zz)) * sx, (2f * (xy + wz)) * sx, (2f * (xz - wy)) * sx, 0f,
-      (2f * (xy - wz)) * sy, (1f - 2f * (xx + zz)) * sy, (2f * (yz + wx)) * sy, 0f,
-      (2f * (xz + wy)) * sz, (2f * (yz - wx)) * sz, (1f - 2f * (xx + yy)) * sz, 0f,
-      tx, ty, tz, 1f,
-    )
+    val sx = s[0]; val sy = s[1]; val sz = s[2]
+    out[0] = (1f - 2f * (yy + zz)) * sx
+    out[1] = (2f * (xy + wz)) * sx
+    out[2] = (2f * (xz - wy)) * sx
+    out[3] = 0f
+    out[4] = (2f * (xy - wz)) * sy
+    out[5] = (1f - 2f * (xx + zz)) * sy
+    out[6] = (2f * (yz + wx)) * sy
+    out[7] = 0f
+    out[8] = (2f * (xz + wy)) * sz
+    out[9] = (2f * (yz - wx)) * sz
+    out[10] = (1f - 2f * (xx + yy)) * sz
+    out[11] = 0f
+    out[12] = t[0]
+    out[13] = t[1]
+    out[14] = t[2]
+    out[15] = 1f
   }
 
   private fun extractMeshPrimitives(

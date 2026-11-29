@@ -81,6 +81,8 @@ class ViceGlRenderer(
   @Volatile private var terrainReloadRunning = false
   @Volatile private var pendingTerrainReload: Pair<Int, List<MeshBuilder.TerrainChunkCpuData>>? = null
   @Volatile private var preloadedGlb: GlbGpuModel.PreloadedGlbData? = null
+  @Volatile private var pendingRemoteHeroPreload: GlbGpuModel.PreloadedGlbData? = null
+  @Volatile private var remoteHeroSyncStarted = false
   @Volatile private var preloadRunning = false
 
   private var viewWidth = 1280
@@ -171,12 +173,21 @@ class ViceGlRenderer(
             }
             if (cyberpunkHeroModel == null && preloadedGlb == null) {
               runCatching {
-                preloadedGlb =
-                  GlbGpuModel.preloadFromAssets(
+                val loaded =
+                  GlbGpuModel.preloadHeroWithFallback(
                     context = ctx,
-                    assetPath = "/cyberpunk_character.glb",
-                    targetHeightMeters = 2.02f,
+                    targetHeightMeters = GlbGpuModel.TARGET_HERO_HEIGHT_METERS,
                   )
+                preloadedGlb = loaded
+                if (loaded?.isPrimaryHeroAsset != true && !remoteHeroSyncStarted) {
+                  remoteHeroSyncStarted = true
+                  GlbGpuModel.startRemoteHeroGlbSync(
+                    context = ctx,
+                    targetHeightMeters = GlbGpuModel.TARGET_HERO_HEIGHT_METERS,
+                  ) { readyPrimary ->
+                    pendingRemoteHeroPreload = readyPrimary
+                  }
+                }
               }.onFailure { err ->
                 Log.e("ViceGL", "Background GLB preload failed", err)
               }
@@ -414,7 +425,15 @@ class ViceGlRenderer(
       return
     }
 
-    if (cyberpunkHeroModel == null) {
+    val remoteHeroSwap = pendingRemoteHeroPreload
+    if (remoteHeroSwap != null) {
+      pendingRemoteHeroPreload = null
+      val uploadedPrimary = GlbGpuModel.uploadPreloaded(remoteHeroSwap, context = appContext)
+      if (uploadedPrimary != null) {
+        cyberpunkHeroModel?.release()
+        cyberpunkHeroModel = uploadedPrimary
+      }
+    } else if (cyberpunkHeroModel == null) {
       val readyGlb = preloadedGlb
       if (readyGlb != null) {
         preloadedGlb = null
@@ -700,11 +719,11 @@ class ViceGlRenderer(
       carBodyMesh.draw()
     }
 
-    if (sim.activeVehicle == null && sim.activeBoat == null && sim.dropPhase != DropPhase.AIRPLANE && sim.playerY < 34f) {
+    if (sim.activeBoat == null && sim.dropPhase != DropPhase.AIRPLANE && sim.playerY < 34f) {
       val glbHero = cyberpunkHeroModel
       if (glbHero != null) {
         glbHero.drawShadow(glbPlayerMat, lightViewProjMat, mvpMat, uLightMvp)
-      } else {
+      } else if (sim.activeVehicle == null) {
         setBoxModel(
           sim.playerX,
           sim.playerY + 0.92f,
@@ -1258,7 +1277,7 @@ class ViceGlRenderer(
       }
     }
 
-    if (sim.activeVehicle == null && sim.activeBoat == null && sim.dropPhase != DropPhase.AIRPLANE) {
+    if (sim.activeBoat == null && sim.dropPhase != DropPhase.AIRPLANE) {
       val glbHero = cyberpunkHeroModel
       if (glbHero != null) {
         glbHero.drawLit(
@@ -1273,7 +1292,12 @@ class ViceGlRenderer(
           uUseBaseTex = worldShader.loc("uUseBaseTex"),
           uBaseTex = worldShader.loc("uBaseTex"),
         )
-        if (sim.equippedWeapon != WeaponType.FISTS && sim.dropPhase == DropPhase.GROUND && !sim.isPlayerEliminated) {
+        if (
+          sim.activeVehicle == null &&
+            sim.equippedWeapon != WeaponType.FISTS &&
+            sim.dropPhase == DropPhase.GROUND &&
+            !sim.isPlayerEliminated
+        ) {
           val hand = glbHero.rightHandLocalPos
           GLES20.glUniform1i(uMaterialType, MaterialSurface.SLATE.id)
           GLES20.glUniform1f(uMetallic, 0.80f)
@@ -1291,7 +1315,7 @@ class ViceGlRenderer(
           }
           GLES20.glUniform1f(uEmissive, 0f)
         }
-      } else {
+      } else if (sim.activeVehicle == null) {
         characterRenderer.drawWalkingCharacter(
           x = sim.playerX,
           y = sim.playerY,
@@ -1646,7 +1670,8 @@ class ViceGlRenderer(
     // Visible Seated Driver inside the Cockpit (+ Companion riding passenger seat!)
     val isPlayerInside = (sim.activeVehicle?.id == car.id)
     val isPoliceDriving = car.isPoliceCar && car.isPoliceDispatched && !car.officerDisembarked && !isPlayerInside
-    if (isPlayerInside || car.isAiTraffic || botDriver != null || isPoliceDriving) {
+    val glbHandlesPlayerDriver = isPlayerInside && cyberpunkHeroModel != null
+    if ((!glbHandlesPlayerDriver && isPlayerInside) || car.isAiTraffic || botDriver != null || isPoliceDriving) {
       val driverAppearance =
         when {
           isPlayerInside -> currentPlayerAppearance()
@@ -1667,7 +1692,8 @@ class ViceGlRenderer(
         uMetallic = uMetallic,
         uRoughness = uRoughness,
       )
-      if (isPlayerInside) {
+    }
+    if (isPlayerInside) {
         val companion =
           sim.pedestrians.firstOrNull {
             it.isFriend && it.reactionState != NpcReactionState.KNOCKED_DOWN
@@ -1688,7 +1714,6 @@ class ViceGlRenderer(
             uRoughness = uRoughness,
           )
         }
-      }
     }
 
     // Glowing Twin Headlights (+Z front)
@@ -2656,7 +2681,33 @@ class ViceGlRenderer(
 
   private fun updateGlbHeroPoseForFrame(dtSec: Float = 0.016f) {
     val glbHero = cyberpunkHeroModel ?: return
-    if (sim.activeVehicle != null || sim.activeBoat != null || sim.dropPhase == DropPhase.AIRPLANE) return
+    if (sim.activeBoat != null || sim.dropPhase == DropPhase.AIRPLANE) return
+    val activeCar = sim.activeVehicle
+    if (activeCar != null) {
+      val carSpeedNorm = (abs(activeCar.forwardSpeed) / 22f).coerceIn(0f, 1.2f)
+      glbHero.updateAnimation(
+        walkCycle = sim.playerWalkCycle,
+        speedNorm = carSpeedNorm,
+        isSprinting = false,
+        isSwimming = false,
+        fallProgress = 0f,
+        worldTimeSec = sim.worldTimeSec,
+        dtSec = dtSec,
+        isDrivingCar = true,
+        carSteerAngleRad = activeCar.steerAngle,
+      )
+      GlbGpuModel.computeSeatedCarDriverTransform(
+        outMatrix = glbPlayerMat,
+        carX = activeCar.x,
+        carY = activeCar.y,
+        carZ = activeCar.z,
+        carYawRad = activeCar.yawRad,
+        carPitchRad = activeCar.pitchRad,
+        carRollRad = activeCar.rollRad,
+        hasSkeletalRig = glbHero.stats.rig.hasLocomotionRig,
+      )
+      return
+    }
     val isSprinting = (sim.input.sprintHeld || sim.input.autoSprint) && sim.playerSpeedNorm > 0.5f
     val fallProgress = if (sim.isPlayerEliminated) sim.playerFallProgress else 0f
     glbHero.updateAnimation(
@@ -2698,6 +2749,7 @@ class ViceGlRenderer(
       walkCycle = sim.playerWalkCycle,
       speedNorm = sim.playerSpeedNorm,
       isSprinting = isSprinting,
+      isGrounded = sim.isGrounded && !sim.isSwimming && sim.dropPhase == DropPhase.GROUND,
     )
   }
 

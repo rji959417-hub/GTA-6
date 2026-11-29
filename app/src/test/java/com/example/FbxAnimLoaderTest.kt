@@ -160,6 +160,48 @@ class FbxAnimLoaderTest {
       assertTrue("$fileName must have Mixamo bones", clip.orderedBones.size >= 15)
       val pose = clip.sampleAsHumanPose(clip.durationSec * 0.35f, mode = mode)
       assertTrue("$fileName sampled pose must be finite", pose.torsoLeanDeg.isFinite())
+      if (mode == FbxPoseMode.RUN) {
+        for (rf in listOf("Fast Run.fbx", "Running (1).fbx")) {
+          val rFile = java.io.File(assetDir, rf)
+          if (!rFile.isFile) continue
+          val rClip = FbxAnimLoader.parseFbxBytes(rFile.readBytes(), fallbackName = rf)
+          var minLThigh = 999f; var maxLThigh = -999f
+          var minRThigh = 999f; var maxRThigh = -999f
+          var minLArm = 999f; var maxLArm = -999f
+          var minRArm = 999f; var maxRArm = -999f
+          var maxLKnee = 0f; var maxRKnee = 0f
+          var minLElb = 0f; var minRElb = 0f
+          for (step in 0..10) {
+            val p = rClip.sampleAsHumanPose(rClip.durationSec * (step / 10f), mode = FbxPoseMode.RUN)
+            minLThigh = kotlin.math.min(minLThigh, p.leftThighPitchDeg)
+            maxLThigh = kotlin.math.max(maxLThigh, p.leftThighPitchDeg)
+            minRThigh = kotlin.math.min(minRThigh, p.rightThighPitchDeg)
+            maxRThigh = kotlin.math.max(maxRThigh, p.rightThighPitchDeg)
+            minLArm = kotlin.math.min(minLArm, p.leftArmPitchDeg)
+            maxLArm = kotlin.math.max(maxLArm, p.leftArmPitchDeg)
+            minRArm = kotlin.math.min(minRArm, p.rightArmPitchDeg)
+            maxRArm = kotlin.math.max(maxRArm, p.rightArmPitchDeg)
+            maxLKnee = kotlin.math.max(maxLKnee, p.leftKneeBendDeg)
+            maxRKnee = kotlin.math.max(maxRKnee, p.rightKneeBendDeg)
+            minLElb = kotlin.math.min(minLElb, p.leftForearmBendDeg)
+            minRElb = kotlin.math.min(minRElb, p.rightForearmBendDeg)
+          }
+          assertTrue("$rf left thigh swing too small: [$minLThigh .. $maxLThigh]", (maxLThigh - minLThigh) > 45f)
+          assertTrue("$rf right thigh swing too small: [$minRThigh .. $maxRThigh]", (maxRThigh - minRThigh) > 45f)
+          assertTrue("$rf knee bend too small: L=$maxLKnee R=$maxRKnee", maxLKnee > 55f && maxRKnee > 55f)
+          assertTrue("$rf left arm swing too small: [$minLArm .. $maxLArm]", (maxLArm - minLArm) > 45f)
+          assertTrue("$rf right arm swing too small: [$minRArm .. $maxRArm]", (maxRArm - minRArm) > 45f)
+          assertTrue("$rf elbows must bend athletically: L=$minLElb R=$minRElb", minLElb < -45f && minRElb < -45f)
+        }
+        for (phase in floatArrayOf(0.15f, 0.35f, 0.55f, 0.75f)) {
+          val runPose = clip.sampleAsHumanPose(clip.durationSec * phase, mode = FbxPoseMode.RUN)
+          assertTrue("Run pelvisRollDeg must stay level (${runPose.pelvisRollDeg})", kotlin.math.abs(runPose.pelvisRollDeg) <= 1.5f)
+          assertTrue("Run pelvisYawDeg must stay straight (${runPose.pelvisYawDeg})", kotlin.math.abs(runPose.pelvisYawDeg) <= 4f)
+          assertTrue("Run pelvisSwayX must stay centered (${runPose.pelvisSwayX})", kotlin.math.abs(runPose.pelvisSwayX) <= 0.001f)
+          assertTrue("Run torsoLeanDeg must stay balanced (${runPose.torsoLeanDeg})", runPose.torsoLeanDeg in 4f..14f)
+          assertTrue("Run headYawDeg must face forward (${runPose.headYawDeg})", kotlin.math.abs(runPose.headYawDeg) <= 3.5f)
+        }
+      }
       if (mode == FbxPoseMode.GAMEPLAY) {
         assertTrue("Gameplay stance pelvisRollDeg must stay upright (${pose.pelvisRollDeg})", kotlin.math.abs(pose.pelvisRollDeg) <= 1f)
         assertTrue("Gameplay stance pelvisYawDeg must stay straight (${pose.pelvisYawDeg})", kotlin.math.abs(pose.pelvisYawDeg) <= 4f)

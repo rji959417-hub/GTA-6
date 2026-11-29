@@ -71,6 +71,8 @@ data class FbxAnimationClip(
     val t = ((timeSec % dur) + dur) % dur
 
     val restWorld = HashMap<Long, FloatArray>(orderedBones.size * 2)
+    val animWorld = HashMap<Long, FloatArray>(orderedBones.size * 2)
+    val charDeltaMats = HashMap<String, FloatArray>(orderedBones.size * 2)
     val charDeltaEuler = HashMap<String, FloatArray>(orderedBones.size * 2)
     val rotA = FloatArray(9)
     val rotB = FloatArray(9)
@@ -78,6 +80,7 @@ data class FbxAnimationClip(
 
     for (bone in orderedBones) {
       val pRest = restWorld[bone.parentId] ?: IDENTITY_3X3
+      val pAnim = animWorld[bone.parentId] ?: IDENTITY_3X3
 
       eulerXyzToMat3(bone.preRotationDeg[0], bone.preRotationDeg[1], bone.preRotationDeg[2], rotA)
       eulerXyzToMat3(
@@ -98,20 +101,26 @@ data class FbxAnimationClip(
       val az = bone.rotCurveZ?.sample(t, bone.defaultCurveZ ?: bone.defaultLclRotationDeg[2])
         ?: bone.defaultCurveZ ?: bone.defaultLclRotationDeg[2]
 
-      // Local animated rotation vs default rest orientation, conjugated into character space:
-      // Delta_char = pRest * PreRot * R(anim) * inv(PreRot * R(rest)) * inv(pRest)
       eulerXyzToMat3(ax, ay, az, rotB)
       val animLocal = FloatArray(9)
       mulMat3(animLocal, rotA, rotB)
-      val worldAnim = FloatArray(9)
-      mulMat3(worldAnim, pRest, animLocal)
+
+      val fullAnim = FloatArray(9)
+      mulMat3(fullAnim, pAnim, animLocal)
+      animWorld[bone.id] = fullAnim
+
+      val worldAnimLocalOnly = FloatArray(9)
+      mulMat3(worldAnimLocalOnly, pRest, animLocal)
 
       val boneRestInv = transposeMat3(boneRest)
-      val deltaChar = FloatArray(9)
-      mulMat3(deltaChar, worldAnim, boneRestInv)
+      val fullDeltaChar = FloatArray(9)
+      mulMat3(fullDeltaChar, fullAnim, boneRestInv)
+      val localDeltaChar = FloatArray(9)
+      mulMat3(localDeltaChar, worldAnimLocalOnly, boneRestInv)
 
-      val euler = mat3ToEulerXyzDeg(deltaChar)
-      charDeltaEuler[bone.cleanName.lowercase()] = euler
+      val key = bone.cleanName.lowercase()
+      charDeltaMats[key] = fullDeltaChar
+      charDeltaEuler[key] = mat3ToEulerXyzDeg(localDeltaChar)
     }
 
     fun boneEuler(vararg names: String): FloatArray {
@@ -120,6 +129,38 @@ data class FbxAnimationClip(
         if (hit != null) return hit
       }
       return ZERO_3
+    }
+
+    fun boneDir(vx: Float, vy: Float, vz: Float, vararg names: String): FloatArray? {
+      for (n in names) {
+        val m = charDeltaMats[n] ?: continue
+        return floatArrayOf(
+          m[0] * vx + m[3] * vy + m[6] * vz,
+          m[1] * vx + m[4] * vy + m[7] * vz,
+          m[2] * vx + m[5] * vy + m[8] * vz,
+        )
+      }
+      return null
+    }
+
+    val radToDeg = 180f / PI.toFloat()
+
+    fun downPitchDeg(dir: FloatArray?, fallbackDeg: Float): Float {
+      if (dir == null) return fallbackDeg
+      val dy = (-dir[1]).coerceAtLeast(1e-4f)
+      return -atan2(dir[2], dy) * radToDeg
+    }
+
+    fun armPitchDeg(dir: FloatArray?, fallbackDeg: Float): Float {
+      if (dir == null) return fallbackDeg
+      val horiz = kotlin.math.sqrt(dir[1] * dir[1] + dir[0] * dir[0] * 0.25f).coerceAtLeast(1e-4f)
+      return -atan2(dir[2], horiz) * radToDeg
+    }
+
+    fun jointFlexDeg(parentDir: FloatArray?, childDir: FloatArray?, fallbackDeg: Float): Float {
+      if (parentDir == null || childDir == null) return fallbackDeg
+      val dot = (parentDir[0] * childDir[0] + parentDir[1] * childDir[1] + parentDir[2] * childDir[2]).coerceIn(-1f, 1f)
+      return kotlin.math.acos(dot) * radToDeg
     }
 
     val hips = boneEuler("hips", "pelvis")
@@ -140,6 +181,16 @@ data class FbxAnimationClip(
     val lFore = boneEuler("leftforearm", "leftlowerarm", "l_forearm", "l forearm")
     val rArm = boneEuler("rightarm", "rightupperarm", "r_upperarm", "r arm")
     val rFore = boneEuler("rightforearm", "rightlowerarm", "r_forearm", "r forearm")
+
+    val lThighDir = boneDir(0f, -1f, 0f, "leftupleg", "leftthigh", "l_thigh", "l leg")
+    val lShinDir = boneDir(0f, -1f, 0f, "leftleg", "leftknee", "leftshin", "l_calf", "l knee")
+    val rThighDir = boneDir(0f, -1f, 0f, "rightupleg", "rightthigh", "r_thigh", "r leg")
+    val rShinDir = boneDir(0f, -1f, 0f, "rightleg", "rightknee", "rightshin", "r_calf", "r knee")
+
+    val lArmDir = boneDir(1f, 0f, 0f, "leftarm", "leftupperarm", "l_upperarm", "l arm")
+    val lForeDir = boneDir(1f, 0f, 0f, "leftforearm", "leftlowerarm", "l_forearm", "l forearm")
+    val rArmDir = boneDir(-1f, 0f, 0f, "rightarm", "rightupperarm", "r_upperarm", "r arm")
+    val rForeDir = boneDir(-1f, 0f, 0f, "rightforearm", "rightlowerarm", "r_forearm", "r forearm")
 
     val lThighX: Float
     val rThighX: Float
@@ -162,41 +213,52 @@ data class FbxAnimationClip(
     val lAnklePitch: Float
     val rAnklePitch: Float
 
+    val hipsDir = boneDir(0f, 1f, 0f, "hips", "pelvis")
+    val hipForwardLeanDeg =
+      if (hipsDir != null) (atan2(hipsDir[2], hipsDir[1].coerceAtLeast(1e-4f)) * radToDeg).coerceIn(-20f, 20f)
+      else 0f
+
     when (mode) {
       FbxPoseMode.RUN -> {
-        lThighX = lThigh[0].coerceIn(-75f, 75f)
-        rThighX = rThigh[0].coerceIn(-75f, 75f)
-        lKneeX = max(4f, lKnee[0]).coerceIn(0f, 125f)
-        rKneeX = max(4f, rKnee[0]).coerceIn(0f, 125f)
-        lArmSwing = (lArm[0] - lArm[1] * 0.25f).coerceIn(-68f, 68f)
-        rArmSwing = (rArm[0] + rArm[1] * 0.25f).coerceIn(-68f, 68f)
-        lElbow = (-abs(lFore[1]) - abs(lFore[0]) * 0.6f - 28f).coerceIn(-115f, -10f)
-        rElbow = (-abs(rFore[1]) - abs(rFore[0]) * 0.6f - 28f).coerceIn(-115f, -10f)
+        // Character-space directional retargeting keeps legs & both arms swinging cleanly front-to-back
+        // like an athletic Free Fire sprint without Euler bias or frozen limbs.
+        val rawLT = downPitchDeg(lThighDir, lThigh[0])
+        val rawRT = downPitchDeg(rThighDir, rThigh[0])
+        lThighX = (rawLT + hipForwardLeanDeg * 0.65f).coerceIn(-44f, 38f)
+        rThighX = (rawRT + hipForwardLeanDeg * 0.65f).coerceIn(-44f, 38f)
+        lKneeX = jointFlexDeg(lThighDir, lShinDir, max(4f, lKnee[0] * 0.85f)).coerceIn(4f, 84f)
+        rKneeX = jointFlexDeg(rThighDir, rShinDir, max(4f, rKnee[0] * 0.85f)).coerceIn(4f, 84f)
+        val rawLArm = armPitchDeg(lArmDir, lArm[0])
+        val rawRArm = armPitchDeg(rArmDir, rArm[0])
+        val armBias = if (abs(hipForwardLeanDeg) > 1f) -5f else 0f
+        lArmSwing = (rawLArm * 0.90f + armBias).coerceIn(-44f, 38f)
+        rArmSwing = (rawRArm * 0.90f + armBias).coerceIn(-44f, 38f)
+        lElbow = (-jointFlexDeg(lArmDir, lForeDir, 56f).coerceIn(38f, 92f))
+        rElbow = (-jointFlexDeg(rArmDir, rForeDir, 56f).coerceIn(38f, 92f))
         lArmOut = 5f
         rArmOut = 5f
-        torsoLean = (10f + (spine1[0] + spine2[0]) * 0.55f).coerceIn(2f, 26f)
-        strideBounce = (abs(sin((lThighX - rThighX) * (PI.toFloat() / 180f) * 0.5f)) * 0.048f).coerceIn(0f, 0.06f)
-        pelvisSwayX = sin(hips[1] * (PI.toFloat() / 180f)) * 0.025f
-        pelvisYawDeg = hips[1].coerceIn(-22f, 22f)
-        pelvisRollDeg = hips[2].coerceIn(-10f, 10f)
-        torsoYawDeg = (spine1[1] + spine2[1]).coerceIn(-26f, 26f)
-        headPitchDeg = (neck[0] + head[0]).coerceIn(-20f, 20f)
-        headYawDeg = (neck[1] + head[1]).coerceIn(-25f, 25f)
-        lAnklePitch = lFoot[0].coerceIn(-32f, 32f)
-        rAnklePitch = rFoot[0].coerceIn(-32f, 32f)
+        torsoLean = (7f + (spine1[0] + spine2[0]) * 0.35f).coerceIn(5f, 13f)
+        strideBounce = (0.011f + abs(sin((lThighX - rThighX) * (PI.toFloat() / 180f) * 0.5f)) * 0.014f).coerceIn(0.011f, 0.025f)
+        pelvisSwayX = 0f
+        pelvisYawDeg = (hips[1] * 0.14f).coerceIn(-3.5f, 3.5f)
+        pelvisRollDeg = (hips[2] * 0.08f).coerceIn(-1.2f, 1.2f)
+        torsoYawDeg = ((spine1[1] + spine2[1]) * 0.25f).coerceIn(-6f, 6f)
+        headPitchDeg = (-torsoLean * 0.65f + (neck[0] + head[0]) * 0.12f).coerceIn(-9f, 3f)
+        headYawDeg = ((neck[1] + head[1]) * 0.10f).coerceIn(-3f, 3f)
+        lAnklePitch = (-lThighX * 0.24f - lKneeX * 0.36f + lFoot[0] * 0.25f).coerceIn(-20f, 20f)
+        rAnklePitch = (-rThighX * 0.24f - rKneeX * 0.36f + rFoot[0] * 0.25f).coerceIn(-20f, 20f)
       }
       FbxPoseMode.SHOOT -> {
-        lThighX = lThigh[0].coerceIn(-75f, 75f)
-        rThighX = rThigh[0].coerceIn(-75f, 75f)
-        lKneeX = max(2f, lKnee[0]).coerceIn(0f, 125f)
-        rKneeX = max(2f, rKnee[0]).coerceIn(0f, 125f)
-        // Shooting stance allows forward arm raise (-80..-95 deg) & shoulder recoil without sprint-lean clamping.
-        val rawLArm = lArm[0] - lArm[1] * 0.35f
-        val rawRArm = rArm[0] + rArm[1] * 0.35f
+        lThighX = downPitchDeg(lThighDir, lThigh[0]).coerceIn(-75f, 75f)
+        rThighX = downPitchDeg(rThighDir, rThigh[0]).coerceIn(-75f, 75f)
+        lKneeX = jointFlexDeg(lThighDir, lShinDir, max(2f, lKnee[0])).coerceIn(0f, 125f)
+        rKneeX = jointFlexDeg(rThighDir, rShinDir, max(2f, rKnee[0])).coerceIn(0f, 125f)
+        val rawLArm = armPitchDeg(lArmDir, lArm[0] - lArm[1] * 0.35f)
+        val rawRArm = armPitchDeg(rArmDir, rArm[0] + rArm[1] * 0.35f)
         lArmSwing = rawLArm.coerceIn(-115f, 45f)
         rArmSwing = (if (rawRArm > -25f) rawRArm - 52f else rawRArm).coerceIn(-115f, 45f)
-        lElbow = (-abs(lFore[1]) - abs(lFore[0]) * 0.55f - 18f).coerceIn(-115f, -8f)
-        rElbow = (-abs(rFore[1]) - abs(rFore[0]) * 0.55f - 14f).coerceIn(-115f, -8f)
+        lElbow = (-jointFlexDeg(lArmDir, lForeDir, abs(lFore[1]) + 18f)).coerceIn(-115f, -8f)
+        rElbow = (-jointFlexDeg(rArmDir, rForeDir, abs(rFore[1]) + 14f)).coerceIn(-115f, -8f)
         lArmOut = (6f + abs(lArm[2]) * 0.15f).coerceIn(2f, 24f)
         rArmOut = (4f + abs(rArm[2]) * 0.12f).coerceIn(2f, 20f)
         torsoLean = ((spine1[0] + spine2[0]) * 0.55f).coerceIn(-12f, 22f)

@@ -134,9 +134,11 @@ class CharacterAnimationMixer(
     // Advance active & fading-out clip timers in LoopRepeat mode
     val activeK = currentKey
     if (activeK != null) {
+      val clipDur = actions[activeK]?.durationSec?.coerceAtLeast(0.25f) ?: 0.60f
+      val targetCycleHz = 1.15f + speedNorm.coerceIn(0f, 1.35f) * 0.62f
       val timeScale =
         when (activeK) {
-          FbxAnimKey.RUN -> 0.78f + speedNorm.coerceIn(0f, 1.35f) * 0.32f
+          FbxAnimKey.RUN -> (clipDur * targetCycleHz).coerceIn(0.75f, 1.45f)
           FbxAnimKey.SHOOT -> 1.0f
           FbxAnimKey.GAMEPLAY -> 1.0f
         }
@@ -144,7 +146,7 @@ class CharacterAnimationMixer(
     }
     val prevK = previousKey
     if (prevK != null && crossAlpha < 0.999f) {
-      val prevScale = if (prevK == FbxAnimKey.RUN) 0.65f else 1.0f
+      val prevScale = 1.0f
       clipTimesSec[prevK] = (clipTimesSec[prevK] ?: 0f) + safeDt * prevScale
     }
 
@@ -193,11 +195,19 @@ class CharacterAnimationMixer(
       else 0f
 }
 
+enum class EmbeddedHeroAnimSlot {
+  RUN,
+  IDLE,
+  SIT,
+  SHOOT,
+}
+
 class GlbGpuModel private constructor(
   private val gpuParts: List<GpuPart>,
   private val textureIds: IntArray,
   val stats: ParsedGlbModel,
   private val fbxClips: ConcurrentHashMap<FbxAnimKey, FbxAnimationClip> = ConcurrentHashMap(),
+  val isPrimaryHeroAsset: Boolean = false,
 ) {
   data class PreloadedGlbData(
     val sourceLabel: String,
@@ -205,6 +215,7 @@ class GlbGpuModel private constructor(
     val fbxClips: Map<FbxAnimKey, FbxAnimationClip>,
     val decodedBitmaps: List<Bitmap?>,
     val missingPrimaryKeys: Set<FbxAnimKey> = emptySet(),
+    val isPrimaryHeroAsset: Boolean = false,
   )
 
   private data class GpuPart(
@@ -216,6 +227,11 @@ class GlbGpuModel private constructor(
   private val poseWorkspace = GlbLoader.PoseWorkspace(stats)
   private val modelMat = FloatArray(16)
   val animMixer = CharacterAnimationMixer(fbxClips)
+  val embeddedClips: Map<EmbeddedHeroAnimSlot, GlbAnimationClip> =
+    classifyEmbeddedAnimations(stats.animations)
+  private var embeddedClipTimeSec = 0f
+  private var embeddedBlendWeight = 0f
+  private var activeEmbeddedSlot: EmbeddedHeroAnimSlot? = null
   val rightHandLocalPos: FloatArray
     get() = poseWorkspace.rightHandPos
 
@@ -258,8 +274,40 @@ class GlbGpuModel private constructor(
     landingReaction: LandingReactionType? = null,
     landingProgress: Float = 0f,
     inLobby: Boolean = false,
+    isDrivingCar: Boolean = false,
+    carSteerAngleRad: Float = 0f,
   ) {
-    if (!stats.rig.hasLocomotionRig) return
+    if (!stats.rig.hasLocomotionRig && embeddedClips.isEmpty()) return
+    val safeDt = dtSec.coerceIn(0.001f, 0.1f)
+
+    if (isDrivingCar) {
+      val sitClip = embeddedClips[EmbeddedHeroAnimSlot.SIT]
+      if (stats.rig.hasLocomotionRig) {
+        val drivingPose =
+          buildDrivingPose(
+            steerAngleRad = carSteerAngleRad,
+            speedNorm = speedNorm,
+            worldTimeSec = worldTimeSec,
+          )
+        embeddedBlendWeight = (embeddedBlendWeight - safeDt / 0.14f).coerceIn(0f, 1f)
+        poseWorkspace.evaluatePose(drivingPose)
+      } else if (sitClip != null) {
+        embeddedClipTimeSec += safeDt
+        poseWorkspace.evaluatePoseWithEmbeddedClip(
+          pose = GlbCharacterPose(),
+          embeddedClip = sitClip,
+          embeddedTimeSec = embeddedClipTimeSec,
+          embeddedWeight = 1f,
+        )
+      } else {
+        return
+      }
+      for (i in gpuParts.indices) {
+        gpuParts[i].mesh.updateVertices(poseWorkspace.partAnimatedVerts[i])
+      }
+      return
+    }
+
     val basePose =
       buildHumanoidPose(
         walkCycle = walkCycle,
@@ -289,8 +337,8 @@ class GlbGpuModel private constructor(
         fallProgress >= 0.05f ||
         isSkydiving ||
         isParachuting ||
-        sitProgress >= 0.25f ||
-        proneProgress >= 0.25f ||
+        sitProgress >= 0.15f ||
+        proneProgress >= 0.15f ||
         attackMove != null ||
         parkourType != null ||
         airborneFallNorm >= 0.1f ||
@@ -302,20 +350,68 @@ class GlbGpuModel private constructor(
         (muzzleFlash > 0.01f || aimNorm > 0.1f)
     val isMovingOnFoot = !hasSpecialOverride && speedNorm > 0.08f
 
-    val finalPose =
-      animMixer.updateAndEvaluatePose(
-        dtSec = dtSec,
-        basePose = basePose,
-        speedNorm = speedNorm,
-        isMovingOnFoot = isMovingOnFoot,
-        isShooting = isShooting,
-        hasSpecialOverride = hasSpecialOverride,
-        equippedWeapon = equippedWeapon,
-        aimNorm = aimNorm,
-        inLobby = inLobby,
-      )
+    val desiredEmbeddedSlot =
+      when {
+        sitProgress >= 0.15f && embeddedClips.containsKey(EmbeddedHeroAnimSlot.SIT) -> EmbeddedHeroAnimSlot.SIT
+        hasSpecialOverride -> null
+        isShooting && embeddedClips.containsKey(EmbeddedHeroAnimSlot.SHOOT) -> EmbeddedHeroAnimSlot.SHOOT
+        isMovingOnFoot && embeddedClips.containsKey(EmbeddedHeroAnimSlot.RUN) -> EmbeddedHeroAnimSlot.RUN
+        !isMovingOnFoot && !isShooting && embeddedClips.containsKey(EmbeddedHeroAnimSlot.IDLE) -> EmbeddedHeroAnimSlot.IDLE
+        else -> null
+      }
 
-    poseWorkspace.evaluatePose(finalPose)
+    val desiredClip = desiredEmbeddedSlot?.let { embeddedClips[it] }
+    if (desiredEmbeddedSlot != null && desiredEmbeddedSlot != activeEmbeddedSlot) {
+      activeEmbeddedSlot = desiredEmbeddedSlot
+      embeddedClipTimeSec = 0f
+    }
+    if (desiredClip != null) {
+      val embedScale =
+        when (desiredEmbeddedSlot) {
+          EmbeddedHeroAnimSlot.RUN -> 0.72f + speedNorm.coerceIn(0f, 1.35f) * 0.22f
+          else -> 1.0f
+        }
+      embeddedClipTimeSec += safeDt * embedScale
+      val targetWeight =
+        if (desiredEmbeddedSlot == EmbeddedHeroAnimSlot.SIT) sitProgress.coerceIn(0f, 1f)
+        else 1f
+      val step = (safeDt / 0.18f).coerceIn(0f, 1f)
+      embeddedBlendWeight =
+        if (embeddedBlendWeight < targetWeight) (embeddedBlendWeight + step).coerceAtMost(targetWeight)
+        else (embeddedBlendWeight - step).coerceAtLeast(targetWeight)
+    } else {
+      embeddedBlendWeight = (embeddedBlendWeight - (safeDt / 0.18f)).coerceIn(0f, 1f)
+      if (embeddedBlendWeight <= 0.001f) {
+        activeEmbeddedSlot = null
+      }
+    }
+
+    val finalPose =
+      if (stats.rig.hasLocomotionRig) {
+        animMixer.updateAndEvaluatePose(
+          dtSec = safeDt,
+          basePose = basePose,
+          speedNorm = speedNorm,
+          isMovingOnFoot = isMovingOnFoot,
+          isShooting = isShooting,
+          hasSpecialOverride = hasSpecialOverride,
+          equippedWeapon = equippedWeapon,
+          aimNorm = aimNorm,
+          inLobby = inLobby,
+        )
+      } else {
+        basePose
+      }
+
+    val activeClip = activeEmbeddedSlot?.let { embeddedClips[it] }
+    val effectiveEmbedWeight =
+      if (activeClip != null && !stats.rig.hasLocomotionRig) 1f else embeddedBlendWeight
+    poseWorkspace.evaluatePoseWithEmbeddedClip(
+      pose = finalPose,
+      embeddedClip = activeClip,
+      embeddedTimeSec = embeddedClipTimeSec,
+      embeddedWeight = effectiveEmbedWeight,
+    )
     for (i in gpuParts.indices) {
       gpuParts[i].mesh.updateVertices(poseWorkspace.partAnimatedVerts[i])
     }
@@ -399,6 +495,127 @@ class GlbGpuModel private constructor(
 
   companion object {
     private const val TAG = "ViceGlbLoader"
+    const val PRIMARY_HERO_GLB_ASSET = "/assassins_run.glb"
+    const val PRIMARY_HERO_GLB_URL =
+      "https://cdn.jsdelivr.net/gh/rj959417-hub/GTA-6@main/public/assets/aistudio/assassins_run.glb"
+    const val PRIMARY_HERO_GLB_RAW_URL =
+      "https://raw.githubusercontent.com/rj959417-hub/GTA-6/main/public/assets/aistudio/assassins_run.glb"
+    const val FALLBACK_HERO_GLB_ASSET = "/cyberpunk_character.glb"
+    const val TARGET_HERO_HEIGHT_METERS = 1.92f
+    private const val HERO_CACHE_DIR = "glb_model_cache"
+    private const val HERO_CACHE_FILE = "assassins_run.glb"
+
+    fun classifyEmbeddedAnimations(clips: List<GlbAnimationClip>): Map<EmbeddedHeroAnimSlot, GlbAnimationClip> {
+      if (clips.isEmpty()) return emptyMap()
+      fun isStaticPoseName(lc: String): Boolean =
+        lc.contains("a-pose") ||
+          lc.contains("apose") ||
+          lc.contains("t-pose") ||
+          lc.contains("tpose") ||
+          lc == "bind" ||
+          lc == "rest" ||
+          lc == "pose"
+
+      val mapped = EnumMap<EmbeddedHeroAnimSlot, GlbAnimationClip>(EmbeddedHeroAnimSlot::class.java)
+      for (clip in clips) {
+        val lc = clip.name.lowercase().trim()
+        if (isStaticPoseName(lc)) continue
+        when {
+          !mapped.containsKey(EmbeddedHeroAnimSlot.RUN) &&
+            clip.hasDynamicMotion &&
+            clip.durationSec >= 0.20f &&
+            (lc.contains("run") || lc.contains("sprint") || lc.contains("jog") || lc.contains("assassin") || lc.contains("walk")) ->
+            mapped[EmbeddedHeroAnimSlot.RUN] = clip
+          !mapped.containsKey(EmbeddedHeroAnimSlot.IDLE) &&
+            clip.durationSec >= 0.25f &&
+            (lc.contains("idle") || lc.contains("stand") || lc.contains("breath") || lc.contains("wait")) ->
+            mapped[EmbeddedHeroAnimSlot.IDLE] = clip
+          !mapped.containsKey(EmbeddedHeroAnimSlot.SIT) &&
+            clip.durationSec >= 0.15f &&
+            (lc.contains("sit") || lc.contains("crouch") || lc.contains("chair") || lc.contains("drive")) ->
+            mapped[EmbeddedHeroAnimSlot.SIT] = clip
+          !mapped.containsKey(EmbeddedHeroAnimSlot.SHOOT) &&
+            clip.hasDynamicMotion &&
+            clip.durationSec >= 0.15f &&
+            (lc.contains("shoot") || lc.contains("fire") || lc.contains("aim") || lc.contains("gun")) ->
+            mapped[EmbeddedHeroAnimSlot.SHOOT] = clip
+        }
+      }
+      val dynamicClips = clips.filter { it.hasDynamicMotion && it.durationSec >= 0.20f && !isStaticPoseName(it.name.lowercase().trim()) }
+      if (!mapped.containsKey(EmbeddedHeroAnimSlot.RUN) && dynamicClips.size == 1 && clips.size == 1) {
+        mapped[EmbeddedHeroAnimSlot.RUN] = dynamicClips[0]
+      } else if (!mapped.containsKey(EmbeddedHeroAnimSlot.RUN)) {
+        val generic =
+          dynamicClips.firstOrNull {
+            val lc = it.name.lowercase()
+            lc.contains("mixamo") || lc.contains("take 001") || lc.startsWith("clip_") || lc == "animation"
+          }
+        if (generic != null) mapped[EmbeddedHeroAnimSlot.RUN] = generic
+      }
+      return mapped
+    }
+
+    fun buildDrivingPose(
+      steerAngleRad: Float,
+      speedNorm: Float,
+      worldTimeSec: Float,
+    ): GlbCharacterPose {
+      val steerDeg = Math.toDegrees(steerAngleRad.toDouble()).toFloat().coerceIn(-35f, 35f)
+      val subtleBreath = sin(worldTimeSec * 2.1f)
+      val roadVibration = sin(worldTimeSec * 16f) * 0.6f * speedNorm.coerceIn(0f, 1f)
+      return GlbCharacterPose(
+        pelvisBounceY = 0f,
+        pelvisSwayX = 0f,
+        pelvisYawDeg = 0f,
+        pelvisRollDeg = 0f,
+        rootPitchDeg = 0f,
+        torsoYawDeg = steerDeg * 0.14f,
+        torsoLeanDeg = -7f + subtleBreath * 0.8f + roadVibration,
+        headPitchDeg = 3.5f + subtleBreath * 0.9f,
+        headYawDeg = steerDeg * 0.35f,
+        leftThighPitchDeg = -82f,
+        leftKneeBendDeg = 84f,
+        leftAnklePitchDeg = 6f,
+        rightThighPitchDeg = -82f,
+        rightThighOutDeg = 2f,
+        rightKneeBendDeg = 84f,
+        rightAnklePitchDeg = 10f,
+        leftArmPitchDeg = -64f + steerDeg * 0.28f,
+        leftArmOutDeg = 11f,
+        leftForearmBendDeg = -28f,
+        rightArmPitchDeg = -64f - steerDeg * 0.28f,
+        rightArmOutDeg = 11f,
+        rightForearmBendDeg = -28f,
+      )
+    }
+
+    fun computeSeatedCarDriverTransform(
+      outMatrix: FloatArray,
+      carX: Float,
+      carY: Float,
+      carZ: Float,
+      carYawRad: Float,
+      carPitchRad: Float,
+      carRollRad: Float,
+      hasSkeletalRig: Boolean = true,
+    ) {
+      val yawDeg = Math.toDegrees(carYawRad.toDouble()).toFloat()
+      val pitchDeg = Math.toDegrees(carPitchRad.toDouble()).toFloat()
+      val rollDeg = Math.toDegrees(carRollRad.toDouble()).toFloat()
+      Matrix.setIdentityM(outMatrix, 0)
+      Matrix.translateM(outMatrix, 0, carX, carY + 0.04f, carZ)
+      Matrix.rotateM(outMatrix, 0, yawDeg, 0f, 1f, 0f)
+      Matrix.rotateM(outMatrix, 0, pitchDeg, 1f, 0f, 0f)
+      Matrix.rotateM(outMatrix, 0, rollDeg, 0f, 0f, 1f)
+      if (hasSkeletalRig) {
+        // Bucket seat cushion top is at local (-0.36f, 0.88f, -0.18f); hero pelvis sits ~0.94*scale above model y=0
+        Matrix.translateM(outMatrix, 0, -0.35f, 0.12f, -0.18f)
+        Matrix.scaleM(outMatrix, 0, 0.80f, 0.80f, 0.80f)
+      } else {
+        Matrix.translateM(outMatrix, 0, -0.35f, 0.34f, -0.18f)
+        Matrix.scaleM(outMatrix, 0, 0.68f, 0.68f, 0.68f)
+      }
+    }
 
     fun buildHumanoidPose(
       walkCycle: Float,
@@ -448,15 +665,15 @@ class GlbGpuModel private constructor(
 
       val bounceY =
         if (isSwimming || fallProgress > 0.1f || sitProgress > 0.1f || activeOverride || airborneFallNorm > 0.1f) 0f
-        else abs(sin(walkCycle)) * 0.048f * strideAmp + breath * 0.006f * idleFactor
-      val pelvisSwayX = cos(walkCycle) * 0.024f * strideAmp + sin(worldTimeSec * 0.9f) * 0.004f * idleFactor
+        else abs(sin(walkCycle)) * 0.020f * strideAmp + breath * 0.005f * idleFactor
+      val pelvisSwayX = cos(walkCycle) * 0.008f * strideAmp + sin(worldTimeSec * 0.9f) * 0.004f * idleFactor
       val pelvisRollDeg =
-        cos(walkCycle) * 3.2f * strideAmp +
+        cos(walkCycle) * 1.4f * strideAmp +
           sin(worldTimeSec * 0.9f) * 0.45f * idleFactor +
           (if (isVaulting) 20f * vaultCurve else 0f) +
           (if (attackMove == CombatMoveType.KICK_ROUNDHOUSE) -16f * strikeCurve else 0f)
       val pelvisYawDeg =
-        -sin(walkCycle) * 7.5f * strideAmp +
+        -sin(walkCycle) * 4.0f * strideAmp +
           (if (attackMove == CombatMoveType.KICK_ROUNDHOUSE) -46f * strikeCurve else 0f)
 
       val attackTorsoYaw =
@@ -468,7 +685,7 @@ class GlbGpuModel private constructor(
           CombatMoveType.KICK_ROUNDHOUSE -> 32f * strikeCurve
           null -> 0f
         }
-      val torsoYawDeg = sin(walkCycle) * 14.0f * strideAmp + attackTorsoYaw
+      val torsoYawDeg = sin(walkCycle) * 8.0f * strideAmp + attackTorsoYaw
 
       val torsoLeanDeg =
         when {
@@ -483,8 +700,8 @@ class GlbGpuModel private constructor(
           attackMove == CombatMoveType.PUNCH_UPPERCUT -> 10f * strikeCurve
           attackMove != null && attackMove.isKick -> -14f * strikeCurve
           sitProgress > 0.05f -> 4.5f * sitProgress + breath * 0.8f
-          isSprinting -> 13f
-          clampedSpeed > 0.1f -> 4.2f * clampedSpeed
+          isSprinting -> 9.5f
+          clampedSpeed > 0.1f -> 4.0f * clampedSpeed
           aimNorm > 0.05f -> 6f * aimNorm
           else -> 0.5f + breath * 0.5f + 11f * softLandCurve
         }
@@ -721,6 +938,7 @@ class GlbGpuModel private constructor(
       walkCycle: Float = 0f,
       speedNorm: Float = 0f,
       isSprinting: Boolean = false,
+      isGrounded: Boolean = true,
     ) {
       val yawDeg = Math.toDegrees(yawRad.toDouble()).toFloat()
       val isCombatRoll = landingReaction == LandingReactionType.COMBAT_ROLL && landingProgress < 0.96f
@@ -730,12 +948,18 @@ class GlbGpuModel private constructor(
       val proneDropY = proneProgress.coerceIn(0f, 1f) * 0.80f * (1f - fallProgress)
       val rollDropY = rollCurve * 0.28f
       val fallOffsetY = fallProgress * 0.16f
+      val groundPlantDropY =
+        if (hasSkeletalRig && isGrounded && fallProgress < 0.05f && sitProgress < 0.1f && proneProgress < 0.1f) {
+          speedNorm.coerceIn(0f, 1f) * 0.036f
+        } else {
+          0f
+        }
       val rigidBounceY =
         if (hasSkeletalRig || fallProgress > 0.1f || sitProgress > 0.1f || proneProgress > 0.1f) 0f
-        else abs(sin(walkCycle)) * 0.055f * speedNorm.coerceIn(0f, 1.35f) * (if (isSprinting) 1.15f else 0.9f)
+        else abs(sin(walkCycle)) * 0.028f * speedNorm.coerceIn(0f, 1.35f) * (if (isSprinting) 1.05f else 0.85f)
 
       Matrix.setIdentityM(outMatrix, 0)
-      Matrix.translateM(outMatrix, 0, x, y + rigidBounceY + fallOffsetY - sitDropY - proneDropY - rollDropY, z)
+      Matrix.translateM(outMatrix, 0, x, y + rigidBounceY + fallOffsetY - groundPlantDropY - sitDropY - proneDropY - rollDropY, z)
       Matrix.rotateM(outMatrix, 0, yawDeg, 0f, 1f, 0f)
       if (isCombatRoll) {
         Matrix.translateM(outMatrix, 0, 0f, 0.72f, 0f)
@@ -750,14 +974,128 @@ class GlbGpuModel private constructor(
       }
     }
 
+    fun preloadHeroWithFallback(
+      context: Context?,
+      targetHeightMeters: Float = TARGET_HERO_HEIGHT_METERS,
+    ): PreloadedGlbData? {
+      if (context == null) return null
+      val cachedPrimary = File(File(context.filesDir, HERO_CACHE_DIR), HERO_CACHE_FILE)
+      if (cachedPrimary.isFile && cachedPrimary.canRead()) {
+        val bytes = runCatching { cachedPrimary.readBytes() }.getOrNull()
+        if (bytes != null && isValidGlbHeader(bytes)) {
+          val parsedPrimary =
+            preloadFromBytes(
+              context = context,
+              bytes = bytes,
+              sourceLabel = cachedPrimary.absolutePath,
+              targetHeightMeters = targetHeightMeters,
+              isPrimaryHeroAsset = true,
+            )
+          if (parsedPrimary != null) return parsedPrimary
+        }
+      }
+
+      val bundledPrimary =
+        preloadFromAssets(
+          context = context,
+          assetPath = PRIMARY_HERO_GLB_ASSET,
+          targetHeightMeters = targetHeightMeters,
+          isPrimaryHeroAsset = true,
+        )
+      if (bundledPrimary != null) return bundledPrimary
+
+      return preloadFromAssets(
+        context = context,
+        assetPath = FALLBACK_HERO_GLB_ASSET,
+        targetHeightMeters = targetHeightMeters,
+        isPrimaryHeroAsset = false,
+      )
+    }
+
+    fun startRemoteHeroGlbSync(
+      context: Context?,
+      targetHeightMeters: Float = TARGET_HERO_HEIGHT_METERS,
+      onPreloadedReady: (PreloadedGlbData) -> Unit,
+    ) {
+      if (context == null) return
+      val appCtx = context.applicationContext ?: context
+      val cacheDir = File(appCtx.filesDir, HERO_CACHE_DIR).apply { mkdirs() }
+      val cacheFile = File(cacheDir, HERO_CACHE_FILE)
+      val worker =
+        Thread(
+          {
+            val urls = listOf(PRIMARY_HERO_GLB_URL, PRIMARY_HERO_GLB_RAW_URL)
+            for (url in urls) {
+              val bytes = downloadBytesIfOk(url) ?: continue
+              if (!isValidGlbHeader(bytes)) {
+                Log.w(TAG, "Downloaded $url does not have valid glTF binary header")
+                continue
+              }
+              val preloaded =
+                preloadFromBytes(
+                  context = appCtx,
+                  bytes = bytes,
+                  sourceLabel = "remote://$url",
+                  targetHeightMeters = targetHeightMeters,
+                  isPrimaryHeroAsset = true,
+                )
+              if (preloaded != null) {
+                runCatching { cacheFile.writeBytes(bytes) }
+                Log.i(
+                  TAG,
+                  "Synced primary hero GLB (${preloaded.parsed.totalTriangles} tris, anims=${preloaded.parsed.animations.map { it.name }}) from $url",
+                )
+                onPreloadedReady(preloaded)
+                return@Thread
+              }
+            }
+          },
+          "ViceHeroGlbSync",
+        )
+      worker.isDaemon = true
+      worker.start()
+    }
+
+    private fun isValidGlbHeader(bytes: ByteArray): Boolean =
+      bytes.size >= 20 &&
+        bytes[0] == 'g'.code.toByte() &&
+        bytes[1] == 'l'.code.toByte() &&
+        bytes[2] == 'T'.code.toByte() &&
+        bytes[3] == 'F'.code.toByte()
+
+    private fun downloadBytesIfOk(url: String): ByteArray? =
+      runCatching {
+        val conn = (URL(url).openConnection() as HttpURLConnection).apply {
+          connectTimeout = 6000
+          readTimeout = 15000
+          instanceFollowRedirects = true
+          setRequestProperty("Accept", "model/gltf-binary,application/octet-stream,*/*")
+        }
+        try {
+          val code = conn.responseCode
+          if (code in 200..299) {
+            conn.inputStream.use { it.readBytes() }
+          } else {
+            Log.i(TAG, "Remote hero GLB HTTP $code at $url; keeping fallback character active")
+            null
+          }
+        } finally {
+          conn.disconnect()
+        }
+      }.onFailure { err ->
+        Log.i(TAG, "Remote hero GLB skipped (${err.javaClass.simpleName}); keeping fallback character active")
+      }.getOrNull()
+
     fun preloadFromAssets(
       context: Context?,
       assetPath: String = "/cyberpunk_character.glb",
       targetHeightMeters: Float = 2.02f,
+      isPrimaryHeroAsset: Boolean = assetPath.contains("assassins_run", ignoreCase = true),
     ): PreloadedGlbData? {
       if (context == null) return null
       val cleanName = assetPath.trimStart('/')
-      val candidateAssetNames = listOf(cleanName, "public/$cleanName", "assets/$cleanName").distinct()
+      val candidateAssetNames =
+        listOf(cleanName, "assets/aistudio/$cleanName", "public/assets/aistudio/$cleanName", "public/$cleanName", "assets/$cleanName").distinct()
 
       var bytes: ByteArray? = null
       var sourceLabel = cleanName
@@ -777,6 +1115,7 @@ class GlbGpuModel private constructor(
           listOf(
             File(context.filesDir, cleanName),
             File(context.filesDir, "public/$cleanName"),
+            File(context.filesDir, "public/assets/aistudio/$cleanName"),
           )
         for (f in fileCandidates) {
           if (f.isFile && f.canRead()) {
@@ -790,10 +1129,26 @@ class GlbGpuModel private constructor(
       }
 
       if (bytes == null) {
-        Log.i(TAG, "GLB not found at $candidateAssetNames; using procedural hero character.")
+        Log.i(TAG, "GLB not found at $candidateAssetNames; using fallback hero character.")
         return null
       }
 
+      return preloadFromBytes(
+        context = context,
+        bytes = bytes,
+        sourceLabel = sourceLabel,
+        targetHeightMeters = targetHeightMeters,
+        isPrimaryHeroAsset = isPrimaryHeroAsset,
+      )
+    }
+
+    fun preloadFromBytes(
+      context: Context,
+      bytes: ByteArray,
+      sourceLabel: String,
+      targetHeightMeters: Float = TARGET_HERO_HEIGHT_METERS,
+      isPrimaryHeroAsset: Boolean = false,
+    ): PreloadedGlbData? {
       return try {
         val parsed = GlbLoader.parseGlbBytes(bytes, targetHeightMeters = targetHeightMeters)
         val decodedBitmaps =
@@ -815,6 +1170,7 @@ class GlbGpuModel private constructor(
           fbxClips = fbxClips,
           decodedBitmaps = decodedBitmaps,
           missingPrimaryKeys = missingPrimaryKeys,
+          isPrimaryHeroAsset = isPrimaryHeroAsset,
         )
       } catch (t: Throwable) {
         Log.e(TAG, "Failed to preload GLB from $sourceLabel", t)
@@ -825,7 +1181,9 @@ class GlbGpuModel private constructor(
     fun uploadPreloaded(preloaded: PreloadedGlbData, context: Context? = null): GlbGpuModel? {
       return try {
         val parsed = preloaded.parsed
-        val isDynamic = parsed.rig.hasLocomotionRig
+        val isDynamic =
+          parsed.rig.hasLocomotionRig ||
+            parsed.animations.any { it.hasDynamicMotion && it.durationSec >= 0.15f }
         val texIds =
           IntArray(parsed.images.size) { idx ->
             uploadImageTexture(parsed.images[idx], preloaded.decodedBitmaps.getOrNull(idx))
@@ -846,10 +1204,17 @@ class GlbGpuModel private constructor(
           TAG,
           "Uploaded ${preloaded.sourceLabel}: ${parsed.parts.size} parts, ${parsed.totalTriangles} tris, " +
             "rig=${parsed.rig.hasLocomotionRig}, rotated180Y=${parsed.rotated180Y}, " +
-            "fbxClips=${clipMap.keys.map { it.key }}, " +
+            "glbAnims=${parsed.animations.map { it.name }}, fbxClips=${clipMap.keys.map { it.key }}, " +
             "minY=${parsed.normalizedBounds.minY}, height=${"%.2f".format(parsed.normalizedBounds.height)}m",
         )
-        val model = GlbGpuModel(gpuParts, texIds, parsed, fbxClips = clipMap)
+        val model =
+          GlbGpuModel(
+            gpuParts = gpuParts,
+            textureIds = texIds,
+            stats = parsed,
+            fbxClips = clipMap,
+            isPrimaryHeroAsset = preloaded.isPrimaryHeroAsset,
+          )
         if (context != null && preloaded.missingPrimaryKeys.isNotEmpty()) {
           startRemoteFbxSync(context, model, preloaded.missingPrimaryKeys)
         }
