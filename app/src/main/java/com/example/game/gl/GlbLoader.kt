@@ -95,6 +95,8 @@ data class HumanRigMapping(
   val rightFoot: Int = -1,
   val leftToes: Int = -1,
   val rightToes: Int = -1,
+  val isAutoRigged: Boolean = false,
+  val armAdductDeg: Float = 0f,
 ) {
   val hasLocomotionRig: Boolean
     get() = (leftThigh >= 0 && rightThigh >= 0) || (leftArm >= 0 && rightArm >= 0)
@@ -469,9 +471,14 @@ object GlbLoader {
         } else {
           normMatrix
         }
-      val rigidFlip = determinant3x3(rigidMat) < 0f
+      val needsWindingFlip =
+        if (prim.skinIndex < 0 && prim.rigidNodeIndex in normNodes.indices) {
+          determinant3x3(rigidMat) < 0f
+        } else {
+          normDetSign
+        }
       val indicesForPrim =
-        if (rigidFlip xor normDetSign) {
+        if (needsWindingFlip) {
           prim.indices.copyOf().also { arr ->
             var k = 0
             while (k + 2 < arr.size) {
@@ -578,16 +585,24 @@ object GlbLoader {
         buffers = buffers,
       )
 
+    val normBounds = GlbBounds(nMinX, nMaxX, nMinY, nMaxY, nMinZ, nMaxZ)
+    val autoRig =
+      if (skins.isEmpty() && !rig.hasLocomotionRig) {
+        tryAutoRigHumanoidMesh(finalParts, normBounds)
+      } else {
+        null
+      }
+
     return ParsedGlbModel(
-      parts = finalParts,
+      parts = autoRig?.parts ?: finalParts,
       images = images,
-      nodes = normNodes,
-      dfsOrder = dfsOrder,
-      skins = skins,
-      rig = rig,
+      nodes = autoRig?.nodes ?: normNodes,
+      dfsOrder = autoRig?.dfsOrder ?: dfsOrder,
+      skins = autoRig?.skins ?: skins,
+      rig = autoRig?.rig ?: rig,
       normMatrix = normMatrix,
       rawBounds = rawBounds,
-      normalizedBounds = GlbBounds(nMinX, nMaxX, nMinY, nMaxY, nMinZ, nMaxZ),
+      normalizedBounds = normBounds,
       appliedScale = scale,
       groundShiftY = -groundY * scale,
       rotated180Y = rotated180Y,
@@ -623,6 +638,20 @@ object GlbLoader {
     private val tmp1 = FloatArray(16)
     private val tmp2 = FloatArray(16)
     private val localDelta = FloatArray(16)
+
+    init {
+      if (model.rig.rightHand in model.nodes.indices) {
+        val n = model.nodes[model.rig.rightHand]
+        rightHandPos[0] = n.bindPosX
+        rightHandPos[1] = n.bindPosY
+        rightHandPos[2] = n.bindPosZ
+      } else {
+        val b = model.normalizedBounds
+        rightHandPos[0] = (b.minX * 0.82f).coerceIn(-0.62f, -0.22f)
+        rightHandPos[1] = (b.minY + b.height * 0.49f).coerceIn(0.85f, 1.18f)
+        rightHandPos[2] = (b.maxZ * 0.45f).coerceIn(0.05f, 0.28f)
+      }
+    }
 
     fun evaluatePose(pose: GlbCharacterPose) {
       evaluatePoseWithEmbeddedClip(
@@ -826,12 +855,12 @@ object GlbLoader {
         rig.rightFoot -> rx = pose.rightAnklePitchDeg
         rig.leftArm -> {
           rx = pose.leftArmPitchDeg
-          rz = pose.leftArmOutDeg
+          rz = pose.leftArmOutDeg - rig.armAdductDeg
         }
         rig.leftForearm -> rx = pose.leftForearmBendDeg
         rig.rightArm -> {
           rx = pose.rightArmPitchDeg
-          rz = -pose.rightArmOutDeg
+          rz = -pose.rightArmOutDeg + rig.armAdductDeg
         }
         rig.rightForearm -> rx = pose.rightForearmBendDeg
         else -> {
@@ -839,6 +868,9 @@ object GlbLoader {
           return
         }
       }
+
+      val isAdductedForearm =
+        rig.armAdductDeg > 0.5f && (nodeIdx == rig.leftForearm || nodeIdx == rig.rightForearm)
 
       if (abs(rx) < 0.01f && abs(ry) < 0.01f && abs(rz) < 0.01f && abs(tx) < 1e-4f && abs(ty) < 1e-4f) {
         setIdentity4(out)
@@ -850,11 +882,20 @@ object GlbLoader {
       val py = node.bindPosY
       val pz = node.bindPosZ
 
-      setRotateY(rotY, ry)
-      setRotateX(rotX, rx)
-      setRotateZ(rotZ, rz)
-      mulMat4(tmp1, rotY, rotX)
-      mulMat4(tmp2, tmp1, rotZ)
+      if (isAdductedForearm) {
+        val adduct = if (nodeIdx == rig.leftForearm) -rig.armAdductDeg else rig.armAdductDeg
+        setRotateZ(rotZ, -adduct)
+        setRotateX(rotX, rx)
+        mulMat4(tmp1, rotZ, rotX)
+        setRotateZ(rotZ, adduct)
+        mulMat4(tmp2, tmp1, rotZ)
+      } else {
+        setRotateY(rotY, ry)
+        setRotateX(rotX, rx)
+        setRotateZ(rotZ, rz)
+        mulMat4(tmp1, rotY, rotX)
+        mulMat4(tmp2, tmp1, rotZ)
+      }
 
       // out = Translate(px + tx, py + ty, pz) * R * Translate(-px, -py, -pz)
       System.arraycopy(tmp2, 0, out, 0, 16)
@@ -1088,6 +1129,334 @@ object GlbLoader {
       }
     }
     return false
+  }
+
+  private class AutoRigResult(
+    val parts: List<GlbMeshPartData>,
+    val nodes: List<GlbNodeDef>,
+    val dfsOrder: IntArray,
+    val skins: List<GlbSkinDef>,
+    val rig: HumanRigMapping,
+  )
+
+  private fun tryAutoRigHumanoidMesh(
+    parts: List<GlbMeshPartData>,
+    bounds: GlbBounds,
+  ): AutoRigResult? {
+    val h = bounds.height
+    if (h < 1.0f || h <= bounds.depth * 1.5f || bounds.width < h * 0.22f) return null
+    val totalVerts = parts.sumOf { it.vertices.size / 8 }
+    if (totalVerts < 60) return null
+
+    val minY = bounds.minY
+    var leftArmCount = 0
+    var rightArmCount = 0
+    var leftLegCount = 0
+    var rightLegCount = 0
+    var armSplaySumDeg = 0f
+    var armSplaySamples = 0
+    val shoulderY = minY + 0.715f * h
+    val shoulderXAbs = 0.095f * h
+
+    fun armThreshX(yn: Float): Float =
+      when {
+        yn < 0.40f || yn >= 0.76f -> Float.POSITIVE_INFINITY
+        yn < 0.62f -> 0.130f * h
+        yn < 0.71f -> (0.130f + (0.095f - 0.130f) * ((yn - 0.62f) / 0.09f)) * h
+        else -> (0.095f + (0.115f - 0.095f) * ((yn - 0.71f) / 0.05f)) * h
+      }
+
+    for (part in parts) {
+      val verts = part.vertices
+      val vc = verts.size / 8
+      for (v in 0 until vc) {
+        val o = v * 8
+        val vx = verts[o]
+        val vy = verts[o + 1]
+        val yn = (vy - minY) / h
+        val ax = abs(vx)
+        if (ax >= armThreshX(yn)) {
+          if (vx >= 0f) leftArmCount++ else rightArmCount++
+          if (yn in 0.50f..0.67f && ax > shoulderXAbs + 0.02f * h && shoulderY - vy > 0.03f * h) {
+            val splayRad = kotlin.math.atan2((ax - shoulderXAbs).toDouble(), (shoulderY - vy).toDouble())
+            armSplaySumDeg += Math.toDegrees(splayRad).toFloat()
+            armSplaySamples++
+          }
+        } else if (yn < 0.46f) {
+          if (vx >= 0f) leftLegCount++ else rightLegCount++
+        }
+      }
+    }
+
+    if (leftArmCount < 6 || rightArmCount < 6 || leftLegCount < 10 || rightLegCount < 10) {
+      return null
+    }
+
+    val measuredSplayDeg =
+      if (armSplaySamples > 0) armSplaySumDeg / armSplaySamples.toFloat() else 12f
+    val armAdductDeg = (measuredSplayDeg - 10f).coerceIn(0f, 32f)
+
+    // 17-node standard humanoid hierarchy in normalized space
+    val idxHips = 0
+    val idxSpine1 = 1
+    val idxSpine2 = 2
+    val idxNeck = 3
+    val idxHead = 4
+    val idxLeftArm = 5
+    val idxLeftForearm = 6
+    val idxLeftHand = 7
+    val idxRightArm = 8
+    val idxRightForearm = 9
+    val idxRightHand = 10
+    val idxLeftThigh = 11
+    val idxLeftShin = 12
+    val idxLeftFoot = 13
+    val idxRightThigh = 14
+    val idxRightShin = 15
+    val idxRightFoot = 16
+
+    val names = arrayOf(
+      "Hips", "Spine1", "Spine2", "Neck", "Head",
+      "LeftArm", "LeftForeArm", "LeftHand",
+      "RightArm", "RightForeArm", "RightHand",
+      "LeftUpLeg", "LeftLeg", "LeftFoot",
+      "RightUpLeg", "RightLeg", "RightFoot",
+    )
+    val parents = intArrayOf(
+      -1, 0, 1, 2, 3,
+      2, 5, 6,
+      2, 8, 9,
+      0, 11, 12,
+      0, 14, 15,
+    )
+
+    val jPositions = arrayOf(
+      floatArrayOf(0f, minY + 0.50f * h, 0f), // 0 Hips
+      floatArrayOf(0f, minY + 0.56f * h, 0f), // 1 Spine1
+      floatArrayOf(0f, minY + 0.67f * h, 0f), // 2 Spine2
+      floatArrayOf(0f, minY + 0.765f * h, -0.015f * h), // 3 Neck
+      floatArrayOf(0f, minY + 0.81f * h, 0f), // 4 Head
+      floatArrayOf(+0.095f * h, minY + 0.715f * h, -0.018f * h), // 5 LeftArm
+      floatArrayOf(+0.185f * h, minY + 0.610f * h, -0.025f * h), // 6 LeftForeArm
+      floatArrayOf(+0.270f * h, minY + 0.500f * h, -0.014f * h), // 7 LeftHand
+      floatArrayOf(-0.095f * h, minY + 0.715f * h, -0.018f * h), // 8 RightArm
+      floatArrayOf(-0.185f * h, minY + 0.610f * h, -0.025f * h), // 9 RightForeArm
+      floatArrayOf(-0.270f * h, minY + 0.500f * h, -0.014f * h), // 10 RightHand
+      floatArrayOf(+0.055f * h, minY + 0.455f * h, 0f), // 11 LeftUpLeg
+      floatArrayOf(+0.070f * h, minY + 0.265f * h, -0.010f * h), // 12 LeftLeg
+      floatArrayOf(+0.092f * h, minY + 0.055f * h, -0.020f * h), // 13 LeftFoot
+      floatArrayOf(-0.055f * h, minY + 0.455f * h, 0f), // 14 RightUpLeg
+      floatArrayOf(-0.070f * h, minY + 0.265f * h, -0.010f * h), // 15 RightLeg
+      floatArrayOf(-0.092f * h, minY + 0.055f * h, -0.020f * h), // 16 RightFoot
+    )
+
+    val nodes =
+      List(17) { idx ->
+        val p = jPositions[idx]
+        val bindNorm = FloatArray(16).apply {
+          setIdentity4(this)
+          this[12] = p[0]; this[13] = p[1]; this[14] = p[2]
+        }
+        val bindNormInv = FloatArray(16).apply {
+          setIdentity4(this)
+          this[12] = -p[0]; this[13] = -p[1]; this[14] = -p[2]
+        }
+        val par = parents[idx]
+        val localT =
+          if (par >= 0) {
+            val pp = jPositions[par]
+            floatArrayOf(p[0] - pp[0], p[1] - pp[1], p[2] - pp[2])
+          } else {
+            p.copyOf()
+          }
+        val localMat = FloatArray(16).apply {
+          setIdentity4(this)
+          this[12] = localT[0]; this[13] = localT[1]; this[14] = localT[2]
+        }
+        GlbNodeDef(
+          index = idx,
+          name = names[idx],
+          parentIndex = par,
+          localMatrix = localMat,
+          bindWorldMatrix = bindNorm,
+          bindNormMatrix = bindNorm,
+          bindNormInverse = bindNormInv,
+          bindPosX = p[0],
+          bindPosY = p[1],
+          bindPosZ = p[2],
+          bindT = localT,
+          bindR = floatArrayOf(0f, 0f, 0f, 1f),
+          bindS = floatArrayOf(1f, 1f, 1f),
+        )
+      }
+
+    val ibms = Array(17) { idx -> nodes[idx].bindNormInverse.copyOf() }
+    val skin = GlbSkinDef(joints = IntArray(17) { it }, inverseBindMatrices = ibms)
+
+    fun smoothstep(edge0: Float, edge1: Float, x: Float): Float {
+      val t = ((x - edge0) / (edge1 - edge0)).coerceIn(0f, 1f)
+      return t * t * (3f - 2f * t)
+    }
+
+    val lSh = jPositions[idxLeftArm]
+    val lHa = jPositions[idxLeftHand]
+    val lArmVecX = lHa[0] - lSh[0]
+    val lArmVecY = lHa[1] - lSh[1]
+    val lArmVecZ = lHa[2] - lSh[2]
+    val lArmLenSq = (lArmVecX * lArmVecX + lArmVecY * lArmVecY + lArmVecZ * lArmVecZ).coerceAtLeast(1e-4f)
+
+    val rSh = jPositions[idxRightArm]
+    val rHa = jPositions[idxRightHand]
+    val rArmVecX = rHa[0] - rSh[0]
+    val rArmVecY = rHa[1] - rSh[1]
+    val rArmVecZ = rHa[2] - rSh[2]
+    val rArmLenSq = (rArmVecX * rArmVecX + rArmVecY * rArmVecY + rArmVecZ * rArmVecZ).coerceAtLeast(1e-4f)
+
+    val riggedParts =
+      parts.map { part ->
+        val verts = part.vertices
+        val vc = verts.size / 8
+        val joints = IntArray(vc * 4)
+        val weights = FloatArray(vc * 4)
+        for (v in 0 until vc) {
+          val o = v * 8
+          val vx = verts[o]
+          val vy = verts[o + 1]
+          val vz = verts[o + 2]
+          val yn = (vy - minY) / h
+          val ax = abs(vx)
+          val thresh = armThreshX(yn)
+          val jOff = v * 4
+
+          if (ax >= thresh) {
+            val isLeft = vx >= 0f
+            val armJ = if (isLeft) idxLeftArm else idxRightArm
+            val foreJ = if (isLeft) idxLeftForearm else idxRightForearm
+            val handJ = if (isLeft) idxLeftHand else idxRightHand
+            val u =
+              if (isLeft) {
+                ((vx - lSh[0]) * lArmVecX + (vy - lSh[1]) * lArmVecY + (vz - lSh[2]) * lArmVecZ) / lArmLenSq
+              } else {
+                ((vx - rSh[0]) * rArmVecX + (vy - rSh[1]) * rArmVecY + (vz - rSh[2]) * rArmVecZ) / rArmLenSq
+              }
+
+            val shoulderBlend =
+              if (u < 0.14f) smoothstep(thresh, thresh + 0.032f * h, ax) else 1f
+            val forearmMix = smoothstep(0.42f, 0.58f, u)
+            val handMix = smoothstep(0.84f, 0.96f, u)
+
+            val wChest = (1f - shoulderBlend).coerceIn(0f, 1f)
+            val wArmTotal = 1f - wChest
+            val wArm = wArmTotal * (1f - forearmMix)
+            val wForeTotal = wArmTotal * forearmMix
+            val wFore = wForeTotal * (1f - handMix)
+            val wHand = wForeTotal * handMix
+
+            joints[jOff] = armJ; weights[jOff] = wArm
+            joints[jOff + 1] = foreJ; weights[jOff + 1] = wFore
+            joints[jOff + 2] = handJ; weights[jOff + 2] = wHand
+            joints[jOff + 3] = idxSpine2; weights[jOff + 3] = wChest
+          } else if (yn < 0.50f) {
+            val isLeft = vx >= 0f
+            val thighJ = if (isLeft) idxLeftThigh else idxRightThigh
+            val shinJ = if (isLeft) idxLeftShin else idxRightShin
+            val footJ = if (isLeft) idxLeftFoot else idxRightFoot
+
+            var wHips = smoothstep(0.415f, 0.495f, yn)
+            if (ax < 0.025f * h && yn in 0.39f..0.46f) {
+              wHips = max(wHips, smoothstep(0.025f * h, 0.0f, ax) * 0.7f)
+            }
+            val wLegTotal = 1f - wHips
+            val kneeDown = 1f - smoothstep(0.235f, 0.295f, yn)
+            val ankleDown = 1f - smoothstep(0.045f, 0.085f, yn)
+
+            val wThigh = wLegTotal * (1f - kneeDown)
+            val wShin = wLegTotal * kneeDown * (1f - ankleDown)
+            val wFoot = wLegTotal * ankleDown
+
+            joints[jOff] = idxHips; weights[jOff] = wHips
+            joints[jOff + 1] = thighJ; weights[jOff + 1] = wThigh
+            joints[jOff + 2] = shinJ; weights[jOff + 2] = wShin
+            joints[jOff + 3] = footJ; weights[jOff + 3] = wFoot
+          } else {
+            when {
+              yn < 0.59f -> {
+                val m = smoothstep(0.50f, 0.59f, yn)
+                joints[jOff] = idxHips; weights[jOff] = 1f - m
+                joints[jOff + 1] = idxSpine1; weights[jOff + 1] = m
+              }
+              yn < 0.72f -> {
+                val m = smoothstep(0.59f, 0.72f, yn)
+                joints[jOff] = idxSpine1; weights[jOff] = 1f - m
+                joints[jOff + 1] = idxSpine2; weights[jOff + 1] = m
+              }
+              yn < 0.77f -> {
+                val m = smoothstep(0.72f, 0.77f, yn)
+                joints[jOff] = idxSpine2; weights[jOff] = 1f - m
+                joints[jOff + 1] = idxNeck; weights[jOff + 1] = m
+              }
+              yn < 0.81f -> {
+                val m = smoothstep(0.77f, 0.81f, yn)
+                joints[jOff] = idxNeck; weights[jOff] = 1f - m
+                joints[jOff + 1] = idxHead; weights[jOff + 1] = m
+              }
+              else -> {
+                joints[jOff] = idxHead; weights[jOff] = 1f
+              }
+            }
+          }
+
+          val sum = weights[jOff] + weights[jOff + 1] + weights[jOff + 2] + weights[jOff + 3]
+          if (sum > 1e-5f) {
+            weights[jOff] /= sum
+            weights[jOff + 1] /= sum
+            weights[jOff + 2] /= sum
+            weights[jOff + 3] /= sum
+          } else {
+            joints[jOff] = idxHips
+            weights[jOff] = 1f
+          }
+        }
+
+        part.copy(
+          rawVertices = verts.copyOf(),
+          skinIndex = 0,
+          rigidNodeIndex = -1,
+          joints = joints,
+          weights = weights,
+        )
+      }
+
+    val rigMapping =
+      HumanRigMapping(
+        hips = idxHips,
+        spine1 = idxSpine1,
+        spine2 = idxSpine2,
+        neck = idxNeck,
+        head = idxHead,
+        leftArm = idxLeftArm,
+        leftForearm = idxLeftForearm,
+        leftHand = idxLeftHand,
+        rightArm = idxRightArm,
+        rightForearm = idxRightForearm,
+        rightHand = idxRightHand,
+        leftThigh = idxLeftThigh,
+        leftShin = idxLeftShin,
+        leftFoot = idxLeftFoot,
+        rightThigh = idxRightThigh,
+        rightShin = idxRightShin,
+        rightFoot = idxRightFoot,
+        isAutoRigged = true,
+        armAdductDeg = armAdductDeg,
+      )
+
+    return AutoRigResult(
+      parts = riggedParts,
+      nodes = nodes,
+      dfsOrder = IntArray(17) { it },
+      skins = listOf(skin),
+      rig = rigMapping,
+    )
   }
 
   private fun detectHumanRig(nodeNames: Array<String>): HumanRigMapping {

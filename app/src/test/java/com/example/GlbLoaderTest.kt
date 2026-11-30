@@ -36,82 +36,62 @@ class GlbLoaderTest {
   }
 
   @Test
-  fun realCyberpunkCharacterGlbStandsUprightFacesForwardAndAnimatesRunStride() {
+  fun freefireCharacterGlbNormalizesScaleAndGroundsToZeroY() {
+    assertEquals("/freefire_3d_model_charector.glb", GlbGpuModel.PRIMARY_HERO_GLB_ASSET)
+    assertEquals(2.0f, GlbGpuModel.TARGET_HERO_HEIGHT_METERS, 0.001f)
+
     val file =
       listOf(
-        File("public/assets/aistudio/cyberpunk_character.glb"),
-        File("../public/assets/aistudio/cyberpunk_character.glb"),
+        File("public/assets/aistudio/freefire_3d_model_charector.glb"),
+        File("../public/assets/aistudio/freefire_3d_model_charector.glb"),
       ).firstOrNull { it.isFile } ?: return
 
-    val parsed = GlbLoader.parseGlbBytes(file.readBytes(), targetHeightMeters = 1.76f)
+    val parsed = GlbLoader.parseGlbBytes(file.readBytes(), targetHeightMeters = GlbGpuModel.TARGET_HERO_HEIGHT_METERS)
 
-    // 1. Stands upright on +Y (not lying flat along Z!) and sits flush on y = 0
     assertEquals(0f, parsed.normalizedBounds.minY, 0.01f)
-    assertEquals(1.76f, parsed.normalizedBounds.maxY, 0.01f)
-    assertTrue("Height must clearly exceed Z depth so character stands upright", parsed.normalizedBounds.height > parsed.normalizedBounds.depth * 2.0f)
-    assertTrue("Character must be rotated +Z forward", parsed.rotated180Y)
+    assertEquals(2.0f, parsed.normalizedBounds.maxY, 0.01f)
+    assertEquals(0f, (parsed.normalizedBounds.minX + parsed.normalizedBounds.maxX) * 0.5f, 0.02f)
+    assertEquals(0f, (parsed.normalizedBounds.minZ + parsed.normalizedBounds.maxZ) * 0.5f, 0.02f)
+    assertTrue("Height must clearly exceed Z depth so character stands upright", parsed.normalizedBounds.height > parsed.normalizedBounds.depth * 1.5f)
+    assertEquals(6, parsed.parts.size)
+    assertEquals(6, parsed.images.size)
+    assertTrue("All 6 parts must be double-sided or textured", parsed.parts.all { it.material.baseColorImageIndex in parsed.images.indices })
+    assertTrue("Static humanoid GLB should be auto-rigged for locomotion", parsed.rig.hasLocomotionRig && parsed.rig.isAutoRigged)
+    assertTrue("A-pose arms should have positive adduction angle", parsed.rig.armAdductDeg > 10f)
 
-    // 2. Humanoid locomotion bones detected
-    assertTrue(parsed.rig.hasLocomotionRig)
-    assertTrue(parsed.rig.hips >= 0)
-    assertTrue(parsed.rig.leftThigh >= 0 && parsed.rig.rightThigh >= 0)
-    assertTrue(parsed.rig.leftArm >= 0 && parsed.rig.rightArm >= 0)
-
-    // 3. Toes face +Z in bind pose after normalization
-    val lFootZ = parsed.nodes[parsed.rig.leftFoot].bindPosZ
-    val lToesZ = parsed.nodes[parsed.rig.leftToes].bindPosZ
-    assertTrue("Toes ($lToesZ) should point +Z ahead of heel ($lFootZ)", lToesZ > lFootZ + 0.05f)
-
-    // 4. Static A-pose embedded inside cyberpunk_character.glb must NOT hijack RUN animation
-    val classifiedCyberpunk = GlbGpuModel.classifyEmbeddedAnimations(parsed.animations)
-    assertTrue(
-      "Static A-pose in cyberpunk_character.glb must never be classified as RUN",
-      !classifiedCyberpunk.containsKey(com.example.game.gl.EmbeddedHeroAnimSlot.RUN),
-    )
-
-    // 5. Running sprint pose & Fast Run.fbx swing both feet and both hands cleanly in Z
     val ws = GlbLoader.PoseWorkspace(parsed)
-    val rig = parsed.rig
-    val runPose =
+    val runPoseA =
       GlbGpuModel.buildHumanoidPose(
         walkCycle = kotlin.math.PI.toFloat() * 0.5f,
-        speedNorm = 1.25f,
+        speedNorm = 1.15f,
         isSprinting = true,
         isSwimming = false,
         fallProgress = 0f,
-        worldTimeSec = 1.0f,
+        worldTimeSec = 0.5f,
       )
-    ws.evaluatePose(runPose)
-    val lFootRunZ = ws.nodeAnimMats[rig.leftFoot][14]
-    val rFootRunZ = ws.nodeAnimMats[rig.rightFoot][14]
-    assertTrue("Left foot should swing forward (+Z) and right foot backward (-Z) at walkCycle=PI/2: L=$lFootRunZ R=$rFootRunZ", lFootRunZ > rFootRunZ + 0.35f)
+    ws.evaluatePose(runPoseA)
+    val lFootZ_A = ws.nodeAnimMats[parsed.rig.leftFoot][14]
+    val rFootZ_A = ws.nodeAnimMats[parsed.rig.rightFoot][14]
+    val lHandZ_A = ws.nodeAnimMats[parsed.rig.leftHand][14]
+    val rHandZ_A = ws.nodeAnimMats[parsed.rig.rightHand][14]
+    assertTrue("Running phase A must separate left/right feet in Z (L=$lFootZ_A R=$rFootZ_A)", kotlin.math.abs(lFootZ_A - rFootZ_A) > 0.35f)
+    assertTrue("Running phase A must swing arms opposite to legs (LHand=$lHandZ_A RHand=$rHandZ_A)", kotlin.math.abs(lHandZ_A - rHandZ_A) > 0.25f)
+    assertTrue("Left hand and left foot must swing opposite during run", lFootZ_A * lHandZ_A < 0f)
+    assertTrue("Right hand position should sit at arm height (${ws.rightHandPos[1]})", ws.rightHandPos[1] in 0.80f..1.45f)
 
-    val fastRunFile =
-      listOf(
-        File("public/assets/aistudio/Fast Run.fbx"),
-        File("../public/assets/aistudio/Fast Run.fbx"),
-      ).firstOrNull { it.isFile }
-    if (fastRunFile != null) {
-      val fbxClip = com.example.game.gl.FbxAnimLoader.parseFbxBytes(fastRunFile.readBytes(), fallbackName = "Fast Run.fbx")
-      var minLZ = Float.POSITIVE_INFINITY; var maxLZ = Float.NEGATIVE_INFINITY
-      var minRZ = Float.POSITIVE_INFINITY; var maxRZ = Float.NEGATIVE_INFINITY
-      var minLHZ = Float.POSITIVE_INFINITY; var maxLHZ = Float.NEGATIVE_INFINITY
-      var minRHZ = Float.POSITIVE_INFINITY; var maxRHZ = Float.NEGATIVE_INFINITY
-      for (k in 0..10) {
-        val p = fbxClip.sampleAsHumanPose(fbxClip.durationSec * (k / 10f), com.example.game.gl.FbxPoseMode.RUN)
-        ws.evaluatePose(p)
-        val lz = ws.nodeAnimMats[rig.leftFoot][14]; val rz = ws.nodeAnimMats[rig.rightFoot][14]
-        val lhz = ws.nodeAnimMats[rig.leftHand][14]; val rhz = ws.nodeAnimMats[rig.rightHand][14]
-        minLZ = kotlin.math.min(minLZ, lz); maxLZ = kotlin.math.max(maxLZ, lz)
-        minRZ = kotlin.math.min(minRZ, rz); maxRZ = kotlin.math.max(maxRZ, rz)
-        minLHZ = kotlin.math.min(minLHZ, lhz); maxLHZ = kotlin.math.max(maxLHZ, lhz)
-        minRHZ = kotlin.math.min(minRHZ, rhz); maxRHZ = kotlin.math.max(maxRHZ, rhz)
-      }
-      assertTrue("Left foot Z stride too small: ${maxLZ - minLZ}", (maxLZ - minLZ) > 0.55f)
-      assertTrue("Right foot Z stride too small: ${maxRZ - minRZ}", (maxRZ - minRZ) > 0.55f)
-      assertTrue("Left hand Z swing too small: ${maxLHZ - minLHZ}", (maxLHZ - minLHZ) > 0.30f)
-      assertTrue("Right hand Z swing too small: ${maxRHZ - minRHZ}", (maxRHZ - minRHZ) > 0.30f)
-    }
+    val runPoseB =
+      GlbGpuModel.buildHumanoidPose(
+        walkCycle = kotlin.math.PI.toFloat() * 1.5f,
+        speedNorm = 1.15f,
+        isSprinting = true,
+        isSwimming = false,
+        fallProgress = 0f,
+        worldTimeSec = 0.8f,
+      )
+    ws.evaluatePose(runPoseB)
+    val lFootZ_B = ws.nodeAnimMats[parsed.rig.leftFoot][14]
+    val rFootZ_B = ws.nodeAnimMats[parsed.rig.rightFoot][14]
+    assertTrue("Running phase B must reverse foot stride", lFootZ_A * lFootZ_B < 0f && rFootZ_A * rFootZ_B < 0f)
   }
 
   @Test
@@ -124,13 +104,11 @@ class GlbLoaderTest {
     assertEquals("mixamo.com", clip.name)
     assertTrue("Clip duration should be >= 0.9s", clip.durationSec >= 0.9f)
 
-    // Single mixamo clip should auto-classify to RUN; missing IDLE/SIT safely stay null
     val classified = GlbGpuModel.classifyEmbeddedAnimations(parsed.animations)
     assertEquals(clip, classified[com.example.game.gl.EmbeddedHeroAnimSlot.RUN])
     assertEquals(null, classified[com.example.game.gl.EmbeddedHeroAnimSlot.IDLE])
     assertEquals(null, classified[com.example.game.gl.EmbeddedHeroAnimSlot.SIT])
 
-    // Evaluate mid-animation and confirm horizontal X drift is stripped while stance foot stays grounded near y=0
     val ws = GlbLoader.PoseWorkspace(parsed)
     val baseHipsX = parsed.nodes[parsed.rig.hips].bindPosX
     val baseHipsZ = parsed.nodes[parsed.rig.hips].bindPosZ
@@ -148,7 +126,6 @@ class GlbLoaderTest {
     assertEquals(baseRightFootY, ws.nodeAnimMats[parsed.rig.rightFoot][13], 0.06f)
     assertTrue("Swinging left foot should not sink below ground", ws.nodeAnimMats[parsed.rig.leftFoot][13] >= baseLeftFootY - 0.02f)
 
-    // Blending back to procedural Sit pose (when SIT clip is missing) must succeed smoothly
     val sitPose =
       GlbGpuModel.buildHumanoidPose(
         walkCycle = 0f,
@@ -179,16 +156,6 @@ class GlbLoaderTest {
       )
     assertTrue("Driver legs must stay seated in cockpit", drivePose.leftThighPitchDeg < -75f && drivePose.leftKneeBendDeg > 75f)
     assertTrue("Driver arms must reach forward to steering wheel", drivePose.leftArmPitchDeg < -50f && drivePose.rightArmPitchDeg < -50f)
-
-    // Transform helper uses android.opengl.Matrix only on Android/Robolectric, verify FBX fallback list in JVM test
-    assertTrue(
-      "Running (1).fbx must remain in RUN fallback list",
-      com.example.game.gl.FbxAnimKey.RUN.fallbackFileNames.contains("Running (1).fbx"),
-    )
-    assertEquals(
-      "https://cdn.jsdelivr.net/gh/rj959417-hub/GTA-6@main/public/assets/aistudio/assassins_run.glb",
-      GlbGpuModel.PRIMARY_HERO_GLB_URL,
-    )
   }
 
   private fun buildAnimatedRiggedGlb(

@@ -57,7 +57,7 @@ class ViceGlRenderer(
   private lateinit var domeMesh: Mesh
   private lateinit var characterRenderer: CartoonCharacterRenderer
   private lateinit var expandedRenderer: ExpandedWorldRenderer
-  private var cyberpunkHeroModel: GlbGpuModel? = null
+  private var heroGlbModel: GlbGpuModel? = null
   private val glbPlayerMat = FloatArray(16)
 
   private var shadowFbo = 0
@@ -81,8 +81,6 @@ class ViceGlRenderer(
   @Volatile private var terrainReloadRunning = false
   @Volatile private var pendingTerrainReload: Pair<Int, List<MeshBuilder.TerrainChunkCpuData>>? = null
   @Volatile private var preloadedGlb: GlbGpuModel.PreloadedGlbData? = null
-  @Volatile private var pendingRemoteHeroPreload: GlbGpuModel.PreloadedGlbData? = null
-  @Volatile private var remoteHeroSyncStarted = false
   @Volatile private var preloadRunning = false
 
   private var viewWidth = 1280
@@ -119,7 +117,7 @@ class ViceGlRenderer(
     surfaceReady = false
     hasShadowMap = false
     worldInitStage = 0
-    cyberpunkHeroModel = null
+    heroGlbModel = null
     startBackgroundPreloadIfNeeded()
     try {
       glVersionCached = GLES20.glGetString(GLES20.GL_VERSION).orEmpty()
@@ -146,7 +144,7 @@ class ViceGlRenderer(
   private fun startBackgroundPreloadIfNeeded() {
     if (preloadRunning) return
     val needTerrain = preloadedTerrain == null
-    val needGlb = cyberpunkHeroModel == null && preloadedGlb == null
+    val needGlb = heroGlbModel == null && preloadedGlb == null
     if (!needTerrain && !needGlb) return
     preloadRunning = true
     val ctx = appContext
@@ -171,23 +169,13 @@ class ViceGlRenderer(
                 Log.e("ViceGL", "Background terrain preload failed", err)
               }
             }
-            if (cyberpunkHeroModel == null && preloadedGlb == null) {
+            if (heroGlbModel == null && preloadedGlb == null) {
               runCatching {
-                val loaded =
+                preloadedGlb =
                   GlbGpuModel.preloadHeroWithFallback(
                     context = ctx,
                     targetHeightMeters = GlbGpuModel.TARGET_HERO_HEIGHT_METERS,
                   )
-                preloadedGlb = loaded
-                if (loaded?.isPrimaryHeroAsset != true && !remoteHeroSyncStarted) {
-                  remoteHeroSyncStarted = true
-                  GlbGpuModel.startRemoteHeroGlbSync(
-                    context = ctx,
-                    targetHeightMeters = GlbGpuModel.TARGET_HERO_HEIGHT_METERS,
-                  ) { readyPrimary ->
-                    pendingRemoteHeroPreload = readyPrimary
-                  }
-                }
               }.onFailure { err ->
                 Log.e("ViceGL", "Background GLB preload failed", err)
               }
@@ -425,19 +413,11 @@ class ViceGlRenderer(
       return
     }
 
-    val remoteHeroSwap = pendingRemoteHeroPreload
-    if (remoteHeroSwap != null) {
-      pendingRemoteHeroPreload = null
-      val uploadedPrimary = GlbGpuModel.uploadPreloaded(remoteHeroSwap, context = appContext)
-      if (uploadedPrimary != null) {
-        cyberpunkHeroModel?.release()
-        cyberpunkHeroModel = uploadedPrimary
-      }
-    } else if (cyberpunkHeroModel == null) {
+    if (heroGlbModel == null) {
       val readyGlb = preloadedGlb
       if (readyGlb != null) {
         preloadedGlb = null
-        cyberpunkHeroModel = GlbGpuModel.uploadPreloaded(readyGlb, context = appContext)
+        heroGlbModel = GlbGpuModel.uploadPreloaded(readyGlb, context = appContext)
       }
     }
 
@@ -720,7 +700,7 @@ class ViceGlRenderer(
     }
 
     if (sim.activeBoat == null && sim.dropPhase != DropPhase.AIRPLANE && sim.playerY < 34f) {
-      val glbHero = cyberpunkHeroModel
+      val glbHero = heroGlbModel
       if (glbHero != null) {
         glbHero.drawShadow(glbPlayerMat, lightViewProjMat, mvpMat, uLightMvp)
       } else if (sim.activeVehicle == null) {
@@ -1278,7 +1258,7 @@ class ViceGlRenderer(
     }
 
     if (sim.activeBoat == null && sim.dropPhase != DropPhase.AIRPLANE) {
-      val glbHero = cyberpunkHeroModel
+      val glbHero = heroGlbModel
       if (glbHero != null) {
         glbHero.drawLit(
           baseMatrix = glbPlayerMat,
@@ -1670,7 +1650,7 @@ class ViceGlRenderer(
     // Visible Seated Driver inside the Cockpit (+ Companion riding passenger seat!)
     val isPlayerInside = (sim.activeVehicle?.id == car.id)
     val isPoliceDriving = car.isPoliceCar && car.isPoliceDispatched && !car.officerDisembarked && !isPlayerInside
-    val glbHandlesPlayerDriver = isPlayerInside && cyberpunkHeroModel != null
+    val glbHandlesPlayerDriver = isPlayerInside && heroGlbModel != null
     if ((!glbHandlesPlayerDriver && isPlayerInside) || car.isAiTraffic || botDriver != null || isPoliceDriving) {
       val driverAppearance =
         when {
@@ -2680,7 +2660,7 @@ class ViceGlRenderer(
   }
 
   private fun updateGlbHeroPoseForFrame(dtSec: Float = 0.016f) {
-    val glbHero = cyberpunkHeroModel ?: return
+    val glbHero = heroGlbModel ?: return
     if (sim.activeBoat != null || sim.dropPhase == DropPhase.AIRPLANE) return
     val activeCar = sim.activeVehicle
     if (activeCar != null) {

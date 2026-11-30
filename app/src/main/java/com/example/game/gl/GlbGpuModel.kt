@@ -426,7 +426,13 @@ class GlbGpuModel private constructor(
     Matrix.multiplyMM(mvpMat, 0, lightViewProjMat, 0, baseMatrix, 0)
     GLES20.glUniformMatrix4fv(uLightMvp, 1, false, mvpMat, 0)
     for (part in gpuParts) {
+      if (part.material.doubleSided) {
+        GLES20.glDisable(GLES20.GL_CULL_FACE)
+      }
       part.mesh.draw()
+      if (part.material.doubleSided) {
+        GLES20.glEnable(GLES20.GL_CULL_FACE)
+      }
     }
   }
 
@@ -495,15 +501,8 @@ class GlbGpuModel private constructor(
 
   companion object {
     private const val TAG = "ViceGlbLoader"
-    const val PRIMARY_HERO_GLB_ASSET = "/assassins_run.glb"
-    const val PRIMARY_HERO_GLB_URL =
-      "https://cdn.jsdelivr.net/gh/rj959417-hub/GTA-6@main/public/assets/aistudio/assassins_run.glb"
-    const val PRIMARY_HERO_GLB_RAW_URL =
-      "https://raw.githubusercontent.com/rj959417-hub/GTA-6/main/public/assets/aistudio/assassins_run.glb"
-    const val FALLBACK_HERO_GLB_ASSET = "/cyberpunk_character.glb"
-    const val TARGET_HERO_HEIGHT_METERS = 1.92f
-    private const val HERO_CACHE_DIR = "glb_model_cache"
-    private const val HERO_CACHE_FILE = "assassins_run.glb"
+    const val PRIMARY_HERO_GLB_ASSET = "/freefire_3d_model_charector.glb"
+    const val TARGET_HERO_HEIGHT_METERS = 2.0f
 
     fun classifyEmbeddedAnimations(clips: List<GlbAnimationClip>): Map<EmbeddedHeroAnimSlot, GlbAnimationClip> {
       if (clips.isEmpty()) return emptyMap()
@@ -612,8 +611,8 @@ class GlbGpuModel private constructor(
         Matrix.translateM(outMatrix, 0, -0.35f, 0.12f, -0.18f)
         Matrix.scaleM(outMatrix, 0, 0.80f, 0.80f, 0.80f)
       } else {
-        Matrix.translateM(outMatrix, 0, -0.35f, 0.34f, -0.18f)
-        Matrix.scaleM(outMatrix, 0, 0.68f, 0.68f, 0.68f)
+        Matrix.translateM(outMatrix, 0, -0.35f, 0.30f, -0.18f)
+        Matrix.scaleM(outMatrix, 0, 0.64f, 0.64f, 0.64f)
       }
     }
 
@@ -785,9 +784,9 @@ class GlbGpuModel private constructor(
             kneeBend = max(6f, 38f * (1f - strikeCurve * 0.85f))
           }
           else -> {
-            thighPitch = -sin(phase) * 33f * strideAmp
+            thighPitch = -sin(phase) * 36f * strideAmp
             val swingLift = max(0f, (cos(phase) + 0.30f) / 1.30f)
-            kneeBend = 4.5f + swingLift * 48f * strideAmp + 32f * softLandCurve
+            kneeBend = 5.0f + swingLift * 56f * strideAmp + 32f * softLandCurve
           }
         }
         val sitThigh = -84f
@@ -853,8 +852,8 @@ class GlbGpuModel private constructor(
             forearmBend = -68f * strikeCurve
           }
           else -> {
-            armPitch = sin(legPhase) * 34f * strideAmp + breath * 1.4f * idleFactor
-            forearmBend = -12f - 30f * strideAmp - forwardSwing * 24f * strideAmp
+            armPitch = sin(legPhase) * 38f * strideAmp + breath * 1.4f * idleFactor
+            forearmBend = -14f - 38f * strideAmp - forwardSwing * 24f * strideAmp
           }
         }
 
@@ -979,118 +978,19 @@ class GlbGpuModel private constructor(
       targetHeightMeters: Float = TARGET_HERO_HEIGHT_METERS,
     ): PreloadedGlbData? {
       if (context == null) return null
-      val cachedPrimary = File(File(context.filesDir, HERO_CACHE_DIR), HERO_CACHE_FILE)
-      if (cachedPrimary.isFile && cachedPrimary.canRead()) {
-        val bytes = runCatching { cachedPrimary.readBytes() }.getOrNull()
-        if (bytes != null && isValidGlbHeader(bytes)) {
-          val parsedPrimary =
-            preloadFromBytes(
-              context = context,
-              bytes = bytes,
-              sourceLabel = cachedPrimary.absolutePath,
-              targetHeightMeters = targetHeightMeters,
-              isPrimaryHeroAsset = true,
-            )
-          if (parsedPrimary != null) return parsedPrimary
-        }
-      }
-
-      val bundledPrimary =
-        preloadFromAssets(
-          context = context,
-          assetPath = PRIMARY_HERO_GLB_ASSET,
-          targetHeightMeters = targetHeightMeters,
-          isPrimaryHeroAsset = true,
-        )
-      if (bundledPrimary != null) return bundledPrimary
-
       return preloadFromAssets(
         context = context,
-        assetPath = FALLBACK_HERO_GLB_ASSET,
+        assetPath = PRIMARY_HERO_GLB_ASSET,
         targetHeightMeters = targetHeightMeters,
-        isPrimaryHeroAsset = false,
+        isPrimaryHeroAsset = true,
       )
     }
 
-    fun startRemoteHeroGlbSync(
-      context: Context?,
-      targetHeightMeters: Float = TARGET_HERO_HEIGHT_METERS,
-      onPreloadedReady: (PreloadedGlbData) -> Unit,
-    ) {
-      if (context == null) return
-      val appCtx = context.applicationContext ?: context
-      val cacheDir = File(appCtx.filesDir, HERO_CACHE_DIR).apply { mkdirs() }
-      val cacheFile = File(cacheDir, HERO_CACHE_FILE)
-      val worker =
-        Thread(
-          {
-            val urls = listOf(PRIMARY_HERO_GLB_URL, PRIMARY_HERO_GLB_RAW_URL)
-            for (url in urls) {
-              val bytes = downloadBytesIfOk(url) ?: continue
-              if (!isValidGlbHeader(bytes)) {
-                Log.w(TAG, "Downloaded $url does not have valid glTF binary header")
-                continue
-              }
-              val preloaded =
-                preloadFromBytes(
-                  context = appCtx,
-                  bytes = bytes,
-                  sourceLabel = "remote://$url",
-                  targetHeightMeters = targetHeightMeters,
-                  isPrimaryHeroAsset = true,
-                )
-              if (preloaded != null) {
-                runCatching { cacheFile.writeBytes(bytes) }
-                Log.i(
-                  TAG,
-                  "Synced primary hero GLB (${preloaded.parsed.totalTriangles} tris, anims=${preloaded.parsed.animations.map { it.name }}) from $url",
-                )
-                onPreloadedReady(preloaded)
-                return@Thread
-              }
-            }
-          },
-          "ViceHeroGlbSync",
-        )
-      worker.isDaemon = true
-      worker.start()
-    }
-
-    private fun isValidGlbHeader(bytes: ByteArray): Boolean =
-      bytes.size >= 20 &&
-        bytes[0] == 'g'.code.toByte() &&
-        bytes[1] == 'l'.code.toByte() &&
-        bytes[2] == 'T'.code.toByte() &&
-        bytes[3] == 'F'.code.toByte()
-
-    private fun downloadBytesIfOk(url: String): ByteArray? =
-      runCatching {
-        val conn = (URL(url).openConnection() as HttpURLConnection).apply {
-          connectTimeout = 6000
-          readTimeout = 15000
-          instanceFollowRedirects = true
-          setRequestProperty("Accept", "model/gltf-binary,application/octet-stream,*/*")
-        }
-        try {
-          val code = conn.responseCode
-          if (code in 200..299) {
-            conn.inputStream.use { it.readBytes() }
-          } else {
-            Log.i(TAG, "Remote hero GLB HTTP $code at $url; keeping fallback character active")
-            null
-          }
-        } finally {
-          conn.disconnect()
-        }
-      }.onFailure { err ->
-        Log.i(TAG, "Remote hero GLB skipped (${err.javaClass.simpleName}); keeping fallback character active")
-      }.getOrNull()
-
     fun preloadFromAssets(
       context: Context?,
-      assetPath: String = "/cyberpunk_character.glb",
-      targetHeightMeters: Float = 2.02f,
-      isPrimaryHeroAsset: Boolean = assetPath.contains("assassins_run", ignoreCase = true),
+      assetPath: String = PRIMARY_HERO_GLB_ASSET,
+      targetHeightMeters: Float = TARGET_HERO_HEIGHT_METERS,
+      isPrimaryHeroAsset: Boolean = assetPath.contains("freefire_3d_model_charector", ignoreCase = true),
     ): PreloadedGlbData? {
       if (context == null) return null
       val cleanName = assetPath.trimStart('/')
@@ -1163,7 +1063,9 @@ class GlbGpuModel private constructor(
               pot
             }
           }
-        val (fbxClips, missingPrimaryKeys) = loadLocalFbxClips(context)
+        val (fbxClips, missingPrimaryKeys) =
+          if (parsed.rig.hasLocomotionRig && !parsed.rig.isAutoRigged) loadLocalFbxClips(context)
+          else emptyMap<FbxAnimKey, FbxAnimationClip>() to emptySet()
         PreloadedGlbData(
           sourceLabel = sourceLabel,
           parsed = parsed,
@@ -1215,7 +1117,7 @@ class GlbGpuModel private constructor(
             fbxClips = clipMap,
             isPrimaryHeroAsset = preloaded.isPrimaryHeroAsset,
           )
-        if (context != null && preloaded.missingPrimaryKeys.isNotEmpty()) {
+        if (context != null && parsed.rig.hasLocomotionRig && !parsed.rig.isAutoRigged && preloaded.missingPrimaryKeys.isNotEmpty()) {
           startRemoteFbxSync(context, model, preloaded.missingPrimaryKeys)
         }
         model
@@ -1227,8 +1129,8 @@ class GlbGpuModel private constructor(
 
     fun tryLoadFromAssets(
       context: Context?,
-      assetPath: String = "/cyberpunk_character.glb",
-      targetHeightMeters: Float = 2.02f,
+      assetPath: String = PRIMARY_HERO_GLB_ASSET,
+      targetHeightMeters: Float = TARGET_HERO_HEIGHT_METERS,
     ): GlbGpuModel? {
       val preloaded = preloadFromAssets(context, assetPath, targetHeightMeters) ?: return null
       return uploadPreloaded(preloaded, context = context)
