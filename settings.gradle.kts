@@ -22,6 +22,6 @@ dependencyResolutionManagement {
   }
 }
 
-rootProject.name = "Vice Horizon"
+rootProject.name = "Free Fire India"
 
 include(":app")

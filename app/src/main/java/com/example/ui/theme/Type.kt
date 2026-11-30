@@ -11,6 +11,8 @@ import com.example.R
 val DisplayFontFamily = FontFamily(Font(R.font.bebas_neue, FontWeight.Normal))
 val BodyFontFamily = FontFamily(Font(R.font.plus_jakarta_sans, FontWeight.Normal))
 val MonoFontFamily = FontFamily(Font(R.font.jetbrains_mono, FontWeight.Normal))
+val TacticalCondensedFontFamily = FontFamily(Font(R.font.barlow_condensed, FontWeight.Normal))
+val TacticalUiFontFamily = FontFamily(Font(R.font.rajdhani, FontWeight.Normal))
 
 val Typography =
   Typography(

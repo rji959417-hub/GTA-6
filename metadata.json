@@ -1,6 +1,6 @@
 {
-  "name": "Vice Horizon",
-  "description": "3D open-world Vice sunset sandbox where you can walk, sprint, explore 3 houses, and drive sports cars.",
+  "name": "Free Fire India",
+  "description": "3D open-world Battle Royale lobby and sandbox where you can squad up, equip weapons, explore maps, and drive sports cars.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }
