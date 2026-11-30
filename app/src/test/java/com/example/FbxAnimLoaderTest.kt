@@ -21,6 +21,8 @@ class FbxAnimLoaderTest {
   fun stripMixamoPrefixCleansAllCommonVariants() {
     assertEquals("Hips", FbxAnimLoader.stripMixamoPrefix("Model::mixamorig:Hips"))
     assertEquals("LeftUpLeg", FbxAnimLoader.stripMixamoPrefix("mixamorig:LeftUpLeg"))
+    assertEquals("Hips", FbxAnimLoader.stripMixamoPrefix("mixamorig_Hips"))
+    assertEquals("LeftArm", FbxAnimLoader.stripMixamoPrefix("Model::mixamorig_LeftArm"))
     assertEquals("Spine1", FbxAnimLoader.stripMixamoPrefix("mixamorigSpine1\u0000Model"))
     assertEquals("RightFoot", FbxAnimLoader.stripMixamoPrefix("RightFoot"))
   }
@@ -138,6 +140,38 @@ class FbxAnimLoaderTest {
       aimNorm = 0f,
     )
     assertEquals(FbxAnimKey.GAMEPLAY, mixer.currentKey)
+  }
+
+  @Test
+  fun gunplayFbxStripsUnderscorePrefixAndPreservesGunplayPoseInLoopRepeat() {
+    val clip = FbxAnimLoader.parseFbxBytes(buildSyntheticGunplayFbx(), fallbackName = "Gunplay.fbx")
+    assertTrue("Gunplay clip must report curve tracks", clip.hasCurveTracks())
+    assertTrue("mixamorig_ prefix must strip to hips", clip.bones.containsKey("hips"))
+    assertTrue("mixamorig_ prefix must strip to rightarm", clip.bones.containsKey("rightarm"))
+    assertTrue("mixamorig_ prefix must strip to rightforearm", clip.bones.containsKey("rightforearm"))
+
+    val pose = clip.sampleAsHumanPose(0.25f, mode = FbxPoseMode.GAMEPLAY)
+    assertTrue("Gunplay stance stays upright (${pose.torsoLeanDeg})", pose.torsoLeanDeg in -2f..4f)
+    assertTrue("Gunplay stance bends elbows to hold weapon (R=${pose.rightForearmBendDeg})", pose.rightForearmBendDeg <= -18f)
+    assertTrue("Gunplay stance bends left elbow too (L=${pose.leftForearmBendDeg})", pose.leftForearmBendDeg <= -18f)
+
+    val mixer = CharacterAnimationMixer()
+    mixer.registerAction("gunplay", FbxAnimKey.GAMEPLAY, clip, forcePlay = true)
+    assertEquals(FbxAnimKey.GAMEPLAY, mixer.currentKey)
+    assertNotNull("actionsRef should store gunplay action", mixer.actionsRef["gunplay"])
+
+    val sampled = mixer.updateAndEvaluatePose(
+      dtSec = 0.05f,
+      basePose = GlbCharacterPose(),
+      speedNorm = 0f,
+      isMovingOnFoot = false,
+      isShooting = false,
+      hasSpecialOverride = false,
+      equippedWeapon = WeaponType.ASSAULT_RIFLE,
+      aimNorm = 0f,
+      inLobby = false,
+    )
+    assertTrue("Mixer in gameplay should apply Gunplay elbow stance (${sampled.rightForearmBendDeg})", sampled.rightForearmBendDeg <= -18f)
   }
 
   @Test
@@ -319,6 +353,108 @@ class FbxAnimLoaderTest {
       node("C", props = listOf(propStr("OP"), propLong(idCnRight), propLong(idRightThigh), propStr("Lcl Rotation"))),
       node("C", props = listOf(propStr("OP"), propLong(idCurveLeftX), propLong(idCnLeft), propStr("d|X"))),
       node("C", props = listOf(propStr("OP"), propLong(idCurveRightX), propLong(idCnRight), propStr("d|X"))),
+    )
+
+    val rootNodes = listOf(
+      node("Objects", children = objectsChildren),
+      node("Connections", children = connectionsChildren),
+    )
+
+    var cursor = 27
+    for (n in rootNodes) {
+      val serialized = n.serialize(cursor)
+      out.write(serialized)
+      cursor += serialized.size
+    }
+    out.write(ByteArray(13))
+    return out.toByteArray()
+  }
+
+  private fun buildSyntheticGunplayFbx(): ByteArray {
+    val out = ByteArrayOutputStream()
+    out.write("Kaydara FBX Binary  \u0000".toByteArray(Charsets.US_ASCII))
+    out.write(byteArrayOf(0x1A, 0x00))
+    out.write(intLe(7400))
+
+    val kTimeSec = 46186158000L
+    val idHips = 100L
+    val idLeftArm = 101L
+    val idLeftFore = 102L
+    val idRightArm = 103L
+    val idRightFore = 104L
+    val idStack = 200L
+    val idCnRArm = 301L
+    val idCnRFore = 302L
+    val idCnLArm = 303L
+    val idCnLFore = 304L
+    val idCurveRArmY = 401L
+    val idCurveRForeY = 402L
+    val idCurveLArmY = 403L
+    val idCurveLForeY = 404L
+
+    val times = longArrayOf(0L, kTimeSec / 2L, kTimeSec)
+    val rArmVals = floatArrayOf(-55f, -58f, -55f)
+    val rForeVals = floatArrayOf(45f, 48f, 45f)
+    val lArmVals = floatArrayOf(50f, 52f, 50f)
+    val lForeVals = floatArrayOf(-50f, -52f, -50f)
+
+    val objectsChildren = listOf(
+      node("Model", props = listOf(propLong(idHips), propStr("Model::mixamorig_Hips"), propStr("LimbNode"))),
+      node("Model", props = listOf(propLong(idLeftArm), propStr("Model::mixamorig_LeftArm"), propStr("LimbNode"))),
+      node("Model", props = listOf(propLong(idLeftFore), propStr("Model::mixamorig_LeftForeArm"), propStr("LimbNode"))),
+      node("Model", props = listOf(propLong(idRightArm), propStr("Model::mixamorig_RightArm"), propStr("LimbNode"))),
+      node("Model", props = listOf(propLong(idRightFore), propStr("Model::mixamorig_RightForeArm"), propStr("LimbNode"))),
+      node(
+        "AnimationStack",
+        props = listOf(propLong(idStack), propStr("AnimStack::mixamo.com"), propStr("")),
+        children = listOf(
+          node(
+            "Properties70",
+            children = listOf(
+              node("P", props = listOf(propStr("LocalStop"), propStr("KTime"), propStr("Time"), propStr(""), propLong(kTimeSec))),
+            ),
+          ),
+        ),
+      ),
+      node("AnimationCurveNode", props = listOf(propLong(idCnRArm), propStr("AnimCurveNode::R"), propStr(""))),
+      node("AnimationCurveNode", props = listOf(propLong(idCnRFore), propStr("AnimCurveNode::R"), propStr(""))),
+      node("AnimationCurveNode", props = listOf(propLong(idCnLArm), propStr("AnimCurveNode::R"), propStr(""))),
+      node("AnimationCurveNode", props = listOf(propLong(idCnLFore), propStr("AnimCurveNode::R"), propStr(""))),
+      node(
+        "AnimationCurve",
+        props = listOf(propLong(idCurveRArmY), propStr("AnimCurve::"), propStr("")),
+        children = listOf(node("KeyTime", props = listOf(propLongArrayCompressed(times))), node("KeyValueFloat", props = listOf(propFloatArrayCompressed(rArmVals)))),
+      ),
+      node(
+        "AnimationCurve",
+        props = listOf(propLong(idCurveRForeY), propStr("AnimCurve::"), propStr("")),
+        children = listOf(node("KeyTime", props = listOf(propLongArrayCompressed(times))), node("KeyValueFloat", props = listOf(propFloatArrayCompressed(rForeVals)))),
+      ),
+      node(
+        "AnimationCurve",
+        props = listOf(propLong(idCurveLArmY), propStr("AnimCurve::"), propStr("")),
+        children = listOf(node("KeyTime", props = listOf(propLongArrayCompressed(times))), node("KeyValueFloat", props = listOf(propFloatArrayCompressed(lArmVals)))),
+      ),
+      node(
+        "AnimationCurve",
+        props = listOf(propLong(idCurveLForeY), propStr("AnimCurve::"), propStr("")),
+        children = listOf(node("KeyTime", props = listOf(propLongArrayCompressed(times))), node("KeyValueFloat", props = listOf(propFloatArrayCompressed(lForeVals)))),
+      ),
+    )
+
+    val connectionsChildren = listOf(
+      node("C", props = listOf(propStr("OO"), propLong(idLeftArm), propLong(idHips))),
+      node("C", props = listOf(propStr("OO"), propLong(idLeftFore), propLong(idLeftArm))),
+      node("C", props = listOf(propStr("OO"), propLong(idRightArm), propLong(idHips))),
+      node("C", props = listOf(propStr("OO"), propLong(idRightFore), propLong(idRightArm))),
+      node("C", props = listOf(propStr("OP"), propLong(idCnRArm), propLong(idRightArm), propStr("Lcl Rotation"))),
+      node("C", props = listOf(propStr("OP"), propLong(idCnRFore), propLong(idRightFore), propStr("Lcl Rotation"))),
+      node("C", props = listOf(propStr("OP"), propLong(idCnLArm), propLong(idLeftArm), propStr("Lcl Rotation"))),
+      node("C", props = listOf(propStr("OP"), propLong(idCnLFore), propLong(idLeftFore), propStr("Lcl Rotation"))),
+      node("C", props = listOf(propStr("OP"), propLong(idCurveRArmY), propLong(idCnRArm), propStr("d|Y"))),
+      node("C", props = listOf(propStr("OP"), propLong(idCurveRForeY), propLong(idCnRFore), propStr("d|Y"))),
+      node("C", props = listOf(propStr("OP"), propLong(idCurveLArmY), propLong(idCnLArm), propStr("d|Y"))),
+      node("C", props = listOf(propStr("OP"), propLong(idCurveLForeY), propLong(idCnLFore), propStr("d|Y"))),
     )
 
     val rootNodes = listOf(

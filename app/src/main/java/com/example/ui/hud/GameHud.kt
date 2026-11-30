@@ -339,6 +339,11 @@ fun ViceHorizonScreen(
           onHudForceRefresh()
           onSyncLobbyState()
         },
+        onEquipGunOverlay = {
+          sim.triggerEquipGunOverlay()
+          onHudForceRefresh()
+          onSyncLobbyState()
+        },
         onToggleSitPose = {
           sim.toggleLobbySitPose()
           onHudForceRefresh()
@@ -1055,6 +1060,19 @@ fun ViceHorizonScreen(
               )
             }
             else -> {
+            EquipGunOverlayButton(
+              isGunEquipped = hud.equippedWeapon != WeaponType.FISTS,
+              weaponLabel = hud.equippedWeapon.shortTag,
+              onClick = {
+                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                sim.triggerEquipGunOverlay()
+                onHudForceRefresh()
+                onSyncLobbyState()
+              },
+              modifier =
+                Modifier.align(Alignment.BottomCenter)
+                  .padding(bottom = if (promptText != null) 42.dp else 10.dp),
+            )
             val sprintScale = controlScale * hudConfig.effectiveScale(HudElementId.SPRINT)
             FreeFireCircleTapButton(
               kind = FreeFirePostureKind.RUN,
@@ -1797,6 +1815,52 @@ private fun SpectatorHudOverlay(
         text = "BACK TO LOBBY",
         fontWeight = FontWeight.ExtraBold,
         style = MaterialTheme.typography.labelSmall.copy(fontSize = if (compactMobile) 9.5.sp else 12.sp),
+      )
+    }
+  }
+}
+
+@Composable
+internal fun EquipGunOverlayButton(
+  isGunEquipped: Boolean,
+  weaponLabel: String,
+  onClick: () -> Unit,
+  modifier: Modifier = Modifier,
+) {
+  val accent = if (isGunEquipped) PalmMint else GoldenHour
+  Button(
+    onClick = onClick,
+    colors =
+      ButtonDefaults.buttonColors(
+        containerColor = ViceSurfaceSolid.copy(alpha = 0.88f),
+        contentColor = TextPrimary,
+      ),
+    shape = RoundedCornerShape(50),
+    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+    modifier =
+      modifier
+        .minimumInteractiveComponentSize()
+        .border(1.3.dp, accent.copy(alpha = 0.85f), RoundedCornerShape(50))
+        .testTag("equip_gun_overlay_button"),
+  ) {
+    Icon(
+      imageVector = Icons.Filled.GpsFixed,
+      contentDescription = "Equip tactical gun hold",
+      tint = accent,
+      modifier = Modifier.size(16.dp),
+    )
+    Spacer(modifier = Modifier.width(6.dp))
+    Text(
+      text = "Equip",
+      style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.ExtraBold, letterSpacing = 0.4.sp),
+      color = TextPrimary,
+    )
+    if (isGunEquipped) {
+      Spacer(modifier = Modifier.width(6.dp))
+      Text(
+        text = weaponLabel,
+        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+        color = PalmMint,
       )
     }
   }

@@ -59,6 +59,8 @@ class ViceGlRenderer(
   private lateinit var expandedRenderer: ExpandedWorldRenderer
   private var heroGlbModel: GlbGpuModel? = null
   private val glbPlayerMat = FloatArray(16)
+  private val glbGunLocalMat = FloatArray(16)
+  private val glbGunWorldMat = FloatArray(16)
 
   private var shadowFbo = 0
   private var shadowDepthTex = 0
@@ -1278,22 +1280,27 @@ class ViceGlRenderer(
             sim.dropPhase == DropPhase.GROUND &&
             !sim.isPlayerEliminated
         ) {
-          val hand = glbHero.rightHandLocalPos
-          GLES20.glUniform1i(uMaterialType, MaterialSurface.SLATE.id)
-          GLES20.glUniform1f(uMetallic, 0.80f)
-          GLES20.glUniform1f(uRoughness, 0.24f)
-          GLES20.glUniform1f(uEmissive, 0.08f)
-          GLES20.glUniform3fv(uBaseColor, 1, sim.equippedGunSkin.primaryColor, 0)
-          drawChildBox(glbPlayerMat, hand[0], hand[1] + 0.03f, hand[2] + 0.16f, 0.09f, 0.12f, 0.44f, uModel)
-          boxMesh.draw()
-          if (sim.muzzleFlashNorm > 0.05f) {
-            GLES20.glUniform1i(uMaterialType, MaterialSurface.EMISSIVE.id)
-            GLES20.glUniform1f(uEmissive, 1.4f * sim.muzzleFlashNorm)
-            GLES20.glUniform3fv(uBaseColor, 1, floatArrayOf(1.0f, 0.78f, 0.24f), 0)
-            drawChildBox(glbPlayerMat, hand[0], hand[1] + 0.04f, hand[2] + 0.44f, 0.16f, 0.16f, 0.20f, uModel)
-            sphereMesh.draw()
-          }
-          GLES20.glUniform1f(uEmissive, 0f)
+          GlbGpuModel.computeDualHandGunSocket(
+            outLocalMatrix = glbGunLocalMat,
+            rightHandPos = glbHero.rightHandLocalPos,
+            leftHandPos = glbHero.leftHandLocalPos,
+            weapon = sim.equippedWeapon,
+            aimNorm = sim.aimNorm,
+            recoilNorm = sim.muzzleFlashNorm,
+          )
+          Matrix.multiplyMM(glbGunWorldMat, 0, glbPlayerMat, 0, glbGunLocalMat, 0)
+          characterRenderer.drawWeaponModelAtMatrix(
+            gunMat = glbGunWorldMat,
+            weapon = sim.equippedWeapon,
+            muzzleFlash = sim.muzzleFlashNorm,
+            gunSkin = sim.equippedGunSkin,
+            uModel = uModel,
+            uBaseColor = uBaseColor,
+            uMaterialType = uMaterialType,
+            uEmissive = uEmissive,
+            uMetallic = uMetallic,
+            uRoughness = uRoughness,
+          )
         }
       } else if (sim.activeVehicle == null) {
         characterRenderer.drawWalkingCharacter(

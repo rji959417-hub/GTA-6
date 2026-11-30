@@ -1953,6 +1953,38 @@ class GameSimulation(var world: WorldData) {
     return equippedWeapon
   }
 
+  /**
+   * Triggered by the UI 'Equip' overlay button: ensures the player equips a firearm
+   * (unlocking the tactical Assault Rifle if unarmed) and immediately enters the
+   * two-handed cross-chest tactical gun-holding stance.
+   */
+  @Synchronized
+  fun triggerEquipGunOverlay(): WeaponType {
+    val targetWeapon =
+      if (equippedWeapon != WeaponType.FISTS) {
+        equippedWeapon
+      } else {
+        ownedWeapons.lastOrNull { it != WeaponType.FISTS } ?: WeaponType.ASSAULT_RIFLE
+      }
+    if (targetWeapon !in ownedWeapons) {
+      purchasedWeapons += targetWeapon
+      ownedWeapons += targetWeapon
+    }
+    equippedWeapon = targetWeapon
+    isSitting = false
+    isProne = false
+    isScoped = false
+    sitProgress = 0f
+    proneProgress = 0f
+    activeAttackMove = null
+    attackTimerSec = 0f
+    weaponAimTimerSec = 0f
+    onCombatSfx?.invoke(CombatSfxEvent.CASH)
+    onEconomyChanged?.invoke()
+    showBanner("EQUIPPED · ${targetWeapon.displayName}")
+    return targetWeapon
+  }
+
   @Synchronized
   fun teleportToGunShop() {
     dropPhase = DropPhase.GROUND

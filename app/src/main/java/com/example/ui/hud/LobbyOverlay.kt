@@ -192,6 +192,7 @@ fun ViceLobbyOverlay(
   onOpenStyleShop: () -> Unit = {},
   onCycleHeroPreset: () -> Unit,
   onCycleWeapon: () -> Unit,
+  onEquipGunOverlay: () -> Unit = {},
   onToggleSitPose: () -> Unit,
   onCycleTimePreset: () -> Unit,
   onCycleDropZone: () -> Unit,
@@ -829,6 +830,21 @@ fun ViceLobbyOverlay(
             )
           }
         }
+
+        // -----------------------------------------------------------
+        // BOTTOM-CENTER: Simple 'Equip' Tactical Gun Hold Overlay Button
+        // -----------------------------------------------------------
+        EquipGunOverlayButton(
+          isGunEquipped = hud.equippedWeapon != com.example.game.state.WeaponType.FISTS,
+          weaponLabel = hud.equippedWeapon.shortTag,
+          onClick = {
+            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+            onEquipGunOverlay()
+          },
+          modifier =
+            Modifier.align(Alignment.BottomCenter)
+              .padding(bottom = if (hud.lobbySquadMembers.isNotEmpty()) 28.dp else 4.dp),
+        )
 
         // -----------------------------------------------------------
         // BOTTOM-RIGHT LAUNCH DOCK: Compact Mode Plate + Golden START Button

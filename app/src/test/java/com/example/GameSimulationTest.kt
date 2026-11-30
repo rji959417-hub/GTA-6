@@ -1883,4 +1883,28 @@ class GameSimulationTest {
     assertEquals(0, sim.distanceRunMeters)
     assertEquals(240f, sim.safeZoneRadius, 0.1f)
   }
+
+  @Test
+  fun equipGunOverlayButtonTriggersTwoHandedTacticalHold() {
+    val sim = GameSimulation(WorldBuilder.buildKeyBayside())
+    assertEquals(WeaponType.FISTS, sim.equippedWeapon)
+
+    // Clicking 'Equip' from lobby/unarmed immediately unlocks & equips firearm in two-handed hold
+    sim.isSitting = true
+    val equipped = sim.triggerEquipGunOverlay()
+    assertTrue("Equip button must equip a firearm", equipped != WeaponType.FISTS)
+    assertEquals(equipped, sim.equippedWeapon)
+    assertTrue(equipped in sim.ownedWeapons)
+    assertEquals("Tactical hold starts in cross-chest carry (aimNorm == 0)", 0f, sim.aimNorm, 0.001f)
+    assertTrue("Equip should stand hero up for tactical carry", !sim.isSitting && !sim.isProne && !sim.isScoped)
+
+    // Firing extends arms forward into shooting stance, and clicking 'Equip' again returns cleanly to chest hold
+    sim.isPlaying = true
+    sim.dropPhase = DropPhase.GROUND
+    sim.input.fireQueued = true
+    sim.step(0.03f)
+    assertTrue("Firing should raise aimNorm > 0.5f while shooting bullets", sim.aimNorm > 0.5f)
+    sim.triggerEquipGunOverlay()
+    assertEquals(0f, sim.aimNorm, 0.001f)
+  }
 }

@@ -2,6 +2,7 @@ package com.example
 
 import com.example.game.gl.GlbGpuModel
 import com.example.game.gl.GlbLoader
+import com.example.game.state.WeaponType
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.nio.ByteBuffer
@@ -92,6 +93,115 @@ class GlbLoaderTest {
     val lFootZ_B = ws.nodeAnimMats[parsed.rig.leftFoot][14]
     val rFootZ_B = ws.nodeAnimMats[parsed.rig.rightFoot][14]
     assertTrue("Running phase B must reverse foot stride", lFootZ_A * lFootZ_B < 0f && rFootZ_A * rFootZ_B < 0f)
+  }
+
+  @Test
+  fun twoHandedGunHoldAndDynamicSocketApplyToAllWeapons() {
+    val file =
+      listOf(
+        File("public/assets/aistudio/freefire_3d_model_charector.glb"),
+        File("../public/assets/aistudio/freefire_3d_model_charector.glb"),
+      ).firstOrNull { it.isFile } ?: return
+
+    val parsed = GlbLoader.parseGlbBytes(file.readBytes(), targetHeightMeters = GlbGpuModel.TARGET_HERO_HEIGHT_METERS)
+    val ws = GlbLoader.PoseWorkspace(parsed)
+    val socketMat = FloatArray(16)
+    assertTrue("Auto-rigged GLB should include LeftFingers & RightFingers joints", parsed.rig.leftFingers >= 0 && parsed.rig.rightFingers >= 0)
+
+    val unarmedPose =
+      GlbGpuModel.buildHumanoidPose(
+        walkCycle = 0f,
+        speedNorm = 0f,
+        isSprinting = false,
+        isSwimming = false,
+        fallProgress = 0f,
+        worldTimeSec = 1.0f,
+        equippedWeapon = WeaponType.FISTS,
+        aimNorm = 0f,
+      )
+    assertEquals(0f, unarmedPose.handGripCurlNorm, 0.001f)
+
+    for (weapon in WeaponType.entries.filter { it != WeaponType.FISTS }) {
+      val carryPose =
+        GlbGpuModel.buildHumanoidPose(
+          walkCycle = 0.4f,
+          speedNorm = 0.4f,
+          isSprinting = false,
+          isSwimming = false,
+          fallProgress = 0f,
+          worldTimeSec = 1.0f,
+          equippedWeapon = weapon,
+          aimNorm = 0f,
+        )
+      assertTrue("$weapon must bend right elbow across chest", carryPose.rightForearmBendDeg < -60f)
+      assertTrue("$weapon must bend left elbow to support barrel", carryPose.leftForearmBendDeg < -50f)
+      assertTrue("$weapon must angle right forearm inward (+yaw)", carryPose.rightForearmYawDeg > 15f)
+      assertTrue("$weapon must angle left forearm inward (-yaw)", carryPose.leftForearmYawDeg < -15f)
+      assertEquals("$weapon must curl fingers around grips", 1.0f, carryPose.handGripCurlNorm, 0.01f)
+
+      ws.evaluatePose(carryPose)
+      assertTrue("$weapon right hand must sit forward of torso (z=${ws.rightHandPos[2]})", ws.rightHandPos[2] > 0.14f)
+      assertTrue("$weapon left hand must sit forward of torso (z=${ws.leftHandPos[2]})", ws.leftHandPos[2] > 0.14f)
+      assertTrue(
+        "$weapon left barrel hand should sit across & slightly lower than right trigger hand (L=${ws.leftHandPos.contentToString()} R=${ws.rightHandPos.contentToString()})",
+        ws.leftHandPos[0] > ws.rightHandPos[0] && ws.leftHandPos[1] < ws.rightHandPos[1],
+      )
+
+      GlbGpuModel.computeDualHandGunSocket(
+        outLocalMatrix = socketMat,
+        rightHandPos = ws.rightHandPos,
+        leftHandPos = ws.leftHandPos,
+        weapon = weapon,
+        aimNorm = 0f,
+      )
+      // Forward vector (column 2) normalized by column length: angles across (+X) and downward (-Y)
+      val fLen = kotlin.math.sqrt(socketMat[8] * socketMat[8] + socketMat[9] * socketMat[9] + socketMat[10] * socketMat[10])
+      val fx = socketMat[8] / fLen
+      val fy = socketMat[9] / fLen
+      val fz = socketMat[10] / fLen
+      assertTrue("$weapon idle barrel must angle across chest (+X: $fx)", fx > 0.25f)
+      assertTrue("$weapon idle barrel must angle slightly downward (-Y: $fy)", fy < -0.10f)
+      assertTrue("$weapon receiver must anchor near right hand socket", kotlin.math.abs(socketMat[13] - ws.rightHandPos[1]) < 0.08f)
+      val carryDx = ws.leftHandPos[0] - ws.rightHandPos[0]
+      val carryDy = ws.leftHandPos[1] - ws.rightHandPos[1]
+      val carryDz = ws.leftHandPos[2] - ws.rightHandPos[2]
+      val carrySep = kotlin.math.sqrt(carryDx * carryDx + carryDy * carryDy + carryDz * carryDz)
+      val carryDot = (carryDx * fx + carryDy * fy + carryDz * fz) / carrySep.coerceAtLeast(1e-4f)
+      assertTrue("$weapon carry barrel must align through front left hand ($carryDot)", carryDot > 0.96f)
+
+      val aimPose =
+        GlbGpuModel.buildHumanoidPose(
+          walkCycle = 0f,
+          speedNorm = 0f,
+          isSprinting = false,
+          isSwimming = false,
+          fallProgress = 0f,
+          worldTimeSec = 1.0f,
+          equippedWeapon = weapon,
+          aimNorm = 1.0f,
+        )
+      assertEquals("$weapon firing pose must keep fingers curled around grips", 1.0f, aimPose.handGripCurlNorm, 0.01f)
+      ws.evaluatePose(aimPose)
+      GlbGpuModel.computeDualHandGunSocket(
+        outLocalMatrix = socketMat,
+        rightHandPos = ws.rightHandPos,
+        leftHandPos = ws.leftHandPos,
+        weapon = weapon,
+        aimNorm = 1.0f,
+      )
+      val aimFLen = kotlin.math.sqrt(socketMat[8] * socketMat[8] + socketMat[9] * socketMat[9] + socketMat[10] * socketMat[10])
+      val aimFx = socketMat[8] / aimFLen
+      val aimFy = socketMat[9] / aimFLen
+      val aimFz = socketMat[10] / aimFLen
+      assertTrue("$weapon aim barrel must align forward (+Z: $aimFz)", aimFz > 0.85f)
+      val aimDx = ws.leftHandPos[0] - ws.rightHandPos[0]
+      val aimDy = ws.leftHandPos[1] - ws.rightHandPos[1]
+      val aimDz = ws.leftHandPos[2] - ws.rightHandPos[2]
+      val aimSep = kotlin.math.sqrt(aimDx * aimDx + aimDy * aimDy + aimDz * aimDz)
+      val aimDot = (aimDx * aimFx + aimDy * aimFy + aimDz * aimFz) / aimSep.coerceAtLeast(1e-4f)
+      assertTrue("$weapon firing stance must keep front hand ahead of rear hand ($aimSep m, dz=$aimDz)", aimSep in 0.14f..0.42f && aimDz > 0.12f)
+      assertTrue("$weapon firing barrel must stay tightly attached to BOTH rear & front hands ($aimDot, L=${ws.leftHandPos.contentToString()} R=${ws.rightHandPos.contentToString()})", aimDot > 0.92f)
+    }
   }
 
   @Test

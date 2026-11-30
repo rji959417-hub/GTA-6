@@ -381,6 +381,8 @@ internal class CartoonCharacterRenderer(
       var shoulderPitch: Float
       var elbowBend: Float
       var armOutDeg = baseArmOutDeg
+      var shoulderYawDeg = 0f
+      var elbowYawDeg = 0f
 
       when {
         isSkydiving -> {
@@ -494,14 +496,23 @@ internal class CartoonCharacterRenderer(
               }
           }
         }
-        holdingGun && armSign > 0f -> {
-          // Right arm carries gun down slightly at rest (-34°), snaps straight to aim (-90°) when shooting or scoped!
-          shoulderPitch = -34f - 56f * aimNorm
-          elbowBend = -44f + 36f * aimNorm
+        holdingGun && armSign < 0f -> {
+          // Right hand on trigger/grip across chest; stays on rear grip when extending forward to fire
+          val aimBlend = aimNorm.coerceIn(0f, 1f)
+          shoulderPitch = -30f * (1f - aimBlend) + (-48f) * aimBlend
+          elbowBend = -76f * (1f - aimBlend) + (-72f) * aimBlend
+          armOutDeg = 8f * (1f - aimBlend) + 2f * aimBlend
+          shoulderYawDeg = 14f * (1f - aimBlend) + 24f * aimBlend
+          elbowYawDeg = 28f * (1f - aimBlend) + 28f * aimBlend
         }
-        holdingGun && equippedWeapon.twoHanded && armSign < 0f -> {
-          shoulderPitch = -40f - 40f * aimNorm
-          elbowBend = -52f + 12f * aimNorm
+        holdingGun && armSign > 0f -> {
+          // Left hand supports front barrel/foregrip across chest and reaches under barrel when firing
+          val aimBlend = aimNorm.coerceIn(0f, 1f)
+          shoulderPitch = -38f * (1f - aimBlend) + (-80f) * aimBlend
+          elbowBend = -64f * (1f - aimBlend) + (-14f) * aimBlend
+          armOutDeg = 6f * (1f - aimBlend) + 1f * aimBlend
+          shoulderYawDeg = -20f * (1f - aimBlend) + (-27f) * aimBlend
+          elbowYawDeg = -34f * (1f - aimBlend) + (-12f) * aimBlend
         }
         isSwimming -> {
           shoulderPitch = sin(phase) * 58f - 48f
@@ -529,14 +540,18 @@ internal class CartoonCharacterRenderer(
         shoulderPitchDeg = shoulderPitch,
         armOutDeg = armOutDeg,
         elbowBendDeg = elbowBend,
+        shoulderYawDeg = shoulderYawDeg,
+        elbowYawDeg = elbowYawDeg,
         tunicColor = appearance.tunicColor,
         skinColor = appearance.skinColor,
         uModel = uModel,
         uBaseColor = uBaseColor,
         uMaterialType = uMaterialType,
         uRoughness = uRoughness,
-        heldWeapon = if (armSign > 0f && holdingGun) equippedWeapon else WeaponType.FISTS,
-        muzzleFlash = if (armSign > 0f && holdingGun) muzzleFlash else 0f,
+        heldWeapon = if (armSign < 0f && holdingGun) equippedWeapon else WeaponType.FISTS,
+        isGrippingGun = holdingGun,
+        muzzleFlash = if (armSign < 0f && holdingGun) muzzleFlash else 0f,
+        aimNorm = aimNorm,
         uEmissive = uEmissive,
         uMetallic = uMetallic,
         gunSkin = gunSkin,
@@ -765,10 +780,14 @@ internal class CartoonCharacterRenderer(
     uMaterialType: Int,
     uRoughness: Int,
     heldWeapon: WeaponType,
+    isGrippingGun: Boolean = false,
     muzzleFlash: Float,
     uEmissive: Int,
     uMetallic: Int,
     gunSkin: GunSkin = GunSkin.STANDARD_STEEL,
+    shoulderYawDeg: Float = 0f,
+    elbowYawDeg: Float = 0f,
+    aimNorm: Float = 0f,
   ) {
     val upperLen = armLen * 0.56f
     val foreLen = armLen * 0.52f
@@ -776,6 +795,9 @@ internal class CartoonCharacterRenderer(
 
     Matrix.setIdentityM(tmpMat, 0)
     Matrix.translateM(tmpMat, 0, shoulderX, shoulderY, 0.02f)
+    if (abs(shoulderYawDeg) > 0.01f) {
+      Matrix.rotateM(tmpMat, 0, shoulderYawDeg, 0f, 1f, 0f)
+    }
     Matrix.rotateM(tmpMat, 0, armSign * armOutDeg, 0f, 0f, 1f)
     Matrix.rotateM(tmpMat, 0, shoulderPitchDeg, 1f, 0f, 0f)
     Matrix.multiplyMM(jointMat, 0, parent, 0, tmpMat, 0)
@@ -789,6 +811,9 @@ internal class CartoonCharacterRenderer(
 
     Matrix.setIdentityM(tmpMat, 0)
     Matrix.translateM(tmpMat, 0, 0f, -upperLen * 0.92f, 0f)
+    if (abs(elbowYawDeg) > 0.01f) {
+      Matrix.rotateM(tmpMat, 0, elbowYawDeg, 0f, 1f, 0f)
+    }
     Matrix.rotateM(tmpMat, 0, elbowBendDeg, 1f, 0f, 0f)
     Matrix.rotateM(tmpMat, 0, armSign * -4f, 0f, 0f, 1f)
     Matrix.multiplyMM(lowerJointMat, 0, jointMat, 0, tmpMat, 0)
@@ -808,15 +833,32 @@ internal class CartoonCharacterRenderer(
       -armSign * foreW * 0.42f,
       -0.01f,
       foreW * 0.34f,
-      28f,
+      if (isGrippingGun) 42f else 28f,
       0f,
-      armSign * 22f,
+      armSign * (if (isGrippingGun) 34f else 22f),
       foreW * 0.42f,
       foreW * 0.65f,
       foreW * 0.42f,
       uModel,
       meshes.capsuleMesh,
     )
+    if (isGrippingGun) {
+      // Folded fingers wrapping cleanly around the rear pistol grip or front foregrip
+      drawRotatedPart(
+        wristMat,
+        -armSign * foreW * 0.18f,
+        -0.042f,
+        foreW * 0.24f,
+        54f,
+        0f,
+        armSign * 48f,
+        foreW * 0.72f,
+        foreW * 0.52f,
+        foreW * 0.64f,
+        uModel,
+        meshes.capsuleMesh,
+      )
+    }
 
     if (heldWeapon != WeaponType.FISTS) {
       drawHeldWeapon(
@@ -824,6 +866,7 @@ internal class CartoonCharacterRenderer(
         weapon = heldWeapon,
         muzzleFlash = muzzleFlash,
         gunSkin = gunSkin,
+        aimNorm = aimNorm,
         uModel = uModel,
         uBaseColor = uBaseColor,
         uMaterialType = uMaterialType,
@@ -839,6 +882,7 @@ internal class CartoonCharacterRenderer(
     weapon: WeaponType,
     muzzleFlash: Float,
     gunSkin: GunSkin,
+    aimNorm: Float = 0f,
     uModel: Int,
     uBaseColor: Int,
     uMaterialType: Int,
@@ -846,13 +890,43 @@ internal class CartoonCharacterRenderer(
     uMetallic: Int,
     uRoughness: Int,
   ) {
-    // Orient gun barrel forward along the aiming line (local -Y of hanging wrist when shoulder is -90°)
+    val aimBlend = aimNorm.coerceIn(0f, 1f)
     val gunMat = FloatArray(16)
     Matrix.setIdentityM(tmpMat, 0)
-    Matrix.translateM(tmpMat, 0, 0f, -0.06f, 0.02f)
+    Matrix.translateM(tmpMat, 0, 0f, -0.04f, 0.02f)
+    // Angle diagonally across chest and slightly downward toward character's left when in carry stance; align +Z when aiming
     Matrix.rotateM(tmpMat, 0, 90f, 1f, 0f, 0f)
+    Matrix.rotateM(tmpMat, 0, 22f * (1f - aimBlend), 0f, 1f, 0f)
+    Matrix.rotateM(tmpMat, 0, 26f * (1f - aimBlend), 1f, 0f, 0f)
     Matrix.multiplyMM(gunMat, 0, wrist, 0, tmpMat, 0)
 
+    drawWeaponModelAtMatrix(
+      gunMat = gunMat,
+      weapon = weapon,
+      muzzleFlash = muzzleFlash,
+      gunSkin = gunSkin,
+      uModel = uModel,
+      uBaseColor = uBaseColor,
+      uMaterialType = uMaterialType,
+      uEmissive = uEmissive,
+      uMetallic = uMetallic,
+      uRoughness = uRoughness,
+    )
+  }
+
+  fun drawWeaponModelAtMatrix(
+    gunMat: FloatArray,
+    weapon: WeaponType,
+    muzzleFlash: Float,
+    gunSkin: GunSkin,
+    uModel: Int,
+    uBaseColor: Int,
+    uMaterialType: Int,
+    uEmissive: Int,
+    uMetallic: Int,
+    uRoughness: Int,
+  ) {
+    if (weapon == WeaponType.FISTS) return
     GLES20.glUniform1i(uMaterialType, MaterialSurface.SLATE.id)
     GLES20.glUniform1f(uEmissive, gunSkin.emissive)
     GLES20.glUniform1f(uMetallic, gunSkin.metallic)
@@ -862,52 +936,69 @@ internal class CartoonCharacterRenderer(
     when (weapon) {
       WeaponType.PISTOL_9MM -> {
         GLES20.glUniform3fv(uBaseColor, 1, gunSkin.primaryColor, 0)
-        drawPart(gunMat, 0f, 0.06f, 0.14f, 0.06f, 0.07f, 0.28f, uModel, meshes.boxMesh)
+        drawPart(gunMat, 0f, 0.05f, 0.14f, 0.06f, 0.07f, 0.29f, uModel, meshes.boxMesh)
+        GLES20.glUniform3fv(uBaseColor, 1, gunSkin.secondaryColor, 0)
+        // Tactical underbarrel fore-support rail so front support hand grips forward barrel cleanly
+        drawPart(gunMat, 0f, 0.00f, 0.21f, 0.045f, 0.045f, 0.11f, uModel, meshes.boxMesh)
         GLES20.glUniform3fv(uBaseColor, 1, gunSkin.gripColor, 0)
-        drawPart(gunMat, 0f, -0.02f, 0.03f, 0.055f, 0.13f, 0.075f, uModel, meshes.boxMesh)
+        drawPart(gunMat, 0f, -0.025f, 0.025f, 0.055f, 0.13f, 0.075f, uModel, meshes.boxMesh)
         barrelTipZ = 0.29f
       }
       WeaponType.SMG_MICRO -> {
         GLES20.glUniform3fv(uBaseColor, 1, gunSkin.primaryColor, 0)
-        drawPart(gunMat, 0f, 0.06f, 0.18f, 0.075f, 0.09f, 0.36f, uModel, meshes.boxMesh)
+        drawPart(gunMat, 0f, 0.055f, 0.18f, 0.075f, 0.09f, 0.36f, uModel, meshes.boxMesh)
+        GLES20.glUniform3fv(uBaseColor, 1, gunSkin.gripColor, 0)
+        // Rear pistol grip + front vertical foregrip
+        drawPart(gunMat, 0f, -0.025f, 0.015f, 0.054f, 0.12f, 0.072f, uModel, meshes.boxMesh)
+        drawPart(gunMat, 0f, -0.015f, 0.24f, 0.048f, 0.11f, 0.065f, uModel, meshes.boxMesh)
         GLES20.glUniform3fv(uBaseColor, 1, gunSkin.secondaryColor, 0)
-        drawPart(gunMat, 0f, 0.06f, 0.40f, 0.035f, 0.035f, 0.16f, uModel, meshes.boxMesh)
-        drawPart(gunMat, 0f, -0.05f, 0.21f, 0.045f, 0.18f, 0.06f, uModel, meshes.boxMesh)
+        drawPart(gunMat, 0f, 0.055f, 0.40f, 0.035f, 0.035f, 0.16f, uModel, meshes.boxMesh)
+        drawPart(gunMat, 0f, -0.05f, 0.17f, 0.042f, 0.16f, 0.055f, uModel, meshes.boxMesh)
         barrelTipZ = 0.49f
       }
       WeaponType.SHOTGUN -> {
         GLES20.glUniform3fv(uBaseColor, 1, gunSkin.gripColor, 0)
-        drawPart(gunMat, 0f, 0.03f, -0.10f, 0.075f, 0.11f, 0.26f, uModel, meshes.boxMesh)
+        drawPart(gunMat, 0f, 0.025f, -0.10f, 0.075f, 0.105f, 0.24f, uModel, meshes.boxMesh)
+        // Rear pistol grip for trigger hand
+        drawPart(gunMat, 0f, -0.025f, 0.015f, 0.056f, 0.12f, 0.075f, uModel, meshes.boxMesh)
         GLES20.glUniform3fv(uBaseColor, 1, gunSkin.primaryColor, 0)
-        drawPart(gunMat, 0f, 0.08f, 0.24f, 0.07f, 0.075f, 0.56f, uModel, meshes.boxMesh)
+        drawPart(gunMat, 0f, 0.07f, 0.24f, 0.07f, 0.075f, 0.54f, uModel, meshes.boxMesh)
         GLES20.glUniform3fv(uBaseColor, 1, gunSkin.secondaryColor, 0)
-        drawPart(gunMat, 0f, 0.03f, 0.34f, 0.085f, 0.065f, 0.22f, uModel, meshes.boxMesh)
+        // Pump foregrip aligned under front support palm
+        drawPart(gunMat, 0f, 0.015f, 0.28f, 0.085f, 0.068f, 0.22f, uModel, meshes.boxMesh)
         barrelTipZ = 0.54f
       }
       WeaponType.SNIPER_RIFLE -> {
         GLES20.glUniform3fv(uBaseColor, 1, gunSkin.primaryColor, 0)
-        drawPart(gunMat, 0f, 0.04f, -0.15f, 0.068f, 0.11f, 0.28f, uModel, meshes.boxMesh)
-        drawPart(gunMat, 0f, 0.07f, 0.18f, 0.072f, 0.095f, 0.48f, uModel, meshes.boxMesh)
+        drawPart(gunMat, 0f, 0.035f, -0.14f, 0.068f, 0.105f, 0.26f, uModel, meshes.boxMesh)
+        drawPart(gunMat, 0f, 0.065f, 0.19f, 0.072f, 0.095f, 0.48f, uModel, meshes.boxMesh)
+        GLES20.glUniform3fv(uBaseColor, 1, gunSkin.gripColor, 0)
+        // Rear pistol grip + front handguard grip
+        drawPart(gunMat, 0f, -0.025f, 0.015f, 0.056f, 0.125f, 0.075f, uModel, meshes.boxMesh)
+        drawPart(gunMat, 0f, 0.015f, 0.27f, 0.065f, 0.06f, 0.18f, uModel, meshes.boxMesh)
         GLES20.glUniform3fv(uBaseColor, 1, gunSkin.secondaryColor, 0)
-        drawPart(gunMat, 0f, 0.09f, 0.62f, 0.032f, 0.032f, 0.46f, uModel, meshes.boxMesh)
-        drawPart(gunMat, 0f, 0.09f, 0.84f, 0.046f, 0.046f, 0.08f, uModel, meshes.boxMesh)
-        drawPart(gunMat, 0f, -0.05f, 0.22f, 0.046f, 0.15f, 0.09f, uModel, meshes.boxMesh)
-        drawRotatedPart(gunMat, 0f, 0.155f, 0.20f, 90f, 0f, 0f, 0.052f, 0.28f, 0.052f, uModel, meshes.capsuleMesh)
+        drawPart(gunMat, 0f, 0.085f, 0.62f, 0.032f, 0.032f, 0.46f, uModel, meshes.boxMesh)
+        drawPart(gunMat, 0f, 0.085f, 0.84f, 0.046f, 0.046f, 0.08f, uModel, meshes.boxMesh)
+        drawPart(gunMat, 0f, -0.045f, 0.19f, 0.046f, 0.14f, 0.085f, uModel, meshes.boxMesh)
+        drawRotatedPart(gunMat, 0f, 0.150f, 0.20f, 90f, 0f, 0f, 0.052f, 0.28f, 0.052f, uModel, meshes.capsuleMesh)
         GLES20.glUniform1i(uMaterialType, MaterialSurface.EMISSIVE.id)
         GLES20.glUniform1f(uEmissive, 0.45f)
         GLES20.glUniform3fv(uBaseColor, 1, scopeLensCyan, 0)
-        drawPart(gunMat, 0f, 0.155f, 0.34f, 0.042f, 0.042f, 0.018f, uModel, meshes.sphereMesh)
+        drawPart(gunMat, 0f, 0.150f, 0.34f, 0.042f, 0.042f, 0.018f, uModel, meshes.sphereMesh)
         GLES20.glUniform1f(uEmissive, gunSkin.emissive)
         barrelTipZ = 0.88f
       }
       WeaponType.ASSAULT_RIFLE -> {
         GLES20.glUniform3fv(uBaseColor, 1, gunSkin.gripColor, 0)
-        drawPart(gunMat, 0f, 0.04f, -0.12f, 0.07f, 0.11f, 0.24f, uModel, meshes.boxMesh)
+        drawPart(gunMat, 0f, 0.035f, -0.12f, 0.07f, 0.105f, 0.24f, uModel, meshes.boxMesh)
+        // Rear pistol grip + front angled/vertical foregrip
+        drawPart(gunMat, 0f, -0.025f, 0.015f, 0.056f, 0.125f, 0.075f, uModel, meshes.boxMesh)
+        drawPart(gunMat, 0f, -0.005f, 0.26f, 0.056f, 0.085f, 0.14f, uModel, meshes.boxMesh)
         GLES20.glUniform3fv(uBaseColor, 1, gunSkin.primaryColor, 0)
-        drawPart(gunMat, 0f, 0.08f, 0.20f, 0.075f, 0.095f, 0.46f, uModel, meshes.boxMesh)
+        drawPart(gunMat, 0f, 0.075f, 0.20f, 0.075f, 0.095f, 0.46f, uModel, meshes.boxMesh)
         GLES20.glUniform3fv(uBaseColor, 1, gunSkin.secondaryColor, 0)
-        drawPart(gunMat, 0f, 0.09f, 0.52f, 0.035f, 0.035f, 0.26f, uModel, meshes.boxMesh)
-        drawPart(gunMat, 0f, -0.06f, 0.25f, 0.045f, 0.19f, 0.08f, uModel, meshes.boxMesh)
+        drawPart(gunMat, 0f, 0.085f, 0.52f, 0.035f, 0.035f, 0.26f, uModel, meshes.boxMesh)
+        drawPart(gunMat, 0f, -0.06f, 0.18f, 0.044f, 0.18f, 0.075f, uModel, meshes.boxMesh)
         barrelTipZ = 0.66f
       }
       WeaponType.FISTS -> barrelTipZ = 0f

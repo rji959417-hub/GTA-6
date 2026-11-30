@@ -95,6 +95,8 @@ data class HumanRigMapping(
   val rightFoot: Int = -1,
   val leftToes: Int = -1,
   val rightToes: Int = -1,
+  val leftFingers: Int = -1,
+  val rightFingers: Int = -1,
   val isAutoRigged: Boolean = false,
   val armAdductDeg: Float = 0f,
 ) {
@@ -121,10 +123,15 @@ data class GlbCharacterPose(
   val rightAnklePitchDeg: Float = 0f,
   val leftArmPitchDeg: Float = 0f,
   val leftArmOutDeg: Float = 0f,
+  val leftArmYawDeg: Float = 0f,
   val leftForearmBendDeg: Float = 0f,
+  val leftForearmYawDeg: Float = 0f,
   val rightArmPitchDeg: Float = 0f,
   val rightArmOutDeg: Float = 0f,
+  val rightArmYawDeg: Float = 0f,
   val rightForearmBendDeg: Float = 0f,
+  val rightForearmYawDeg: Float = 0f,
+  val handGripCurlNorm: Float = 0f,
 )
 
 data class GlbMeshPartData(
@@ -632,6 +639,7 @@ object GlbLoader {
     val skinAnimMats = model.skins.map { skin -> Array(skin.joints.size) { FloatArray(16) } }
     val partAnimatedVerts = model.parts.map { it.vertices.copyOf() }
     val rightHandPos = FloatArray(3)
+    val leftHandPos = FloatArray(3)
     private val rotX = FloatArray(16)
     private val rotY = FloatArray(16)
     private val rotZ = FloatArray(16)
@@ -650,6 +658,17 @@ object GlbLoader {
         rightHandPos[0] = (b.minX * 0.82f).coerceIn(-0.62f, -0.22f)
         rightHandPos[1] = (b.minY + b.height * 0.49f).coerceIn(0.85f, 1.18f)
         rightHandPos[2] = (b.maxZ * 0.45f).coerceIn(0.05f, 0.28f)
+      }
+      if (model.rig.leftHand in model.nodes.indices) {
+        val n = model.nodes[model.rig.leftHand]
+        leftHandPos[0] = n.bindPosX
+        leftHandPos[1] = n.bindPosY
+        leftHandPos[2] = n.bindPosZ
+      } else {
+        val b = model.normalizedBounds
+        leftHandPos[0] = (b.maxX * 0.82f).coerceIn(0.22f, 0.62f)
+        leftHandPos[1] = (b.minY + b.height * 0.49f).coerceIn(0.85f, 1.18f)
+        leftHandPos[2] = (b.maxZ * 0.45f).coerceIn(0.05f, 0.28f)
       }
     }
 
@@ -692,7 +711,7 @@ object GlbLoader {
         }
       }
 
-      if (computeClip && embeddedClip != null) {
+      if (wEmbed > 0.001f && embeddedClip != null) {
         val groundCorrY =
           clipGroundCorrectionCache.getOrPut(embeddedClip) {
             computeClipGroundOffsetY(embeddedClip)
@@ -720,13 +739,51 @@ object GlbLoader {
 
       if (rig.rightHand in nodeAnimMats.indices) {
         val m = nodeAnimMats[rig.rightHand]
-        rightHandPos[0] = m[12]
-        rightHandPos[1] = m[13]
-        rightHandPos[2] = m[14]
+        if (rig.rightFingers in nodeAnimMats.indices) {
+          val fm = nodeAnimMats[rig.rightFingers]
+          rightHandPos[0] = m[12] * 0.42f + fm[12] * 0.58f
+          rightHandPos[1] = m[13] * 0.42f + fm[13] * 0.58f
+          rightHandPos[2] = m[14] * 0.42f + fm[14] * 0.58f
+        } else if (rig.rightForearm in nodeAnimMats.indices) {
+          val em = nodeAnimMats[rig.rightForearm]
+          val dx = m[12] - em[12]; val dy = m[13] - em[13]; val dz = m[14] - em[14]
+          val dLen = sqrt(dx * dx + dy * dy + dz * dz).coerceAtLeast(1e-4f)
+          rightHandPos[0] = m[12] + (dx / dLen) * 0.044f
+          rightHandPos[1] = m[13] + (dy / dLen) * 0.044f
+          rightHandPos[2] = m[14] + (dz / dLen) * 0.044f
+        } else {
+          rightHandPos[0] = m[12]
+          rightHandPos[1] = m[13]
+          rightHandPos[2] = m[14]
+        }
       } else {
         rightHandPos[0] = -0.26f
         rightHandPos[1] = 1.02f
         rightHandPos[2] = 0.28f
+      }
+      if (rig.leftHand in nodeAnimMats.indices) {
+        val m = nodeAnimMats[rig.leftHand]
+        if (rig.leftFingers in nodeAnimMats.indices) {
+          val fm = nodeAnimMats[rig.leftFingers]
+          leftHandPos[0] = m[12] * 0.42f + fm[12] * 0.58f
+          leftHandPos[1] = m[13] * 0.42f + fm[13] * 0.58f
+          leftHandPos[2] = m[14] * 0.42f + fm[14] * 0.58f
+        } else if (rig.leftForearm in nodeAnimMats.indices) {
+          val em = nodeAnimMats[rig.leftForearm]
+          val dx = m[12] - em[12]; val dy = m[13] - em[13]; val dz = m[14] - em[14]
+          val dLen = sqrt(dx * dx + dy * dy + dz * dz).coerceAtLeast(1e-4f)
+          leftHandPos[0] = m[12] + (dx / dLen) * 0.044f
+          leftHandPos[1] = m[13] + (dy / dLen) * 0.044f
+          leftHandPos[2] = m[14] + (dz / dLen) * 0.044f
+        } else {
+          leftHandPos[0] = m[12]
+          leftHandPos[1] = m[13]
+          leftHandPos[2] = m[14]
+        }
+      } else {
+        leftHandPos[0] = 0.26f
+        leftHandPos[1] = 1.02f
+        leftHandPos[2] = 0.28f
       }
 
       for (sIdx in model.skins.indices) {
@@ -855,14 +912,32 @@ object GlbLoader {
         rig.rightFoot -> rx = pose.rightAnklePitchDeg
         rig.leftArm -> {
           rx = pose.leftArmPitchDeg
+          ry = pose.leftArmYawDeg
           rz = pose.leftArmOutDeg - rig.armAdductDeg
         }
-        rig.leftForearm -> rx = pose.leftForearmBendDeg
+        rig.leftForearm -> {
+          rx = pose.leftForearmBendDeg
+          ry = pose.leftForearmYawDeg
+        }
         rig.rightArm -> {
           rx = pose.rightArmPitchDeg
+          ry = pose.rightArmYawDeg
           rz = -pose.rightArmOutDeg + rig.armAdductDeg
         }
-        rig.rightForearm -> rx = pose.rightForearmBendDeg
+        rig.rightForearm -> {
+          rx = pose.rightForearmBendDeg
+          ry = pose.rightForearmYawDeg
+        }
+        rig.leftFingers -> {
+          val curl = pose.handGripCurlNorm.coerceIn(0f, 1.2f)
+          rz = -curl * 48f
+          rx = -curl * 14f
+        }
+        rig.rightFingers -> {
+          val curl = pose.handGripCurlNorm.coerceIn(0f, 1.2f)
+          rz = curl * 48f
+          rx = -curl * 14f
+        }
         else -> {
           setIdentity4(out)
           return
@@ -889,6 +964,11 @@ object GlbLoader {
         mulMat4(tmp1, rotZ, rotX)
         setRotateZ(rotZ, adduct)
         mulMat4(tmp2, tmp1, rotZ)
+        if (abs(ry) >= 0.01f) {
+          setRotateY(rotY, ry)
+          mulMat4(tmp1, rotY, tmp2)
+          System.arraycopy(tmp1, 0, tmp2, 0, 16)
+        }
       } else {
         setRotateY(rotY, ry)
         setRotateX(rotX, rx)
@@ -1196,7 +1276,7 @@ object GlbLoader {
       if (armSplaySamples > 0) armSplaySumDeg / armSplaySamples.toFloat() else 12f
     val armAdductDeg = (measuredSplayDeg - 10f).coerceIn(0f, 32f)
 
-    // 17-node standard humanoid hierarchy in normalized space
+    // 19-node humanoid hierarchy in normalized space (with LeftFingers & RightFingers for weapon grip curl)
     val idxHips = 0
     val idxSpine1 = 1
     val idxSpine2 = 2
@@ -1214,6 +1294,8 @@ object GlbLoader {
     val idxRightThigh = 14
     val idxRightShin = 15
     val idxRightFoot = 16
+    val idxLeftFingers = 17
+    val idxRightFingers = 18
 
     val names = arrayOf(
       "Hips", "Spine1", "Spine2", "Neck", "Head",
@@ -1221,6 +1303,7 @@ object GlbLoader {
       "RightArm", "RightForeArm", "RightHand",
       "LeftUpLeg", "LeftLeg", "LeftFoot",
       "RightUpLeg", "RightLeg", "RightFoot",
+      "LeftFingers", "RightFingers",
     )
     val parents = intArrayOf(
       -1, 0, 1, 2, 3,
@@ -1228,6 +1311,7 @@ object GlbLoader {
       2, 8, 9,
       0, 11, 12,
       0, 14, 15,
+      7, 10,
     )
 
     val jPositions = arrayOf(
@@ -1248,10 +1332,12 @@ object GlbLoader {
       floatArrayOf(-0.055f * h, minY + 0.455f * h, 0f), // 14 RightUpLeg
       floatArrayOf(-0.070f * h, minY + 0.265f * h, -0.010f * h), // 15 RightLeg
       floatArrayOf(-0.092f * h, minY + 0.055f * h, -0.020f * h), // 16 RightFoot
+      floatArrayOf(+0.289f * h, minY + 0.476f * h, -0.012f * h), // 17 LeftFingers (knuckle curl pivot)
+      floatArrayOf(-0.289f * h, minY + 0.476f * h, -0.012f * h), // 18 RightFingers (knuckle curl pivot)
     )
 
     val nodes =
-      List(17) { idx ->
+      List(19) { idx ->
         val p = jPositions[idx]
         val bindNorm = FloatArray(16).apply {
           setIdentity4(this)
@@ -1290,8 +1376,8 @@ object GlbLoader {
         )
       }
 
-    val ibms = Array(17) { idx -> nodes[idx].bindNormInverse.copyOf() }
-    val skin = GlbSkinDef(joints = IntArray(17) { it }, inverseBindMatrices = ibms)
+    val ibms = Array(19) { idx -> nodes[idx].bindNormInverse.copyOf() }
+    val skin = GlbSkinDef(joints = IntArray(19) { it }, inverseBindMatrices = ibms)
 
     fun smoothstep(edge0: Float, edge1: Float, x: Float): Float {
       val t = ((x - edge0) / (edge1 - edge0)).coerceIn(0f, 1f)
@@ -1333,6 +1419,7 @@ object GlbLoader {
             val armJ = if (isLeft) idxLeftArm else idxRightArm
             val foreJ = if (isLeft) idxLeftForearm else idxRightForearm
             val handJ = if (isLeft) idxLeftHand else idxRightHand
+            val fingerJ = if (isLeft) idxLeftFingers else idxRightFingers
             val u =
               if (isLeft) {
                 ((vx - lSh[0]) * lArmVecX + (vy - lSh[1]) * lArmVecY + (vz - lSh[2]) * lArmVecZ) / lArmLenSq
@@ -1344,18 +1431,25 @@ object GlbLoader {
               if (u < 0.14f) smoothstep(thresh, thresh + 0.032f * h, ax) else 1f
             val forearmMix = smoothstep(0.42f, 0.58f, u)
             val handMix = smoothstep(0.84f, 0.96f, u)
+            val fingerMix = smoothstep(1.03f, 1.12f, u)
 
             val wChest = (1f - shoulderBlend).coerceIn(0f, 1f)
             val wArmTotal = 1f - wChest
             val wArm = wArmTotal * (1f - forearmMix)
             val wForeTotal = wArmTotal * forearmMix
             val wFore = wForeTotal * (1f - handMix)
-            val wHand = wForeTotal * handMix
+            val wHandTotal = wForeTotal * handMix
+            val wHand = wHandTotal * (1f - fingerMix)
+            val wFinger = wHandTotal * fingerMix
 
             joints[jOff] = armJ; weights[jOff] = wArm
             joints[jOff + 1] = foreJ; weights[jOff + 1] = wFore
             joints[jOff + 2] = handJ; weights[jOff + 2] = wHand
-            joints[jOff + 3] = idxSpine2; weights[jOff + 3] = wChest
+            if (wFinger > 1e-4f) {
+              joints[jOff + 3] = fingerJ; weights[jOff + 3] = wFinger
+            } else {
+              joints[jOff + 3] = idxSpine2; weights[jOff + 3] = wChest
+            }
           } else if (yn < 0.50f) {
             val isLeft = vx >= 0f
             val thighJ = if (isLeft) idxLeftThigh else idxRightThigh
@@ -1446,6 +1540,8 @@ object GlbLoader {
         rightThigh = idxRightThigh,
         rightShin = idxRightShin,
         rightFoot = idxRightFoot,
+        leftFingers = idxLeftFingers,
+        rightFingers = idxRightFingers,
         isAutoRigged = true,
         armAdductDeg = armAdductDeg,
       )
@@ -1453,7 +1549,7 @@ object GlbLoader {
     return AutoRigResult(
       parts = riggedParts,
       nodes = nodes,
-      dfsOrder = IntArray(17) { it },
+      dfsOrder = IntArray(19) { it },
       skins = listOf(skin),
       rig = rigMapping,
     )
@@ -1480,6 +1576,8 @@ object GlbLoader {
     var rightFoot = -1
     var leftToes = -1
     var rightToes = -1
+    var leftFingers = -1
+    var rightFingers = -1
 
     fun isLeft(lc: String): Boolean =
       lc.contains("left") || lc.startsWith("l ") || lc.startsWith("l_") ||
@@ -1511,7 +1609,8 @@ object GlbLoader {
         left && !right -> when {
           leftForearm < 0 && (lc.contains("forearm") || lc.contains("lowerarm") || lc.contains("lower_arm")) -> leftForearm = i
           leftArm < 0 && (lc.contains("upperarm") || lc.contains("upper_arm") || (lc.contains("arm") && !lc.contains("forearm") && !lc.contains("armature"))) -> leftArm = i
-          leftHand < 0 && lc.contains("hand") -> leftHand = i
+          leftHand < 0 && lc.contains("hand") && !lc.contains("index") && !lc.contains("middle") && !lc.contains("ring") && !lc.contains("pinky") && !lc.contains("thumb") -> leftHand = i
+          leftFingers < 0 && (lc.contains("finger") || lc.contains("handindex") || lc.contains("handmiddle")) -> leftFingers = i
           leftToes < 0 && (lc.contains("toe") || lc.contains("toes")) -> leftToes = i
           leftFoot < 0 && (lc.contains("foot") || lc.contains("ankle")) -> leftFoot = i
           leftShin < 0 && (lc.contains("knee") || lc.contains("shin") || lc.contains("calf") || lc.contains("lowerleg") || lc.contains("lower_leg") || (lc.contains("leg") && (lc.contains("low") || lc.contains("2")))) -> leftShin = i
@@ -1520,7 +1619,8 @@ object GlbLoader {
         right && !left -> when {
           rightForearm < 0 && (lc.contains("forearm") || lc.contains("lowerarm") || lc.contains("lower_arm")) -> rightForearm = i
           rightArm < 0 && (lc.contains("upperarm") || lc.contains("upper_arm") || (lc.contains("arm") && !lc.contains("forearm") && !lc.contains("armature"))) -> rightArm = i
-          rightHand < 0 && lc.contains("hand") -> rightHand = i
+          rightHand < 0 && lc.contains("hand") && !lc.contains("index") && !lc.contains("middle") && !lc.contains("ring") && !lc.contains("pinky") && !lc.contains("thumb") -> rightHand = i
+          rightFingers < 0 && (lc.contains("finger") || lc.contains("handindex") || lc.contains("handmiddle")) -> rightFingers = i
           rightToes < 0 && (lc.contains("toe") || lc.contains("toes")) -> rightToes = i
           rightFoot < 0 && (lc.contains("foot") || lc.contains("ankle")) -> rightFoot = i
           rightShin < 0 && (lc.contains("knee") || lc.contains("shin") || lc.contains("calf") || lc.contains("lowerleg") || lc.contains("lower_leg") || (lc.contains("leg") && (lc.contains("low") || lc.contains("2")))) -> rightShin = i
@@ -1550,6 +1650,8 @@ object GlbLoader {
       rightFoot = rightFoot,
       leftToes = leftToes,
       rightToes = rightToes,
+      leftFingers = leftFingers,
+      rightFingers = rightFingers,
     )
   }
 

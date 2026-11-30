@@ -62,6 +62,12 @@ data class FbxAnimationClip(
   val bones: Map<String, FbxBoneTrack>,
   val orderedBones: List<FbxBoneTrack>,
 ) {
+  fun hasCurveTracks(): Boolean =
+    orderedBones.any {
+      (it.rotCurveX?.timesSec?.isNotEmpty() == true) ||
+        (it.rotCurveY?.timesSec?.isNotEmpty() == true) ||
+        (it.rotCurveZ?.timesSec?.isNotEmpty() == true)
+    }
   /**
    * Samples the Mixamo FBX animation clip at [timeSec] and retargets bone rotations into
    * character-root space (+Y up, +Z forward, +X left) matching [GlbCharacterPose].
@@ -273,17 +279,30 @@ data class FbxAnimationClip(
         rAnklePitch = rFoot[0].coerceIn(-24f, 24f)
       }
       FbxPoseMode.GAMEPLAY -> {
-        // Straight, upright standing posture without crouch, sideways hip tilt, or twisted arms.
+        // Straight, upright standing posture without crouch or sideways hip tilt;
+        // when playing Gunplay.fbx, preserve the directional two-handed/ready gunplay arm stance.
+        val isGunplay = name.contains("gunplay", ignoreCase = true)
         lThighX = (lThigh[0] * 0.12f).coerceIn(-5f, 5f)
         rThighX = (rThigh[0] * 0.12f).coerceIn(-5f, 5f)
         lKneeX = max(2f, lKnee[0] * 0.15f).coerceIn(2f, 7f)
         rKneeX = max(2f, rKnee[0] * 0.15f).coerceIn(2f, 7f)
-        lArmSwing = (lArm[0] * 0.12f).coerceIn(-8f, 6f)
-        rArmSwing = (rArm[0] * 0.12f).coerceIn(-8f, 6f)
-        lElbow = -12f
-        rElbow = -12f
-        lArmOut = 3f
-        rArmOut = 3f
+        if (isGunplay) {
+          val rawLArm = armPitchDeg(lArmDir, lArm[0] - lArm[1] * 0.30f)
+          val rawRArm = armPitchDeg(rArmDir, rArm[0] + rArm[1] * 0.30f)
+          lArmSwing = rawLArm.coerceIn(-95f, 35f)
+          rArmSwing = rawRArm.coerceIn(-95f, 35f)
+          lElbow = (-jointFlexDeg(lArmDir, lForeDir, abs(lFore[1]) + 28f)).coerceIn(-110f, -18f)
+          rElbow = (-jointFlexDeg(rArmDir, rForeDir, abs(rFore[1]) + 24f)).coerceIn(-110f, -18f)
+          lArmOut = (5f + abs(lArm[2]) * 0.12f).coerceIn(3f, 20f)
+          rArmOut = (4f + abs(rArm[2]) * 0.10f).coerceIn(3f, 18f)
+        } else {
+          lArmSwing = (lArm[0] * 0.12f).coerceIn(-8f, 6f)
+          rArmSwing = (rArm[0] * 0.12f).coerceIn(-8f, 6f)
+          lElbow = -12f
+          rElbow = -12f
+          lArmOut = 3f
+          rArmOut = 3f
+        }
         torsoLean = ((spine1[0] + spine2[0]) * 0.12f).coerceIn(-2f, 4f)
         strideBounce = 0f
         pelvisSwayX = 0f
@@ -349,10 +368,15 @@ data class FbxAnimationClip(
         rightAnklePitchDeg = mix(a.rightAnklePitchDeg, b.rightAnklePitchDeg),
         leftArmPitchDeg = mix(a.leftArmPitchDeg, b.leftArmPitchDeg),
         leftArmOutDeg = mix(a.leftArmOutDeg, b.leftArmOutDeg),
+        leftArmYawDeg = mix(a.leftArmYawDeg, b.leftArmYawDeg),
         leftForearmBendDeg = mix(a.leftForearmBendDeg, b.leftForearmBendDeg),
+        leftForearmYawDeg = mix(a.leftForearmYawDeg, b.leftForearmYawDeg),
         rightArmPitchDeg = mix(a.rightArmPitchDeg, b.rightArmPitchDeg),
         rightArmOutDeg = mix(a.rightArmOutDeg, b.rightArmOutDeg),
+        rightArmYawDeg = mix(a.rightArmYawDeg, b.rightArmYawDeg),
         rightForearmBendDeg = mix(a.rightForearmBendDeg, b.rightForearmBendDeg),
+        rightForearmYawDeg = mix(a.rightForearmYawDeg, b.rightForearmYawDeg),
+        handGripCurlNorm = mix(a.handGripCurlNorm, b.handGripCurlNorm),
       )
     }
 
@@ -436,10 +460,11 @@ object FbxAnimLoader {
   fun stripMixamoPrefix(rawName: String): String {
     var clean = rawName.substringBefore('\u0000')
     clean = clean.substringAfterLast("::")
-    clean = clean.replace("mixamorig:", "", ignoreCase = true)
-    clean = clean.replace("mixamorig", "", ignoreCase = true)
+    clean = clean.replace(MIXAMO_PREFIX_REGEX, "")
     return clean.trim()
   }
+
+  private val MIXAMO_PREFIX_REGEX = Regex("mixamorig[:_]?", RegexOption.IGNORE_CASE)
 
   fun parseFbxBytes(bytes: ByteArray, fallbackName: String = "Running"): FbxAnimationClip {
     require(bytes.size >= 27) { "FBX file too small (${bytes.size} bytes)" }

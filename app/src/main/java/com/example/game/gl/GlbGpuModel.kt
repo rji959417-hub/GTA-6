@@ -65,6 +65,7 @@ class CharacterAnimationMixer(
   private val actions = ConcurrentHashMap<FbxAnimKey, FbxAnimationClip>().apply {
     putAll(initialClips)
   }
+  val actionsRef = ConcurrentHashMap<String, FbxAnimationClip>()
   private val clipTimesSec = EnumMap<FbxAnimKey, Float>(FbxAnimKey::class.java)
 
   var currentKey: FbxAnimKey? = null
@@ -78,14 +79,36 @@ class CharacterAnimationMixer(
     for (k in FbxAnimKey.entries) {
       clipTimesSec[k] = 0f
     }
-    if (actions.containsKey(FbxAnimKey.GAMEPLAY)) {
+    initialClips[FbxAnimKey.GAMEPLAY]?.let { clip ->
+      actionsRef["gunplay"] = clip
       playAnim(FbxAnimKey.GAMEPLAY, fadeDurationSec = 0.1f)
     }
   }
 
   fun registerClip(key: FbxAnimKey, clip: FbxAnimationClip) {
     actions[key] = clip
-    if (key == FbxAnimKey.GAMEPLAY && currentKey == null) {
+    if (key == FbxAnimKey.GAMEPLAY) {
+      actionsRef["gunplay"] = clip
+      if (currentKey == null) {
+        playAnim(FbxAnimKey.GAMEPLAY, fadeDurationSec = 0.1f)
+      }
+    } else {
+      actionsRef[key.key] = clip
+    }
+  }
+
+  fun registerAction(actionName: String, key: FbxAnimKey, clip: FbxAnimationClip, forcePlay: Boolean = false) {
+    actions[key] = clip
+    actionsRef[actionName] = clip
+    if (forcePlay) {
+      clipTimesSec[key] = 0f
+      if (currentKey == key) {
+        previousKey = null
+        fadeElapsedSec = fadeDurationSec
+      } else {
+        playAnim(key, fadeDurationSec = 0.1f)
+      }
+    } else if (key == FbxAnimKey.GAMEPLAY && currentKey == null) {
       playAnim(FbxAnimKey.GAMEPLAY, fadeDurationSec = 0.1f)
     }
   }
@@ -162,13 +185,22 @@ class CharacterAnimationMixer(
       val clip = actions[key] ?: return basePose
       val rawPose = clip.sampleAsHumanPose(clipTimesSec[key] ?: 0f, mode = key.poseMode)
       return when {
-        key == FbxAnimKey.RUN && equippedWeapon != WeaponType.FISTS -> {
+        equippedWeapon != WeaponType.FISTS && (abs(basePose.rightForearmBendDeg) > 10f || abs(basePose.leftForearmBendDeg) > 10f) -> {
+          // Keep both arms & finger curl locked into the tactical two-handed grip across chest/aim whenever ANY gun is equipped
           rawPose.copy(
+            torsoYawDeg = if (aimNorm > 0.1f) basePose.torsoYawDeg else rawPose.torsoYawDeg,
+            torsoLeanDeg = if (aimNorm > 0.1f) basePose.torsoLeanDeg else rawPose.torsoLeanDeg,
+            leftArmPitchDeg = basePose.leftArmPitchDeg,
+            leftArmOutDeg = basePose.leftArmOutDeg,
+            leftArmYawDeg = basePose.leftArmYawDeg,
+            leftForearmBendDeg = basePose.leftForearmBendDeg,
+            leftForearmYawDeg = basePose.leftForearmYawDeg,
             rightArmPitchDeg = basePose.rightArmPitchDeg,
             rightArmOutDeg = basePose.rightArmOutDeg,
+            rightArmYawDeg = basePose.rightArmYawDeg,
             rightForearmBendDeg = basePose.rightForearmBendDeg,
-            leftArmPitchDeg = if (aimNorm > 0.1f) basePose.leftArmPitchDeg else rawPose.leftArmPitchDeg,
-            leftForearmBendDeg = if (aimNorm > 0.1f) basePose.leftForearmBendDeg else rawPose.leftForearmBendDeg,
+            rightForearmYawDeg = basePose.rightForearmYawDeg,
+            handGripCurlNorm = basePose.handGripCurlNorm,
           )
         }
         else -> rawPose
@@ -234,6 +266,8 @@ class GlbGpuModel private constructor(
   private var activeEmbeddedSlot: EmbeddedHeroAnimSlot? = null
   val rightHandLocalPos: FloatArray
     get() = poseWorkspace.rightHandPos
+  val leftHandLocalPos: FloatArray
+    get() = poseWorkspace.leftHandPos
 
   val hasRunningFbxClip: Boolean
     get() = animMixer.hasClip(FbxAnimKey.RUN)
@@ -249,6 +283,61 @@ class GlbGpuModel private constructor(
   fun registerDownloadedClip(key: FbxAnimKey, clip: FbxAnimationClip) {
     fbxClips[key] = clip
     animMixer.registerClip(key, clip)
+  }
+
+  /**
+   * Loads `./assets/aistudio/Gunplay.fbx` (checking bundled assets and app cache),
+   * strips Mixamo prefixes, and applies it to the character's AnimationMixer in LoopRepeat mode.
+   */
+  fun applyGunplayAnimation(
+    context: Context?,
+    actionsOut: MutableMap<String, FbxAnimationClip>? = null,
+  ): Boolean {
+    if (context == null) return false
+    return try {
+      val fileNames = listOf("Gunplay.fbx", "Gunplay%20(1).fbx")
+      val assetPaths = fileNames.flatMap { name ->
+        listOf("assets/aistudio/$name", name, "public/assets/aistudio/$name", "aistudio/$name")
+      }
+      var bytes: ByteArray? = null
+      for (path in assetPaths) {
+        bytes = runCatching { context.assets.open(path).use { it.readBytes() } }.getOrNull()
+        if (bytes != null) break
+      }
+      if (bytes == null) {
+        val fileCandidates = fileNames.flatMap { name ->
+          listOf(
+            File(context.filesDir, "fbx_anim_cache/$name"),
+            File(context.filesDir, name),
+            File(context.filesDir, "assets/aistudio/$name"),
+            File(context.filesDir, "public/assets/aistudio/$name"),
+          )
+        }
+        for (f in fileCandidates) {
+          if (f.isFile && f.canRead()) {
+            bytes = runCatching { f.readBytes() }.getOrNull()
+            if (bytes != null) break
+          }
+        }
+      }
+      if (bytes == null || bytes.size <= 64) {
+        Log.w(TAG, "Gunplay.fbx not found in assets/aistudio or cache.")
+        return false
+      }
+      val clip = FbxAnimLoader.parseFbxBytes(bytes, fallbackName = "Gunplay.fbx")
+      if (clip.orderedBones.isEmpty() || !clip.hasCurveTracks()) {
+        Log.w(TAG, "Gunplay.fbx mein koi animation clip nahi mila.")
+        return false
+      }
+      fbxClips[FbxAnimKey.GAMEPLAY] = clip
+      animMixer.registerAction("gunplay", FbxAnimKey.GAMEPLAY, clip, forcePlay = true)
+      actionsOut?.put("gunplay", clip)
+      Log.i(TAG, "Gunplay animation character par apply ho gaya! (bones=${clip.orderedBones.size}, dur=${"%.2f".format(clip.durationSec)}s)")
+      true
+    } catch (t: Throwable) {
+      Log.e(TAG, "Gunplay.fbx load karne mein error aaya", t)
+      false
+    }
   }
 
   fun updateAnimation(
@@ -588,6 +677,112 @@ class GlbGpuModel private constructor(
       )
     }
 
+    fun computeDualHandGunSocket(
+      outLocalMatrix: FloatArray,
+      rightHandPos: FloatArray,
+      leftHandPos: FloatArray,
+      weapon: WeaponType,
+      aimNorm: Float,
+      recoilNorm: Float = 0f,
+    ) {
+      val rx = rightHandPos[0]
+      val ry = rightHandPos[1]
+      val rz = rightHandPos[2]
+      val lx = leftHandPos[0]
+      val ly = leftHandPos[1]
+      val lz = leftHandPos[2]
+
+      var dx = lx - rx
+      var dy = ly - ry
+      var dz = lz - rz
+      val dLen = kotlin.math.sqrt(dx * dx + dy * dy + dz * dz)
+      if (dLen > 1e-4f) {
+        dx /= dLen
+        dy /= dLen
+        dz /= dLen
+      } else {
+        dx = 0.78f
+        dy = -0.52f
+        dz = 0.34f
+      }
+      if (dz < 0.16f) {
+        dz = 0.24f
+        val rLen = kotlin.math.sqrt(dx * dx + dy * dy + dz * dz).coerceAtLeast(1e-4f)
+        dx /= rLen
+        dy /= rLen
+        dz /= rLen
+      }
+
+      val aim = aimNorm.coerceIn(0f, 1f)
+      // Always track the true dual-palm vector (rear rightHandPos -> front leftHandPos) so both hands stay
+      // physically attached to the gun's rear grip and front barrel during idle, walking, AND firing.
+      var fx = dx
+      var fy = dy + recoilNorm * 0.06f * aim
+      var fz = dz
+      if (aim > 0.5f && fz < 0.75f) {
+        fx *= (1f - aim * 0.55f)
+        fz = max(fz, 0.90f)
+      }
+      val fLen = kotlin.math.sqrt(fx * fx + fy * fy + fz * fz).coerceAtLeast(1e-4f)
+      fx /= fLen
+      fy /= fLen
+      fz /= fLen
+
+      val ux = -0.14f * (1f - aim)
+      val uy = 1.0f
+      val uz = 0.0f
+
+      var xx = uy * fz - uz * fy
+      var xy = uz * fx - ux * fz
+      var xz = ux * fy - uy * fx
+      val xLen = kotlin.math.sqrt(xx * xx + xy * xy + xz * xz).coerceAtLeast(1e-4f)
+      xx /= xLen
+      xy /= xLen
+      xz /= xLen
+
+      var yx = fy * xz - fz * xy
+      var yy = fz * xx - fx * xz
+      var yz = fx * xy - fy * xx
+      val yLen = kotlin.math.sqrt(yx * yx + yy * yy + yz * yz).coerceAtLeast(1e-4f)
+      yx /= yLen
+      yy /= yLen
+      yz /= yLen
+
+      val gunScale =
+        when (weapon) {
+          WeaponType.PISTOL_9MM -> 1.10f
+          WeaponType.SMG_MICRO -> 1.06f
+          WeaponType.SHOTGUN -> 1.05f
+          WeaponType.SNIPER_RIFLE -> 1.02f
+          WeaponType.ASSAULT_RIFLE -> 1.06f
+          WeaponType.FISTS -> 1.0f
+        }
+
+      // Anchor gun-local rear pistol grip (0, rearGripY, rearGripZ) directly inside rightHandPos palm center
+      val rearGripZ = if (weapon == WeaponType.PISTOL_9MM) 0.025f else 0.015f
+      val rearGripY = -0.020f
+      val ax = rx - fx * rearGripZ * gunScale - yx * rearGripY * gunScale
+      val ay = ry - fy * rearGripZ * gunScale - yy * rearGripY * gunScale
+      val az = rz - fz * rearGripZ * gunScale - yz * rearGripY * gunScale
+
+      outLocalMatrix[0] = xx * gunScale
+      outLocalMatrix[1] = xy * gunScale
+      outLocalMatrix[2] = xz * gunScale
+      outLocalMatrix[3] = 0f
+      outLocalMatrix[4] = yx * gunScale
+      outLocalMatrix[5] = yy * gunScale
+      outLocalMatrix[6] = yz * gunScale
+      outLocalMatrix[7] = 0f
+      outLocalMatrix[8] = fx * gunScale
+      outLocalMatrix[9] = fy * gunScale
+      outLocalMatrix[10] = fz * gunScale
+      outLocalMatrix[11] = 0f
+      outLocalMatrix[12] = ax
+      outLocalMatrix[13] = ay
+      outLocalMatrix[14] = az
+      outLocalMatrix[15] = 1f
+    }
+
     fun computeSeatedCarDriverTransform(
       outMatrix: FloatArray,
       carX: Float,
@@ -684,7 +879,10 @@ class GlbGpuModel private constructor(
           CombatMoveType.KICK_ROUNDHOUSE -> 32f * strikeCurve
           null -> 0f
         }
-      val torsoYawDeg = sin(walkCycle) * 8.0f * strideAmp + attackTorsoYaw
+      val aimTorsoYaw =
+        if (equippedWeapon != WeaponType.FISTS && attackMove == null) -6f * aimNorm.coerceIn(0f, 1f)
+        else 0f
+      val torsoYawDeg = sin(walkCycle) * 8.0f * strideAmp + attackTorsoYaw + aimTorsoYaw
 
       val torsoLeanDeg =
         when {
@@ -807,10 +1005,20 @@ class GlbGpuModel private constructor(
       val rThighOut = if (attackMove == CombatMoveType.KICK_ROUNDHOUSE) 34f * strikeCurve else 0f
 
       // Arms (opposite swing to legs: L arm swings opposite to L leg -> +sin(walkCycle))
-      fun calcArm(legPhase: Float, isRight: Boolean): Triple<Float, Float, Float> {
+      data class ArmAngles(
+        val pitch: Float,
+        val out: Float,
+        val armYaw: Float,
+        val forearmBend: Float,
+        val forearmYaw: Float,
+      )
+
+      fun calcArm(legPhase: Float, isRight: Boolean): ArmAngles {
         var armPitch: Float
         var armOut = 3f
+        var armYaw = 0f
         var forearmBend: Float
+        var forearmYaw = 0f
         val forwardSwing = max(0f, -sin(legPhase + PI.toFloat()))
         when {
           fallProgress > 0.1f -> {
@@ -857,26 +1065,54 @@ class GlbGpuModel private constructor(
           }
         }
 
-        // Aim or gun carry override on right arm (plus left support when aiming)
+        // Tactical two-handed cross-chest carry & aim grip whenever ANY gun is equipped
         if (equippedWeapon != WeaponType.FISTS && fallProgress < 0.1f && !isSkydiving && !isParachuting && !isCombatRoll) {
           val recoil = muzzleFlash * 10f
+          val aimBlend = aimNorm.coerceIn(0f, 1f)
+          val walkBob = sin(walkCycle) * 3.5f * strideAmp
+          val idleBreath = breath * 1.1f * idleFactor
           if (isRight) {
-            val carryPitch = -38f + sin(walkCycle) * 8f * strideAmp
-            val carryBend = -54f
-            val aimPitch = -84f + recoil
-            val aimBend = -16f - recoil * 0.5f
-            val aimBlend = aimNorm.coerceIn(0f, 1f)
+            val carryPitch = -24f + walkBob + idleBreath
+            val carryBend = -90f - abs(sin(walkCycle)) * 4f * strideAmp
+            val carryOut = 14f
+            val carryArmYaw = 10f
+            val carryForeYaw = 22f
+
+            // Rear right hand stays tightly on pistol grip/trigger near center chest while firing
+            val aimPitch = -48f + recoil
+            val aimBend = -72f - recoil * 0.4f
+            val aimOut = 2f
+            val aimArmYaw = 24f
+            val aimForeYaw = 28f
+
             armPitch = carryPitch * (1f - aimBlend) + aimPitch * aimBlend
             forearmBend = carryBend * (1f - aimBlend) + aimBend * aimBlend
-            armOut = 4f
-          } else if (aimNorm > 0.1f) {
-            val aimBlend = aimNorm.coerceIn(0f, 1f)
-            armPitch = armPitch * (1f - aimBlend) + (-72f) * aimBlend
-            forearmBend = forearmBend * (1f - aimBlend) + (-44f) * aimBlend
+            armOut = carryOut * (1f - aimBlend) + aimOut * aimBlend
+            armYaw = carryArmYaw * (1f - aimBlend) + aimArmYaw * aimBlend
+            forearmYaw = carryForeYaw * (1f - aimBlend) + aimForeYaw * aimBlend
+          } else {
+            val carryPitch = -26f - walkBob * 0.7f + idleBreath
+            val carryBend = -56f - abs(sin(walkCycle)) * 4f * strideAmp
+            val carryOut = 6f
+            val carryArmYaw = -10f
+            val carryForeYaw = -20f
+
+            // Front left hand extends forward directly onto barrel/foregrip when aiming/firing
+            val aimPitch = -80f + recoil * 0.5f
+            val aimBend = -14f
+            val aimOut = 1f
+            val aimArmYaw = -27f
+            val aimForeYaw = -12f
+
+            armPitch = carryPitch * (1f - aimBlend) + aimPitch * aimBlend
+            forearmBend = carryBend * (1f - aimBlend) + aimBend * aimBlend
+            armOut = carryOut * (1f - aimBlend) + aimOut * aimBlend
+            armYaw = carryArmYaw * (1f - aimBlend) + aimArmYaw * aimBlend
+            forearmYaw = carryForeYaw * (1f - aimBlend) + aimForeYaw * aimBlend
           }
         }
 
-        if (sitProgress > 0.05f && !isRight && aimNorm < 0.1f) {
+        if (sitProgress > 0.05f && !isRight && aimNorm < 0.1f && equippedWeapon == WeaponType.FISTS) {
           armPitch = armPitch * (1f - sitProgress) + (-36f) * sitProgress
           forearmBend = forearmBend * (1f - sitProgress) + (-48f) * sitProgress
         }
@@ -888,13 +1124,15 @@ class GlbGpuModel private constructor(
           armPitch = armPitch * (1f - proneP) + proneArmPitch * proneP
           forearmBend = forearmBend * (1f - proneP) + proneForearm * proneP
           armOut = armOut * (1f - proneP) + proneOut * proneP
+          armYaw *= (1f - proneP)
+          forearmYaw *= (1f - proneP)
         }
 
-        return Triple(armPitch, armOut, forearmBend)
+        return ArmAngles(armPitch, armOut, armYaw, forearmBend, forearmYaw)
       }
 
-      val (lArm, lOut, lForearm) = calcArm(walkCycle, isRight = false)
-      val (rArm, rOut, rForearm) = calcArm(walkCycle + PI.toFloat(), isRight = true)
+      val lAngles = calcArm(walkCycle, isRight = false)
+      val rAngles = calcArm(walkCycle + PI.toFloat(), isRight = true)
 
       return GlbCharacterPose(
         pelvisBounceY = bounceY * (1f - proneP),
@@ -913,12 +1151,22 @@ class GlbGpuModel private constructor(
         rightThighOutDeg = rThighOut,
         rightKneeBendDeg = rKnee,
         rightAnklePitchDeg = rAnkle,
-        leftArmPitchDeg = lArm,
-        leftArmOutDeg = lOut,
-        leftForearmBendDeg = lForearm,
-        rightArmPitchDeg = rArm,
-        rightArmOutDeg = rOut,
-        rightForearmBendDeg = rForearm,
+        leftArmPitchDeg = lAngles.pitch,
+        leftArmOutDeg = lAngles.out,
+        leftArmYawDeg = lAngles.armYaw,
+        leftForearmBendDeg = lAngles.forearmBend,
+        leftForearmYawDeg = lAngles.forearmYaw,
+        rightArmPitchDeg = rAngles.pitch,
+        rightArmOutDeg = rAngles.out,
+        rightArmYawDeg = rAngles.armYaw,
+        rightForearmBendDeg = rAngles.forearmBend,
+        rightForearmYawDeg = rAngles.forearmYaw,
+        handGripCurlNorm =
+          if (equippedWeapon != WeaponType.FISTS && fallProgress < 0.1f && !isSkydiving && !isParachuting && !isCombatRoll) {
+            1.0f
+          } else {
+            0f
+          },
       )
     }
 
@@ -1064,7 +1312,7 @@ class GlbGpuModel private constructor(
             }
           }
         val (fbxClips, missingPrimaryKeys) =
-          if (parsed.rig.hasLocomotionRig && !parsed.rig.isAutoRigged) loadLocalFbxClips(context)
+          if (parsed.rig.hasLocomotionRig) loadLocalFbxClips(context)
           else emptyMap<FbxAnimKey, FbxAnimationClip>() to emptySet()
         PreloadedGlbData(
           sourceLabel = sourceLabel,
@@ -1117,7 +1365,7 @@ class GlbGpuModel private constructor(
             fbxClips = clipMap,
             isPrimaryHeroAsset = preloaded.isPrimaryHeroAsset,
           )
-        if (context != null && parsed.rig.hasLocomotionRig && !parsed.rig.isAutoRigged && preloaded.missingPrimaryKeys.isNotEmpty()) {
+        if (context != null && parsed.rig.hasLocomotionRig && preloaded.missingPrimaryKeys.isNotEmpty()) {
           startRemoteFbxSync(context, model, preloaded.missingPrimaryKeys)
         }
         model
@@ -1145,6 +1393,7 @@ class GlbGpuModel private constructor(
         var bytes: ByteArray? = null
         var source = ""
         var loadedPrimary = false
+        var resolvedFileName = animKey.primaryFileName
 
         // 1. Check primary filename in cache & bundled assets first
         val cachedPrimary = File(cacheDir, animKey.primaryFileName)
@@ -1152,6 +1401,7 @@ class GlbGpuModel private constructor(
           bytes = runCatching { cachedPrimary.readBytes() }.getOrNull()
           if (bytes != null && bytes.size > 64) {
             source = cachedPrimary.absolutePath
+            resolvedFileName = animKey.primaryFileName
             loadedPrimary = true
           }
         }
@@ -1159,14 +1409,15 @@ class GlbGpuModel private constructor(
         if (bytes == null) {
           val primaryAssets =
             listOf(
-              animKey.primaryFileName,
               "assets/aistudio/${animKey.primaryFileName}",
+              animKey.primaryFileName,
               "public/assets/aistudio/${animKey.primaryFileName}",
             )
           for (name in primaryAssets) {
             bytes = runCatching { context.assets.open(name).use { it.readBytes() } }.getOrNull()
             if (bytes != null) {
               source = "asset://$name"
+              resolvedFileName = animKey.primaryFileName
               loadedPrimary = true
               break
             }
@@ -1175,16 +1426,26 @@ class GlbGpuModel private constructor(
 
         // 2. Fallback filenames (e.g., Running (1).fbx for Fast Run.fbx until remote download succeeds)
         if (bytes == null) {
-          val fallbackAssets =
-            animKey.fallbackFileNames.flatMap { name ->
-              listOf(name, "assets/aistudio/$name", "public/assets/aistudio/$name")
+          for (fallbackName in animKey.fallbackFileNames) {
+            val cachedFb = File(cacheDir, fallbackName)
+            if (cachedFb.isFile && cachedFb.canRead()) {
+              bytes = runCatching { cachedFb.readBytes() }.getOrNull()
+              if (bytes != null && bytes.size > 64) {
+                source = cachedFb.absolutePath
+                resolvedFileName = fallbackName
+                break
+              }
             }
-          for (name in fallbackAssets) {
-            bytes = runCatching { context.assets.open(name).use { it.readBytes() } }.getOrNull()
-            if (bytes != null) {
-              source = "asset://$name"
-              break
+            val assetCandidates = listOf(fallbackName, "assets/aistudio/$fallbackName", "public/assets/aistudio/$fallbackName")
+            for (assetPath in assetCandidates) {
+              bytes = runCatching { context.assets.open(assetPath).use { it.readBytes() } }.getOrNull()
+              if (bytes != null) {
+                source = "asset://$assetPath"
+                resolvedFileName = fallbackName
+                break
+              }
             }
+            if (bytes != null) break
           }
         }
 
@@ -1202,6 +1463,7 @@ class GlbGpuModel private constructor(
               bytes = runCatching { f.readBytes() }.getOrNull()
               if (bytes != null) {
                 source = f.absolutePath
+                resolvedFileName = f.name
                 if (f.name == animKey.primaryFileName) loadedPrimary = true
                 break
               }
@@ -1215,7 +1477,7 @@ class GlbGpuModel private constructor(
 
         if (bytes != null) {
           runCatching {
-            FbxAnimLoader.parseFbxBytes(bytes, fallbackName = animKey.primaryFileName)
+            FbxAnimLoader.parseFbxBytes(bytes, fallbackName = resolvedFileName)
           }.onSuccess { clip ->
             loaded[animKey] = clip
             Log.i(
@@ -1244,36 +1506,48 @@ class GlbGpuModel private constructor(
         Thread(
           {
             for (animKey in keysToFetch) {
-              runCatching {
-                val conn = (URL(animKey.remoteUrl).openConnection() as HttpURLConnection).apply {
-                  connectTimeout = 6000
-                  readTimeout = 10000
-                  instanceFollowRedirects = true
-                  setRequestProperty("Accept", "application/octet-stream")
-                }
-                try {
-                  val code = conn.responseCode
-                  if (code in 200..299) {
-                    val bytes = conn.inputStream.use { it.readBytes() }
-                    if (bytes.size > 64) {
-                      val clip = FbxAnimLoader.parseFbxBytes(bytes, fallbackName = animKey.primaryFileName)
-                      if (clip.orderedBones.isNotEmpty()) {
-                        File(cacheDir, animKey.primaryFileName).writeBytes(bytes)
-                        model.registerDownloadedClip(animKey, clip)
-                        Log.i(
-                          TAG,
-                          "Synced remote FBX [${animKey.key}] from GitHub: duration=${"%.2f".format(clip.durationSec)}s, bones=${clip.orderedBones.size}",
-                        )
-                      }
-                    }
-                  } else {
-                    Log.w(TAG, "Remote FBX [${animKey.key}] HTTP $code (${animKey.remoteUrl})")
+              val encodedPrimary = animKey.primaryFileName.replace(" ", "%20")
+              val primaryRepoUrl =
+                "https://raw.githubusercontent.com/rj959417-hub/GTA-6/main/public/assets/aistudio/$encodedPrimary"
+              val candidateUrls = listOf(primaryRepoUrl, animKey.remoteUrl).distinct()
+              for (url in candidateUrls) {
+                var fetched = false
+                runCatching {
+                  val conn = (URL(url).openConnection() as HttpURLConnection).apply {
+                    connectTimeout = 6000
+                    readTimeout = 10000
+                    instanceFollowRedirects = true
+                    setRequestProperty("Accept", "application/octet-stream")
                   }
-                } finally {
-                  conn.disconnect()
+                  try {
+                    val code = conn.responseCode
+                    if (code in 200..299) {
+                      val bytes = conn.inputStream.use { it.readBytes() }
+                      if (bytes.size > 64) {
+                        val fileName =
+                          if (url == primaryRepoUrl) animKey.primaryFileName
+                          else animKey.remoteUrl.substringAfterLast('/').replace("%20", " ")
+                        val clip = FbxAnimLoader.parseFbxBytes(bytes, fallbackName = fileName)
+                        if (clip.orderedBones.isNotEmpty()) {
+                          File(cacheDir, fileName).writeBytes(bytes)
+                          model.registerDownloadedClip(animKey, clip)
+                          fetched = true
+                          Log.i(
+                            TAG,
+                            "Synced remote FBX [${animKey.key}] ($fileName) from GitHub: duration=${"%.2f".format(clip.durationSec)}s, bones=${clip.orderedBones.size}",
+                          )
+                        }
+                      }
+                    } else {
+                      Log.w(TAG, "Remote FBX [${animKey.key}] HTTP $code ($url)")
+                    }
+                  } finally {
+                    conn.disconnect()
+                  }
+                }.onFailure { err ->
+                  Log.w(TAG, "Remote FBX [${animKey.key}] fetch skipped (${err.javaClass.simpleName})")
                 }
-              }.onFailure { err ->
-                Log.w(TAG, "Remote FBX [${animKey.key}] fetch skipped (${err.javaClass.simpleName})")
+                if (fetched) break
               }
             }
           },
