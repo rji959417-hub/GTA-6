@@ -21,6 +21,7 @@ import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
+import kotlin.math.exp
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
@@ -74,6 +75,9 @@ class CharacterAnimationMixer(
   private var fadeElapsedSec = 0f
   private var fadeDurationSec = 0.2f
   private var overrideFadeWeight = 0f
+  private var smoothedIdlePose: GlbCharacterPose? = null
+  private var idleTransitionActive = false
+  private var wasMovingOnFoot = false
 
   init {
     for (k in FbxAnimKey.entries) {
@@ -182,6 +186,10 @@ class CharacterAnimationMixer(
 
     fun sampleKeyOrFallback(key: FbxAnimKey?): GlbCharacterPose {
       if (key == null) return basePose
+      // Always use the Classic Free Fire India procedural running cycle for locomotion
+      if (key == FbxAnimKey.RUN) return basePose
+      // Keep unarmed resting idle clean rather than applying Gunplay weapon posture
+      if (key == FbxAnimKey.GAMEPLAY && equippedWeapon == WeaponType.FISTS) return basePose
       val clip = actions[key] ?: return basePose
       val rawPose = clip.sampleAsHumanPose(clipTimesSec[key] ?: 0f, mode = key.poseMode)
       return when {
@@ -213,11 +221,55 @@ class CharacterAnimationMixer(
       if (prevK == null || crossAlpha >= 0.999f) nextPose
       else FbxAnimationClip.lerpPose(prevPose, nextPose, crossAlpha)
 
-    return if (overrideFadeWeight <= 0.001f) {
-      mixedFbxPose
-    } else {
-      FbxAnimationClip.lerpPose(mixedFbxPose, basePose, overrideFadeWeight)
+    val targetPose =
+      if (overrideFadeWeight <= 0.001f) {
+        mixedFbxPose
+      } else {
+        FbxAnimationClip.lerpPose(mixedFbxPose, basePose, overrideFadeWeight)
+      }
+
+    // Smoothly lerp all limbs back to resting idle rotation when the player stops moving
+    if (isMovingOnFoot && !hasSpecialOverride) {
+      idleTransitionActive = false
+      wasMovingOnFoot = true
+      smoothedIdlePose = targetPose
+      return targetPose
     }
+
+    if (hasSpecialOverride || isShooting) {
+      idleTransitionActive = false
+      wasMovingOnFoot = false
+      smoothedIdlePose = targetPose
+      return targetPose
+    }
+
+    if (wasMovingOnFoot) {
+      wasMovingOnFoot = false
+      idleTransitionActive = true
+    }
+
+    val prevSmoothed = smoothedIdlePose
+    if (!idleTransitionActive || prevSmoothed == null) {
+      smoothedIdlePose = targetPose
+      return targetPose
+    }
+
+    val idleLerpAlpha = (1f - exp(-10.0f * safeDt)).coerceIn(0f, 1f)
+    val lerped = FbxAnimationClip.lerpPose(prevSmoothed, targetPose, idleLerpAlpha)
+    smoothedIdlePose = lerped
+    val settled =
+      abs(lerped.leftThighPitchDeg - targetPose.leftThighPitchDeg) < 0.25f &&
+        abs(lerped.rightThighPitchDeg - targetPose.rightThighPitchDeg) < 0.25f &&
+        abs(lerped.leftArmPitchDeg - targetPose.leftArmPitchDeg) < 0.25f &&
+        abs(lerped.rightArmPitchDeg - targetPose.rightArmPitchDeg) < 0.25f &&
+        abs(lerped.torsoLeanDeg - targetPose.torsoLeanDeg) < 0.2f &&
+        abs(lerped.pelvisBounceY - targetPose.pelvisBounceY) < 0.002f
+    if (settled) {
+      idleTransitionActive = false
+      smoothedIdlePose = targetPose
+      return targetPose
+    }
+    return lerped
   }
 
   val activeBlendWeight: Float
@@ -849,25 +901,32 @@ class GlbGpuModel private constructor(
       val clampedSpeed =
         if (activeOverride) 0f
         else speedNorm.coerceIn(0f, 1.35f) * (1f - sitProgress * 0.9f)
-      val strideAmp = clampedSpeed * (if (isSprinting) 1.22f else 1.0f)
+      // Classic Free Fire India running amplitude: scales smoothly from idle (0) to crisp full stride (1.0)
+      val runAmp =
+        when {
+          clampedSpeed <= 0f -> 0f
+          clampedSpeed <= 0.55f -> (clampedSpeed / 0.55f).coerceIn(0f, 1f) * 0.92f
+          else -> (0.92f + ((clampedSpeed - 0.55f) / 0.45f).coerceIn(0f, 1f) * 0.08f).coerceAtMost(1.0f)
+        }
+      val runLeanWeight = (clampedSpeed / 0.45f).coerceIn(0f, 1f)
       val idleFactor =
         if (activeOverride) 0f
-        else ((1f - clampedSpeed) * (1f - sitProgress * 0.5f)).coerceIn(0f, 1f)
+        else ((1f - (clampedSpeed / 0.55f).coerceIn(0f, 1f)) * (1f - sitProgress * 0.5f)).coerceIn(0f, 1f)
       val strikeCurve =
         if (attackMove != null) sin(attackProgress.coerceIn(0f, 1f) * PI.toFloat()) else 0f
       val breath = sin(worldTimeSec * 2.2f)
 
       val bounceY =
         if (isSwimming || fallProgress > 0.1f || sitProgress > 0.1f || activeOverride || airborneFallNorm > 0.1f) 0f
-        else abs(sin(walkCycle)) * 0.020f * strideAmp + breath * 0.005f * idleFactor
-      val pelvisSwayX = cos(walkCycle) * 0.008f * strideAmp + sin(worldTimeSec * 0.9f) * 0.004f * idleFactor
+        else abs(cos(walkCycle)) * 0.08f * runAmp + breath * 0.004f * idleFactor
+      val pelvisSwayX = cos(walkCycle) * 0.005f * runAmp + sin(worldTimeSec * 0.9f) * 0.004f * idleFactor
       val pelvisRollDeg =
-        cos(walkCycle) * 1.4f * strideAmp +
-          sin(worldTimeSec * 0.9f) * 0.45f * idleFactor +
+        cos(walkCycle) * 1.1f * runAmp +
+          sin(worldTimeSec * 0.9f) * 0.4f * idleFactor +
           (if (isVaulting) 20f * vaultCurve else 0f) +
           (if (attackMove == CombatMoveType.KICK_ROUNDHOUSE) -16f * strikeCurve else 0f)
       val pelvisYawDeg =
-        -sin(walkCycle) * 4.0f * strideAmp +
+        -sin(walkCycle) * 3.5f * runAmp +
           (if (attackMove == CombatMoveType.KICK_ROUNDHOUSE) -46f * strikeCurve else 0f)
 
       val attackTorsoYaw =
@@ -882,8 +941,9 @@ class GlbGpuModel private constructor(
       val aimTorsoYaw =
         if (equippedWeapon != WeaponType.FISTS && attackMove == null) -6f * aimNorm.coerceIn(0f, 1f)
         else 0f
-      val torsoYawDeg = sin(walkCycle) * 8.0f * strideAmp + attackTorsoYaw + aimTorsoYaw
+      val torsoYawDeg = sin(walkCycle) * 6.0f * runAmp + attackTorsoYaw + aimTorsoYaw
 
+      val idleTorsoLean = 0.5f + breath * 0.4f + 11f * softLandCurve
       val torsoLeanDeg =
         when {
           fallProgress > 0.01f -> 0f
@@ -897,10 +957,10 @@ class GlbGpuModel private constructor(
           attackMove == CombatMoveType.PUNCH_UPPERCUT -> 10f * strikeCurve
           attackMove != null && attackMove.isKick -> -14f * strikeCurve
           sitProgress > 0.05f -> 4.5f * sitProgress + breath * 0.8f
-          isSprinting -> 9.5f
-          clampedSpeed > 0.1f -> 4.0f * clampedSpeed
+          isSprinting || clampedSpeed > 0.05f ->
+            idleTorsoLean * (1f - runLeanWeight) + 8.0f * runLeanWeight + (if (aimNorm > 0.05f) 2f * aimNorm else 0f)
           aimNorm > 0.05f -> 6f * aimNorm
-          else -> 0.5f + breath * 0.5f + 11f * softLandCurve
+          else -> idleTorsoLean
         }
 
       val proneP = proneProgress.coerceIn(0f, 1f)
@@ -982,9 +1042,11 @@ class GlbGpuModel private constructor(
             kneeBend = max(6f, 38f * (1f - strikeCurve * 0.85f))
           }
           else -> {
-            thighPitch = -sin(phase) * 36f * strideAmp
-            val swingLift = max(0f, (cos(phase) + 0.30f) / 1.30f)
-            kneeBend = 5.0f + swingLift * 56f * strideAmp + 32f * softLandCurve
+            // ~0.7 rad (40 deg) leg swing with natural knee bend during forward swing
+            thighPitch = -sin(phase) * 40.0f * runAmp
+            val forwardLegSwing = max(0f, sin(phase))
+            val swingThrough = max(0f, cos(phase))
+            kneeBend = 4.0f + (5.0f + (forwardLegSwing * 0.72f + swingThrough * 0.28f) * 36.0f) * runAmp + 32f * softLandCurve
           }
         }
         val sitThigh = -84f
@@ -1019,7 +1081,8 @@ class GlbGpuModel private constructor(
         var armYaw = 0f
         var forearmBend: Float
         var forearmYaw = 0f
-        val forwardSwing = max(0f, -sin(legPhase + PI.toFloat()))
+        // Forward arm swing occurs when sin(legPhase) < 0 (armPitch < 0)
+        val forwardArmSwing = max(0f, -sin(legPhase))
         when {
           fallProgress > 0.1f -> {
             armPitch = -20f * fallProgress
@@ -1060,8 +1123,9 @@ class GlbGpuModel private constructor(
             forearmBend = -68f * strikeCurve
           }
           else -> {
-            armPitch = sin(legPhase) * 38f * strideAmp + breath * 1.4f * idleFactor
-            forearmBend = -14f - 38f * strideAmp - forwardSwing * 24f * strideAmp
+            // ~0.6 rad (35 deg) arm swing opposite to same-side leg + natural elbow bend on forward swing
+            armPitch = sin(legPhase) * 35.0f * runAmp + breath * 1.2f * idleFactor
+            forearmBend = -8.0f - 18.0f * runAmp - forwardArmSwing * 22.0f * runAmp
           }
         }
 
@@ -1069,11 +1133,11 @@ class GlbGpuModel private constructor(
         if (equippedWeapon != WeaponType.FISTS && fallProgress < 0.1f && !isSkydiving && !isParachuting && !isCombatRoll) {
           val recoil = muzzleFlash * 10f
           val aimBlend = aimNorm.coerceIn(0f, 1f)
-          val walkBob = sin(walkCycle) * 3.5f * strideAmp
+          val walkBob = sin(walkCycle) * 3.0f * runAmp
           val idleBreath = breath * 1.1f * idleFactor
           if (isRight) {
             val carryPitch = -24f + walkBob + idleBreath
-            val carryBend = -90f - abs(sin(walkCycle)) * 4f * strideAmp
+            val carryBend = -90f - abs(sin(walkCycle)) * 4f * runAmp
             val carryOut = 14f
             val carryArmYaw = 10f
             val carryForeYaw = 22f
@@ -1092,7 +1156,7 @@ class GlbGpuModel private constructor(
             forearmYaw = carryForeYaw * (1f - aimBlend) + aimForeYaw * aimBlend
           } else {
             val carryPitch = -26f - walkBob * 0.7f + idleBreath
-            val carryBend = -56f - abs(sin(walkCycle)) * 4f * strideAmp
+            val carryBend = -56f - abs(sin(walkCycle)) * 4f * runAmp
             val carryOut = 6f
             val carryArmYaw = -10f
             val carryForeYaw = -20f
@@ -1197,13 +1261,13 @@ class GlbGpuModel private constructor(
       val fallOffsetY = fallProgress * 0.16f
       val groundPlantDropY =
         if (hasSkeletalRig && isGrounded && fallProgress < 0.05f && sitProgress < 0.1f && proneProgress < 0.1f) {
-          speedNorm.coerceIn(0f, 1f) * 0.036f
+          speedNorm.coerceIn(0f, 1f) * 0.042f
         } else {
           0f
         }
       val rigidBounceY =
         if (hasSkeletalRig || fallProgress > 0.1f || sitProgress > 0.1f || proneProgress > 0.1f) 0f
-        else abs(sin(walkCycle)) * 0.028f * speedNorm.coerceIn(0f, 1.35f) * (if (isSprinting) 1.05f else 0.85f)
+        else abs(cos(walkCycle)) * 0.08f * speedNorm.coerceIn(0f, 1f)
 
       Matrix.setIdentityM(outMatrix, 0)
       Matrix.translateM(outMatrix, 0, x, y + rigidBounceY + fallOffsetY - groundPlantDropY - sitDropY - proneDropY - rollDropY, z)

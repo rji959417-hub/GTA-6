@@ -3536,10 +3536,10 @@ class GameSimulation(var world: WorldData) {
 
       candX += dirX * speed * dt
       candZ += dirZ * speed * dt
-      playerWalkCycle += dt * (if (isCrawlingProne) 4.4f else if (sprinting) 9.4f else 6.4f) * mag
+      playerWalkCycle += dt * (if (isCrawlingProne) 4.4f else 11.0f * mag.coerceIn(0.65f, 1f))
       playerSpeedNorm = if (isCrawlingProne) 0.28f * mag else if (sprinting) 1f else 0.55f * mag
     } else {
-      playerSpeedNorm = (playerSpeedNorm - dt * 6f).coerceAtLeast(0f)
+      playerSpeedNorm = (playerSpeedNorm - dt * 5.2f).coerceAtLeast(0f)
     }
 
     if (isRolling) {

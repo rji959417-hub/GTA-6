@@ -268,6 +268,102 @@ class GlbLoaderTest {
     assertTrue("Driver arms must reach forward to steering wheel", drivePose.leftArmPitchDeg < -50f && drivePose.rightArmPitchDeg < -50f)
   }
 
+  @Test
+  fun classicFreeFireIndiaRunningAnimationPostureSwingAndSmoothIdleLerp() {
+    val halfPi = kotlin.math.PI.toFloat() * 0.5f
+    val poseMid =
+      GlbGpuModel.buildHumanoidPose(
+        walkCycle = 0f,
+        speedNorm = 1.0f,
+        isSprinting = true,
+        isSwimming = false,
+        fallProgress = 0f,
+        worldTimeSec = 1.0f,
+      )
+    assertEquals("Running torso lean should stay mostly upright (~8 deg / 0.14 rad)", 8.0f, poseMid.torsoLeanDeg, 0.25f)
+    assertEquals("Vertical bounce at walkCycle=0 should match abs(cos)*0.08", 0.08f, poseMid.pelvisBounceY, 0.005f)
+
+    val poseSwingA =
+      GlbGpuModel.buildHumanoidPose(
+        walkCycle = halfPi,
+        speedNorm = 1.0f,
+        isSprinting = true,
+        isSwimming = false,
+        fallProgress = 0f,
+        worldTimeSec = 1.0f,
+      )
+    assertEquals("Forward leg swing should be ~40 deg (~0.7 rad)", -40.0f, poseSwingA.leftThighPitchDeg, 0.5f)
+    assertEquals("Backward leg swing should be ~40 deg (~0.7 rad)", 40.0f, poseSwingA.rightThighPitchDeg, 0.5f)
+    assertEquals("Opposite arm swing should be ~35 deg (~0.6 rad)", 35.0f, poseSwingA.leftArmPitchDeg, 0.5f)
+    assertEquals("Forward arm swing should be ~35 deg (~0.6 rad)", -35.0f, poseSwingA.rightArmPitchDeg, 0.5f)
+    assertTrue(
+      "Forward-swing knee bend (${poseSwingA.leftKneeBendDeg}) must exceed back-leg bend (${poseSwingA.rightKneeBendDeg})",
+      poseSwingA.leftKneeBendDeg > poseSwingA.rightKneeBendDeg + 15f,
+    )
+    assertTrue(
+      "Forward-swing elbow bend (${poseSwingA.rightForearmBendDeg}) must be deeper than back-arm bend (${poseSwingA.leftForearmBendDeg})",
+      poseSwingA.rightForearmBendDeg < poseSwingA.leftForearmBendDeg - 15f,
+    )
+    assertEquals("Vertical bounce at walkCycle=PI/2 should approach 0", 0f, poseSwingA.pelvisBounceY, 0.005f)
+
+    val mixer = com.example.game.gl.CharacterAnimationMixer()
+    val runningOutput = mixer.updateAndEvaluatePose(
+      dtSec = 0.016f,
+      basePose = poseSwingA,
+      speedNorm = 1.0f,
+      isMovingOnFoot = true,
+      isShooting = false,
+      hasSpecialOverride = false,
+      equippedWeapon = WeaponType.FISTS,
+      aimNorm = 0f,
+    )
+    assertEquals(-40.0f, runningOutput.leftThighPitchDeg, 0.5f)
+
+    val restingIdle =
+      GlbGpuModel.buildHumanoidPose(
+        walkCycle = halfPi,
+        speedNorm = 0f,
+        isSprinting = false,
+        isSwimming = false,
+        fallProgress = 0f,
+        worldTimeSec = 1.0f,
+      )
+    assertEquals("Resting idle legs should return to 0 deg", 0f, restingIdle.leftThighPitchDeg, 0.01f)
+    assertTrue("Resting idle torso should be upright", restingIdle.torsoLeanDeg in -0.5f..1.5f)
+
+    val stopStep1 = mixer.updateAndEvaluatePose(
+      dtSec = 0.016f,
+      basePose = restingIdle,
+      speedNorm = 0f,
+      isMovingOnFoot = false,
+      isShooting = false,
+      hasSpecialOverride = false,
+      equippedWeapon = WeaponType.FISTS,
+      aimNorm = 0f,
+    )
+    assertTrue(
+      "Limbs must smoothly lerp rather than snap immediately on first stop frame (got ${stopStep1.leftThighPitchDeg})",
+      stopStep1.leftThighPitchDeg < -20f && stopStep1.leftThighPitchDeg > -40f,
+    )
+
+    var settledPose = stopStep1
+    repeat(30) {
+      settledPose = mixer.updateAndEvaluatePose(
+        dtSec = 0.02f,
+        basePose = restingIdle,
+        speedNorm = 0f,
+        isMovingOnFoot = false,
+        isShooting = false,
+        hasSpecialOverride = false,
+        equippedWeapon = WeaponType.FISTS,
+        aimNorm = 0f,
+      )
+    }
+    assertEquals("Stopped player legs must finish lerping to resting idle", restingIdle.leftThighPitchDeg, settledPose.leftThighPitchDeg, 0.5f)
+    assertEquals("Stopped player arms must finish lerping to resting idle", restingIdle.rightArmPitchDeg, settledPose.rightArmPitchDeg, 0.5f)
+    assertEquals("Stopped player torso must finish lerping to resting idle", restingIdle.torsoLeanDeg, settledPose.torsoLeanDeg, 0.3f)
+  }
+
   private fun buildAnimatedRiggedGlb(
     clipName: String,
     rootDriftX: Float,
