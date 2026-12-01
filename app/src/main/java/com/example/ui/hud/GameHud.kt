@@ -143,11 +143,18 @@ fun ViceHorizonScreen(
     context.applicationContext.getSharedPreferences("vice_local_profile", Context.MODE_PRIVATE)
   }
   var hudConfig by remember(hudPrefs) { mutableStateOf(HudLayoutStore.load(hudPrefs)) }
+  var settingsData by remember(hudPrefs) { mutableStateOf(FreeFireSettingsStore.load(hudPrefs)) }
+  var isSettingsOpen by remember { mutableStateOf(false) }
   var isHudCustomizeOpen by remember { mutableStateOf(false) }
   val voiceState by voiceManager.uiState.collectAsStateWithLifecycle()
   val voiceBridgeActivated by voiceManager.bridgeActivated.collectAsStateWithLifecycle()
   val aiState by aiAssistant.state.collectAsStateWithLifecycle()
   var pendingAiRecordOnPermission by remember { mutableStateOf(false) }
+
+  LaunchedEffect(settingsData) {
+    sim.input.sensitivityMultiplier = settingsData.effectiveCameraMultiplier()
+    sim.input.autoSprint = settingsData.autoSprint
+  }
 
   LaunchedEffect(voiceManager, aiAssistant, context) {
     val appCtx = context.applicationContext
@@ -228,10 +235,12 @@ fun ViceHorizonScreen(
     }
   }
 
-  if (hud.isPlaying || hud.isGunShopOpen || hud.isStyleShopOpen || hud.isBagOpen || aiState.isOpen || isHudCustomizeOpen) {
+  if (hud.isPlaying || hud.isGunShopOpen || hud.isStyleShopOpen || hud.isBagOpen || aiState.isOpen || isSettingsOpen || isHudCustomizeOpen) {
     BackHandler {
       if (isHudCustomizeOpen) {
         isHudCustomizeOpen = false
+      } else if (isSettingsOpen) {
+        isSettingsOpen = false
       } else if (aiState.isOpen) {
         aiAssistant.closePanel()
       } else if (hud.isStyleShopOpen) {
@@ -280,6 +289,7 @@ fun ViceHorizonScreen(
         !hud.isStyleShopOpen &&
         !hud.isBagOpen &&
         !aiState.isOpen &&
+        !isSettingsOpen &&
         !isHudCustomizeOpen &&
         (!hud.isPlayerEliminated || hud.isSpectatingKiller)
     if (canOrbitCamera) {
@@ -405,7 +415,7 @@ fun ViceHorizonScreen(
         },
         onAcceptIncomingInvite = onAcceptPeerInvite,
         onDeclineIncomingInvite = onDeclinePeerInvite,
-        onOpenHudSettings = { isHudCustomizeOpen = true },
+        onOpenHudSettings = { isSettingsOpen = true },
         onActivateVoiceBridge = { voiceManager.activateVoiceBridge() },
         hudScaleMultiplier = hudConfig.effectiveScale(HudElementId.LOBBY_UI),
       )
@@ -809,7 +819,7 @@ fun ViceHorizonScreen(
               scaleFactor = topUtilScale,
               onClick = {
                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                isHudCustomizeOpen = true
+                isSettingsOpen = true
               },
               testTagName = "hud_settings_button",
             )
@@ -1005,7 +1015,7 @@ fun ViceHorizonScreen(
         }
 
         // Bottom Controls: Airborne Plane/Parachute Drop vs On Foot vs Driving Car / Boat
-        if (!hud.isPaused && !hud.isGunShopOpen && !hud.isBagOpen && !hud.isCarjacking && !isHudCustomizeOpen) {
+        if (!hud.isPaused && !hud.isGunShopOpen && !hud.isBagOpen && !hud.isCarjacking && !isSettingsOpen && !isHudCustomizeOpen) {
           when {
             hud.dropPhase != DropPhase.GROUND -> {
               if (hud.dropPhase == DropPhase.FREEFALL || hud.dropPhase == DropPhase.PARACHUTE) {
@@ -1428,7 +1438,65 @@ fun ViceHorizonScreen(
       )
     }
 
-    // 8. Free Fire-Style Custom HUD Icon Size Settings Overlay
+    // 8. Free Fire Settings Screen (opens first when Settings icon is tapped)
+    AnimatedVisibility(
+      visible = isSettingsOpen,
+      enter = fadeIn(),
+      exit = fadeOut(),
+    ) {
+      FreeFireSettingsOverlay(
+        settingsData = settingsData,
+        hud = hud,
+        voiceState = voiceState,
+        accountDisplayName = accountDisplayName,
+        permanentPlayerCode = permanentPlayerCode,
+        onUpdateSettings = { updated ->
+          settingsData = updated
+          FreeFireSettingsStore.save(hudPrefs, updated)
+        },
+        onSelectHudSlot = { slot ->
+          val nextData = settingsData.copy(selectedHudSlot = slot)
+          settingsData = nextData
+          FreeFireSettingsStore.save(hudPrefs, nextData)
+          HudLayoutStore.saveSelectedSlot(hudPrefs, slot)
+          val presetCfg = HudLayoutConfig.presetForSlot(slot)
+          hudConfig = presetCfg
+          HudLayoutStore.save(hudPrefs, presetCfg)
+          onHudForceRefresh()
+        },
+        onOpenCustomHud = {
+          isSettingsOpen = false
+          isHudCustomizeOpen = true
+        },
+        onSelectCameraMode = { mode ->
+          sim.cameraMode = mode
+          onHudForceRefresh()
+        },
+        onSelectTimePreset = { preset ->
+          sim.timePreset = preset
+          onHudForceRefresh()
+        },
+        onSelectWeatherMode = { mode ->
+          sim.livingWorld.weatherMode = mode
+          onHudForceRefresh()
+        },
+        onToggleAudioMute = onToggleMute,
+        onToggleMicMute = handleMicToggle,
+        onToggleSpeakerMute = handleSpeakerToggle,
+        onResetAllSettings = {
+          val defaults = FreeFireSettingsData()
+          settingsData = defaults
+          FreeFireSettingsStore.save(hudPrefs, defaults)
+          HudLayoutStore.saveSelectedSlot(hudPrefs, 4)
+          hudConfig = HudLayoutConfig.DEFAULT
+          HudLayoutStore.save(hudPrefs, HudLayoutConfig.DEFAULT)
+          onHudForceRefresh()
+        },
+        onClose = { isSettingsOpen = false },
+      )
+    }
+
+    // 9. Free Fire-Style Custom HUD Icon Size & Position Editor
     AnimatedVisibility(
       visible = isHudCustomizeOpen,
       enter = fadeIn(),
@@ -1441,7 +1509,10 @@ fun ViceHorizonScreen(
           HudLayoutStore.save(hudPrefs, updated)
           isHudCustomizeOpen = false
         },
-        onCancel = { isHudCustomizeOpen = false },
+        onCancel = {
+          isHudCustomizeOpen = false
+          isSettingsOpen = true
+        },
       )
     }
   }

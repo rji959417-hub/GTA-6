@@ -170,11 +170,33 @@ data class HudLayoutConfig(
       }
       return HudLayoutConfig(masterScale = master, elementScales = scales, elementOffsets = offsets)
     }
+
+    fun presetForSlot(slot: Int): HudLayoutConfig =
+      when (slot) {
+        1 ->
+          HudLayoutConfig(
+            masterScale = 1.0f,
+            elementScales = mapOf(HudElementId.SHOOT to 1.08f, HudElementId.JOYSTICK to 1.02f),
+          )
+        2 ->
+          HudLayoutConfig(
+            masterScale = 0.96f,
+            elementScales = mapOf(HudElementId.SHOOT to 1.12f, HudElementId.SCOPE to 1.10f),
+            elementOffsets = mapOf(HudElementId.MINIMAP to HudOffset(0.02f, 0f)),
+          )
+        3 ->
+          HudLayoutConfig(
+            masterScale = 1.02f,
+            elementScales = mapOf(HudElementId.SHOOT to 1.16f, HudElementId.MINIMAP to 0.94f),
+          )
+        else -> DEFAULT
+      }
   }
 }
 
 object HudLayoutStore {
   private const val KEY_HUD_LAYOUT_V1 = "hud_layout_config_v1"
+  private const val KEY_HUD_SLOT_V1 = "hud_selected_slot_v1"
 
   fun load(prefs: SharedPreferences?): HudLayoutConfig {
     if (prefs == null) return HudLayoutConfig.DEFAULT
@@ -183,5 +205,12 @@ object HudLayoutStore {
 
   fun save(prefs: SharedPreferences?, config: HudLayoutConfig) {
     prefs?.edit()?.putString(KEY_HUD_LAYOUT_V1, config.serialize())?.apply()
+  }
+
+  fun loadSelectedSlot(prefs: SharedPreferences?): Int =
+    (prefs?.getInt(KEY_HUD_SLOT_V1, 4) ?: 4).coerceIn(1, 4)
+
+  fun saveSelectedSlot(prefs: SharedPreferences?, slot: Int) {
+    prefs?.edit()?.putInt(KEY_HUD_SLOT_V1, slot.coerceIn(1, 4))?.apply()
   }
 }

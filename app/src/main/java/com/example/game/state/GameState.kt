@@ -588,13 +588,16 @@ class InputState {
   @Volatile var brakeHeld: Boolean = false
   @Volatile var handbrakeHeld: Boolean = false
 
+  @Volatile var sensitivityMultiplier: Float = 1.0f
+
   private var pendingOrbitYaw: Float = 0f
   private var pendingOrbitPitch: Float = 0f
 
   @Synchronized
   fun addOrbitDelta(dYaw: Float, dPitch: Float) {
-    pendingOrbitYaw += dYaw
-    pendingOrbitPitch += dPitch
+    val mult = sensitivityMultiplier.coerceIn(0.35f, 2.2f)
+    pendingOrbitYaw += dYaw * mult
+    pendingOrbitPitch += dPitch * mult
   }
 
   @Synchronized
