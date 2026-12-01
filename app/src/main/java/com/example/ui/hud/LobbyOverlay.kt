@@ -144,6 +144,7 @@ fun ViceLobbyOverlay(
   onAcceptIncomingInvite: () -> Unit,
   onDeclineIncomingInvite: () -> Unit,
   onOpenHudSettings: () -> Unit = {},
+  onOpenProfile: () -> Unit = {},
   onActivateVoiceBridge: () -> Unit = {},
   hudScaleMultiplier: Float = 1f,
   modifier: Modifier = Modifier,
@@ -227,7 +228,7 @@ fun ViceLobbyOverlay(
                   .background(
                     Brush.horizontalGradient(listOf(Color(0xEE181D2B), Color(0x88141824)))
                   )
-                  .clickable { activeModal = LobbyModalKind.PROFILE }
+                  .clickable(onClick = onOpenProfile)
                   .padding(end = 6.dp)
                   .testTag("lobby_profile_plate"),
             ) {
@@ -560,7 +561,7 @@ fun ViceLobbyOverlay(
               contentAlignment = Alignment.Center,
               modifier =
                 Modifier.size(s.bottomBarHeight - 2.dp)
-                  .clickable { activeModal = LobbyModalKind.PROFILE }
+                  .clickable(onClick = onOpenProfile)
                   .padding(4.dp)
                   .testTag("lobby_ns_emblem_button"),
             ) {

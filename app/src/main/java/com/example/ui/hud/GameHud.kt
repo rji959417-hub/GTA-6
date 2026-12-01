@@ -146,10 +146,18 @@ fun ViceHorizonScreen(
   var settingsData by remember(hudPrefs) { mutableStateOf(FreeFireSettingsStore.load(hudPrefs)) }
   var isSettingsOpen by remember { mutableStateOf(false) }
   var isHudCustomizeOpen by remember { mutableStateOf(false) }
+  var isProfileOpen by remember { mutableStateOf(false) }
   val voiceState by voiceManager.uiState.collectAsStateWithLifecycle()
   val voiceBridgeActivated by voiceManager.bridgeActivated.collectAsStateWithLifecycle()
   val aiState by aiAssistant.state.collectAsStateWithLifecycle()
   var pendingAiRecordOnPermission by remember { mutableStateOf(false) }
+
+  LaunchedEffect(isProfileOpen, hud.isPlaying, hud.isGunShopOpen, hud.isStyleShopOpen) {
+    if (hud.isPlaying) {
+      isProfileOpen = false
+    }
+    sim.isProfileScreenOpen = isProfileOpen && !hud.isPlaying && !hud.isGunShopOpen && !hud.isStyleShopOpen
+  }
 
   LaunchedEffect(settingsData) {
     sim.input.sensitivityMultiplier = settingsData.effectiveCameraMultiplier()
@@ -235,12 +243,14 @@ fun ViceHorizonScreen(
     }
   }
 
-  if (hud.isPlaying || hud.isGunShopOpen || hud.isStyleShopOpen || hud.isBagOpen || aiState.isOpen || isSettingsOpen || isHudCustomizeOpen) {
+  if (hud.isPlaying || hud.isGunShopOpen || hud.isStyleShopOpen || hud.isBagOpen || aiState.isOpen || isSettingsOpen || isHudCustomizeOpen || isProfileOpen) {
     BackHandler {
       if (isHudCustomizeOpen) {
         isHudCustomizeOpen = false
       } else if (isSettingsOpen) {
         isSettingsOpen = false
+      } else if (isProfileOpen) {
+        isProfileOpen = false
       } else if (aiState.isOpen) {
         aiAssistant.closePanel()
       } else if (hud.isStyleShopOpen) {
@@ -327,7 +337,7 @@ fun ViceHorizonScreen(
 
     // 3. Free Fire-Style 3D Squad Lobby Overlay
     AnimatedVisibility(
-      visible = !hud.isPlaying && !hud.isGunShopOpen && !hud.isStyleShopOpen,
+      visible = !hud.isPlaying && !hud.isGunShopOpen && !hud.isStyleShopOpen && !isProfileOpen,
       enter = fadeIn(),
       exit = fadeOut(),
     ) {
@@ -416,6 +426,10 @@ fun ViceHorizonScreen(
         onAcceptIncomingInvite = onAcceptPeerInvite,
         onDeclineIncomingInvite = onDeclinePeerInvite,
         onOpenHudSettings = { isSettingsOpen = true },
+        onOpenProfile = {
+          isProfileOpen = true
+          sim.isProfileScreenOpen = true
+        },
         onActivateVoiceBridge = { voiceManager.activateVoiceBridge() },
         hudScaleMultiplier = hudConfig.effectiveScale(HudElementId.LOBBY_UI),
       )
@@ -1513,6 +1527,39 @@ fun ViceHorizonScreen(
           isHudCustomizeOpen = false
           isSettingsOpen = true
         },
+      )
+    }
+
+    // 10. Free Fire Profile Screen (opens when tapping profile icon in lobby, shows live 3D character)
+    AnimatedVisibility(
+      visible = isProfileOpen && !hud.isPlaying && !hud.isGunShopOpen && !hud.isStyleShopOpen && !isSettingsOpen && !isHudCustomizeOpen,
+      enter = fadeIn(),
+      exit = fadeOut(),
+    ) {
+      FreeFireProfileOverlay(
+        hud = hud,
+        accountDisplayName = accountDisplayName,
+        permanentPlayerCode = permanentPlayerCode,
+        onRotateHero = { deltaX -> sim.input.addOrbitDelta(deltaX, 0f) },
+        onToggleSitPose = {
+          sim.toggleLobbySitPose()
+          onHudForceRefresh()
+        },
+        onOpenGunShop = {
+          isProfileOpen = false
+          sim.openGunShop()
+          onHudForceRefresh()
+        },
+        onOpenStyleShop = {
+          isProfileOpen = false
+          sim.openStyleShop()
+          onHudForceRefresh()
+        },
+        onOpenSettings = {
+          isProfileOpen = false
+          isSettingsOpen = true
+        },
+        onClose = { isProfileOpen = false },
       )
     }
   }

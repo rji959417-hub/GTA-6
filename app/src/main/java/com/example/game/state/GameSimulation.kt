@@ -34,6 +34,7 @@ class GameSimulation(var world: WorldData) {
   @Volatile var isPaused: Boolean = false
   @Volatile var isGunShopOpen: Boolean = false
   @Volatile var isStyleShopOpen: Boolean = false
+  @Volatile var isProfileScreenOpen: Boolean = false
   @Volatile var timePreset: TimeOfDayPreset = TimeOfDayPreset.SUNSET
   @Volatile var cameraMode: CameraDistanceMode = CameraDistanceMode.STANDARD
 
@@ -496,12 +497,13 @@ class GameSimulation(var world: WorldData) {
         input.consumeOrbitDelta()
       }
 
-      val camDist = 2.55f
-      val camX = lobbyStageX
-      val camY = lobbyGroundY + 1.22f
+      val camDist = if (isProfileScreenOpen) 2.78f else 2.55f
+      val camShiftX = if (isProfileScreenOpen) 0.34f else 0f
+      val camX = lobbyStageX + camShiftX
+      val camY = lobbyGroundY + (if (isProfileScreenOpen) 1.15f else 1.22f)
       val camZ = lobbyStageZ + camDist
       camPos = Vec3(camX, camY, camZ)
-      camLookAt = Vec3(lobbyStageX, lobbyGroundY + 0.94f, lobbyStageZ - 1.5f)
+      camLookAt = Vec3(lobbyStageX + camShiftX, lobbyGroundY + 0.94f, lobbyStageZ - 1.5f)
       camFovDeg = 45f
       return
     }
