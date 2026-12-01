@@ -118,18 +118,18 @@ internal class CartoonCharacterRenderer(
 
     val bounceY =
       if (isSwimming || fallProgress > 0.1f || sitProgress > 0.1f || activeOverride || airborneFallNorm > 0.1f) 0f
-      else abs(cos(walkCycle)) * 0.08f * runAmp + breath * 0.004f * idleFactor
-    val pelvisSwayX = cos(walkCycle) * 0.012f * runAmp + idleShiftX
+      else abs(cos(walkCycle)) * 0.062f * runAmp + breath * 0.0035f * idleFactor
+    val pelvisSwayX = cos(walkCycle) * 0.016f * runAmp + idleShiftX
     val legHitRoll =
       if (hitReactZone == HitZone.LEGS) hitReactDirSign * 14f * reactCurve else 0f
     val pelvisRollDeg =
-      cos(walkCycle) * 2.0f * runAmp +
+      cos(walkCycle) * 3.0f * runAmp +
         sin(worldTimeSec * 0.9f) * 1.1f * idleFactor +
         legHitRoll +
         (if (isVaulting) 22f * vaultCurve else 0f) +
         (if (attackMove == CombatMoveType.KICK_ROUNDHOUSE) -16f * strikeCurve else 0f)
     val pelvisYawDeg =
-      -sin(walkCycle) * 5.0f * runAmp +
+      -sin(walkCycle) * 7.5f * runAmp +
         (if (attackMove == CombatMoveType.KICK_ROUNDHOUSE) -46f * strikeCurve else 0f)
 
     val attackTorsoYaw =
@@ -143,9 +143,10 @@ internal class CartoonCharacterRenderer(
       }
     val hitTorsoYaw =
       if (hitReactZone == HitZone.HEAD) hitReactDirSign * 18f * reactCurve else 0f
-    val torsoCounterYawDeg = sin(walkCycle) * 9.0f * runAmp + attackTorsoYaw + hitTorsoYaw
+    val torsoCounterYawDeg = sin(walkCycle) * 13.0f * runAmp + attackTorsoYaw + hitTorsoYaw
 
     val idleTorsoLean = 0.8f + breath * 0.6f + 11f * softLandCurve
+    val targetRunLean = (if (isSprinting) 15.0f else 12.0f) + cos(walkCycle * 2f) * 1.8f
     val baseTorsoLean =
       when {
         fallProgress > 0.01f -> -fallProgress * 86f
@@ -162,7 +163,7 @@ internal class CartoonCharacterRenderer(
         attackMove != null && attackMove.isKick -> -14f * strikeCurve
         sitProgress > 0.05f -> 4.5f * sitProgress + breath * 0.8f
         isSprinting || clampedSpeed > 0.05f ->
-          idleTorsoLean * (1f - runLeanWeight) + 8.0f * runLeanWeight + (if (aimNorm > 0.05f) 2f * aimNorm else 0f)
+          idleTorsoLean * (1f - runLeanWeight) + targetRunLean * runLeanWeight + (if (aimNorm > 0.05f) 2f * aimNorm else 0f)
         armReachNorm > 0.05f -> 15f * armReachNorm
         aimNorm > 0.05f -> 6f * aimNorm
         else -> idleTorsoLean
@@ -190,10 +191,10 @@ internal class CartoonCharacterRenderer(
     Matrix.translateM(rootMat, 0, x, y + bounceY + fallDropY - sitDropY - reactDropY, z)
     Matrix.rotateM(rootMat, 0, yawDeg, 0f, 1f, 0f)
 
-    val legSpacing = if (isChubby) 0.165f else 0.125f
-    val thighWidth = if (isChubby) 0.21f else if (isTall) 0.15f else 0.175f
-    val calfWidth = thighWidth * 0.78f
-    val hipY = if (isChubby) 0.62f else if (isTall) 0.86f else 0.76f
+    val legSpacing = if (isChubby) 0.165f else if (isTall) 0.105f else 0.108f
+    val thighWidth = if (isChubby) 0.21f else if (isTall) 0.132f else 0.138f
+    val calfWidth = thighWidth * 0.76f
+    val hipY = if (isChubby) 0.62f else if (isTall) 0.87f else 0.86f
     val legLen = hipY - 0.07f
 
     Matrix.setIdentityM(tmpMat, 0)
@@ -210,16 +211,16 @@ internal class CartoonCharacterRenderer(
     Matrix.rotateM(tmpMat, 0, pelvisRollDeg, 0f, 0f, 1f)
     Matrix.multiplyMM(pelvisMat, 0, rootMat, 0, tmpMat, 0)
 
-    val shoulderX = if (isChubby) 0.365f else if (isTall) 0.245f else 0.295f
-    val shoulderY = if (isChubby) 1.22f else if (isTall) 1.46f else 1.32f
-    val armWidth = if (isChubby) 0.165f else if (isTall) 0.12f else 0.14f
-    val armLen = if (isChubby) 0.50f else if (isTall) 0.58f else 0.54f
-    val baseArmOutDeg = if (isChubby) 15f else 7f
+    val shoulderX = if (isChubby) 0.365f else if (isTall) 0.220f else 0.228f
+    val shoulderY = if (isChubby) 1.22f else if (isTall) 1.42f else 1.38f
+    val armWidth = if (isChubby) 0.165f else if (isTall) 0.102f else 0.108f
+    val armLen = if (isChubby) 0.50f else if (isTall) 0.55f else 0.53f
+    val baseArmOutDeg = if (isChubby) 15f else 6f
 
-    val headY = if (isChubby) 1.61f else if (isTall) 1.77f else 1.60f
-    val headScaleX = if (isChubby) 0.46f else 0.35f
-    val headScaleY = if (isChubby) 0.47f else if (isTall) 0.40f else 0.37f
-    val headScaleZ = if (isChubby) 0.43f else 0.35f
+    val headY = if (isChubby) 1.61f else if (isTall) 1.66f else 1.63f
+    val headScaleX = if (isChubby) 0.46f else 0.235f
+    val headScaleY = if (isChubby) 0.47f else 0.260f
+    val headScaleZ = if (isChubby) 0.43f else 0.240f
 
     GLES20.glUniform1f(uEmissive, 0f)
     GLES20.glUniform1f(uMetallic, 0.02f)
@@ -289,10 +290,10 @@ internal class CartoonCharacterRenderer(
           baseKneeBend = max(6f, 38f * (1f - strikeCurve * 0.85f))
         }
         else -> {
-          baseThighPitch = -sin(phase) * 40.0f * runAmp
-          val forwardLegSwing = max(0f, sin(phase))
-          val swingThrough = max(0f, cos(phase))
-          baseKneeBend = 4.0f + (5.0f + (forwardLegSwing * 0.72f + swingThrough * 0.28f) * 36.0f) * runAmp + 32f * softLandCurve
+          baseThighPitch = (-5.0f - sin(phase) * 35.0f) * runAmp
+          val swingLift = ((cos(phase) + 0.35f) / 1.35f).coerceIn(0f, 1f)
+          val stanceFlex = max(0f, -cos(phase)) * 12.0f
+          baseKneeBend = 4.0f + (10.0f + swingLift * 60.0f + stanceFlex) * runAmp + 32f * softLandCurve
         }
       }
 
@@ -527,14 +528,16 @@ internal class CartoonCharacterRenderer(
           elbowBend = -38f - cos(phase) * 24f
         }
         else -> {
-          val walkPitch = -sin(phase) * 35.0f * runAmp + breath * 1.2f * idleFactor
+          val walkPitch = (-1.0f - sin(phase) * 40.0f) * runAmp + breath * 1.2f * idleFactor
           val fwdSwing = max(0f, sin(phase))
           val walkElbow =
-            -8.0f - 18.0f * runAmp - fwdSwing * 22.0f * runAmp - breath * 1.4f * idleFactor
+            -8.0f - 36.0f * runAmp - fwdSwing * 40.0f * runAmp - breath * 1.4f * idleFactor
           // Sitting blends arms calmly resting over lap
           shoulderPitch = walkPitch * (1f - sitProgress) + (-22f) * sitProgress
           elbowBend = walkElbow * (1f - sitProgress) + (-48f) * sitProgress
-          armOutDeg = baseArmOutDeg + sitProgress * 4f
+          armOutDeg = (baseArmOutDeg + sitProgress * 4f) * (1f - runAmp * 0.25f)
+          shoulderYawDeg = -armSign * (7.0f + fwdSwing * 7.0f) * runAmp * (1f - sitProgress)
+          elbowYawDeg = -armSign * (8.0f + fwdSwing * 10.0f) * runAmp * (1f - sitProgress)
         }
       }
 
@@ -1046,11 +1049,11 @@ internal class CartoonCharacterRenderer(
     if (isChubby) {
       drawPart(parent, 0f, 0.96f, 0.02f, 0.80f, 0.82f, 0.76f, uModel, meshes.kurtaTorsoMesh)
     } else if (isTall) {
-      drawPart(parent, 0f, 1.15f, 0f, 0.44f, 0.72f, 0.32f, uModel, meshes.capsuleMesh)
-      drawPart(parent, 0f, 1.32f, 0.01f, 0.48f, 0.34f, 0.34f, uModel, meshes.sphereMesh)
+      drawPart(parent, 0f, 1.15f, 0f, 0.38f, 0.62f, 0.25f, uModel, meshes.capsuleMesh)
+      drawPart(parent, 0f, 1.31f, 0.01f, 0.42f, 0.30f, 0.27f, uModel, meshes.sphereMesh)
     } else {
-      drawPart(parent, 0f, 1.07f, 0f, 0.52f, 0.66f, 0.36f, uModel, meshes.capsuleMesh)
-      drawPart(parent, 0f, 1.22f, 0.01f, 0.56f, 0.36f, 0.38f, uModel, meshes.sphereMesh)
+      drawPart(parent, 0f, 1.13f, 0f, 0.40f, 0.58f, 0.26f, uModel, meshes.capsuleMesh)
+      drawPart(parent, 0f, 1.28f, 0.01f, 0.44f, 0.30f, 0.28f, uModel, meshes.sphereMesh)
     }
 
     if (vestLevel >= 3) {
@@ -1099,8 +1102,8 @@ internal class CartoonCharacterRenderer(
       }
     } else {
       val vestY = shoulderY - 0.16f
-      val vx = if (isTall) 0.47f else 0.55f
-      val vz = if (isTall) 0.35f else 0.41f
+      val vx = if (isTall) 0.43f else 0.45f
+      val vz = if (isTall) 0.29f else 0.31f
       drawPart(parent, 0f, vestY, 0.01f, vx, 0.48f, vz, uModel, meshes.vestMesh)
       if (appearance.brassButtons) {
         GLES20.glUniform1i(uMaterialType, MaterialSurface.SLATE.id)

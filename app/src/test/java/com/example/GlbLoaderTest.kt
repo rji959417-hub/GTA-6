@@ -39,7 +39,7 @@ class GlbLoaderTest {
   @Test
   fun freefireCharacterGlbNormalizesScaleAndGroundsToZeroY() {
     assertEquals("/freefire_3d_model_charector.glb", GlbGpuModel.PRIMARY_HERO_GLB_ASSET)
-    assertEquals(2.0f, GlbGpuModel.TARGET_HERO_HEIGHT_METERS, 0.001f)
+    assertEquals(1.76f, GlbGpuModel.TARGET_HERO_HEIGHT_METERS, 0.001f)
 
     val file =
       listOf(
@@ -50,7 +50,7 @@ class GlbLoaderTest {
     val parsed = GlbLoader.parseGlbBytes(file.readBytes(), targetHeightMeters = GlbGpuModel.TARGET_HERO_HEIGHT_METERS)
 
     assertEquals(0f, parsed.normalizedBounds.minY, 0.01f)
-    assertEquals(2.0f, parsed.normalizedBounds.maxY, 0.01f)
+    assertEquals(1.76f, parsed.normalizedBounds.maxY, 0.01f)
     assertEquals(0f, (parsed.normalizedBounds.minX + parsed.normalizedBounds.maxX) * 0.5f, 0.02f)
     assertEquals(0f, (parsed.normalizedBounds.minZ + parsed.normalizedBounds.maxZ) * 0.5f, 0.02f)
     assertTrue("Height must clearly exceed Z depth so character stands upright", parsed.normalizedBounds.height > parsed.normalizedBounds.depth * 1.5f)
@@ -75,10 +75,10 @@ class GlbLoaderTest {
     val rFootZ_A = ws.nodeAnimMats[parsed.rig.rightFoot][14]
     val lHandZ_A = ws.nodeAnimMats[parsed.rig.leftHand][14]
     val rHandZ_A = ws.nodeAnimMats[parsed.rig.rightHand][14]
-    assertTrue("Running phase A must separate left/right feet in Z (L=$lFootZ_A R=$rFootZ_A)", kotlin.math.abs(lFootZ_A - rFootZ_A) > 0.35f)
-    assertTrue("Running phase A must swing arms opposite to legs (LHand=$lHandZ_A RHand=$rHandZ_A)", kotlin.math.abs(lHandZ_A - rHandZ_A) > 0.25f)
+    assertTrue("Running phase A must separate left/right feet in Z (L=$lFootZ_A R=$rFootZ_A)", kotlin.math.abs(lFootZ_A - rFootZ_A) > 0.30f)
+    assertTrue("Running phase A must swing arms opposite to legs (LHand=$lHandZ_A RHand=$rHandZ_A)", kotlin.math.abs(lHandZ_A - rHandZ_A) > 0.22f)
     assertTrue("Left hand and left foot must swing opposite during run", lFootZ_A * lHandZ_A < 0f)
-    assertTrue("Right hand position should sit at arm height (${ws.rightHandPos[1]})", ws.rightHandPos[1] in 0.80f..1.45f)
+    assertTrue("Right hand position should sit at arm height (${ws.rightHandPos[1]})", ws.rightHandPos[1] in 0.70f..1.30f)
 
     val runPoseB =
       GlbGpuModel.buildHumanoidPose(
@@ -140,8 +140,8 @@ class GlbLoaderTest {
       assertEquals("$weapon must curl fingers around grips", 1.0f, carryPose.handGripCurlNorm, 0.01f)
 
       ws.evaluatePose(carryPose)
-      assertTrue("$weapon right hand must sit forward of torso (z=${ws.rightHandPos[2]})", ws.rightHandPos[2] > 0.14f)
-      assertTrue("$weapon left hand must sit forward of torso (z=${ws.leftHandPos[2]})", ws.leftHandPos[2] > 0.14f)
+      assertTrue("$weapon right hand must sit forward of torso (z=${ws.rightHandPos[2]})", ws.rightHandPos[2] > 0.12f)
+      assertTrue("$weapon left hand must sit forward of torso (z=${ws.leftHandPos[2]})", ws.leftHandPos[2] > 0.12f)
       assertTrue(
         "$weapon left barrel hand should sit across & slightly lower than right trigger hand (L=${ws.leftHandPos.contentToString()} R=${ws.rightHandPos.contentToString()})",
         ws.leftHandPos[0] > ws.rightHandPos[0] && ws.leftHandPos[1] < ws.rightHandPos[1],
@@ -280,8 +280,9 @@ class GlbLoaderTest {
         fallProgress = 0f,
         worldTimeSec = 1.0f,
       )
-    assertEquals("Running torso lean should stay mostly upright (~8 deg / 0.14 rad)", 8.0f, poseMid.torsoLeanDeg, 0.25f)
-    assertEquals("Vertical bounce at walkCycle=0 should match abs(cos)*0.08", 0.08f, poseMid.pelvisBounceY, 0.005f)
+    assertTrue("Running torso should lean athletically forward (12..18 deg), got ${poseMid.torsoLeanDeg}", poseMid.torsoLeanDeg in 12.0f..18.0f)
+    assertEquals("Vertical bounce at walkCycle=0 should match abs(cos)*0.062", 0.062f, poseMid.pelvisBounceY, 0.005f)
+    assertTrue("Mid-swing knee must tuck athletically (>60 deg), got ${poseMid.leftKneeBendDeg}", poseMid.leftKneeBendDeg > 60f)
 
     val poseSwingA =
       GlbGpuModel.buildHumanoidPose(
@@ -292,17 +293,17 @@ class GlbLoaderTest {
         fallProgress = 0f,
         worldTimeSec = 1.0f,
       )
-    assertEquals("Forward leg swing should be ~40 deg (~0.7 rad)", -40.0f, poseSwingA.leftThighPitchDeg, 0.5f)
-    assertEquals("Backward leg swing should be ~40 deg (~0.7 rad)", 40.0f, poseSwingA.rightThighPitchDeg, 0.5f)
-    assertEquals("Opposite arm swing should be ~35 deg (~0.6 rad)", 35.0f, poseSwingA.leftArmPitchDeg, 0.5f)
-    assertEquals("Forward arm swing should be ~35 deg (~0.6 rad)", -35.0f, poseSwingA.rightArmPitchDeg, 0.5f)
+    assertEquals("Forward leg drive should reach ~-40 deg", -40.0f, poseSwingA.leftThighPitchDeg, 0.5f)
+    assertEquals("Rear push-off leg should stay compact around +30 deg", 30.0f, poseSwingA.rightThighPitchDeg, 0.5f)
+    assertEquals("Opposite back-swing arm should be ~39 deg", 39.0f, poseSwingA.leftArmPitchDeg, 0.5f)
+    assertEquals("Forward arm pump should be ~-41 deg", -41.0f, poseSwingA.rightArmPitchDeg, 0.5f)
     assertTrue(
-      "Forward-swing knee bend (${poseSwingA.leftKneeBendDeg}) must exceed back-leg bend (${poseSwingA.rightKneeBendDeg})",
-      poseSwingA.leftKneeBendDeg > poseSwingA.rightKneeBendDeg + 15f,
+      "Forward-pumping runner elbow (${poseSwingA.rightForearmBendDeg}) must bend sharply (~-84 deg) and deeper than back swing (${poseSwingA.leftForearmBendDeg})",
+      poseSwingA.rightForearmBendDeg < -75f && poseSwingA.rightForearmBendDeg < poseSwingA.leftForearmBendDeg - 20f,
     )
     assertTrue(
-      "Forward-swing elbow bend (${poseSwingA.rightForearmBendDeg}) must be deeper than back-arm bend (${poseSwingA.leftForearmBendDeg})",
-      poseSwingA.rightForearmBendDeg < poseSwingA.leftForearmBendDeg - 15f,
+      "Full-body counter-rotation must twist torso opposite to hips",
+      poseSwingA.torsoYawDeg * poseSwingA.pelvisYawDeg < 0f && kotlin.math.abs(poseSwingA.torsoYawDeg) >= 10f,
     )
     assertEquals("Vertical bounce at walkCycle=PI/2 should approach 0", 0f, poseSwingA.pelvisBounceY, 0.005f)
 

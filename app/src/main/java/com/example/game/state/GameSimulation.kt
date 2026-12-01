@@ -496,12 +496,12 @@ class GameSimulation(var world: WorldData) {
         input.consumeOrbitDelta()
       }
 
-      val camDist = 2.85f
+      val camDist = 2.55f
       val camX = lobbyStageX
-      val camY = lobbyGroundY + 1.38f
+      val camY = lobbyGroundY + 1.22f
       val camZ = lobbyStageZ + camDist
       camPos = Vec3(camX, camY, camZ)
-      camLookAt = Vec3(lobbyStageX, lobbyGroundY + 1.08f, lobbyStageZ - 1.5f)
+      camLookAt = Vec3(lobbyStageX, lobbyGroundY + 0.94f, lobbyStageZ - 1.5f)
       camFovDeg = 45f
       return
     }
@@ -3536,10 +3536,16 @@ class GameSimulation(var world: WorldData) {
 
       candX += dirX * speed * dt
       candZ += dirZ * speed * dt
-      playerWalkCycle += dt * (if (isCrawlingProne) 4.4f else 11.0f * mag.coerceIn(0.65f, 1f))
+      val strideRate =
+        when {
+          isCrawlingProne -> 4.4f
+          sprinting -> 18.5f * mag.coerceIn(0.8f, 1f)
+          else -> 15.0f * mag.coerceIn(0.75f, 1f)
+        }
+      playerWalkCycle += dt * strideRate
       playerSpeedNorm = if (isCrawlingProne) 0.28f * mag else if (sprinting) 1f else 0.55f * mag
     } else {
-      playerSpeedNorm = (playerSpeedNorm - dt * 5.2f).coerceAtLeast(0f)
+      playerSpeedNorm = (playerSpeedNorm - dt * 6.0f).coerceAtLeast(0f)
     }
 
     if (isRolling) {
@@ -3555,14 +3561,14 @@ class GameSimulation(var world: WorldData) {
         startPlayerZ,
         candX,
         candZ,
-        0.44f,
+        0.38f,
         world.aabbColliders,
         allObstacleCircles,
         orientedBoxes = world.orientedBoxColliders,
         entityMinY = playerY,
-        entityMaxY = playerY + 1.98f,
+        entityMaxY = playerY + 1.78f,
       )
-    val glooSlid = resolveEntityVsGlooWalls(slidX, slidZ, 0.44f, playerY)
+    val glooSlid = resolveEntityVsGlooWalls(slidX, slidZ, 0.38f, playerY)
     playerX = glooSlid.first
     playerZ = glooSlid.second
 
@@ -4216,9 +4222,9 @@ class GameSimulation(var world: WorldData) {
         val fwdZ = cos(aimYaw)
         val rightX = cos(aimYaw)
         val rightZ = -sin(aimYaw)
-        val shoulderRight = if (equippedWeapon == WeaponType.SNIPER_RIFLE) 0.34f else 0.44f
-        val backDist = if (equippedWeapon == WeaponType.SNIPER_RIFLE) 1.05f else 1.55f
-        val eyeY = playerY + 1.54f
+        val shoulderRight = if (equippedWeapon == WeaponType.SNIPER_RIFLE) 0.32f else 0.40f
+        val backDist = if (equippedWeapon == WeaponType.SNIPER_RIFLE) 1.00f else 1.48f
+        val eyeY = playerY + 1.44f
 
         val goalPos = Vec3(playerX - fwdX * backDist + rightX * shoulderRight, eyeY + sin(camPitchRad) * 0.45f, playerZ - fwdZ * backDist + rightZ * shoulderRight)
         val elev = (-camPitchRad).coerceIn(-0.42f, 0.38f)
@@ -4231,9 +4237,9 @@ class GameSimulation(var world: WorldData) {
       }
       else -> {
         val insideEnclosed = currentInsideHouse != null && playerY < 6.4f && activeParkour == null
-        val dist = if (insideEnclosed) min(cameraMode.footDist, 2.35f) else cameraMode.footDist
+        val dist = if (insideEnclosed) min(cameraMode.footDist, 2.25f) else cameraMode.footDist
         val pitch = if (insideEnclosed) camPitchRad.coerceIn(-0.05f, 0.34f) else camPitchRad
-        val sitLookDrop = sitProgress * 0.38f + proneProgress * 0.96f
+        val sitLookDrop = sitProgress * 0.34f + proneProgress * 0.86f
         val dy = abs(playerY - smoothedCamGroundY)
         if (dy > 5.0f) {
           smoothedCamGroundY = playerY
@@ -4243,11 +4249,11 @@ class GameSimulation(var world: WorldData) {
         }
         val shakeX = if (camImpactShake > 0.08f) sin(worldTimeSec * 40f) * camImpactShake * 0.14f else 0f
         val shakeY = if (camImpactShake > 0.08f) cos(worldTimeSec * 46f) * camImpactShake * 0.10f else 0f
-        val shoulderRightX = cos(camYawRad) * 0.20f
-        val shoulderRightZ = -sin(camYawRad) * 0.20f
+        val shoulderRightX = cos(camYawRad) * 0.18f
+        val shoulderRightZ = -sin(camYawRad) * 0.18f
         val targetLook = Vec3(
           playerX + shoulderRightX + shakeX,
-          smoothedCamGroundY + 1.44f - sitLookDrop + camLandingDipY * 0.65f + shakeY,
+          smoothedCamGroundY + 1.28f - sitLookDrop + camLandingDipY * 0.65f + shakeY,
           playerZ + shoulderRightZ,
         )
         val camX = targetLook.x + sin(camYawRad) * cos(pitch) * dist
