@@ -1371,6 +1371,7 @@ class GlbGpuModel private constructor(
     ): PreloadedGlbData? {
       return try {
         val parsed = GlbLoader.parseGlbBytes(bytes, targetHeightMeters = targetHeightMeters)
+        val texMaxDim = if (isEmulatorEnvironment()) 512 else 1024
         val decodedBitmaps =
           parsed.images.map { img ->
             if (img.rawRgbaPixels != null) {
@@ -1378,7 +1379,7 @@ class GlbGpuModel private constructor(
             } else {
               val encoded = img.encodedBytes ?: return@map null
               val decoded = BitmapFactory.decodeByteArray(encoded, 0, encoded.size) ?: return@map null
-              val pot = ensurePowerOfTwo(decoded, maxDim = 1024)
+              val pot = ensurePowerOfTwo(decoded, maxDim = texMaxDim)
               if (pot !== decoded) decoded.recycle()
               pot
             }
@@ -1671,7 +1672,8 @@ class GlbGpuModel private constructor(
             GLES20.glDeleteTextures(1, tex, 0)
             return 0
           }
-          val scaled = ensurePowerOfTwo(decoded, maxDim = 1024)
+          val texMaxDim = if (isEmulatorEnvironment()) 512 else 1024
+          val scaled = ensurePowerOfTwo(decoded, maxDim = texMaxDim)
           if (scaled !== decoded) decoded.recycle()
           ownsBitmap = true
           scaled

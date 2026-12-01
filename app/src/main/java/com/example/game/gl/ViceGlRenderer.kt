@@ -72,11 +72,13 @@ class ViceGlRenderer(
   private var supportsFragDepth = false
   private var worldLogDepthActive = false
   private var waterLogDepthActive = false
-  private val shadowSize = 2048
+  private val isEmulator = isEmulatorEnvironment()
+  private val shadowSize = if (isEmulator) 1024 else 2048
   private val nearPlane = 0.45f
   private val farPlane = 640f
   private val logDepthBufFC = (2.0 / kotlin.math.log2((farPlane + 1f).toDouble())).toFloat()
 
+  private val stagedTerrainChunks = mutableListOf<Mesh>()
   @Volatile private var preloadedTerrain: List<MeshBuilder.TerrainChunkCpuData>? = null
   @Volatile private var preloadedTerrainVersion = -1
   private var loadedTerrainWorldVersion = -1
@@ -119,6 +121,7 @@ class ViceGlRenderer(
     surfaceReady = false
     hasShadowMap = false
     worldInitStage = 0
+    stagedTerrainChunks.clear()
     heroGlbModel = null
     startBackgroundPreloadIfNeeded()
     try {
@@ -192,8 +195,11 @@ class ViceGlRenderer(
     worker.start()
   }
 
-  private fun initBaseMeshesAndLightShaders() {
+  private fun initShadowShader() {
     shadowShader = ShaderProgram(ViceShaders.SHADOW_VERTEX, ViceShaders.SHADOW_FRAGMENT)
+  }
+
+  private fun initWaterShader() {
     if (supportsFragDepth) {
       val logWater = ShaderProgram(ViceShaders.waterVertex(true), ViceShaders.waterFragment(true))
       if (logWater.programId != 0) {
@@ -207,7 +213,9 @@ class ViceGlRenderer(
       waterShader = ShaderProgram(ViceShaders.WATER_VERTEX, ViceShaders.WATER_FRAGMENT)
       waterLogDepthActive = false
     }
+  }
 
+  private fun initBaseMeshes() {
     boxMesh = MeshBuilder.createUnitBox()
     cylinderMesh = MeshBuilder.createCylinder(segments = 16)
     sphereMesh = MeshBuilder.createSphere(rings = 12, sectors = 18, inverted = false)
@@ -216,7 +224,7 @@ class ViceGlRenderer(
     boatHullMesh = MeshBuilder.createBoatHull()
     leftWingMesh = MeshBuilder.createSweptWing(rightSide = false)
     rightWingMesh = MeshBuilder.createSweptWing(rightSide = true)
-    waterOceanMesh = MeshBuilder.createWaterPlane(size = 980f, grid = 48)
+    waterOceanMesh = MeshBuilder.createWaterPlane(size = 980f, grid = if (isEmulator) 32 else 48)
     gabledRoofMesh = MeshBuilder.createGabledRoofMesh()
     coneMesh = MeshBuilder.createConeMesh(segments = 12)
     boulderMesh = MeshBuilder.createRuggedBoulderMesh()
@@ -358,19 +366,27 @@ class ViceGlRenderer(
       return
     }
 
-    if (worldInitStage < 7) {
+    if (worldInitStage < 12) {
       renderBootSkyFrame()
       try {
         when (worldInitStage) {
-          0, 1, 2 -> {
-            // Fast sky swaps let initial Window/Insets SurfaceSyncGroup transactions finish <50ms
+          in 0..5 -> {
+            // Fast sky swaps let initial Window/Insets SurfaceSyncGroup transactions finish well under 100ms
             worldInitStage++
           }
-          3 -> {
-            initBaseMeshesAndLightShaders()
-            worldInitStage = 4
+          6 -> {
+            initShadowShader()
+            worldInitStage = 7
           }
-          4 -> {
+          7 -> {
+            initWaterShader()
+            worldInitStage = 8
+          }
+          8 -> {
+            initBaseMeshes()
+            worldInitStage = 9
+          }
+          9 -> {
             if (supportsFragDepth) {
               val logWorld = ShaderProgram(ViceShaders.worldVertex(true), ViceShaders.worldFragment(true))
               if (logWorld.programId != 0) {
@@ -388,22 +404,30 @@ class ViceGlRenderer(
               surfaceReady = false
               return
             }
-            worldInitStage = 5
+            worldInitStage = 10
           }
-          5 -> {
+          10 -> {
             initShadowFbo(glVersionCached)
-            worldInitStage = 6
+            worldInitStage = 11
           }
-          6 -> {
+          11 -> {
             val terrainData = preloadedTerrain
             if (terrainData != null) {
-              terrainChunks = terrainData.map { Mesh(it.verts, it.indices) }
-              loadedTerrainWorldVersion = preloadedTerrainVersion
-              Log.i(
-                "ViceGL",
-                "Shaders ready: world=${worldShader.programId}, sky=${skyShader.programId}, water=${waterShader.programId}, shadow=$hasShadowMap",
-              )
-              worldInitStage = 7
+              val nextIdx = stagedTerrainChunks.size
+              if (nextIdx < terrainData.size) {
+                val chunk = terrainData[nextIdx]
+                stagedTerrainChunks += Mesh(chunk.verts, chunk.indices)
+              }
+              if (stagedTerrainChunks.size >= terrainData.size) {
+                terrainChunks = stagedTerrainChunks.toList()
+                stagedTerrainChunks.clear()
+                loadedTerrainWorldVersion = preloadedTerrainVersion
+                Log.i(
+                  "ViceGL",
+                  "Shaders ready: world=${worldShader.programId}, sky=${skyShader.programId}, water=${waterShader.programId}, shadow=$hasShadowMap (${shadowSize}px)",
+                )
+                worldInitStage = 12
+              }
             }
           }
         }

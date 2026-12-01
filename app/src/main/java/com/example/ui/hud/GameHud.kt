@@ -145,6 +145,7 @@ fun ViceHorizonScreen(
   var hudConfig by remember(hudPrefs) { mutableStateOf(HudLayoutStore.load(hudPrefs)) }
   var isHudCustomizeOpen by remember { mutableStateOf(false) }
   val voiceState by voiceManager.uiState.collectAsStateWithLifecycle()
+  val voiceBridgeActivated by voiceManager.bridgeActivated.collectAsStateWithLifecycle()
   val aiState by aiAssistant.state.collectAsStateWithLifecycle()
   var pendingAiRecordOnPermission by remember { mutableStateOf(false) }
 
@@ -254,8 +255,18 @@ fun ViceHorizonScreen(
   }
 
   Box(modifier = Modifier.fillMaxSize()) {
-    // 0. Headless PeerJS WebRTC Voice WebView Bridge
-    VoiceWebViewHost(manager = voiceManager, modifier = Modifier.align(Alignment.TopStart))
+    // 0. Headless PeerJS WebRTC Voice WebView Bridge (lazy-mounted so startup never stalls on Chromium cold init)
+    val shouldMountVoiceWebView =
+      voiceBridgeActivated ||
+        hud.isPlaying ||
+        voiceState.remotePeerIdInput.isNotBlank() ||
+        voiceState.incomingInvite != null ||
+        voiceState.remoteSquadPeers.isNotEmpty() ||
+        !voiceState.isMicMuted ||
+        voiceState.isSpeakerMuted
+    if (shouldMountVoiceWebView) {
+      VoiceWebViewHost(manager = voiceManager, modifier = Modifier.align(Alignment.TopStart))
+    }
 
     // 1. Fullscreen OpenGL ES 3.0 3D World Viewport
     Vice3DViewport(renderer = renderer, modifier = Modifier.fillMaxSize())
@@ -395,6 +406,7 @@ fun ViceHorizonScreen(
         onAcceptIncomingInvite = onAcceptPeerInvite,
         onDeclineIncomingInvite = onDeclinePeerInvite,
         onOpenHudSettings = { isHudCustomizeOpen = true },
+        onActivateVoiceBridge = { voiceManager.activateVoiceBridge() },
         hudScaleMultiplier = hudConfig.effectiveScale(HudElementId.LOBBY_UI),
       )
     }

@@ -29,12 +29,12 @@ class ViceGlSurfaceView(context: Context, renderer: ViceGlRenderer) : GLSurfaceV
   }
 }
 
-private fun isEmulatorEnvironment(): Boolean {
-  val fp = android.os.Build.FINGERPRINT.lowercase()
-  val model = android.os.Build.MODEL.lowercase()
-  val hw = android.os.Build.HARDWARE.lowercase()
-  val prod = android.os.Build.PRODUCT.lowercase()
-  val brand = android.os.Build.BRAND.lowercase()
+internal fun isEmulatorEnvironment(): Boolean {
+  val fp = (android.os.Build.FINGERPRINT ?: "").lowercase()
+  val model = (android.os.Build.MODEL ?: "").lowercase()
+  val hw = (android.os.Build.HARDWARE ?: "").lowercase()
+  val prod = (android.os.Build.PRODUCT ?: "").lowercase()
+  val brand = (android.os.Build.BRAND ?: "").lowercase()
   return fp.contains("generic") ||
     fp.contains("emulator") ||
     model.contains("emulator") ||
@@ -174,20 +174,31 @@ fun Vice3DViewport(
   }
 
   DisposableEffect(lifecycleOwner, glView) {
+    var pausedByLifecycle = false
     val observer = LifecycleEventObserver { _, event ->
       when (event) {
-        Lifecycle.Event.ON_RESUME -> glView.onResume()
-        Lifecycle.Event.ON_PAUSE -> glView.onPause()
+        Lifecycle.Event.ON_RESUME -> {
+          if (pausedByLifecycle) {
+            pausedByLifecycle = false
+            glView.onResume()
+          }
+        }
+        Lifecycle.Event.ON_PAUSE -> {
+          if (!pausedByLifecycle) {
+            pausedByLifecycle = true
+            glView.onPause()
+          }
+        }
         else -> Unit
       }
     }
     lifecycleOwner.lifecycle.addObserver(observer)
-    if (lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
-      glView.onResume()
-    }
     onDispose {
       lifecycleOwner.lifecycle.removeObserver(observer)
-      glView.onPause()
+      if (!pausedByLifecycle) {
+        pausedByLifecycle = true
+        glView.onPause()
+      }
     }
   }
 

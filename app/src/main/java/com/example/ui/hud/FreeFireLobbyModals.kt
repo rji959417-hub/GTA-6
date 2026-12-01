@@ -1,0 +1,999 @@
+package com.example.ui.hud
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Checkroom
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.CloudDownload
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.EmojiEvents
+import androidx.compose.material.icons.filled.Flag
+import androidx.compose.material.icons.filled.GpsFixed
+import androidx.compose.material.icons.filled.Group
+import androidx.compose.material.icons.filled.Leaderboard
+import androidx.compose.material.icons.filled.Mail
+import androidx.compose.material.icons.filled.PersonAdd
+import androidx.compose.material.icons.filled.ShoppingCart
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.SwapHoriz
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.game.state.GameMapId
+import com.example.game.state.HudSnapshot
+import com.example.game.state.IndiaDropZone
+import com.example.game.state.LobbyDropZone
+import com.example.game.voice.VoiceChatUiState
+import com.example.ui.theme.ElectricCyan
+import com.example.ui.theme.GoldenHour
+import com.example.ui.theme.PalmMint
+import com.example.ui.theme.TacticalCondensedFontFamily
+import com.example.ui.theme.TextPrimary
+import com.example.ui.theme.TextSecondary
+import com.example.ui.theme.ViceSurfaceSolid
+import com.example.ui.theme.ViceVoid
+import kotlinx.coroutines.delay
+
+internal enum class LobbyModalKind {
+  NONE,
+  STORE,
+  LUCK_ROYALE,
+  BOOYAH_PASS,
+  MISSIONS,
+  EVENTS,
+  DOWNLOAD,
+  PRESET,
+  LAB,
+  TEAMCODE,
+  LEADERBOARD,
+  PROFILE,
+  MAIL,
+  CHAT_INVITE,
+}
+
+@Composable
+internal fun FreeFireLobbyModalHost(
+  activeModal: LobbyModalKind,
+  hud: HudSnapshot,
+  voiceState: VoiceChatUiState,
+  permanentPlayerCode: String,
+  accountDisplayName: String,
+  diamondsCount: Int,
+  luckRoyaleLastReward: String?,
+  downloadedPacksPercent: Int,
+  onSpinLuckRoyale: () -> Unit,
+  onDownloadPack: () -> Unit,
+  onOpenGunShop: () -> Unit,
+  onOpenStyleShop: () -> Unit,
+  onCycleHeroPreset: () -> Unit,
+  onCycleWeapon: () -> Unit,
+  onRemotePeerIdChange: (String) -> Unit,
+  onInvitePeerById: (String) -> Unit,
+  onDismiss: () -> Unit,
+) {
+  if (activeModal == LobbyModalKind.NONE) return
+
+  val haptics = LocalHapticFeedback.current
+  val clipboardManager = LocalClipboardManager.current
+  var copied by remember(activeModal) { mutableStateOf(false) }
+
+  LaunchedEffect(copied) {
+    if (copied) {
+      delay(1600)
+      copied = false
+    }
+  }
+
+  val title =
+    when (activeModal) {
+      LobbyModalKind.STORE -> "FREE FIRE STORE"
+      LobbyModalKind.LUCK_ROYALE -> "LUCK ROYALE"
+      LobbyModalKind.BOOYAH_PASS -> "BOOYAH PASS · GOODIES!"
+      LobbyModalKind.MISSIONS -> "DAILY & RANKED MISSIONS"
+      LobbyModalKind.EVENTS -> "FFWS PRIDE · EVENTS"
+      LobbyModalKind.DOWNLOAD -> "EXPANSION DOWNLOAD"
+      LobbyModalKind.PRESET -> "CHARACTER & GUN PRESET"
+      LobbyModalKind.LAB -> "EVO GUN LAB"
+      LobbyModalKind.TEAMCODE -> "TEAMCODE & SQUAD JOIN"
+      LobbyModalKind.LEADERBOARD -> "BR-RANKED LEADERBOARD"
+      LobbyModalKind.PROFILE -> "SURVIVOR PROFILE"
+      LobbyModalKind.MAIL -> "MAILBOX & REWARDS"
+      LobbyModalKind.CHAT_INVITE -> "WORLD & TEAM INVITES"
+      LobbyModalKind.NONE -> ""
+    }
+
+  BoxWithConstraints(
+    contentAlignment = Alignment.Center,
+    modifier =
+      Modifier.fillMaxSize()
+        .background(ViceVoid.copy(alpha = 0.78f))
+        .windowInsetsPadding(WindowInsets.safeDrawing)
+        .clickable(onClick = onDismiss)
+        .padding(10.dp)
+        .testTag("freefire_lobby_modal"),
+  ) {
+    val compact = maxHeight <= 500.dp || maxWidth <= 920.dp
+    Column(
+      verticalArrangement = Arrangement.spacedBy(if (compact) 8.dp else 10.dp),
+      modifier =
+        Modifier.widthIn(max = 520.dp)
+          .fillMaxWidth()
+          .heightIn(max = maxHeight * 0.90f)
+          .clip(RoundedCornerShape(10.dp))
+          .background(FFDarkPanelSolid)
+          .border(1.4.dp, FFBorderGold, RoundedCornerShape(10.dp))
+          .clickable(enabled = false) {}
+          .verticalScroll(rememberScrollState())
+          .padding(if (compact) 12.dp else 16.dp),
+    ) {
+      // Header bar
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        Row(
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+          Box(
+            modifier =
+              Modifier.width(4.dp)
+                .height(18.dp)
+                .background(FFGoldBright, RoundedCornerShape(2.dp))
+          )
+          Text(
+            text = title,
+            fontFamily = TacticalCondensedFontFamily,
+            fontWeight = FontWeight.Black,
+            fontSize = if (compact) 16.sp else 19.sp,
+            letterSpacing = 0.8.sp,
+            color = FFGoldBright,
+          )
+        }
+        Box(
+          contentAlignment = Alignment.Center,
+          modifier =
+            Modifier.size(34.dp)
+              .clip(RoundedCornerShape(6.dp))
+              .background(Color(0xFF1F273B))
+              .border(1.dp, FFBorderLight, RoundedCornerShape(6.dp))
+              .clickable(onClick = onDismiss)
+              .testTag("close_lobby_feature_modal"),
+        ) {
+          Icon(
+            imageVector = Icons.Filled.Close,
+            contentDescription = "Close modal",
+            tint = TextPrimary,
+            modifier = Modifier.size(18.dp),
+          )
+        }
+      }
+
+      when (activeModal) {
+        LobbyModalKind.STORE -> {
+          Text(
+            text = "Featured Bundles, Weapons & Vault Gear",
+            style = MaterialTheme.typography.bodySmall,
+            color = TextSecondary,
+          )
+          Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.fillMaxWidth(),
+          ) {
+            LobbyFeatureTile(
+              title = "WEAPON ARMORY",
+              subtitle = "${hud.ownedWeapons.size} unlocked · Buy & equip guns",
+              badge = "${hud.playerCash} GOLD",
+              accent = FFGoldBright,
+              onClick = {
+                onDismiss()
+                onOpenGunShop()
+              },
+              modifier = Modifier.weight(1f),
+            )
+            LobbyFeatureTile(
+              title = "FASHION VAULT",
+              subtitle = "${hud.ownedCloths.size} outfits · Gun & Car skins",
+              badge = "$diamondsCount+ DIA",
+              accent = FFCyanDiamond,
+              onClick = {
+                onDismiss()
+                onOpenStyleShop()
+              },
+              modifier = Modifier.weight(1f),
+            )
+          }
+          LobbyFeatureTile(
+            title = "FFWS PRIDE SUPPLY CRATE",
+            subtitle = "Includes Evo Weapon Tokens + Level 3 Vest Boost",
+            badge = "CRATE #3",
+            accent = FFAmberOrange,
+            onClick = {
+              onDismiss()
+              onOpenGunShop()
+            },
+            modifier = Modifier.fillMaxWidth(),
+          )
+        }
+
+        LobbyModalKind.LUCK_ROYALE -> {
+          Row(
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+            modifier =
+              Modifier.fillMaxWidth()
+                .clip(RoundedCornerShape(8.dp))
+                .background(Color(0xFF1A2236))
+                .border(1.dp, FFBorderGold, RoundedCornerShape(8.dp))
+                .padding(10.dp),
+          ) {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp), modifier = Modifier.weight(1f)) {
+              Text(
+                text = "FFWS GOLD ROYALE",
+                fontFamily = TacticalCondensedFontFamily,
+                fontWeight = FontWeight.ExtraBold,
+                fontSize = 15.sp,
+                color = FFGoldBright,
+              )
+              Text(
+                text = luckRoyaleLastReward ?: "Tap Spin to roll Weapon Skins, Gold & Voucher Rewards",
+                style = MaterialTheme.typography.bodySmall,
+                color = if (luckRoyaleLastReward != null) PalmMint else TextSecondary,
+              )
+            }
+            Button(
+              onClick = {
+                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                onSpinLuckRoyale()
+              },
+              colors = ButtonDefaults.buttonColors(containerColor = FFGoldBright, contentColor = ViceVoid),
+              shape = RoundedCornerShape(6.dp),
+              contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+              modifier = Modifier.testTag("spin_luck_royale_button"),
+            ) {
+              Icon(Icons.Filled.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
+              Spacer(Modifier.width(5.dp))
+              Text(
+                text = "1 SPIN",
+                fontFamily = TacticalCondensedFontFamily,
+                fontWeight = FontWeight.Black,
+              )
+            }
+          }
+        }
+
+        LobbyModalKind.BOOYAH_PASS -> {
+          val passTier = (12 + hud.npcDefeatedCount).coerceAtMost(100)
+          LobbyFeatureTile(
+            title = "SEASON BOOYAH PASS · LV. $passTier",
+            subtitle = "Goodies Track Active · Scorpion Backpack, Gold & FFWS Emote",
+            badge = "GOODIES!",
+            accent = FFCyanDiamond,
+            onClick = {
+              onDismiss()
+              onOpenStyleShop()
+            },
+            modifier = Modifier.fillMaxWidth(),
+          )
+          Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+            LobbyFeatureTile(
+              title = "TIER 20 REWARD",
+              subtitle = "Scorpio Crimson Banner",
+              badge = "CLAIMED",
+              accent = PalmMint,
+              onClick = onDismiss,
+              modifier = Modifier.weight(1f),
+            )
+            LobbyFeatureTile(
+              title = "TIER 50 REWARD",
+              subtitle = "SCAR Evo Crate",
+              badge = "UNLOCK IN BR",
+              accent = FFGoldBright,
+              onClick = {
+                onDismiss()
+                onOpenGunShop()
+              },
+              modifier = Modifier.weight(1f),
+            )
+          }
+        }
+
+        LobbyModalKind.MISSIONS -> {
+          val matchesProgress = if (hud.distanceRunMeters > 0) "1/1" else "0/1"
+          val koProgress = "${hud.npcDefeatedCount.coerceAtMost(3)}/3"
+          LobbyFeatureTile(
+            title = "PLAY 1 BR-RANKED MATCH",
+            subtitle = "Drop into Nextera or India 3D Landmark · Progress $matchesProgress",
+            badge = "+250 GOLD",
+            accent = FFGoldBright,
+            onClick = onDismiss,
+            modifier = Modifier.fillMaxWidth(),
+          )
+          LobbyFeatureTile(
+            title = "ELIMINATE 3 RIVALS",
+            subtitle = "Current Takedowns: $koProgress · Equip weapons at Armory",
+            badge = koProgress,
+            accent = PalmMint,
+            onClick = {
+              onDismiss()
+              onOpenGunShop()
+            },
+            modifier = Modifier.fillMaxWidth(),
+          )
+        }
+
+        LobbyModalKind.EVENTS -> {
+          LobbyFeatureTile(
+            title = "FFWS PRIDE · 18d REMAINING",
+            subtitle = "Score to highest level with Cross-Mode Bonus (+554 Rank Shield)",
+            badge = "18d LIVE",
+            accent = FFHeroicRed,
+            onClick = onDismiss,
+            modifier = Modifier.fillMaxWidth(),
+          )
+          LobbyFeatureTile(
+            title = "SHADOW STRIKE BUNDLE · 10d",
+            subtitle = "Limited event cosmetic rotation in Vault & Store",
+            badge = "10d",
+            accent = FFCyanDiamond,
+            onClick = {
+              onDismiss()
+              onOpenStyleShop()
+            },
+            modifier = Modifier.fillMaxWidth(),
+          )
+        }
+
+        LobbyModalKind.DOWNLOAD -> {
+          Row(
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+            modifier =
+              Modifier.fillMaxWidth()
+                .clip(RoundedCornerShape(8.dp))
+                .background(Color(0xFF1A2236))
+                .border(1.dp, FFCyanDiamond.copy(alpha = 0.55f), RoundedCornerShape(8.dp))
+                .padding(10.dp),
+          ) {
+            Column(modifier = Modifier.weight(1f)) {
+              Text(
+                text = "HD 3D CHARACTER & INDIA MAP PACK",
+                fontFamily = TacticalCondensedFontFamily,
+                fontWeight = FontWeight.Bold,
+                fontSize = 14.sp,
+                color = TextPrimary,
+              )
+              Text(
+                text = "Status: $downloadedPacksPercent% Ready",
+                style = MaterialTheme.typography.bodySmall,
+                color = if (downloadedPacksPercent >= 100) PalmMint else FFCyanDiamond,
+              )
+            }
+            Button(
+              onClick = onDownloadPack,
+              colors = ButtonDefaults.buttonColors(containerColor = FFCyanDiamond, contentColor = ViceVoid),
+              shape = RoundedCornerShape(6.dp),
+            ) {
+              Icon(Icons.Filled.CloudDownload, contentDescription = null, modifier = Modifier.size(16.dp))
+              Spacer(Modifier.width(4.dp))
+              Text(if (downloadedPacksPercent >= 100) "VERIFIED" else "DOWNLOAD")
+            }
+          }
+        }
+
+        LobbyModalKind.PRESET -> {
+          Text(
+            text = "Current Hero: ${hud.heroPresetName} · Weapon: ${hud.equippedWeapon.shortTag}",
+            style = MaterialTheme.typography.bodySmall,
+            color = TextPrimary,
+          )
+          Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+            Button(
+              onClick = {
+                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                onCycleHeroPreset()
+              },
+              colors = ButtonDefaults.buttonColors(containerColor = FFGoldBright, contentColor = ViceVoid),
+              shape = RoundedCornerShape(6.dp),
+              modifier = Modifier.weight(1f).testTag("preset_cycle_hero_button"),
+            ) {
+              Icon(Icons.Filled.Checkroom, contentDescription = null, modifier = Modifier.size(16.dp))
+              Spacer(Modifier.width(5.dp))
+              Text("NEXT PRESET", fontFamily = TacticalCondensedFontFamily, fontWeight = FontWeight.Black)
+            }
+            Button(
+              onClick = {
+                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                onCycleWeapon()
+              },
+              colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF283452), contentColor = TextPrimary),
+              shape = RoundedCornerShape(6.dp),
+              modifier = Modifier.weight(1f).testTag("preset_cycle_weapon_button"),
+            ) {
+              Icon(Icons.Filled.GpsFixed, contentDescription = null, modifier = Modifier.size(16.dp))
+              Spacer(Modifier.width(5.dp))
+              Text("SWITCH WEAPON", fontFamily = TacticalCondensedFontFamily, fontWeight = FontWeight.Bold)
+            }
+          }
+        }
+
+        LobbyModalKind.LAB -> {
+          LobbyFeatureTile(
+            title = "EVO WEAPON LABORATORY",
+            subtitle = "Active Weapon: ${hud.equippedWeapon.displayName} · Paint: ${hud.equippedGunSkin.displayName}",
+            badge = "LV.4 EVO",
+            accent = FFCyanDiamond,
+            onClick = {
+              onDismiss()
+              onOpenStyleShop()
+            },
+            modifier = Modifier.fillMaxWidth(),
+          )
+        }
+
+        LobbyModalKind.TEAMCODE,
+        LobbyModalKind.CHAT_INVITE -> {
+          val myCode = permanentPlayerCode.ifBlank { voiceState.myPeerId }
+          Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+            modifier =
+              Modifier.fillMaxWidth()
+                .clip(RoundedCornerShape(6.dp))
+                .background(Color(0xFF1A2236))
+                .border(1.dp, FFBorderLight, RoundedCornerShape(6.dp))
+                .padding(horizontal = 10.dp, vertical = 8.dp),
+          ) {
+            Column(modifier = Modifier.weight(1f)) {
+              Text(
+                text = "MY TEAMCODE / PLAYER ID",
+                style = MaterialTheme.typography.labelSmall,
+                color = TextSecondary,
+              )
+              Text(
+                text = myCode.ifBlank { "GENERATING..." },
+                fontFamily = FontFamily.Monospace,
+                fontWeight = FontWeight.Bold,
+                fontSize = 14.sp,
+                color = FFGoldBright,
+              )
+            }
+            Button(
+              onClick = {
+                if (myCode.isNotBlank()) {
+                  clipboardManager.setText(AnnotatedString(myCode))
+                  copied = true
+                }
+              },
+              colors = ButtonDefaults.buttonColors(containerColor = FFGoldBright, contentColor = ViceVoid),
+              shape = RoundedCornerShape(5.dp),
+              contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+            ) {
+              Icon(if (copied) Icons.Filled.Check else Icons.Filled.ContentCopy, contentDescription = null, modifier = Modifier.size(14.dp))
+              Spacer(Modifier.width(4.dp))
+              Text(if (copied) "COPIED" else "COPY", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+            }
+          }
+
+          Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.fillMaxWidth(),
+          ) {
+            Box(
+              contentAlignment = Alignment.CenterStart,
+              modifier =
+                Modifier.weight(1f)
+                  .height(42.dp)
+                  .clip(RoundedCornerShape(6.dp))
+                  .background(Color.Black.copy(alpha = 0.45f))
+                  .border(1.dp, FFCyanDiamond.copy(alpha = 0.6f), RoundedCornerShape(6.dp))
+                  .padding(horizontal = 10.dp),
+            ) {
+              if (voiceState.remotePeerIdInput.isEmpty()) {
+                Text("Enter friend Teamcode / Peer ID", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+              }
+              BasicTextField(
+                value = voiceState.remotePeerIdInput,
+                onValueChange = onRemotePeerIdChange,
+                singleLine = true,
+                textStyle = MaterialTheme.typography.bodyMedium.copy(color = TextPrimary, fontFamily = FontFamily.Monospace),
+                cursorBrush = SolidColor(FFCyanDiamond),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { onInvitePeerById(voiceState.remotePeerIdInput) }),
+                modifier = Modifier.fillMaxWidth().testTag("teamcode_modal_input"),
+              )
+            }
+            Button(
+              onClick = {
+                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                onInvitePeerById(voiceState.remotePeerIdInput)
+              },
+              colors = ButtonDefaults.buttonColors(containerColor = FFCyanDiamond, contentColor = ViceVoid),
+              shape = RoundedCornerShape(6.dp),
+              modifier = Modifier.height(42.dp).testTag("teamcode_modal_join_button"),
+            ) {
+              Icon(Icons.Filled.Flag, contentDescription = null, modifier = Modifier.size(15.dp))
+              Spacer(Modifier.width(4.dp))
+              Text("JOIN", fontWeight = FontWeight.Black)
+            }
+          }
+        }
+
+        LobbyModalKind.LEADERBOARD -> {
+          val entries =
+            listOf(
+              Triple("1", accountDisplayName.ifBlank { "NS☞RAFTAR√②" }, "Heroic · 3260"),
+              Triple("2", "༒Manjeet༒", "Heroic · 3190"),
+              Triple("3", "༒•Mųşķăñ", "Grandmaster · 5840"),
+              Triple("4", "★St@rlet★", "Heroic · 2980"),
+            )
+          entries.forEach { (rank, player, score) ->
+            Row(
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.SpaceBetween,
+              modifier =
+                Modifier.fillMaxWidth()
+                  .clip(RoundedCornerShape(6.dp))
+                  .background(Color(0xFF1A2236))
+                  .padding(horizontal = 10.dp, vertical = 7.dp),
+            ) {
+              Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("#$rank", fontWeight = FontWeight.Black, color = FFGoldBright, fontSize = 13.sp)
+                Text(player, fontWeight = FontWeight.Bold, color = TextPrimary, fontSize = 13.sp)
+              }
+              Text(score, fontWeight = FontWeight.Bold, color = FFAmberOrange, fontSize = 11.sp)
+            }
+          }
+        }
+
+        LobbyModalKind.PROFILE -> {
+          val playerName = accountDisplayName.ifBlank { "NS☞RAFTAR√②" }
+          val uid = permanentPlayerCode.ifBlank { "1973973896" }
+          Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            modifier =
+              Modifier.fillMaxWidth()
+                .clip(RoundedCornerShape(8.dp))
+                .background(Color(0xFF1A2236))
+                .border(1.dp, FFBorderGold, RoundedCornerShape(8.dp))
+                .padding(10.dp),
+          ) {
+            ProfileHeartAvatar(levelText = "63", size = 48.dp)
+            Column(modifier = Modifier.weight(1f)) {
+              Text(playerName, fontWeight = FontWeight.Black, color = TextPrimary, fontSize = 15.sp)
+              Text("UID: $uid · BR Heroic S54 (3260)", style = MaterialTheme.typography.bodySmall, color = FFGoldBright)
+              Text("Gold: ${hud.playerCash} · Likes: 4277", style = MaterialTheme.typography.labelSmall, color = TextSecondary)
+            }
+            HeroicWingEmblem(modifier = Modifier.size(30.dp))
+          }
+        }
+
+        LobbyModalKind.MAIL -> {
+          LobbyFeatureTile(
+            title = "FFWS PRIDE LOGIN BONUS",
+            subtitle = "System Notice · Welcome to Free Fire India Lobby",
+            badge = "READ",
+            accent = FFGoldBright,
+            onClick = onDismiss,
+            modifier = Modifier.fillMaxWidth(),
+          )
+        }
+
+        LobbyModalKind.NONE -> Unit
+      }
+    }
+  }
+}
+
+@Composable
+private fun LobbyFeatureTile(
+  title: String,
+  subtitle: String,
+  badge: String,
+  accent: Color,
+  onClick: () -> Unit,
+  modifier: Modifier = Modifier,
+) {
+  Row(
+    verticalAlignment = Alignment.CenterVertically,
+    horizontalArrangement = Arrangement.SpaceBetween,
+    modifier =
+      modifier
+        .clip(RoundedCornerShape(7.dp))
+        .background(Color(0xFF1A2236))
+        .border(1.dp, accent.copy(alpha = 0.52f), RoundedCornerShape(7.dp))
+        .clickable(onClick = onClick)
+        .padding(horizontal = 10.dp, vertical = 9.dp),
+  ) {
+    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+      Text(
+        text = title,
+        fontFamily = TacticalCondensedFontFamily,
+        fontWeight = FontWeight.ExtraBold,
+        fontSize = 13.sp,
+        color = TextPrimary,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+      )
+      Text(
+        text = subtitle,
+        style = MaterialTheme.typography.labelSmall,
+        color = TextSecondary,
+        maxLines = 2,
+        overflow = TextOverflow.Ellipsis,
+      )
+    }
+    Spacer(Modifier.width(8.dp))
+    Box(
+      modifier =
+        Modifier.clip(RoundedCornerShape(4.dp))
+          .background(accent.copy(alpha = 0.22f))
+          .border(0.8.dp, accent, RoundedCornerShape(4.dp))
+          .padding(horizontal = 7.dp, vertical = 4.dp),
+    ) {
+      Text(
+        text = badge,
+        fontFamily = TacticalCondensedFontFamily,
+        fontWeight = FontWeight.Black,
+        fontSize = 10.sp,
+        color = accent,
+      )
+    }
+  }
+}
+
+@Composable
+internal fun LobbyMapPickerModal(
+  hud: HudSnapshot,
+  onSelectMap: (GameMapId) -> Unit,
+  onSelectNexteraDropZone: (LobbyDropZone) -> Unit,
+  onSelectIndiaDropZone: (IndiaDropZone) -> Unit,
+  onDismiss: () -> Unit,
+) {
+  BoxWithConstraints(
+    contentAlignment = Alignment.Center,
+    modifier =
+      Modifier.fillMaxSize()
+        .background(ViceVoid.copy(alpha = 0.78f))
+        .windowInsetsPadding(WindowInsets.safeDrawing)
+        .clickable(onClick = onDismiss)
+        .padding(10.dp)
+        .testTag("lobby_map_picker_modal"),
+  ) {
+    val compact = maxHeight <= 500.dp || maxWidth <= 920.dp
+    Column(
+      verticalArrangement = Arrangement.spacedBy(if (compact) 8.dp else 12.dp),
+      modifier =
+        Modifier.widthIn(max = 580.dp)
+          .fillMaxWidth()
+          .heightIn(max = maxHeight * 0.92f)
+          .clip(RoundedCornerShape(14.dp))
+          .background(ViceSurfaceSolid)
+          .border(1.4.dp, FFBorderGold, RoundedCornerShape(14.dp))
+          .clickable(enabled = false) {}
+          .verticalScroll(rememberScrollState())
+          .padding(if (compact) 12.dp else 16.dp),
+    ) {
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        Column {
+          Text(
+            text = "BR-RANKED · SELECT 3D MAP & DROP ZONE",
+            fontFamily = TacticalCondensedFontFamily,
+            fontSize = 16.sp,
+            fontWeight = FontWeight.Black,
+            color = FFGoldBright,
+          )
+          Text(
+            text = "Choose Nextera Island or India 3D Landmark battleground",
+            style = MaterialTheme.typography.bodySmall,
+            color = TextSecondary,
+          )
+        }
+        Box(
+          contentAlignment = Alignment.Center,
+          modifier =
+            Modifier.size(34.dp)
+              .clip(CircleShape)
+              .background(ViceVoid.copy(alpha = 0.7f))
+              .border(1.dp, Color.White.copy(alpha = 0.25f), CircleShape)
+              .clickable(onClick = onDismiss)
+              .testTag("close_map_picker_button"),
+        ) {
+          Icon(
+            imageVector = Icons.Filled.Close,
+            contentDescription = "Close map picker",
+            tint = TextPrimary,
+            modifier = Modifier.size(18.dp),
+          )
+        }
+      }
+
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+      ) {
+        MapPreviewCard(
+          title = "NEXTERA ISLAND",
+          subtitle = "12 Districts · Red Bridge · Express Train · 10 Houses",
+          selected = hud.activeMapId == GameMapId.NEXTERA,
+          accentColor = ElectricCyan,
+          isIndia = false,
+          compact = compact,
+          onClick = { onSelectMap(GameMapId.NEXTERA) },
+          testTagName = "select_map_nextera",
+          modifier = Modifier.weight(1f),
+        )
+        MapPreviewCard(
+          title = "INDIA 3D LANDMARK",
+          subtitle = "Kashmir · Taj Mahal · India Gate · Unity · Gateway · Cape",
+          selected = hud.activeMapId == GameMapId.INDIA,
+          accentColor = GoldenHour,
+          isIndia = true,
+          compact = compact,
+          onClick = { onSelectMap(GameMapId.INDIA) },
+          testTagName = "select_map_india",
+          modifier = Modifier.weight(1f),
+        )
+      }
+
+      Text(
+        text = if (hud.activeMapId == GameMapId.INDIA) "INDIA 3D DROP ZONES" else "NEXTERA DROP ZONES",
+        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+        color = TextSecondary,
+      )
+
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+      ) {
+        if (hud.activeMapId == GameMapId.INDIA) {
+          IndiaDropZone.entries.forEach { zone ->
+            DropZoneOptionPill(
+              title = zone.title,
+              subtitle = zone.subtitle,
+              active = hud.indiaDropZone == zone,
+              accent = GoldenHour,
+              onClick = { onSelectIndiaDropZone(zone) },
+              modifier = Modifier.weight(1f),
+            )
+          }
+        } else {
+          LobbyDropZone.entries.forEach { zone ->
+            DropZoneOptionPill(
+              title = zone.title,
+              subtitle = zone.subtitle,
+              active = hud.lobbyDropZone == zone,
+              accent = ElectricCyan,
+              onClick = { onSelectNexteraDropZone(zone) },
+              modifier = Modifier.weight(1f),
+            )
+          }
+        }
+      }
+
+      Button(
+        onClick = onDismiss,
+        colors = ButtonDefaults.buttonColors(containerColor = FFGoldBright, contentColor = ViceVoid),
+        shape = RoundedCornerShape(8.dp),
+        modifier = Modifier.fillMaxWidth().height(if (compact) 36.dp else 44.dp).testTag("confirm_map_picker_button"),
+      ) {
+        Icon(Icons.Filled.Check, contentDescription = null, modifier = Modifier.size(16.dp))
+        Spacer(modifier = Modifier.width(6.dp))
+        Text(
+          text = "READY ON ${hud.activeMapId.title}",
+          fontFamily = TacticalCondensedFontFamily,
+          fontWeight = FontWeight.Black,
+        )
+      }
+    }
+  }
+}
+
+@Composable
+private fun MapPreviewCard(
+  title: String,
+  subtitle: String,
+  selected: Boolean,
+  accentColor: Color,
+  isIndia: Boolean,
+  compact: Boolean,
+  onClick: () -> Unit,
+  testTagName: String,
+  modifier: Modifier = Modifier,
+) {
+  Column(
+    verticalArrangement = Arrangement.spacedBy(6.dp),
+    modifier =
+      modifier
+        .clip(RoundedCornerShape(10.dp))
+        .background(if (selected) accentColor.copy(alpha = 0.16f) else ViceVoid.copy(alpha = 0.7f))
+        .border(
+          width = if (selected) 2.dp else 1.dp,
+          color = if (selected) accentColor else Color.White.copy(alpha = 0.18f),
+          shape = RoundedCornerShape(10.dp),
+        )
+        .clickable(onClick = onClick)
+        .padding(8.dp)
+        .testTag(testTagName),
+  ) {
+    Box(
+      modifier =
+        Modifier.fillMaxWidth()
+          .height(if (compact) 70.dp else 94.dp)
+          .clip(RoundedCornerShape(8.dp))
+          .background(Color(0xFF0A243D))
+          .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(8.dp)),
+    ) {
+      Canvas(modifier = Modifier.fillMaxSize()) {
+        val w = size.width
+        val h = size.height
+        if (isIndia) {
+          val indiaShape =
+            Path().apply {
+              moveTo(w * 0.42f, h * 0.06f)
+              lineTo(w * 0.50f, h * 0.12f)
+              lineTo(w * 0.52f, h * 0.24f)
+              lineTo(w * 0.67f, h * 0.34f)
+              lineTo(w * 0.72f, h * 0.36f)
+              lineTo(w * 0.84f, h * 0.28f)
+              lineTo(w * 0.93f, h * 0.32f)
+              lineTo(w * 0.85f, h * 0.46f)
+              lineTo(w * 0.76f, h * 0.40f)
+              lineTo(w * 0.68f, h * 0.50f)
+              lineTo(w * 0.55f, h * 0.68f)
+              lineTo(w * 0.44f, h * 0.93f)
+              lineTo(w * 0.34f, h * 0.74f)
+              lineTo(w * 0.27f, h * 0.52f)
+              lineTo(w * 0.16f, h * 0.43f)
+              lineTo(w * 0.23f, h * 0.33f)
+              lineTo(w * 0.32f, h * 0.18f)
+              close()
+            }
+          drawPath(indiaShape, color = Color(0xFF2E7D32))
+          drawCircle(color = Color(0xFFEAF2FA), radius = w * 0.07f, center = Offset(w * 0.43f, h * 0.13f))
+          drawCircle(color = Color(0xFFD4A64A), radius = w * 0.08f, center = Offset(w * 0.27f, h * 0.31f))
+          drawCircle(color = GoldenHour, radius = 3.2f, center = Offset(w * 0.42f, h * 0.25f))
+          drawCircle(color = GoldenHour, radius = 3.2f, center = Offset(w * 0.54f, h * 0.32f))
+        } else {
+          drawCircle(color = Color(0xFF155E75), radius = w * 0.28f, center = Offset(w * 0.50f, h * 0.52f))
+          drawCircle(color = Color(0xFF284D35), radius = w * 0.16f, center = Offset(w * 0.47f, h * 0.19f))
+          drawCircle(color = Color(0xFF284D35), radius = w * 0.23f, center = Offset(w * 0.48f, h * 0.53f))
+          drawCircle(color = Color(0xFF8E7A56), radius = w * 0.15f, center = Offset(w * 0.76f, h * 0.48f))
+          drawLine(color = Color(0xFFDC2626), start = Offset(w * 0.24f, h * 0.44f), end = Offset(w * 0.24f, h * 0.59f), strokeWidth = 3f)
+        }
+      }
+      if (selected) {
+        Box(
+          modifier =
+            Modifier.align(Alignment.TopEnd)
+              .padding(5.dp)
+              .clip(RoundedCornerShape(50))
+              .background(accentColor)
+              .padding(horizontal = 6.dp, vertical = 2.dp),
+        ) {
+          Text(
+            text = "ACTIVE",
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.sp, fontWeight = FontWeight.ExtraBold),
+            color = ViceVoid,
+          )
+        }
+      }
+    }
+    Text(
+      text = title,
+      style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.ExtraBold),
+      color = if (selected) accentColor else TextPrimary,
+      maxLines = 1,
+      overflow = TextOverflow.Ellipsis,
+    )
+    Text(
+      text = subtitle,
+      style = MaterialTheme.typography.bodySmall.copy(fontSize = 9.5.sp, lineHeight = 12.sp),
+      color = TextSecondary,
+      maxLines = 2,
+      overflow = TextOverflow.Ellipsis,
+    )
+  }
+}
+
+@Composable
+private fun DropZoneOptionPill(
+  title: String,
+  subtitle: String,
+  active: Boolean,
+  accent: Color,
+  onClick: () -> Unit,
+  modifier: Modifier = Modifier,
+) {
+  Column(
+    modifier =
+      modifier
+        .clip(RoundedCornerShape(8.dp))
+        .background(if (active) accent.copy(alpha = 0.22f) else ViceVoid.copy(alpha = 0.65f))
+        .border(1.dp, if (active) accent else Color.White.copy(alpha = 0.16f), RoundedCornerShape(8.dp))
+        .clickable(onClick = onClick)
+        .padding(horizontal = 7.dp, vertical = 6.dp),
+  ) {
+    Text(
+      text = title,
+      style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, fontWeight = FontWeight.ExtraBold),
+      color = if (active) accent else TextPrimary,
+      maxLines = 1,
+      overflow = TextOverflow.Ellipsis,
+    )
+    Text(
+      text = subtitle,
+      style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.sp),
+      color = TextSecondary,
+      maxLines = 1,
+      overflow = TextOverflow.Ellipsis,
+    )
+  }
+}

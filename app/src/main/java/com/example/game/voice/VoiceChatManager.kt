@@ -79,6 +79,13 @@ class VoiceChatManager {
   private val _uiState = MutableStateFlow(VoiceChatUiState())
   val uiState: StateFlow<VoiceChatUiState> = _uiState.asStateFlow()
 
+  private val _bridgeActivated = MutableStateFlow(false)
+  val bridgeActivated: StateFlow<Boolean> = _bridgeActivated.asStateFlow()
+
+  fun activateVoiceBridge() {
+    _bridgeActivated.value = true
+  }
+
   var onRemoteStartMatch: ((String) -> Unit)? = null
   var onRemotePoseReceived: ((RemotePlayerPose) -> Unit)? = null
   var onRemoteSquadChanged: ((List<LobbySquadMember>) -> Unit)? = null
@@ -186,6 +193,7 @@ class VoiceChatManager {
 
   fun toggleMicMute(): Boolean {
     val nextMuted = !_uiState.value.isMicMuted
+    if (!nextMuted) activateVoiceBridge()
     _uiState.update {
       it.copy(
         isMicMuted = nextMuted,
@@ -381,6 +389,7 @@ class VoiceChatManager {
   }
 
   fun connectVoice() {
+    activateVoiceBridge()
     val current = _uiState.value
     val targetId = current.remotePeerIdInput.trim()
     if (targetId.isEmpty()) {
@@ -434,6 +443,7 @@ class VoiceChatManager {
     heroIndex: Int,
     weapon: WeaponType,
   ): Boolean {
+    activateVoiceBridge()
     val targetId = remoteIdInput.trim()
     val state = _uiState.value
     if (state.myPeerId.isBlank()) {
@@ -1862,7 +1872,7 @@ fun VoiceWebViewHost(
 ) {
   val readyToMount = remember { androidx.compose.runtime.mutableStateOf(false) }
   androidx.compose.runtime.LaunchedEffect(Unit) {
-    kotlinx.coroutines.delay(1800L)
+    kotlinx.coroutines.delay(150L)
     readyToMount.value = true
   }
   if (!readyToMount.value) return
