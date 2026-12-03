@@ -54,6 +54,9 @@ data class IncomingSquadInvite(
   val senderName: String,
   val heroIndex: Int,
   val weapon: WeaponType = WeaponType.FISTS,
+  val isArena: Boolean = false,
+  val isFriend: Boolean = false,
+  val isJoinRequest: Boolean = false,
 )
 
 data class VoiceChatUiState(
@@ -77,6 +80,10 @@ data class VoiceChatUiState(
   val pushToTalkEnabled: Boolean = false,
   val activeInDeviceBackground: Boolean = false,
   val blockLowBehaviorPlayers: Boolean = true,
+  val strangerInvitesAccept: Boolean = true,
+  val receiveTeamInvitesAndRequestsAccept: Boolean = true,
+  val arenaTeamInvitationsAccept: Boolean = true,
+  val arenaTeamJoinRequestsAccept: Boolean = true,
   val isAppInBackground: Boolean = false,
 )
 
@@ -102,6 +109,8 @@ class VoiceChatManager {
   var onSendWebRtcSignal: ((recipientUid: String, type: String, payload: String) -> Unit)? = null
 
   private val uidToPeerId = LinkedHashMap<String, String>()
+  private var knownFriendPeerIds: Set<String> =
+    setOf("ai_manjeet", "ai_muskan", "ai_graf", "ai_skking", "ai_starlet", "ai_nglive")
   private var activeRoomLocalUid: String = ""
   private var activeRoomRemoteUids: List<String> = emptyList()
 
@@ -293,8 +302,56 @@ class VoiceChatManager {
     _uiState.update { it.copy(blockLowBehaviorPlayers = enabled) }
   }
 
+  fun updateKnownFriendPeers(peerIds: Set<String>) {
+    knownFriendPeerIds = peerIds
+  }
+
+  fun updateNotificationSettings(
+    strangerInvitesAccept: Boolean,
+    receiveTeamInvitesAndRequestsAccept: Boolean,
+    arenaTeamInvitationsAccept: Boolean,
+    arenaTeamJoinRequestsAccept: Boolean,
+  ) {
+    _uiState.update {
+      it.copy(
+        strangerInvitesAccept = strangerInvitesAccept,
+        receiveTeamInvitesAndRequestsAccept = receiveTeamInvitesAndRequestsAccept,
+        arenaTeamInvitationsAccept = arenaTeamInvitationsAccept,
+        arenaTeamJoinRequestsAccept = arenaTeamJoinRequestsAccept,
+      )
+    }
+  }
+
   fun shouldBlockLowBehaviorInvite(behaviorRating: Int): Boolean =
     _uiState.value.blockLowBehaviorPlayers && behaviorRating < 70
+
+  fun evaluateIncomingInvite(
+    senderPeer: String,
+    senderName: String,
+    behaviorRating: Int = 100,
+    isFriend: Boolean = false,
+    isArena: Boolean = false,
+    isJoinRequest: Boolean = false,
+  ): String? {
+    if (shouldBlockLowBehaviorInvite(behaviorRating)) {
+      return "Blocked $senderName (Low Behavior Rating $behaviorRating)"
+    }
+    val state = _uiState.value
+    if (!isArena && !state.receiveTeamInvitesAndRequestsAccept) {
+      return "Rejected team invite/request from $senderName"
+    }
+    val recognizedFriend = isFriend || senderPeer in knownFriendPeerIds
+    if (!state.strangerInvitesAccept && !recognizedFriend) {
+      return "Rejected stranger invite from $senderName"
+    }
+    if (isArena && !isJoinRequest && !state.arenaTeamInvitationsAccept) {
+      return "Rejected Arena team invitation from $senderName"
+    }
+    if (isArena && isJoinRequest && !state.arenaTeamJoinRequestsAccept) {
+      return "Rejected Arena team join request from $senderName"
+    }
+    return null
+  }
 
   fun onHostLifecycleChanged(inBackground: Boolean) {
     val bgEnabled = _uiState.value.activeInDeviceBackground
@@ -396,6 +453,21 @@ class VoiceChatManager {
   }
 
   fun setCloudIncomingInvite(invite: IncomingSquadInvite?) {
+    if (invite != null) {
+      val rejectReason =
+        evaluateIncomingInvite(
+          senderPeer = invite.peerId,
+          senderName = invite.senderName,
+          isFriend = invite.isFriend,
+          isArena = invite.isArena,
+          isJoinRequest = invite.isJoinRequest,
+        )
+      if (rejectReason != null) {
+        _uiState.update { it.copy(statusDetail = rejectReason) }
+        onSquadNotice?.invoke(rejectReason)
+        return
+      }
+    }
     _uiState.update {
       it.copy(
         incomingInvite = invite,
@@ -677,25 +749,53 @@ class VoiceChatManager {
     val type = map["type"] ?: return
     val senderPeer = (map["peerId"] ?: fromPeerId).ifBlank { fromPeerId }
     when (type) {
-      "SQUAD_JOIN_REQ" -> {
+      "SQUAD_JOIN_REQ",
+      "ARENA_JOIN_REQ" -> {
         val name = map["name"]?.take(18)?.ifBlank { null } ?: senderPeer.uppercase()
         val heroIdx = map["heroIdx"]?.toIntOrNull() ?: 2
         val weapon = map["weapon"]?.let { w -> WeaponType.entries.firstOrNull { it.name == w } } ?: WeaponType.ASSAULT_RIFLE
         val behaviorRating = map["behavior"]?.toIntOrNull() ?: 100
-        if (shouldBlockLowBehaviorInvite(behaviorRating)) {
+        val isFriend = map["isFriend"] == "true" || senderPeer in knownFriendPeerIds
+        val isArena = type == "ARENA_JOIN_REQ" || map["mode"]?.equals("ARENA", ignoreCase = true) == true
+        val isJoinRequest = type == "ARENA_JOIN_REQ" || map["reqKind"] == "JOIN_REQUEST"
+        val rejectReason =
+          evaluateIncomingInvite(
+            senderPeer = senderPeer,
+            senderName = name,
+            behaviorRating = behaviorRating,
+            isFriend = isFriend,
+            isArena = isArena,
+            isJoinRequest = isJoinRequest,
+          )
+        if (rejectReason != null) {
           _uiState.update {
-            it.copy(statusDetail = "Blocked $name (Low Behavior Rating $behaviorRating)")
+            it.copy(statusDetail = rejectReason)
           }
-          onSquadNotice?.invoke("Blocked invite from $name (Behavior Rating $behaviorRating)")
+          onSquadNotice?.invoke(rejectReason)
+          val declineMsg = buildJsonMap("type" to "SQUAD_DECLINE", "peerId" to _uiState.value.myPeerId)
+          evalJs("window.viceVoice && window.viceVoice.sendToPeer(${quoteJsString(senderPeer)}, ${quoteJsString(declineMsg)});")
           return
         }
         _uiState.update {
           it.copy(
-            incomingInvite = IncomingSquadInvite(senderPeer, name, heroIdx, weapon),
-            statusDetail = "Invite from $name ($senderPeer)",
+            incomingInvite =
+              IncomingSquadInvite(
+                peerId = senderPeer,
+                senderName = name,
+                heroIndex = heroIdx,
+                weapon = weapon,
+                isArena = isArena,
+                isFriend = isFriend,
+                isJoinRequest = isJoinRequest,
+              ),
+            statusDetail =
+              if (isArena) "Arena invite from $name ($senderPeer)"
+              else "Invite from $name ($senderPeer)",
           )
         }
-        onSquadNotice?.invoke("SQUAD INVITE FROM $name")
+        onSquadNotice?.invoke(
+          if (isArena) "THE ARENA INVITE FROM $name" else "SQUAD INVITE FROM $name",
+        )
       }
       "SQUAD_JOIN_ACK" -> {
         val name = map["name"]?.take(18)?.ifBlank { null } ?: senderPeer.uppercase()

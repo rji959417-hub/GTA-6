@@ -129,6 +129,16 @@ internal fun FreeFireLobbyModalHost(
   onCycleWeapon: () -> Unit,
   onRemotePeerIdChange: (String) -> Unit,
   onInvitePeerById: (String) -> Unit,
+  outOfMatchVibration: Boolean = true,
+  pushDiamondMembership: Boolean = true,
+  pushOfflineFriendNotification: Boolean = false,
+  pushVeteranReturnNotificationToFriends: Boolean = false,
+  recommendFriendsAfterMatches: Boolean = true,
+  recommendTeamsAfterMatches: Boolean = true,
+  postMatchRecommendationBanner: String? = null,
+  onAcceptIncomingInvite: () -> Unit = {},
+  onDeclineIncomingInvite: () -> Unit = {},
+  onInviteAiBuddy: (String, String, Int) -> Unit = { _, _, _ -> },
   onDismiss: () -> Unit,
 ) {
   if (activeModal == LobbyModalKind.NONE) return
@@ -304,7 +314,7 @@ internal fun FreeFireLobbyModalHost(
             }
             Button(
               onClick = {
-                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                if (outOfMatchVibration) haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                 onSpinLuckRoyale()
               },
               colors = ButtonDefaults.buttonColors(containerColor = FFGoldBright, contentColor = ViceVoid),
@@ -451,7 +461,7 @@ internal fun FreeFireLobbyModalHost(
           Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
             Button(
               onClick = {
-                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                if (outOfMatchVibration) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                 onCycleHeroPreset()
               },
               colors = ButtonDefaults.buttonColors(containerColor = FFGoldBright, contentColor = ViceVoid),
@@ -464,7 +474,7 @@ internal fun FreeFireLobbyModalHost(
             }
             Button(
               onClick = {
-                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                if (outOfMatchVibration) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                 onCycleWeapon()
               },
               colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF283452), contentColor = TextPrimary),
@@ -567,7 +577,7 @@ internal fun FreeFireLobbyModalHost(
             }
             Button(
               onClick = {
-                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                if (outOfMatchVibration) haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                 onInvitePeerById(voiceState.remotePeerIdInput)
               },
               colors = ButtonDefaults.buttonColors(containerColor = FFCyanDiamond, contentColor = ViceVoid),
@@ -577,6 +587,44 @@ internal fun FreeFireLobbyModalHost(
               Icon(Icons.Filled.Flag, contentDescription = null, modifier = Modifier.size(15.dp))
               Spacer(Modifier.width(4.dp))
               Text("JOIN", fontWeight = FontWeight.Black)
+            }
+          }
+
+          val pendingInvite = voiceState.incomingInvite
+          if (pendingInvite != null) {
+            SquadInvitePopup(
+              invite = pendingInvite,
+              onAccept = onAcceptIncomingInvite,
+              onDecline = onDeclineIncomingInvite,
+            )
+          }
+
+          if (postMatchRecommendationBanner != null && (recommendFriendsAfterMatches || recommendTeamsAfterMatches)) {
+            if (recommendFriendsAfterMatches) {
+              LobbyFeatureTile(
+                title = "RECOMMENDED FRIEND · ༒•Mųşķăñ",
+                subtitle = "Recent match ally · Add or invite to your squad",
+                badge = "ADD",
+                accent = FFCyanDiamond,
+                onClick = {
+                  onInviteAiBuddy("ai_muskan", "༒•Mųşķăñ", 1)
+                  onDismiss()
+                },
+                modifier = Modifier.fillMaxWidth(),
+              )
+            }
+            if (recommendTeamsAfterMatches) {
+              LobbyFeatureTile(
+                title = "RECOMMENDED TEAM · ༒Manjeet༒ (2/4)",
+                subtitle = "Post-match team ready for BR-RANKED",
+                badge = "JOIN",
+                accent = FFGoldBright,
+                onClick = {
+                  onInviteAiBuddy("ai_manjeet", "༒Manjeet༒", 2)
+                  onDismiss()
+                },
+                modifier = Modifier.fillMaxWidth(),
+              )
             }
           }
         }
@@ -640,6 +688,36 @@ internal fun FreeFireLobbyModalHost(
             onClick = onDismiss,
             modifier = Modifier.fillMaxWidth(),
           )
+          if (pushDiamondMembership) {
+            LobbyFeatureTile(
+              title = "DIAMOND MEMBERSHIP PUSH ALERT",
+              subtitle = "Active · Daily Diamond voucher reminder notifications enabled",
+              badge = "ON",
+              accent = FFCyanDiamond,
+              onClick = onDismiss,
+              modifier = Modifier.fillMaxWidth().testTag("mail_push_diamond"),
+            )
+          }
+          if (pushOfflineFriendNotification) {
+            LobbyFeatureTile(
+              title = "OFFLINE FRIEND NOTIFICATIONS",
+              subtitle = "Active · Instant alert when offline friends come back online",
+              badge = "ON",
+              accent = PalmMint,
+              onClick = onDismiss,
+              modifier = Modifier.fillMaxWidth().testTag("mail_push_offline_friend"),
+            )
+          }
+          if (pushVeteranReturnNotificationToFriends) {
+            LobbyFeatureTile(
+              title = "VETERAN RETURN BROADCAST",
+              subtitle = "Active · Your friends are notified when you return to the game",
+              badge = "ON",
+              accent = FFAmberOrange,
+              onClick = onDismiss,
+              modifier = Modifier.fillMaxWidth().testTag("mail_push_veteran_return"),
+            )
+          }
         }
 
         LobbyModalKind.NONE -> Unit

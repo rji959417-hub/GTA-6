@@ -454,6 +454,14 @@ fun FreeFireSettingsOverlay(
                 onPlaySoundPreview = onPlaySoundPreview,
                 onSendQuickMessage = onSendQuickMessage,
               )
+            } else if (activeSection == FreeFireSettingsSection.NOTIFICATION) {
+              FreeFireNotificationTab(
+                data = settingsData,
+                onUpdate = onUpdateSettings,
+                onResetNotification = {
+                  onUpdateSettings(settingsData.resetNotificationToDefaults())
+                },
+              )
             } else {
               LeftSectionPageContent(
                 section = activeSection,

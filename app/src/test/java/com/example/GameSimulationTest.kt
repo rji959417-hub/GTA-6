@@ -2350,4 +2350,140 @@ class GameSimulationTest {
     assertEquals(22, engine.sfxVolume)
     assertEquals(24, engine.eliminationStreakVolume)
   }
+
+  @Test
+  fun freeFireNotificationSettingsWorkInVoiceAndStore() {
+    // 1. Verify exact screenshot defaults for all 15 Notification settings
+    val defaults = com.example.ui.hud.FreeFireSettingsData()
+    assertTrue(defaults.strangerInvitesAccept)
+    assertTrue(defaults.inMatchInvitationNotificationsAccept)
+    assertTrue(defaults.receiveTeamInvitesAndRequestsAccept)
+    assertTrue(defaults.lobbyPopupFriendRequests)
+    assertTrue(defaults.friendRecommendationViaFriendsSystemAccept)
+    assertTrue(defaults.chatBubbleEnabled)
+    assertTrue(defaults.recommendFriendsAfterMatchesAccept)
+    assertTrue(defaults.recommendTeamsAfterMatchesAccept)
+    assertTrue(defaults.outOfMatchVibration)
+    assertFalse(defaults.teamUpRecommendation)
+    assertTrue(defaults.arenaTeamInvitationsAccept)
+    assertTrue(defaults.arenaTeamJoinRequestsAccept)
+    assertTrue(defaults.pushDiamondMembership)
+    assertFalse(defaults.pushOfflineFriendNotification)
+    assertFalse(defaults.pushVeteranReturnNotificationToFriends)
+
+    // 2. Verify resetNotificationToDefaults() restores all 15 settings to screenshot defaults
+    val modified =
+      defaults.copy(
+        strangerInvitesAccept = false,
+        inMatchInvitationNotificationsAccept = false,
+        receiveTeamInvitesAndRequestsAccept = false,
+        lobbyPopupFriendRequests = false,
+        friendRecommendationViaFriendsSystemAccept = false,
+        chatBubbleEnabled = false,
+        recommendFriendsAfterMatchesAccept = false,
+        recommendTeamsAfterMatchesAccept = false,
+        outOfMatchVibration = false,
+        teamUpRecommendation = true,
+        arenaTeamInvitationsAccept = false,
+        arenaTeamJoinRequestsAccept = false,
+        pushDiamondMembership = false,
+        pushOfflineFriendNotification = true,
+        pushVeteranReturnNotificationToFriends = true,
+      )
+    val reset = modified.resetNotificationToDefaults()
+    assertTrue(reset.strangerInvitesAccept)
+    assertTrue(reset.inMatchInvitationNotificationsAccept)
+    assertTrue(reset.receiveTeamInvitesAndRequestsAccept)
+    assertTrue(reset.lobbyPopupFriendRequests)
+    assertTrue(reset.friendRecommendationViaFriendsSystemAccept)
+    assertTrue(reset.chatBubbleEnabled)
+    assertTrue(reset.recommendFriendsAfterMatchesAccept)
+    assertTrue(reset.recommendTeamsAfterMatchesAccept)
+    assertTrue(reset.outOfMatchVibration)
+    assertFalse(reset.teamUpRecommendation)
+    assertTrue(reset.arenaTeamInvitationsAccept)
+    assertTrue(reset.arenaTeamJoinRequestsAccept)
+    assertTrue(reset.pushDiamondMembership)
+    assertFalse(reset.pushOfflineFriendNotification)
+    assertFalse(reset.pushVeteranReturnNotificationToFriends)
+
+    // 3. Verify VoiceChatManager invite filtering for Stranger, Team, Arena Invites & Arena Join Requests
+    val jsCalls = mutableListOf<String>()
+    val vcm = com.example.game.voice.VoiceChatManager()
+    vcm.setJsExecutorForTest { jsCalls += it }
+    vcm.handlePeerOpen("vh-local-test")
+
+    // Reject Stranger Invites blocks unknown peers, allows friends
+    vcm.updateNotificationSettings(
+      strangerInvitesAccept = false,
+      receiveTeamInvitesAndRequestsAccept = true,
+      arenaTeamInvitationsAccept = true,
+      arenaTeamJoinRequestsAccept = true,
+    )
+    vcm.handleSquadMessage(
+      "vh-stranger-1",
+      """{"type":"SQUAD_JOIN_REQ","peerId":"vh-stranger-1","name":"RandomGuest","isFriend":"false"}""",
+    )
+    assertNull("Stranger invite must be rejected when Stranger Invites is Reject", vcm.uiState.value.incomingInvite)
+    assertTrue(jsCalls.any { it.contains("SQUAD_DECLINE") })
+
+    vcm.handleSquadMessage(
+      "ai_manjeet",
+      """{"type":"SQUAD_JOIN_REQ","peerId":"ai_manjeet","name":"Manjeet","isFriend":"true"}""",
+    )
+    assertEquals("Friend invite should still be accepted", "Manjeet", vcm.uiState.value.incomingInvite?.senderName)
+    vcm.declineIncomingInvite()
+
+    // Reject Receive Team Invitations and Requests blocks normal squad invites
+    vcm.updateNotificationSettings(
+      strangerInvitesAccept = true,
+      receiveTeamInvitesAndRequestsAccept = false,
+      arenaTeamInvitationsAccept = true,
+      arenaTeamJoinRequestsAccept = true,
+    )
+    vcm.handleSquadMessage(
+      "ai_manjeet",
+      """{"type":"SQUAD_JOIN_REQ","peerId":"ai_manjeet","name":"Manjeet","isFriend":"true"}""",
+    )
+    assertNull(
+      "Team invite must be rejected when Receive Team Invitations and Requests is Reject",
+      vcm.uiState.value.incomingInvite,
+    )
+
+    // THE ARENA: Team Invitations vs Team Join Requests filtered independently
+    vcm.updateNotificationSettings(
+      strangerInvitesAccept = true,
+      receiveTeamInvitesAndRequestsAccept = true,
+      arenaTeamInvitationsAccept = false,
+      arenaTeamJoinRequestsAccept = true,
+    )
+    vcm.handleSquadMessage(
+      "vh-arena-inv",
+      """{"type":"SQUAD_JOIN_REQ","peerId":"vh-arena-inv","name":"ArenaCap","mode":"ARENA"}""",
+    )
+    assertNull("Arena invitation must be rejected when Arena Team Invitations is Reject", vcm.uiState.value.incomingInvite)
+
+    vcm.handleSquadMessage(
+      "vh-arena-req",
+      """{"type":"ARENA_JOIN_REQ","peerId":"vh-arena-req","name":"ArenaApplicant","mode":"ARENA"}""",
+    )
+    assertEquals(
+      "Arena join request should be accepted when Arena Team Join Requests is Accept",
+      "ArenaApplicant",
+      vcm.uiState.value.incomingInvite?.senderName,
+    )
+    vcm.declineIncomingInvite()
+
+    vcm.updateNotificationSettings(
+      strangerInvitesAccept = true,
+      receiveTeamInvitesAndRequestsAccept = true,
+      arenaTeamInvitationsAccept = true,
+      arenaTeamJoinRequestsAccept = false,
+    )
+    vcm.handleSquadMessage(
+      "vh-arena-req-2",
+      """{"type":"ARENA_JOIN_REQ","peerId":"vh-arena-req-2","name":"ArenaApplicant2","mode":"ARENA"}""",
+    )
+    assertNull("Arena join request must be rejected when Arena Team Join Requests is Reject", vcm.uiState.value.incomingInvite)
+  }
 }

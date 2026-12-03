@@ -104,9 +104,24 @@ data class FreeFireSettingsData(
   val replayEnabled: Boolean = true,
   val highlightsEnabled: Boolean = true,
   val recordVoiceEnabled: Boolean = false,
-  val notifyTeamInvites: Boolean = true,
-  val notifyFriendsOnline: Boolean = true,
-  val notifyEvents: Boolean = true,
+  // NOTIFICATION -> MESSAGING
+  val strangerInvitesAccept: Boolean = true,
+  val inMatchInvitationNotificationsAccept: Boolean = true,
+  val receiveTeamInvitesAndRequestsAccept: Boolean = true,
+  val lobbyPopupFriendRequests: Boolean = true,
+  val friendRecommendationViaFriendsSystemAccept: Boolean = true,
+  val chatBubbleEnabled: Boolean = true,
+  val recommendFriendsAfterMatchesAccept: Boolean = true,
+  val recommendTeamsAfterMatchesAccept: Boolean = true,
+  val outOfMatchVibration: Boolean = true,
+  val teamUpRecommendation: Boolean = false,
+  // NOTIFICATION -> THE ARENA
+  val arenaTeamInvitationsAccept: Boolean = true,
+  val arenaTeamJoinRequestsAccept: Boolean = true,
+  // NOTIFICATION -> PUSH NOTIFICATION
+  val pushDiamondMembership: Boolean = true,
+  val pushOfflineFriendNotification: Boolean = false,
+  val pushVeteranReturnNotificationToFriends: Boolean = false,
   // SOUND -> GAME AUDIO
   val musicVolume: Int = 25,
   val sfxVolume: Int = 22,
@@ -237,6 +252,25 @@ data class FreeFireSettingsData(
       activeInDeviceBackground = false,
       blockLowBehaviorPlayers = true,
       quickMessages = DEFAULT_QUICK_MESSAGES,
+    )
+
+  fun resetNotificationToDefaults(): FreeFireSettingsData =
+    copy(
+      strangerInvitesAccept = true,
+      inMatchInvitationNotificationsAccept = true,
+      receiveTeamInvitesAndRequestsAccept = true,
+      lobbyPopupFriendRequests = true,
+      friendRecommendationViaFriendsSystemAccept = true,
+      chatBubbleEnabled = true,
+      recommendFriendsAfterMatchesAccept = true,
+      recommendTeamsAfterMatchesAccept = true,
+      outOfMatchVibration = true,
+      teamUpRecommendation = false,
+      arenaTeamInvitationsAccept = true,
+      arenaTeamJoinRequestsAccept = true,
+      pushDiamondMembership = true,
+      pushOfflineFriendNotification = false,
+      pushVeteranReturnNotificationToFriends = false,
     )
 
   companion object {
@@ -375,9 +409,21 @@ object FreeFireSettingsStore {
   private const val K_REC_REPLAY = "ff_set_rec_replay"
   private const val K_REC_HIGHLIGHT = "ff_set_rec_highlight"
   private const val K_REC_VOICE = "ff_set_rec_voice"
-  private const val K_NTF_INV = "ff_set_ntf_inv"
-  private const val K_NTF_FRND = "ff_set_ntf_frnd"
-  private const val K_NTF_EVT = "ff_set_ntf_evt"
+  private const val K_NTF_STRANGER_INV = "ff_set_ntf_stranger_inv"
+  private const val K_NTF_IN_MATCH_INV = "ff_set_ntf_in_match_inv"
+  private const val K_NTF_TEAM_INV_REQ = "ff_set_ntf_team_inv_req"
+  private const val K_NTF_LOBBY_POPUP_FR = "ff_set_ntf_lobby_popup_fr"
+  private const val K_NTF_FRIEND_REC_SYS = "ff_set_ntf_friend_rec_sys"
+  private const val K_NTF_CHAT_BUBBLE = "ff_set_ntf_chat_bubble"
+  private const val K_NTF_REC_FR_AFTER = "ff_set_ntf_rec_fr_after"
+  private const val K_NTF_REC_TM_AFTER = "ff_set_ntf_rec_tm_after"
+  private const val K_NTF_OUT_VIB = "ff_set_ntf_out_vib"
+  private const val K_NTF_TEAM_UP_REC = "ff_set_ntf_team_up_rec"
+  private const val K_NTF_ARENA_INV = "ff_set_ntf_arena_inv"
+  private const val K_NTF_ARENA_JOIN_REQ = "ff_set_ntf_arena_join_req"
+  private const val K_NTF_PUSH_DIA = "ff_set_ntf_push_dia"
+  private const val K_NTF_PUSH_OFFLINE_FR = "ff_set_ntf_push_offline_fr"
+  private const val K_NTF_PUSH_VET_RET = "ff_set_ntf_push_vet_ret"
   private const val K_SND_MUSIC = "ff_set_snd_music"
   private const val K_SND_SFX = "ff_set_snd_sfx"
   private const val K_SND_STREAK = "ff_set_snd_streak"
@@ -508,9 +554,21 @@ object FreeFireSettingsStore {
       replayEnabled = prefs.getBoolean(K_REC_REPLAY, true),
       highlightsEnabled = prefs.getBoolean(K_REC_HIGHLIGHT, true),
       recordVoiceEnabled = prefs.getBoolean(K_REC_VOICE, false),
-      notifyTeamInvites = prefs.getBoolean(K_NTF_INV, true),
-      notifyFriendsOnline = prefs.getBoolean(K_NTF_FRND, true),
-      notifyEvents = prefs.getBoolean(K_NTF_EVT, true),
+      strangerInvitesAccept = prefs.getBoolean(K_NTF_STRANGER_INV, true),
+      inMatchInvitationNotificationsAccept = prefs.getBoolean(K_NTF_IN_MATCH_INV, true),
+      receiveTeamInvitesAndRequestsAccept = prefs.getBoolean(K_NTF_TEAM_INV_REQ, true),
+      lobbyPopupFriendRequests = prefs.getBoolean(K_NTF_LOBBY_POPUP_FR, true),
+      friendRecommendationViaFriendsSystemAccept = prefs.getBoolean(K_NTF_FRIEND_REC_SYS, true),
+      chatBubbleEnabled = prefs.getBoolean(K_NTF_CHAT_BUBBLE, true),
+      recommendFriendsAfterMatchesAccept = prefs.getBoolean(K_NTF_REC_FR_AFTER, true),
+      recommendTeamsAfterMatchesAccept = prefs.getBoolean(K_NTF_REC_TM_AFTER, true),
+      outOfMatchVibration = prefs.getBoolean(K_NTF_OUT_VIB, true),
+      teamUpRecommendation = prefs.getBoolean(K_NTF_TEAM_UP_REC, false),
+      arenaTeamInvitationsAccept = prefs.getBoolean(K_NTF_ARENA_INV, true),
+      arenaTeamJoinRequestsAccept = prefs.getBoolean(K_NTF_ARENA_JOIN_REQ, true),
+      pushDiamondMembership = prefs.getBoolean(K_NTF_PUSH_DIA, true),
+      pushOfflineFriendNotification = prefs.getBoolean(K_NTF_PUSH_OFFLINE_FR, false),
+      pushVeteranReturnNotificationToFriends = prefs.getBoolean(K_NTF_PUSH_VET_RET, false),
       musicVolume = prefs.getInt(K_SND_MUSIC, 25).coerceIn(0, 100),
       sfxVolume = prefs.getInt(K_SND_SFX, 22).coerceIn(0, 100),
       eliminationStreakVolume = prefs.getInt(K_SND_STREAK, 24).coerceIn(0, 100),
@@ -599,9 +657,21 @@ object FreeFireSettingsStore {
       putBoolean(K_REC_REPLAY, data.replayEnabled)
       putBoolean(K_REC_HIGHLIGHT, data.highlightsEnabled)
       putBoolean(K_REC_VOICE, data.recordVoiceEnabled)
-      putBoolean(K_NTF_INV, data.notifyTeamInvites)
-      putBoolean(K_NTF_FRND, data.notifyFriendsOnline)
-      putBoolean(K_NTF_EVT, data.notifyEvents)
+      putBoolean(K_NTF_STRANGER_INV, data.strangerInvitesAccept)
+      putBoolean(K_NTF_IN_MATCH_INV, data.inMatchInvitationNotificationsAccept)
+      putBoolean(K_NTF_TEAM_INV_REQ, data.receiveTeamInvitesAndRequestsAccept)
+      putBoolean(K_NTF_LOBBY_POPUP_FR, data.lobbyPopupFriendRequests)
+      putBoolean(K_NTF_FRIEND_REC_SYS, data.friendRecommendationViaFriendsSystemAccept)
+      putBoolean(K_NTF_CHAT_BUBBLE, data.chatBubbleEnabled)
+      putBoolean(K_NTF_REC_FR_AFTER, data.recommendFriendsAfterMatchesAccept)
+      putBoolean(K_NTF_REC_TM_AFTER, data.recommendTeamsAfterMatchesAccept)
+      putBoolean(K_NTF_OUT_VIB, data.outOfMatchVibration)
+      putBoolean(K_NTF_TEAM_UP_REC, data.teamUpRecommendation)
+      putBoolean(K_NTF_ARENA_INV, data.arenaTeamInvitationsAccept)
+      putBoolean(K_NTF_ARENA_JOIN_REQ, data.arenaTeamJoinRequestsAccept)
+      putBoolean(K_NTF_PUSH_DIA, data.pushDiamondMembership)
+      putBoolean(K_NTF_PUSH_OFFLINE_FR, data.pushOfflineFriendNotification)
+      putBoolean(K_NTF_PUSH_VET_RET, data.pushVeteranReturnNotificationToFriends)
       putInt(K_SND_MUSIC, data.musicVolume.coerceIn(0, 100))
       putInt(K_SND_SFX, data.sfxVolume.coerceIn(0, 100))
       putInt(K_SND_STREAK, data.eliminationStreakVolume.coerceIn(0, 100))

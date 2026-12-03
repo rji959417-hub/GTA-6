@@ -91,6 +91,7 @@ fun FreeFireProfileOverlay(
   onOpenStyleShop: () -> Unit,
   onOpenSettings: () -> Unit,
   onClose: () -> Unit,
+  outOfMatchVibration: Boolean = true,
   modifier: Modifier = Modifier,
 ) {
   val clipboardManager = LocalClipboardManager.current
@@ -116,7 +117,7 @@ fun FreeFireProfileOverlay(
   val uidText = permanentPlayerCode.ifBlank { "1973973896" }
 
   val copyUidAction: () -> Unit = {
-    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+    if (outOfMatchVibration) haptics.performHapticFeedback(HapticFeedbackType.LongPress)
     clipboardManager.setText(AnnotatedString(uidText))
     toastMessage = "ID copied successfully"
   }
@@ -393,13 +394,13 @@ fun FreeFireProfileOverlay(
                 onOpenSettings = onOpenSettings,
                 onCopyUid = copyUidAction,
                 onLikeTap = {
-                  haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                  if (outOfMatchVibration) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                   likesCount += 1
                 },
                 onToggleMode = { isBattleRoyaleMode = !isBattleRoyaleMode },
                 onEditBio = { showBioEditor = true },
                 onEmoteTap = {
-                  haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                  if (outOfMatchVibration) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                   onToggleSitPose()
                 },
                 onWeaponTap = onOpenGunShop,

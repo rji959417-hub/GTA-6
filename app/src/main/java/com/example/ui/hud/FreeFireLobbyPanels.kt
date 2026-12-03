@@ -384,6 +384,10 @@ internal fun FreeFireFriendsPanel(
   onOpenTeamcode: () -> Unit,
   onOpenLeaderboard: () -> Unit,
   onSpectateFriend: (String) -> Unit,
+  friendRecommendationViaFriendsSystem: Boolean = true,
+  teamUpRecommendation: Boolean = false,
+  offlineFriendNotification: Boolean = false,
+  outOfMatchVibration: Boolean = true,
   modifier: Modifier = Modifier,
 ) {
   val haptics = LocalHapticFeedback.current
@@ -607,19 +611,90 @@ internal fun FreeFireFriendsPanel(
             )
           }
 
+          if (teamUpRecommendation && hud.lobbySquadMembers.size < 3) {
+            item(key = "team_up_rec_banner") {
+              Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier =
+                  Modifier.fillMaxWidth()
+                    .clip(RoundedCornerShape(3.dp))
+                    .background(Color(0xCC2C2109))
+                    .border(0.8.dp, FFGoldBright.copy(alpha = 0.78f), RoundedCornerShape(3.dp))
+                    .clickable {
+                      if (outOfMatchVibration) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                      onInviteAiBuddy("ai_manjeet", "༒Manjeet༒", 2)
+                    }
+                    .padding(horizontal = 6.dp, vertical = 4.dp)
+                    .testTag("team_up_recommendation_card"),
+              ) {
+                Column(modifier = Modifier.weight(1f)) {
+                  Text(
+                    text = "TEAM-UP REC",
+                    fontFamily = TacticalCondensedFontFamily,
+                    fontWeight = FontWeight.Black,
+                    fontSize = 8.5.sp,
+                    color = FFGoldBright,
+                  )
+                  Text(
+                    text = "༒Manjeet༒ · Ready Squad (2/4)",
+                    fontSize = 7.5.sp,
+                    color = Color.White,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                  )
+                }
+                Text(
+                  text = "JOIN",
+                  fontFamily = TacticalCondensedFontFamily,
+                  fontWeight = FontWeight.Black,
+                  fontSize = 8.5.sp,
+                  color = ViceVoid,
+                  modifier =
+                    Modifier.clip(RoundedCornerShape(2.dp))
+                      .background(FFGoldBright)
+                      .padding(horizontal = 5.dp, vertical = 2.dp),
+                )
+              }
+            }
+          }
+
           val visibleFriends =
             when (selectedTab) {
               1 -> FREE_FIRE_FRIEND_CARDS.filter { it.id == "ai_manjeet" || it.id == "ai_skking" || it.id == "ai_nglive" }
-              2 -> FREE_FIRE_FRIEND_CARDS.filter { it.id == "ai_muskan" || it.id == "ai_starlet" }
-              else -> FREE_FIRE_FRIEND_CARDS
+              2 ->
+                if (friendRecommendationViaFriendsSystem) {
+                  FREE_FIRE_FRIEND_CARDS.filter { it.id == "ai_muskan" || it.id == "ai_starlet" }
+                } else {
+                  FREE_FIRE_FRIEND_CARDS.filter { it.id == "ai_muskan" }
+                }
+              else ->
+                if (friendRecommendationViaFriendsSystem) FREE_FIRE_FRIEND_CARDS
+                else FREE_FIRE_FRIEND_CARDS.filter { it.id != "ai_starlet" && it.id != "ai_nglive" }
             }
 
           items(visibleFriends, key = { it.id }) { friend ->
             val joined = hud.lobbySquadMembers.any { it.id == friend.id }
+            val isRecommended =
+              friendRecommendationViaFriendsSystem && (friend.id == "ai_starlet" || friend.id == "ai_nglive")
+            val displayStatus =
+              when {
+                joined -> "In Squad"
+                isRecommended -> "Recommended Friend"
+                offlineFriendNotification && friend.statusText == "Offline" -> "Offline · Alert On"
+                else -> friend.statusText
+              }
+            val displayAccent =
+              when {
+                joined -> PalmMint
+                isRecommended -> FFCyanDiamond
+                offlineFriendNotification && friend.statusText == "Offline" -> FFGoldBright
+                else -> friend.statusAccent
+              }
             FreeFireFriendBannerRow(
               name = friend.name,
-              statusText = if (joined) "In Squad" else friend.statusText,
-              statusAccent = if (joined) PalmMint else friend.statusAccent,
+              statusText = displayStatus,
+              statusAccent = displayAccent,
               bannerStart = friend.bannerStart,
               bannerEnd = friend.bannerEnd,
               badgeColor = friend.badgeColor,
@@ -627,7 +702,7 @@ internal fun FreeFireFriendsPanel(
               isJoined = joined,
               compact = compact,
               onActionClick = {
-                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                if (outOfMatchVibration) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                 if (friend.actionType == FriendCardAction.SPECTATE && !joined) {
                   onSpectateFriend(friend.name)
                 } else {

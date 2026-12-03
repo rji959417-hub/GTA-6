@@ -169,6 +169,8 @@ fun ViceHorizonScreen(
   var prevAutoMsgLowHp by remember { mutableStateOf(false) }
   var prevAutoMsgOutsideZone by remember { mutableStateOf(false) }
   var prevAutoMsgKoCount by remember { mutableStateOf(0) }
+  var wasPlayingInMatch by remember { mutableStateOf(false) }
+  var postMatchRecommendationBanner by remember { mutableStateOf<String?>(null) }
 
   LaunchedEffect(isProfileOpen, hud.isPlaying, hud.isGunShopOpen, hud.isStyleShopOpen) {
     if (hud.isPlaying) {
@@ -231,6 +233,12 @@ fun ViceHorizonScreen(
     voiceManager.setPushToTalkEnabled(settingsData.pushToTalkEnabled)
     voiceManager.setActiveInDeviceBackground(settingsData.activeInDeviceBackground)
     voiceManager.setBlockLowBehaviorPlayers(settingsData.blockLowBehaviorPlayers)
+    voiceManager.updateNotificationSettings(
+      strangerInvitesAccept = settingsData.strangerInvitesAccept,
+      receiveTeamInvitesAndRequestsAccept = settingsData.receiveTeamInvitesAndRequestsAccept,
+      arenaTeamInvitationsAccept = settingsData.arenaTeamInvitationsAccept,
+      arenaTeamJoinRequestsAccept = settingsData.arenaTeamJoinRequestsAccept,
+    )
     if (settingsData.scoreboardAccessType == "Off") {
       isScoreboardOpen = false
     }
@@ -291,14 +299,29 @@ fun ViceHorizonScreen(
     }
   }
 
-  LaunchedEffect(hud.isPlaying, hud.playerHealth, hud.playerInsideSafeZone, hud.npcDefeatedCount, settingsData.autoQuickMessages) {
+  LaunchedEffect(hud.isPlaying, hud.playerHealth, hud.playerInsideSafeZone, hud.npcDefeatedCount, settingsData.autoQuickMessages, settingsData.recommendFriendsAfterMatchesAccept, settingsData.recommendTeamsAfterMatchesAccept) {
     if (!hud.isPlaying) {
+      if (wasPlayingInMatch) {
+        wasPlayingInMatch = false
+        postMatchRecommendationBanner =
+          when {
+            settingsData.recommendFriendsAfterMatchesAccept && settingsData.recommendTeamsAfterMatchesAccept ->
+              "POST-MATCH · RECOMMENDED FRIENDS & SQUAD READY"
+            settingsData.recommendFriendsAfterMatchesAccept ->
+              "POST-MATCH · RECOMMENDED FRIEND ༒•Mųşķăñ"
+            settingsData.recommendTeamsAfterMatchesAccept ->
+              "POST-MATCH · RECOMMENDED TEAM ༒Manjeet༒ (2/4)"
+            else -> null
+          }
+      }
       prevAutoMsgLowHp = false
       prevAutoMsgOutsideZone = false
       prevAutoMsgKoCount = hud.npcDefeatedCount
       isScoreboardOpen = false
       return@LaunchedEffect
     }
+    wasPlayingInMatch = true
+    postMatchRecommendationBanner = null
     if (!settingsData.autoQuickMessages) return@LaunchedEffect
     val isLowHp = hud.playerHealth in 1..35
     if (isLowHp && !prevAutoMsgLowHp) {
@@ -624,6 +647,17 @@ fun ViceHorizonScreen(
         displayOwnLobby = settingsData.displayOwnLobby,
         displayTeamLeaderLobby = settingsData.displayTeamLeaderLobby,
         collectionSpecialEffects = settingsData.collectionSpecialEffects,
+        lobbyPopupFriendRequests = settingsData.lobbyPopupFriendRequests,
+        friendRecommendationViaFriendsSystem = settingsData.friendRecommendationViaFriendsSystemAccept,
+        chatBubbleEnabled = settingsData.chatBubbleEnabled,
+        recommendFriendsAfterMatches = settingsData.recommendFriendsAfterMatchesAccept,
+        recommendTeamsAfterMatches = settingsData.recommendTeamsAfterMatchesAccept,
+        outOfMatchVibration = settingsData.outOfMatchVibration,
+        teamUpRecommendation = settingsData.teamUpRecommendation,
+        pushDiamondMembership = settingsData.pushDiamondMembership,
+        pushOfflineFriendNotification = settingsData.pushOfflineFriendNotification,
+        pushVeteranReturnNotificationToFriends = settingsData.pushVeteranReturnNotificationToFriends,
+        postMatchRecommendationBanner = postMatchRecommendationBanner,
       )
     }
 
@@ -1277,7 +1311,7 @@ fun ViceHorizonScreen(
           }
 
           val incomingInGame = voiceState.incomingInvite
-          if (incomingInGame != null) {
+          if (incomingInGame != null && settingsData.inMatchInvitationNotificationsAccept) {
             SquadInvitePopup(
               invite = incomingInGame,
               onAccept = onAcceptPeerInvite,
@@ -1986,6 +2020,7 @@ fun ViceHorizonScreen(
           isSettingsOpen = true
         },
         onClose = { isProfileOpen = false },
+        outOfMatchVibration = settingsData.outOfMatchVibration,
       )
     }
   }

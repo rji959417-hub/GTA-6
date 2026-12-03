@@ -152,6 +152,17 @@ fun ViceLobbyOverlay(
   displayOwnLobby: Boolean = false,
   displayTeamLeaderLobby: Boolean = false,
   collectionSpecialEffects: Boolean = false,
+  lobbyPopupFriendRequests: Boolean = true,
+  friendRecommendationViaFriendsSystem: Boolean = true,
+  chatBubbleEnabled: Boolean = true,
+  recommendFriendsAfterMatches: Boolean = true,
+  recommendTeamsAfterMatches: Boolean = true,
+  outOfMatchVibration: Boolean = true,
+  teamUpRecommendation: Boolean = false,
+  pushDiamondMembership: Boolean = true,
+  pushOfflineFriendNotification: Boolean = false,
+  pushVeteranReturnNotificationToFriends: Boolean = false,
+  postMatchRecommendationBanner: String? = null,
   modifier: Modifier = Modifier,
 ) {
   val haptics = LocalHapticFeedback.current
@@ -171,6 +182,12 @@ fun ViceLobbyOverlay(
   LaunchedEffect(activeModal) {
     if (activeModal == LobbyModalKind.TEAMCODE || activeModal == LobbyModalKind.CHAT_INVITE) {
       onActivateVoiceBridge()
+    }
+  }
+
+  LaunchedEffect(voiceState.incomingInvite, outOfMatchVibration) {
+    if (voiceState.incomingInvite != null && outOfMatchVibration) {
+      haptics.performHapticFeedback(HapticFeedbackType.LongPress)
     }
   }
 
@@ -379,12 +396,17 @@ fun ViceLobbyOverlay(
           ) {
             val bannerDefaultText =
               when {
+                postMatchRecommendationBanner != null &&
+                  (recommendFriendsAfterMatches || recommendTeamsAfterMatches) ->
+                  postMatchRecommendationBanner
                 displayTeamLeaderLobby && hud.lobbySquadMembers.isNotEmpty() && !displayOwnLobby ->
                   "TEAM LEADER LOBBY · ${hud.lobbySquadMembers.first().name.uppercase()}"
                 displayOwnLobby ->
                   "MY LOBBY · ${displayName.uppercase()}"
                 collectionSpecialEffects ->
                   "COLLECTION SPECIAL EFFECTS · ${hud.equippedGunSkin.displayName.uppercase()}"
+                pushDiamondMembership ->
+                  "DIAMOND MEMBERSHIP ACTIVE · DAILY REWARDS READY"
                 else -> "SCORE TO HIGHEST LEVEL WITH ANY NEW DIAMONDS"
               }
             Text(
@@ -399,7 +421,7 @@ fun ViceLobbyOverlay(
           }
 
           val incoming = voiceState.incomingInvite
-          if (incoming != null) {
+          if (incoming != null && lobbyPopupFriendRequests) {
             SquadInvitePopup(
               invite = incoming,
               onAccept = onAcceptIncomingInvite,
@@ -538,29 +560,35 @@ fun ViceLobbyOverlay(
           verticalArrangement = Arrangement.spacedBy(4.dp),
           modifier = Modifier.align(Alignment.BottomStart),
         ) {
-          // Chat Preview Strip
-          Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(5.dp),
-            modifier =
-              Modifier.clip(RoundedCornerShape(3.dp))
-                .background(Color(0x99121622))
-                .clickable { activeModal = LobbyModalKind.CHAT_INVITE }
-                .padding(horizontal = 6.dp, vertical = 2.5.dp)
-                .testTag("lobby_chat_preview_bar"),
-          ) {
-            Icon(Icons.Filled.Campaign, contentDescription = null, tint = Color(0xFFD6DCE8), modifier = Modifier.size(11.dp))
-            Icon(Icons.AutoMirrored.Filled.Chat, contentDescription = null, tint = Color(0xFFD6DCE8), modifier = Modifier.size(11.dp))
-            Text(
-              text =
-                if (hud.lobbySquadMembers.isNotEmpty()) "| Squad: ${hud.lobbySquadMembers.joinToString(", ") { it.name }}"
-                else "| d] Bɪʜᴀʀɪ_ZØD: Team Inv",
-              fontSize = s.microSp,
-              fontWeight = FontWeight.Medium,
-              color = if (hud.lobbySquadMembers.isNotEmpty()) PalmMint else Color(0xFFE4E9F2),
-              maxLines = 1,
-              overflow = TextOverflow.Ellipsis,
-            )
+          // Chat Preview Strip (gated by Chat Bubble setting)
+          if (chatBubbleEnabled) {
+            Row(
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(5.dp),
+              modifier =
+                Modifier.clip(RoundedCornerShape(3.dp))
+                  .background(Color(0x99121622))
+                  .clickable { activeModal = LobbyModalKind.CHAT_INVITE }
+                  .padding(horizontal = 6.dp, vertical = 2.5.dp)
+                  .testTag("lobby_chat_preview_bar"),
+            ) {
+              Icon(Icons.Filled.Campaign, contentDescription = null, tint = Color(0xFFD6DCE8), modifier = Modifier.size(11.dp))
+              Icon(Icons.AutoMirrored.Filled.Chat, contentDescription = null, tint = Color(0xFFD6DCE8), modifier = Modifier.size(11.dp))
+              val lobbyInvite = voiceState.incomingInvite
+              Text(
+                text =
+                  when {
+                    hud.lobbySquadMembers.isNotEmpty() -> "| Squad: ${hud.lobbySquadMembers.joinToString(", ") { it.name }}"
+                    lobbyInvite != null -> "| Request: ${lobbyInvite.senderName}"
+                    else -> "| d] Bɪʜᴀʀɪ_ZØD: Team Inv"
+                  },
+                fontSize = s.microSp,
+                fontWeight = FontWeight.Medium,
+                color = if (hud.lobbySquadMembers.isNotEmpty()) PalmMint else Color(0xFFE4E9F2),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+              )
+            }
           }
 
           // Bottom Navigation Bar: NS | VAULT | WEAPON | PRESET | LAB
@@ -698,6 +726,10 @@ fun ViceLobbyOverlay(
             onSpectateFriend = { friendName ->
               spectateToast = "SPECTATING $friendName · IN RANKED MATCH"
             },
+            friendRecommendationViaFriendsSystem = friendRecommendationViaFriendsSystem,
+            teamUpRecommendation = teamUpRecommendation,
+            offlineFriendNotification = pushOfflineFriendNotification,
+            outOfMatchVibration = outOfMatchVibration,
           )
         }
 
@@ -713,11 +745,11 @@ fun ViceLobbyOverlay(
           startSp = s.startSp,
           onOpenCrateStore = { activeModal = LobbyModalKind.STORE },
           onOpenModePicker = {
-            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            if (outOfMatchVibration) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
             showMapPicker = true
           },
           onStartMatch = {
-            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+            if (outOfMatchVibration) haptics.performHapticFeedback(HapticFeedbackType.LongPress)
             onStartMatch()
           },
           modifier = Modifier.align(Alignment.BottomEnd),
@@ -754,6 +786,16 @@ fun ViceLobbyOverlay(
       onCycleWeapon = onCycleWeapon,
       onRemotePeerIdChange = onRemotePeerIdChange,
       onInvitePeerById = onInvitePeerById,
+      outOfMatchVibration = outOfMatchVibration,
+      pushDiamondMembership = pushDiamondMembership,
+      pushOfflineFriendNotification = pushOfflineFriendNotification,
+      pushVeteranReturnNotificationToFriends = pushVeteranReturnNotificationToFriends,
+      recommendFriendsAfterMatches = recommendFriendsAfterMatches,
+      recommendTeamsAfterMatches = recommendTeamsAfterMatches,
+      postMatchRecommendationBanner = postMatchRecommendationBanner,
+      onAcceptIncomingInvite = onAcceptIncomingInvite,
+      onDeclineIncomingInvite = onDeclineIncomingInvite,
+      onInviteAiBuddy = onInviteAiBuddy,
       onDismiss = { activeModal = LobbyModalKind.NONE },
     )
 
@@ -766,15 +808,15 @@ fun ViceLobbyOverlay(
       LobbyMapPickerModal(
         hud = hud,
         onSelectMap = { mapId ->
-          haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+          if (outOfMatchVibration) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
           onSelectMap(mapId)
         },
         onSelectNexteraDropZone = { zone ->
-          haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+          if (outOfMatchVibration) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
           onSelectNexteraDropZone(zone)
         },
         onSelectIndiaDropZone = { zone ->
-          haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+          if (outOfMatchVibration) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
           onSelectIndiaDropZone(zone)
         },
         onDismiss = { showMapPicker = false },

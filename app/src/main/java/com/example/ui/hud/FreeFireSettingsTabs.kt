@@ -102,16 +102,14 @@ internal fun LeftSectionPageContent(
   ) {
     SettingsSectionHeaderBanner(section.label)
     when (section) {
-      FreeFireSettingsSection.IN_MATCH, FreeFireSettingsSection.DISPLAY, FreeFireSettingsSection.SOUND -> Unit
+      FreeFireSettingsSection.IN_MATCH,
+      FreeFireSettingsSection.DISPLAY,
+      FreeFireSettingsSection.SOUND,
+      FreeFireSettingsSection.NOTIFICATION -> Unit
       FreeFireSettingsSection.RECORDING -> {
         SettingsToggleRow("Replay", data.replayEnabled) { onUpdate(data.copy(replayEnabled = it)) }
         SettingsToggleRow("Highlight Moments", data.highlightsEnabled) { onUpdate(data.copy(highlightsEnabled = it)) }
         SettingsToggleRow("Record Voice Audio", data.recordVoiceEnabled) { onUpdate(data.copy(recordVoiceEnabled = it)) }
-      }
-      FreeFireSettingsSection.NOTIFICATION -> {
-        SettingsToggleRow("Team Invites", data.notifyTeamInvites) { onUpdate(data.copy(notifyTeamInvites = it)) }
-        SettingsToggleRow("Friend Online Alerts", data.notifyFriendsOnline) { onUpdate(data.copy(notifyFriendsOnline = it)) }
-        SettingsToggleRow("Booyah Pass & Events", data.notifyEvents) { onUpdate(data.copy(notifyEvents = it)) }
       }
       FreeFireSettingsSection.ACCOUNT_BASIC -> {
         SettingsInfoRow("Nickname", displayName)
