@@ -14,6 +14,7 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -63,6 +64,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
@@ -279,6 +281,7 @@ fun FreeFireInGameVoiceHud(
   compact: Boolean = false,
   scaleFactor: Float = 1f,
   showTeammateNicknames: Boolean = true,
+  onPushToTalkHoldChange: ((Boolean) -> Unit)? = null,
 ) {
   val pulseTransition = rememberInfiniteTransition(label = "voicePulse")
   val pulseAlpha by pulseTransition.animateFloat(
@@ -353,6 +356,23 @@ fun FreeFireInGameVoiceHud(
         targetValue = if (localSpeaking) 1.06f + (uiState.localVoiceLevel * 0.08f) else 1f,
         label = "hudMicSpeakScale",
       )
+      val micInteractionMod =
+        if (uiState.pushToTalkEnabled && onPushToTalkHoldChange != null) {
+          Modifier.pointerInput(uiState.pushToTalkEnabled, uiState.hasMicPermission) {
+            detectTapGestures(
+              onPress = {
+                onPushToTalkHoldChange(true)
+                try {
+                  tryAwaitRelease()
+                } finally {
+                  onPushToTalkHoldChange(false)
+                }
+              }
+            )
+          }
+        } else {
+          Modifier.clickable(onClick = onToggleMic)
+        }
       Box(
         contentAlignment = Alignment.Center,
         modifier =
@@ -369,15 +389,27 @@ fun FreeFireInGameVoiceHud(
               color = if (localSpeaking) PalmMint.copy(alpha = pulseAlpha) else micAccent.copy(alpha = 0.92f),
               shape = CircleShape,
             )
-            .clickable(onClick = onToggleMic)
+            .then(micInteractionMod)
             .testTag("hud_mic_mute_button"),
       ) {
         Icon(
           imageVector = if (uiState.isMicMuted) Icons.Filled.MicOff else Icons.Filled.Mic,
-          contentDescription = if (uiState.isMicMuted) "Unmute microphone" else "Mute microphone",
+          contentDescription =
+            if (uiState.pushToTalkEnabled) "Hold to Push to Talk"
+            else if (uiState.isMicMuted) "Unmute microphone"
+            else "Mute microphone",
           tint = micAccent,
           modifier = Modifier.size(btnIconSize),
         )
+        if (uiState.pushToTalkEnabled) {
+          Text(
+            text = "PTT",
+            fontSize = 6.5.sp,
+            fontWeight = FontWeight.ExtraBold,
+            color = GoldenHour,
+            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 1.dp),
+          )
+        }
       }
 
       // 3. Player Name Pill with Live Speaking Indicator Ring

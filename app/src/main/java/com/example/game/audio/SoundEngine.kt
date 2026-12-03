@@ -21,6 +21,10 @@ enum class CombatSfxEvent {
   CLIMB,
   LAND_ROLL,
   LAND_HEAVY,
+  ELIMINATION_STREAK,
+  CHARACTER_VOICE,
+  EMOTE_LOCAL,
+  EMOTE_OTHER,
 }
 
 /**
@@ -36,6 +40,14 @@ class SoundEngine {
   @Volatile private var isPlaying: Boolean = false
   @Volatile private var ambientSnapshot: AmbientAudioSnapshot = AmbientAudioSnapshot()
 
+  @Volatile var musicVolume: Int = 25
+  @Volatile var sfxVolume: Int = 22
+  @Volatile var eliminationStreakVolume: Int = 24
+  @Volatile var characterVoicesEnabled: Boolean = true
+  @Volatile var playMyEmoteSoundsOnly: Boolean = false
+  @Volatile var activeInDeviceBackground: Boolean = false
+  @Volatile var appInBackground: Boolean = false
+
   private val sfxLock = Any()
   private var punchTime = -1.0
   private var kickTime = -1.0
@@ -46,13 +58,37 @@ class SoundEngine {
   private var climbTime = -1.0
   private var landTime = -1.0
   private var landHeavy = false
+  private var streakTime = -1.0
+  private var voiceTime = -1.0
+  private var emoteTime = -1.0
   private var punchPhase = 0.0
   private var cashPhase = 0.0
+  private var streakPhase = 0.0
+  private var voicePhase = 0.0
+  private var emotePhase = 0.0
 
   private var audioThread: Thread? = null
 
+  fun updateMixSettings(
+    musicVol: Int,
+    sfxVol: Int,
+    streakVol: Int,
+    voicesEnabled: Boolean,
+    myEmoteSoundsOnly: Boolean,
+    activeInBackground: Boolean = activeInDeviceBackground,
+  ) {
+    musicVolume = musicVol.coerceIn(0, 100)
+    sfxVolume = sfxVol.coerceIn(0, 100)
+    eliminationStreakVolume = streakVol.coerceIn(0, 100)
+    characterVoicesEnabled = voicesEnabled
+    playMyEmoteSoundsOnly = myEmoteSoundsOnly
+    activeInDeviceBackground = activeInBackground
+  }
+
   fun playCombatSfx(event: CombatSfxEvent) {
     if (isMuted) return
+    if (event == CombatSfxEvent.CHARACTER_VOICE && !characterVoicesEnabled) return
+    if (event == CombatSfxEvent.EMOTE_OTHER && playMyEmoteSoundsOnly) return
     synchronized(sfxLock) {
       when (event) {
         CombatSfxEvent.PUNCH -> {
@@ -90,6 +126,18 @@ class SoundEngine {
         CombatSfxEvent.LAND_HEAVY -> {
           landTime = 0.0
           landHeavy = true
+        }
+        CombatSfxEvent.ELIMINATION_STREAK -> {
+          streakTime = 0.0
+          streakPhase = 0.0
+        }
+        CombatSfxEvent.CHARACTER_VOICE -> {
+          voiceTime = 0.0
+          voicePhase = 0.0
+        }
+        CombatSfxEvent.EMOTE_LOCAL, CombatSfxEvent.EMOTE_OTHER -> {
+          emoteTime = 0.0
+          emotePhase = 0.0
         }
       }
     }
@@ -139,6 +187,7 @@ class SoundEngine {
           var phaseChopper = 0.0
           var phaseBird = 0.0
           var phaseMarket = 0.0
+          var musicClock = 0.0
           var ambientClock = 0.0
           var surfFilter = 0.0
           var murmurFilter = 0.0
@@ -146,17 +195,11 @@ class SoundEngine {
           val twoPi = 2.0 * PI
 
           while (running) {
-            if (isMuted || !isPlaying) {
-              pcm.fill(0)
-              track.write(pcm, 0, pcm.size)
-              Thread.sleep(20)
-              continue
-            }
-
-            val spd = speedRatio.coerceIn(0f, 1f)
-            val driving = isDriving
-            val drifting = isDrifting
-            val baseFreq = if (driving) 48.0 + spd * 115.0 else 0.0
+            val pausedInBg = appInBackground && !activeInDeviceBackground
+            val musicGain = if (isMuted || pausedInBg) 0.0 else (musicVolume.coerceIn(0, 100) / 100.0)
+            val sfxGain = if (isMuted || pausedInBg) 0.0 else (sfxVolume.coerceIn(0, 100) / 100.0)
+            val streakGain =
+              if (isMuted || pausedInBg) 0.0 else (eliminationStreakVolume.coerceIn(0, 100) / 100.0)
 
             var localPunchT: Double
             var localKickT: Double
@@ -167,6 +210,9 @@ class SoundEngine {
             var localClimbT: Double
             var localLandT: Double
             var localLandHeavy: Boolean
+            var localStreakT: Double
+            var localVoiceT: Double
+            var localEmoteT: Double
             synchronized(sfxLock) {
               localPunchT = punchTime
               localKickT = kickTime
@@ -177,31 +223,93 @@ class SoundEngine {
               localClimbT = climbTime
               localLandT = landTime
               localLandHeavy = landHeavy
+              localStreakT = streakTime
+              localVoiceT = voiceTime
+              localEmoteT = emoteTime
             }
+
+            val hasActiveBurst =
+              localPunchT >= 0.0 ||
+                localKickT >= 0.0 ||
+                localGunT >= 0.0 ||
+                localHitT >= 0.0 ||
+                localCashT >= 0.0 ||
+                localClimbT >= 0.0 ||
+                localLandT >= 0.0 ||
+                localStreakT >= 0.0 ||
+                localVoiceT >= 0.0 ||
+                localEmoteT >= 0.0
+
+            if (isMuted || pausedInBg || (!isPlaying && musicGain <= 0.0 && !hasActiveBurst)) {
+              pcm.fill(0)
+              track.write(pcm, 0, pcm.size)
+              Thread.sleep(20)
+              continue
+            }
+
+            val spd = speedRatio.coerceIn(0f, 1f)
+            val driving = isDriving && isPlaying
+            val drifting = isDrifting && isPlaying
+            val baseFreq = if (driving) 48.0 + spd * 115.0 else 0.0
+            val playing = isPlaying
 
             val amb = ambientSnapshot
             for (i in 0 until bufferSamples) {
               noiseSeed = noiseSeed * 1664525 + 1013904223
               val white = ((noiseSeed ushr 16) and 0xFFFF) / 32768.0 - 1.0
               ambientClock += dt
+              musicClock += dt
 
-              var sample = 0.0
-              if (driving) {
-                phase1 += twoPi * baseFreq * dt
-                phase2 += twoPi * (baseFreq * 1.98) * dt
-                if (phase1 > twoPi) phase1 -= twoPi
-                if (phase2 > twoPi) phase2 -= twoPi
-                val engine = sin(phase1) * 0.65 + sin(phase2) * 0.35
-                val rumble = engine * (0.14 + spd * 0.16)
-                val tireScreech = if (drifting) white * 0.12 else 0.0
-                sample = rumble + tireScreech
-              } else {
-                sample = white * 0.010
+              var sfxSample = 0.0
+              var musicSample = 0.0
+              var streakSample = 0.0
+
+              if (musicGain > 0.0) {
+                val barBeat = musicClock % 4.0
+                val rootFreq =
+                  when {
+                    barBeat < 1.0 -> 110.0 // A2
+                    barBeat < 2.0 -> 130.81 // C3
+                    barBeat < 3.0 -> 146.83 // D3
+                    else -> 123.47 // B2
+                  }
+                val arpStep = ((musicClock * 4.0).toInt() % 4)
+                val arpFreq =
+                  when (arpStep) {
+                    0 -> rootFreq * 2.0
+                    1 -> rootFreq * 2.5
+                    2 -> rootFreq * 3.0
+                    else -> rootFreq * 4.0
+                  }
+                val pad = sin(twoPi * rootFreq * musicClock) * 0.48 + sin(twoPi * (rootFreq * 1.5) * musicClock) * 0.25
+                val subPulse = exp(-(musicClock % 0.5) * 6.5) * sin(twoPi * (rootFreq * 0.5) * musicClock) * 0.35
+                val arpEnv = exp(-(musicClock % 0.25) * 9.0) * sin(twoPi * arpFreq * musicClock) * 0.22
+                musicSample = (pad + subPulse + arpEnv) * 0.24 * musicGain
               }
+
+              if (playing) {
+                if (driving) {
+                  phase1 += twoPi * baseFreq * dt
+                  phase2 += twoPi * (baseFreq * 1.98) * dt
+                  if (phase1 > twoPi) phase1 -= twoPi
+                  if (phase2 > twoPi) phase2 -= twoPi
+                  val engine = sin(phase1) * 0.65 + sin(phase2) * 0.35
+                  val rumble = engine * (0.14 + spd * 0.16)
+                  val tireScreech = if (drifting) white * 0.12 else 0.0
+                  sfxSample = rumble + tireScreech
+                } else {
+                  sfxSample = white * 0.008
+                }
+              }
+
+              val sampleOffsetBeforeAmb = sfxSample
+              var sample = 0.0
 
               // Procedural Ambient Soundscape (traffic, train, helicopter, birds, market people, surf/waterfall, rain/thunder)
               surfFilter = surfFilter * 0.92 + white * 0.08
               murmurFilter = murmurFilter * 0.88 + white * 0.12
+              if (playing) {
+                sample = sampleOffsetBeforeAmb
 
               if (amb.waterSurfLevel > 0.02f) {
                 val swell = 0.65 + 0.35 * sin(ambientClock * 1.45)
@@ -254,6 +362,7 @@ class SoundEngine {
                   sample += sin(ambientClock * twoPi * 1046.0) * 0.04 * amb.marketPeopleLevel * bellEnv
                 }
               }
+              }
 
               // Procedural combat & gun bursts
               if (localPunchT in 0.0..0.14) {
@@ -303,8 +412,45 @@ class SoundEngine {
                 sample += (bodyThud + white * (if (localLandHeavy) 0.45 else 0.26)) * env
                 localLandT += dt
               }
+              if (localVoiceT in 0.0..0.28 && characterVoicesEnabled) {
+                val formant = if (localVoiceT < 0.11) 460.0 else if (localVoiceT < 0.19) 620.0 else 530.0
+                voicePhase += twoPi * formant * dt
+                val env = exp(-localVoiceT * 10.0) * 0.32
+                sample += (sin(voicePhase) * 0.75 + sin(voicePhase * 2.0) * 0.25) * env
+                localVoiceT += dt
+              } else if (localVoiceT >= 0.0) {
+                localVoiceT = -1.0
+              }
+              if (localEmoteT in 0.0..0.42) {
+                val note =
+                  when {
+                    localEmoteT < 0.10 -> 587.33
+                    localEmoteT < 0.20 -> 783.99
+                    localEmoteT < 0.30 -> 880.0
+                    else -> 1174.66
+                  }
+                emotePhase += twoPi * note * dt
+                val env = exp(-localEmoteT * 6.5) * 0.28
+                sample += sin(emotePhase) * env
+                localEmoteT += dt
+              }
+              if (localStreakT in 0.0..0.55) {
+                val freq =
+                  when {
+                    localStreakT < 0.12 -> 523.25
+                    localStreakT < 0.24 -> 659.25
+                    localStreakT < 0.36 -> 783.99
+                    else -> 1046.50
+                  }
+                streakPhase += twoPi * freq * dt
+                val env = exp(-localStreakT * 4.2) * 0.42
+                streakSample = (sin(streakPhase) * 0.7 + sin(streakPhase * 1.5) * 0.3) * env * streakGain
+                localStreakT += dt
+              }
 
-              val clamped = (sample.coerceIn(-0.95, 0.95) * 15500.0).toInt().toShort()
+              val scaledSfx = sample * (sfxGain * 1.55).coerceIn(0.0, 1.55)
+              val mixed = musicSample + scaledSfx + streakSample
+              val clamped = (mixed.coerceIn(-0.95, 0.95) * 15500.0).toInt().toShort()
               pcm[i] = clamped
             }
 
@@ -318,6 +464,9 @@ class SoundEngine {
               climbTime = if (localClimbT in 0.0..0.20) localClimbT else -1.0
               val maxLand = if (localLandHeavy) 0.30 else 0.22
               landTime = if (localLandT in 0.0..maxLand) localLandT else -1.0
+              streakTime = if (localStreakT in 0.0..0.55) localStreakT else -1.0
+              voiceTime = if (localVoiceT in 0.0..0.28) localVoiceT else -1.0
+              emoteTime = if (localEmoteT in 0.0..0.42) localEmoteT else -1.0
             }
 
             track.write(pcm, 0, pcm.size)

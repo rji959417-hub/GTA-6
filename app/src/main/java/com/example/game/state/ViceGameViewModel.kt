@@ -4,6 +4,7 @@ import android.content.SharedPreferences
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.game.ai.MultilingualAiAssistant
+import com.example.game.audio.CombatSfxEvent
 import com.example.game.audio.SoundEngine
 import com.example.game.cloud.SquadInviteDoc
 import com.example.game.cloud.SquadRoom
@@ -754,6 +755,34 @@ class ViceGameViewModel(
   fun toggleMute() {
     soundEngine.isMuted = !soundEngine.isMuted
     refreshHudFromGlThread()
+  }
+
+  fun updateSoundSettings(
+    musicVol: Int,
+    sfxVol: Int,
+    streakVol: Int,
+    characterVoices: Boolean,
+    playMyEmoteSoundsOnly: Boolean,
+    activeInBackground: Boolean,
+  ) {
+    soundEngine.updateMixSettings(
+      musicVol = musicVol,
+      sfxVol = sfxVol,
+      streakVol = streakVol,
+      voicesEnabled = characterVoices,
+      myEmoteSoundsOnly = playMyEmoteSoundsOnly,
+      activeInBackground = activeInBackground,
+    )
+    simulation.input.characterVoicesEnabled = characterVoices
+    simulation.input.playMyEmoteSoundsOnly = playMyEmoteSoundsOnly
+  }
+
+  fun playSoundPreview(event: CombatSfxEvent) {
+    soundEngine.playCombatSfx(event)
+  }
+
+  fun setAppInBackground(inBackground: Boolean) {
+    soundEngine.appInBackground = inBackground
   }
 
   override fun onCleared() {

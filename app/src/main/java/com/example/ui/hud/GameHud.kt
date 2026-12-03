@@ -105,6 +105,7 @@ import com.example.ui.theme.ViceVoid
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.game.ai.MultilingualAiAssistant
+import com.example.game.audio.CombatSfxEvent
 import com.example.game.gl.Vice3DViewport
 import com.example.game.gl.ViceGlRenderer
 import com.example.game.state.CameraDistanceMode
@@ -146,6 +147,8 @@ fun ViceHorizonScreen(
   onRemoveRemoteSquadMember: (String) -> Unit = { voiceManager.removeRemoteSquadMember(it) },
   onSyncLobbyState: () -> Unit,
   onToggleMute: () -> Unit,
+  onUpdateSoundSettings: (Int, Int, Int, Boolean, Boolean, Boolean) -> Unit = { _, _, _, _, _, _ -> },
+  onPlaySoundPreview: (CombatSfxEvent) -> Unit = {},
   onHudForceRefresh: () -> Unit,
 ) {
   val context = LocalContext.current
@@ -213,6 +216,21 @@ fun ViceHorizonScreen(
     sim.input.autoPickupAmmoLimit = settingsData.autoPickupAmmoLimit
     sim.input.autoPickupAutoReloadOnAmmo = settingsData.autoPickupAutoReloadOnAmmo
     sim.input.autoPickupPriorityOrder = settingsData.activePickupPriorityOrder()
+    sim.input.characterVoicesEnabled = settingsData.characterVoicesEnabled
+    sim.input.playMyEmoteSoundsOnly = settingsData.playMyEmoteSoundsOnly
+    sim.input.customQuickMessages = settingsData.quickMessages
+    onUpdateSoundSettings(
+      settingsData.musicVolume,
+      settingsData.sfxVolume,
+      settingsData.eliminationStreakVolume,
+      settingsData.characterVoicesEnabled,
+      settingsData.playMyEmoteSoundsOnly,
+      settingsData.activeInDeviceBackground,
+    )
+    voiceManager.setVoiceVolume(settingsData.voiceVolume)
+    voiceManager.setPushToTalkEnabled(settingsData.pushToTalkEnabled)
+    voiceManager.setActiveInDeviceBackground(settingsData.activeInDeviceBackground)
+    voiceManager.setBlockLowBehaviorPlayers(settingsData.blockLowBehaviorPlayers)
     if (settingsData.scoreboardAccessType == "Off") {
       isScoreboardOpen = false
     }
@@ -945,6 +963,24 @@ fun ViceHorizonScreen(
             compact = compactLandscape,
             scaleFactor = voiceScale,
             showTeammateNicknames = (settingsData.teammateNickname == "Display"),
+            onPushToTalkHoldChange = { pressed ->
+              if (pressed) {
+                val granted =
+                  ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
+                    PackageManager.PERMISSION_GRANTED
+                if (!granted) {
+                  micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                } else {
+                  if (!voiceState.hasMicPermission) {
+                    voiceManager.onMicPermissionChanged(true)
+                    aiAssistant.onMicPermissionChanged(true)
+                  }
+                  voiceManager.setPushToTalkPressed(true)
+                }
+              } else {
+                voiceManager.setPushToTalkPressed(false)
+              }
+            },
           )
 
           if (settingsData.smartMessageSuggestions && !hud.isPaused && !hud.isGunShopOpen) {
@@ -1889,6 +1925,11 @@ fun ViceHorizonScreen(
           HudLayoutStore.saveSelectedSlot(hudPrefs, 4)
           hudConfig = HudLayoutConfig.DEFAULT
           HudLayoutStore.save(hudPrefs, HudLayoutConfig.DEFAULT)
+          onHudForceRefresh()
+        },
+        onPlaySoundPreview = onPlaySoundPreview,
+        onSendQuickMessage = { msg ->
+          sim.sendQuickMessage(msg)
           onHudForceRefresh()
         },
         onClose = { isSettingsOpen = false },

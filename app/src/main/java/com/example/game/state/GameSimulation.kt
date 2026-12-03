@@ -1363,6 +1363,7 @@ class GameSimulation(var world: WorldData) {
       attackTimerSec = 0f
       playerSpeedNorm = 0f
       weaponAimTimerSec = 0f
+      onCombatSfx?.invoke(CombatSfxEvent.EMOTE_LOCAL)
     }
     return isSitting
   }
@@ -2034,6 +2035,9 @@ class GameSimulation(var world: WorldData) {
   fun toggleLobbySitPose(): Boolean {
     if (isPlaying) return false
     isSitting = !isSitting
+    if (isSitting) {
+      onCombatSfx?.invoke(CombatSfxEvent.EMOTE_LOCAL)
+    }
     return isSitting
   }
 
@@ -2353,6 +2357,9 @@ class GameSimulation(var world: WorldData) {
     if (text.isBlank()) return
     lastHitBanner = "SQUAD · $text"
     hitBannerTimerSec = 2.2f
+    if (input.characterVoicesEnabled) {
+      onCombatSfx?.invoke(CombatSfxEvent.CHARACTER_VOICE)
+    }
   }
 
   private fun canActOnFootCombat(): Boolean =
@@ -2737,6 +2744,7 @@ class GameSimulation(var world: WorldData) {
         wantedLevel = min(5, max(1, wantedLevel + 1))
         wantedDecaySec = 28f
         onCombatSfx?.invoke(CombatSfxEvent.CASH)
+        onCombatSfx?.invoke(CombatSfxEvent.ELIMINATION_STREAK)
       } else if (attackerBot != null) {
         val kName = rivalDisplayName(attackerBot)
         val vName = rivalDisplayName(ped)
@@ -2794,6 +2802,7 @@ class GameSimulation(var world: WorldData) {
       wantedLevel = min(5, max(1, wantedLevel + 1))
       wantedDecaySec = 28f
       onCombatSfx?.invoke(CombatSfxEvent.CASH)
+      onCombatSfx?.invoke(CombatSfxEvent.ELIMINATION_STREAK)
       showBanner(if (hitZone == HitZone.HEAD) "HEADSHOT KO! +$45" else "KNOCKOUT! +$45")
     } else {
       npc.isFleeing = true
@@ -6041,12 +6050,13 @@ class GameSimulation(var world: WorldData) {
       }
     val lootClose =
       worldLootItems.any { CollisionSolver.distXZ(playerX, playerZ, it.x, it.z) < 16f }
+    val pool = input.customQuickMessages
     return when {
-      playerHealth <= 45f && !hasMedkit -> "Need Medkit!"
-      !insideZone -> "Move to Safe Zone!"
-      enemyClose -> "Enemy ahead!"
-      lootClose -> "Supplies here!"
-      else -> "Follow me!"
+      playerHealth <= 45f && !hasMedkit -> pool.firstOrNull { it.contains("Medkit", ignoreCase = true) || it.contains("Help", ignoreCase = true) } ?: "Need Medkit!"
+      !insideZone -> pool.firstOrNull { it.contains("Zone", ignoreCase = true) } ?: "Move to Safe Zone!"
+      enemyClose -> pool.firstOrNull { it.contains("Enemy", ignoreCase = true) || it.contains("Attack", ignoreCase = true) || it.contains("Rush", ignoreCase = true) } ?: "Enemy ahead!"
+      lootClose -> pool.firstOrNull { it.contains("Suppl", ignoreCase = true) } ?: "Supplies here!"
+      else -> pool.firstOrNull() ?: "Follow me!"
     }
   }
 

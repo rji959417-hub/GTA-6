@@ -2234,4 +2234,120 @@ class GameSimulationTest {
     sim.step(0.02f)
     assertTrue("Disabled Visual Effects must suppress hit sparks", sim.hitSparks.isEmpty())
   }
+
+  @Test
+  fun freeFireSoundSettingsWorkInSimulationVoiceAndStore() {
+    // 1. Verify screenshot-exact Sound defaults and resetSoundToDefaults()
+    val defaults = com.example.ui.hud.FreeFireSettingsData()
+    assertEquals(25, defaults.musicVolume)
+    assertEquals(22, defaults.sfxVolume)
+    assertEquals(24, defaults.eliminationStreakVolume)
+    assertTrue(defaults.characterVoicesEnabled)
+    assertFalse(defaults.playMyEmoteSoundsOnly)
+    assertFalse(defaults.pushToTalkEnabled)
+    assertEquals(100, defaults.voiceVolume)
+    assertFalse(defaults.activeInDeviceBackground)
+    assertTrue(defaults.blockLowBehaviorPlayers)
+    assertTrue(defaults.quickMessages.isNotEmpty())
+
+    val modified =
+      defaults.copy(
+        musicVolume = 80,
+        sfxVolume = 90,
+        eliminationStreakVolume = 75,
+        characterVoicesEnabled = false,
+        playMyEmoteSoundsOnly = true,
+        pushToTalkEnabled = true,
+        voiceVolume = 40,
+        activeInDeviceBackground = true,
+        blockLowBehaviorPlayers = false,
+        quickMessages = listOf("Rush now!"),
+      )
+    val reset = modified.resetSoundToDefaults()
+    assertEquals(25, reset.musicVolume)
+    assertEquals(22, reset.sfxVolume)
+    assertEquals(24, reset.eliminationStreakVolume)
+    assertTrue(reset.characterVoicesEnabled)
+    assertFalse(reset.playMyEmoteSoundsOnly)
+    assertFalse(reset.pushToTalkEnabled)
+    assertEquals(100, reset.voiceVolume)
+    assertFalse(reset.activeInDeviceBackground)
+    assertTrue(reset.blockLowBehaviorPlayers)
+    assertEquals(com.example.ui.hud.FreeFireSettingsData.DEFAULT_QUICK_MESSAGES, reset.quickMessages)
+
+    // 2. Verify VoiceChatManager PTT, Voice Volume, Background flag, & Low Behavior Rating Blocking
+    val jsCalls = mutableListOf<String>()
+    val vcm = com.example.game.voice.VoiceChatManager()
+    vcm.setJsExecutorForTest { jsCalls += it }
+
+    vcm.setVoiceVolume(55)
+    assertEquals(55, vcm.uiState.value.voiceVolume)
+    assertTrue(jsCalls.any { it.contains("setVoiceVolume(0.55)") })
+
+    vcm.setPushToTalkEnabled(true)
+    assertTrue(vcm.uiState.value.pushToTalkEnabled)
+    assertTrue(vcm.uiState.value.isMicMuted)
+    vcm.setPushToTalkPressed(true)
+    assertFalse("Holding Push to Talk must unmute mic", vcm.uiState.value.isMicMuted)
+    vcm.setPushToTalkPressed(false)
+    assertTrue("Releasing Push to Talk must re-mute mic", vcm.uiState.value.isMicMuted)
+
+    // Background lifecycle mutes mic when activeInDeviceBackground == false
+    vcm.setPushToTalkEnabled(false)
+    vcm.setMicMuted(false)
+    vcm.setActiveInDeviceBackground(false)
+    vcm.onHostLifecycleChanged(inBackground = true)
+    assertTrue("Background pause must mute mic when background voice is Off", vcm.uiState.value.isMicMuted)
+
+    vcm.onHostLifecycleChanged(inBackground = false)
+    vcm.setActiveInDeviceBackground(true)
+    vcm.setMicMuted(false)
+    vcm.onHostLifecycleChanged(inBackground = true)
+    assertFalse("Background pause must preserve active mic when background voice is On", vcm.uiState.value.isMicMuted)
+
+    // Low behavior rating blocking
+    vcm.setBlockLowBehaviorPlayers(true)
+    assertTrue(vcm.shouldBlockLowBehaviorInvite(45))
+    assertFalse(vcm.shouldBlockLowBehaviorInvite(95))
+    vcm.handleSquadMessage("peer_low", """{"type":"SQUAD_JOIN_REQ","peerId":"peer_low","name":"ToxicPlayer","behavior":"30"}""")
+    assertNull("Low behavior rating invite must be blocked when toggle is On", vcm.uiState.value.incomingInvite)
+
+    vcm.handleSquadMessage("peer_good", """{"type":"SQUAD_JOIN_REQ","peerId":"peer_good","name":"ProMate","behavior":"98"}""")
+    assertEquals("ProMate", vcm.uiState.value.incomingInvite?.senderName)
+
+    // 3. Verify GameSimulation Character Voices, Emote SFX, KO Streak SFX & Custom Quick Messages
+    val events = mutableListOf<com.example.game.audio.CombatSfxEvent>()
+    val sim = GameSimulation(WorldBuilder.buildKeyBayside())
+    sim.onCombatSfx = { events += it }
+    sim.isPlaying = true
+    sim.dropPhase = DropPhase.GROUND
+
+    sim.input.characterVoicesEnabled = false
+    sim.sendQuickMessage("Help me!")
+    assertFalse(
+      "Disabled Character Voices must not trigger CHARACTER_VOICE SFX",
+      events.contains(com.example.game.audio.CombatSfxEvent.CHARACTER_VOICE),
+    )
+
+    sim.input.characterVoicesEnabled = true
+    sim.input.customQuickMessages = listOf("Rush now!")
+    sim.sendQuickMessage("Rush now!")
+    assertTrue(events.contains(com.example.game.audio.CombatSfxEvent.CHARACTER_VOICE))
+    assertEquals("SQUAD · Rush now!", sim.snapshotHud(isMuted = false).lastHitBanner)
+
+    assertTrue(sim.toggleSit())
+    assertTrue("Sitting emote triggers EMOTE_LOCAL", events.contains(com.example.game.audio.CombatSfxEvent.EMOTE_LOCAL))
+
+    val targetPed = sim.pedestrians.first { !it.isFriend }
+    sim.applyDamageToPedestrian(targetPed, 500f, 1f, 0f, 1f, com.example.game.state.HitZone.TORSO, false, true)
+    assertTrue("Player KO triggers ELIMINATION_STREAK", events.contains(com.example.game.audio.CombatSfxEvent.ELIMINATION_STREAK))
+
+    // SoundEngine gates EMOTE_OTHER when playMyEmoteSoundsOnly = true
+    val engine = com.example.game.audio.SoundEngine()
+    engine.updateMixSettings(25, 22, 24, voicesEnabled = true, myEmoteSoundsOnly = true)
+    assertTrue(engine.playMyEmoteSoundsOnly)
+    assertEquals(25, engine.musicVolume)
+    assertEquals(22, engine.sfxVolume)
+    assertEquals(24, engine.eliminationStreakVolume)
+  }
 }

@@ -102,30 +102,7 @@ internal fun LeftSectionPageContent(
   ) {
     SettingsSectionHeaderBanner(section.label)
     when (section) {
-      FreeFireSettingsSection.IN_MATCH, FreeFireSettingsSection.DISPLAY -> Unit
-      FreeFireSettingsSection.SOUND -> {
-        SettingsToggleRow(
-          title = "Master Sound Effects",
-          enabled = !hud.isMuted,
-          onToggle = { desiredOn ->
-            if (desiredOn == hud.isMuted) onToggleAudioMute()
-          },
-        )
-        SettingsToggleRow(
-          title = "Voice Chat Microphone",
-          enabled = !voiceState.isMicMuted,
-          onToggle = { desiredOn ->
-            if (desiredOn == voiceState.isMicMuted) onToggleMicMute()
-          },
-        )
-        SettingsToggleRow(
-          title = "Voice Chat Speaker",
-          enabled = !voiceState.isSpeakerMuted,
-          onToggle = { desiredOn ->
-            if (desiredOn == voiceState.isSpeakerMuted) onToggleSpeakerMute()
-          },
-        )
-      }
+      FreeFireSettingsSection.IN_MATCH, FreeFireSettingsSection.DISPLAY, FreeFireSettingsSection.SOUND -> Unit
       FreeFireSettingsSection.RECORDING -> {
         SettingsToggleRow("Replay", data.replayEnabled) { onUpdate(data.copy(replayEnabled = it)) }
         SettingsToggleRow("Highlight Moments", data.highlightsEnabled) { onUpdate(data.copy(highlightsEnabled = it)) }

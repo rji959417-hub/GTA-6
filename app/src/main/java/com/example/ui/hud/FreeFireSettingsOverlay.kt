@@ -46,6 +46,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.game.audio.CombatSfxEvent
 import com.example.game.state.CameraDistanceMode
 import com.example.game.state.HudSnapshot
 import com.example.game.state.TimeOfDayPreset
@@ -71,6 +72,8 @@ fun FreeFireSettingsOverlay(
   onToggleMicMute: () -> Unit,
   onToggleSpeakerMute: () -> Unit,
   onResetAllSettings: () -> Unit,
+  onPlaySoundPreview: (CombatSfxEvent) -> Unit = {},
+  onSendQuickMessage: (String) -> Unit = {},
   onClose: () -> Unit,
 ) {
   var activeSection by remember { mutableStateOf(FreeFireSettingsSection.IN_MATCH) }
@@ -440,6 +443,16 @@ fun FreeFireSettingsOverlay(
                 onResetDisplay = {
                   onUpdateSettings(settingsData.resetDisplayToDefaults())
                 },
+              )
+            } else if (activeSection == FreeFireSettingsSection.SOUND) {
+              FreeFireSoundTab(
+                data = settingsData,
+                onUpdate = onUpdateSettings,
+                onResetSound = {
+                  onUpdateSettings(settingsData.resetSoundToDefaults())
+                },
+                onPlaySoundPreview = onPlaySoundPreview,
+                onSendQuickMessage = onSendQuickMessage,
               )
             } else {
               LeftSectionPageContent(

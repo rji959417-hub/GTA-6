@@ -106,6 +106,20 @@ class MainActivity : ComponentActivity() {
           )
         }
 
+        androidx.compose.runtime.DisposableEffect(vm) {
+          val lifecycle = this@MainActivity.lifecycle
+          val observer =
+            androidx.lifecycle.LifecycleEventObserver { _, event ->
+              when (event) {
+                androidx.lifecycle.Lifecycle.Event.ON_PAUSE -> vm.setAppInBackground(true)
+                androidx.lifecycle.Lifecycle.Event.ON_RESUME -> vm.setAppInBackground(false)
+                else -> Unit
+              }
+            }
+          lifecycle.addObserver(observer)
+          onDispose { lifecycle.removeObserver(observer) }
+        }
+
         ViceHorizonScreen(
           sim = vm.simulation,
           renderer = renderer,
@@ -120,6 +134,17 @@ class MainActivity : ComponentActivity() {
           onRemoveRemoteSquadMember = { id -> vm.removeRemoteSquadMember(id) },
           onSyncLobbyState = { vm.syncLobbyStateToPeers() },
           onToggleMute = { vm.toggleMute() },
+          onUpdateSoundSettings = { musicVol, sfxVol, streakVol, charVoices, myEmoteOnly, activeInBg ->
+            vm.updateSoundSettings(
+              musicVol = musicVol,
+              sfxVol = sfxVol,
+              streakVol = streakVol,
+              characterVoices = charVoices,
+              playMyEmoteSoundsOnly = myEmoteOnly,
+              activeInBackground = activeInBg,
+            )
+          },
+          onPlaySoundPreview = { event -> vm.playSoundPreview(event) },
           onHudForceRefresh = { vm.refreshHudFromGlThread() },
         )
       }

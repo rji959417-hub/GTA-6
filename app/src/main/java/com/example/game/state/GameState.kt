@@ -678,6 +678,19 @@ class InputState {
   @Volatile var autoPickupAutoReloadOnAmmo: Boolean = true
   @Volatile var autoPickupPriorityOrder: List<String> =
     listOf("WEAPONS", "AMMO", "ARMOR", "ATTACHMENTS", "MEDKITS", "GRENADES", "SPECIAL", "EVENT")
+  @Volatile var characterVoicesEnabled: Boolean = true
+  @Volatile var playMyEmoteSoundsOnly: Boolean = false
+  @Volatile var customQuickMessages: List<String> =
+    listOf(
+      "Enemy spotted!",
+      "Need Medkit!",
+      "Move to Safe Zone!",
+      "Enemy down!",
+      "Help me!",
+      "Follow me!",
+      "Attack!",
+      "Stay together!",
+    )
 
   private var pendingOrbitYaw: Float = 0f
   private var pendingOrbitPitch: Float = 0f

@@ -27,6 +27,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.game.state.DropPhase
 import com.example.game.state.LobbySquadMember
 import com.example.game.state.RemotePlayerPose
@@ -70,6 +73,11 @@ data class VoiceChatUiState(
   val pendingConnectAfterPermission: Boolean = false,
   val remoteSquadPeers: List<LobbySquadMember> = emptyList(),
   val incomingInvite: IncomingSquadInvite? = null,
+  val voiceVolume: Int = 100,
+  val pushToTalkEnabled: Boolean = false,
+  val activeInDeviceBackground: Boolean = false,
+  val blockLowBehaviorPlayers: Boolean = true,
+  val isAppInBackground: Boolean = false,
 )
 
 class VoiceChatManager {
@@ -242,6 +250,66 @@ class VoiceChatManager {
       )
     }
     evalJs("window.viceVoice && window.viceVoice.setSpeakerMuted($muted);")
+  }
+
+  fun setVoiceVolume(volume: Int) {
+    val clamped = volume.coerceIn(0, 100)
+    _uiState.update { it.copy(voiceVolume = clamped) }
+    val gain = clamped / 100f
+    evalJs("window.viceVoice && window.viceVoice.setVoiceVolume($gain);")
+  }
+
+  fun setPushToTalkEnabled(enabled: Boolean) {
+    _uiState.update { it.copy(pushToTalkEnabled = enabled) }
+    if (enabled && !_uiState.value.isMicMuted) {
+      setMicMuted(true)
+    }
+  }
+
+  fun setPushToTalkPressed(pressed: Boolean) {
+    if (!_uiState.value.pushToTalkEnabled) return
+    if (pressed) {
+      activateVoiceBridge()
+    }
+    setMicMuted(!pressed)
+  }
+
+  fun setActiveInDeviceBackground(enabled: Boolean) {
+    _uiState.update { it.copy(activeInDeviceBackground = enabled) }
+    val wv = webViewRef ?: return
+    if (_uiState.value.isAppInBackground) {
+      mainHandler?.post {
+        if (enabled) {
+          runCatching { wv.onResume() }
+        } else {
+          setMicMuted(true)
+          runCatching { wv.onPause() }
+        }
+      }
+    }
+  }
+
+  fun setBlockLowBehaviorPlayers(enabled: Boolean) {
+    _uiState.update { it.copy(blockLowBehaviorPlayers = enabled) }
+  }
+
+  fun shouldBlockLowBehaviorInvite(behaviorRating: Int): Boolean =
+    _uiState.value.blockLowBehaviorPlayers && behaviorRating < 70
+
+  fun onHostLifecycleChanged(inBackground: Boolean) {
+    val bgEnabled = _uiState.value.activeInDeviceBackground
+    _uiState.update { it.copy(isAppInBackground = inBackground) }
+    val wv = webViewRef
+    if (inBackground && !bgEnabled) {
+      if (!_uiState.value.isMicMuted) {
+        setMicMuted(true)
+      }
+      if (wv != null) {
+        mainHandler?.post { runCatching { wv.onPause() } }
+      }
+    } else if (!inBackground && wv != null) {
+      mainHandler?.post { runCatching { wv.onResume() } }
+    }
   }
 
   fun syncRoomAudioPeers(
@@ -613,6 +681,14 @@ class VoiceChatManager {
         val name = map["name"]?.take(18)?.ifBlank { null } ?: senderPeer.uppercase()
         val heroIdx = map["heroIdx"]?.toIntOrNull() ?: 2
         val weapon = map["weapon"]?.let { w -> WeaponType.entries.firstOrNull { it.name == w } } ?: WeaponType.ASSAULT_RIFLE
+        val behaviorRating = map["behavior"]?.toIntOrNull() ?: 100
+        if (shouldBlockLowBehaviorInvite(behaviorRating)) {
+          _uiState.update {
+            it.copy(statusDetail = "Blocked $name (Low Behavior Rating $behaviorRating)")
+          }
+          onSquadNotice?.invoke("Blocked invite from $name (Behavior Rating $behaviorRating)")
+          return
+        }
         _uiState.update {
           it.copy(
             incomingInvite = IncomingSquadInvite(senderPeer, name, heroIdx, weapon),
@@ -1057,6 +1133,7 @@ class VoiceChatManager {
             var localStream = null;
             var currentMuted = true;
             var currentSpeakerMuted = false;
+            var currentVoiceGain = 1.0;
             var pendingIncomingCall = null;
             var dataConns = {};
             var pendingPayloads = {};
@@ -1270,17 +1347,18 @@ class VoiceChatManager {
             }
 
             function applySpeakerMuteToAll() {
+              var targetVol = currentSpeakerMuted ? 0.0 : currentVoiceGain;
               var remoteAudio = document.getElementById('remoteAudio');
               if (remoteAudio) {
-                remoteAudio.muted = currentSpeakerMuted;
-                remoteAudio.volume = currentSpeakerMuted ? 0.0 : 1.0;
+                remoteAudio.muted = currentSpeakerMuted || currentVoiceGain <= 0.001;
+                remoteAudio.volume = targetVol;
               }
               var keys = Object.keys(roomAudioEls);
               for (var i = 0; i < keys.length; i++) {
                 var el = roomAudioEls[keys[i]];
                 if (el) {
-                  el.muted = currentSpeakerMuted;
-                  el.volume = currentSpeakerMuted ? 0.0 : 1.0;
+                  el.muted = currentSpeakerMuted || currentVoiceGain <= 0.001;
+                  el.volume = targetVol;
                 }
               }
             }
@@ -1374,8 +1452,8 @@ class VoiceChatManager {
             function attachRemoteAudioStream(remoteStream, meterKey) {
               var audioEl = document.getElementById('remoteAudio');
               if (audioEl && remoteStream) {
-                audioEl.muted = currentSpeakerMuted;
-                audioEl.volume = currentSpeakerMuted ? 0.0 : 1.0;
+                audioEl.muted = currentSpeakerMuted || currentVoiceGain <= 0.001;
+                audioEl.volume = currentSpeakerMuted ? 0.0 : currentVoiceGain;
                 audioEl.srcObject = remoteStream;
                 var playPromise = audioEl.play();
                 if (playPromise && typeof playPromise.catch === 'function') {
@@ -1398,8 +1476,8 @@ class VoiceChatManager {
                 if (container) container.appendChild(el);
                 roomAudioEls[remoteUid] = el;
               }
-              el.muted = currentSpeakerMuted;
-              el.volume = currentSpeakerMuted ? 0.0 : 1.0;
+              el.muted = currentSpeakerMuted || currentVoiceGain <= 0.001;
+              el.volume = currentSpeakerMuted ? 0.0 : currentVoiceGain;
               el.srcObject = remoteStream;
               var p = el.play();
               if (p && typeof p.catch === 'function') p.catch(function() {});
@@ -1673,6 +1751,12 @@ class VoiceChatManager {
                 currentSpeakerMuted = !!mutedFlag;
                 applySpeakerMuteToAll();
               },
+              setVoiceVolume: function(vol) {
+                var num = Number(vol);
+                if (isNaN(num)) num = 1.0;
+                currentVoiceGain = Math.max(0.0, Math.min(1.0, num));
+                applySpeakerMuteToAll();
+              },
               syncRoomPeers: async function(localUid, remoteCsv, mutedFlag, speakerMutedFlag) {
                 roomLocalUid = localUid || '';
                 if (typeof mutedFlag === 'boolean') currentMuted = mutedFlag;
@@ -1929,9 +2013,20 @@ fun VoiceWebViewHost(
       }
     }
 
-  DisposableEffect(manager, webView) {
+  val lifecycleOwner = LocalLifecycleOwner.current
+  DisposableEffect(manager, webView, lifecycleOwner) {
     manager.attachWebView(webView)
+    val observer =
+      LifecycleEventObserver { _, event ->
+        when (event) {
+          Lifecycle.Event.ON_PAUSE -> manager.onHostLifecycleChanged(inBackground = true)
+          Lifecycle.Event.ON_RESUME -> manager.onHostLifecycleChanged(inBackground = false)
+          else -> Unit
+        }
+      }
+    lifecycleOwner.lifecycle.addObserver(observer)
     onDispose {
+      lifecycleOwner.lifecycle.removeObserver(observer)
       manager.detachWebView(webView)
       runCatching {
         webView.evaluateJavascript("window.viceVoice && window.viceVoice.destroy();", null)

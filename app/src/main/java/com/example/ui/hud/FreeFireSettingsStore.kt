@@ -107,6 +107,18 @@ data class FreeFireSettingsData(
   val notifyTeamInvites: Boolean = true,
   val notifyFriendsOnline: Boolean = true,
   val notifyEvents: Boolean = true,
+  // SOUND -> GAME AUDIO
+  val musicVolume: Int = 25,
+  val sfxVolume: Int = 22,
+  val eliminationStreakVolume: Int = 24,
+  val characterVoicesEnabled: Boolean = true,
+  val playMyEmoteSoundsOnly: Boolean = false,
+  // SOUND -> VOICE CHAT & QUICK MESSAGES
+  val pushToTalkEnabled: Boolean = false,
+  val voiceVolume: Int = 100,
+  val activeInDeviceBackground: Boolean = false,
+  val blockLowBehaviorPlayers: Boolean = true,
+  val quickMessages: List<String> = DEFAULT_QUICK_MESSAGES,
 ) {
   fun effectiveCameraMultiplier(): Float =
     (0.45f + (generalSens.coerceIn(10, 200) / 100f) * 0.65f).coerceIn(0.45f, 1.95f)
@@ -213,6 +225,20 @@ data class FreeFireSettingsData(
       gyroscopeEffectInLobby = true,
     )
 
+  fun resetSoundToDefaults(): FreeFireSettingsData =
+    copy(
+      musicVolume = 25,
+      sfxVolume = 22,
+      eliminationStreakVolume = 24,
+      characterVoicesEnabled = true,
+      playMyEmoteSoundsOnly = false,
+      pushToTalkEnabled = false,
+      voiceVolume = 100,
+      activeInDeviceBackground = false,
+      blockLowBehaviorPlayers = true,
+      quickMessages = DEFAULT_QUICK_MESSAGES,
+    )
+
   companion object {
     const val KEY_WEAPONS = "WEAPONS"
     const val KEY_AMMO = "AMMO"
@@ -222,6 +248,34 @@ data class FreeFireSettingsData(
     const val KEY_GRENADES = "GRENADES"
     const val KEY_SPECIAL = "SPECIAL"
     const val KEY_EVENT = "EVENT"
+
+    val DEFAULT_QUICK_MESSAGES =
+      listOf(
+        "Enemy spotted!",
+        "Need Medkit!",
+        "Move to Safe Zone!",
+        "Enemy down!",
+        "Help me!",
+        "Follow me!",
+        "Attack!",
+        "Stay together!",
+      )
+
+    val PRESET_QUICK_MESSAGES =
+      listOf(
+        "Enemy spotted!",
+        "Need Medkit!",
+        "Move to Safe Zone!",
+        "Enemy down!",
+        "Help me!",
+        "Follow me!",
+        "Attack!",
+        "Stay together!",
+        "Rush now!",
+        "Cover me!",
+        "Supplies here!",
+        "Get in the vehicle!",
+      )
 
     val DEFAULT_CLASSIC_PICKUP_ORDER =
       listOf(
@@ -324,6 +378,16 @@ object FreeFireSettingsStore {
   private const val K_NTF_INV = "ff_set_ntf_inv"
   private const val K_NTF_FRND = "ff_set_ntf_frnd"
   private const val K_NTF_EVT = "ff_set_ntf_evt"
+  private const val K_SND_MUSIC = "ff_set_snd_music"
+  private const val K_SND_SFX = "ff_set_snd_sfx"
+  private const val K_SND_STREAK = "ff_set_snd_streak"
+  private const val K_SND_VOICES = "ff_set_snd_voices"
+  private const val K_SND_MY_EMOTE = "ff_set_snd_my_emote"
+  private const val K_SND_PTT = "ff_set_snd_ptt"
+  private const val K_SND_VOICE_VOL = "ff_set_snd_voice_vol"
+  private const val K_SND_BG_ACTIVE = "ff_set_snd_bg_active"
+  private const val K_SND_BLOCK_LOW_BEHAVIOR = "ff_set_snd_block_low_beh"
+  private const val K_SND_QUICK_MSGS = "ff_set_snd_quick_msgs"
 
   private fun parseOrder(raw: String?, fallback: List<String>): List<String> {
     if (raw.isNullOrBlank()) return fallback
@@ -331,6 +395,17 @@ object FreeFireSettingsStore {
     val missing = fallback.filter { it !in parsed }
     val combined = parsed + missing
     return if (combined.size == fallback.size) combined else fallback
+  }
+
+  private fun parseQuickMessages(raw: String?): List<String> {
+    if (raw.isNullOrBlank()) return FreeFireSettingsData.DEFAULT_QUICK_MESSAGES
+    val list =
+      raw
+        .split("||")
+        .map { it.replace('\n', ' ').trim().take(40) }
+        .filter { it.isNotEmpty() }
+        .take(10)
+    return if (list.isEmpty()) FreeFireSettingsData.DEFAULT_QUICK_MESSAGES else list
   }
 
   fun load(prefs: SharedPreferences?): FreeFireSettingsData {
@@ -436,6 +511,16 @@ object FreeFireSettingsStore {
       notifyTeamInvites = prefs.getBoolean(K_NTF_INV, true),
       notifyFriendsOnline = prefs.getBoolean(K_NTF_FRND, true),
       notifyEvents = prefs.getBoolean(K_NTF_EVT, true),
+      musicVolume = prefs.getInt(K_SND_MUSIC, 25).coerceIn(0, 100),
+      sfxVolume = prefs.getInt(K_SND_SFX, 22).coerceIn(0, 100),
+      eliminationStreakVolume = prefs.getInt(K_SND_STREAK, 24).coerceIn(0, 100),
+      characterVoicesEnabled = prefs.getBoolean(K_SND_VOICES, true),
+      playMyEmoteSoundsOnly = prefs.getBoolean(K_SND_MY_EMOTE, false),
+      pushToTalkEnabled = prefs.getBoolean(K_SND_PTT, false),
+      voiceVolume = prefs.getInt(K_SND_VOICE_VOL, 100).coerceIn(0, 100),
+      activeInDeviceBackground = prefs.getBoolean(K_SND_BG_ACTIVE, false),
+      blockLowBehaviorPlayers = prefs.getBoolean(K_SND_BLOCK_LOW_BEHAVIOR, true),
+      quickMessages = parseQuickMessages(prefs.getString(K_SND_QUICK_MSGS, null)),
     )
   }
 
@@ -517,6 +602,22 @@ object FreeFireSettingsStore {
       putBoolean(K_NTF_INV, data.notifyTeamInvites)
       putBoolean(K_NTF_FRND, data.notifyFriendsOnline)
       putBoolean(K_NTF_EVT, data.notifyEvents)
+      putInt(K_SND_MUSIC, data.musicVolume.coerceIn(0, 100))
+      putInt(K_SND_SFX, data.sfxVolume.coerceIn(0, 100))
+      putInt(K_SND_STREAK, data.eliminationStreakVolume.coerceIn(0, 100))
+      putBoolean(K_SND_VOICES, data.characterVoicesEnabled)
+      putBoolean(K_SND_MY_EMOTE, data.playMyEmoteSoundsOnly)
+      putBoolean(K_SND_PTT, data.pushToTalkEnabled)
+      putInt(K_SND_VOICE_VOL, data.voiceVolume.coerceIn(0, 100))
+      putBoolean(K_SND_BG_ACTIVE, data.activeInDeviceBackground)
+      putBoolean(K_SND_BLOCK_LOW_BEHAVIOR, data.blockLowBehaviorPlayers)
+      putString(
+        K_SND_QUICK_MSGS,
+        data.quickMessages
+          .map { it.replace("||", " ").replace('\n', ' ').trim().take(40) }
+          .filter { it.isNotEmpty() }
+          .joinToString("||"),
+      )
       apply()
     }
   }
