@@ -659,6 +659,7 @@ class BattleRoyaleBotController(private val sim: GameSimulation) {
         attackerWeapon = weapon,
       )
     sim.onCombatSfx?.invoke(CombatSfxEvent.GUN_LIGHT)
+    sim.recordGunshotAlert(ped.x, ped.z)
   }
 
   private fun findBestCoverSpot(ped: PedestrianRuntimeState, threatX: Float, threatZ: Float): Pair<Float, Float> {
@@ -753,7 +754,8 @@ class BattleRoyaleBotController(private val sim: GameSimulation) {
           }
           LootCategory.MEDICAL -> if (ped.botMedkits < 3 && ped.botBagCount < GameSimulation.MAX_BAG_SLOTS) 0.72f else continue
           LootCategory.GLOO_WALL -> if (ped.botGlooWalls < 3 && ped.botBagCount < GameSimulation.MAX_BAG_SLOTS) 0.76f else continue
-          LootCategory.CURRENCY -> 1.15f
+          LootCategory.CURRENCY, LootCategory.EVENT_ITEM -> 1.15f
+          LootCategory.AMMO, LootCategory.ATTACHMENT, LootCategory.GRENADE -> 1.25f
         }
       val score = d * utility
       if (score < bestScore) {
@@ -774,7 +776,8 @@ class BattleRoyaleBotController(private val sim: GameSimulation) {
 
       var picked = false
       when (item.kind.category) {
-        LootCategory.CURRENCY -> picked = true
+        LootCategory.CURRENCY, LootCategory.EVENT_ITEM -> picked = true
+        LootCategory.AMMO, LootCategory.ATTACHMENT, LootCategory.GRENADE -> picked = true
         LootCategory.WEAPON -> {
           val w = item.kind.weapon
           if (w != null && weaponRank(w) > weaponRank(ped.weapon)) {

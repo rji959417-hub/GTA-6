@@ -214,37 +214,39 @@ fun BackpackModal(
           val itemAccent =
             when (item.kind.category) {
               LootCategory.MEDICAL -> PalmMint
-              LootCategory.WEAPON -> GoldenHour
+              LootCategory.WEAPON, LootCategory.CURRENCY, LootCategory.EVENT_ITEM, LootCategory.AMMO -> GoldenHour
               LootCategory.VEST, LootCategory.HELMET ->
                 if (item.kind.armorLevel >= 4) GoldenHour else ElectricCyan
-              LootCategory.CURRENCY -> GoldenHour
-              LootCategory.GLOO_WALL -> ElectricCyan
+              LootCategory.GLOO_WALL, LootCategory.ATTACHMENT -> ElectricCyan
+              LootCategory.GRENADE -> SunsetCoral
             }
           val itemIcon =
             when (item.kind.category) {
               LootCategory.MEDICAL -> Icons.Filled.MedicalServices
-              LootCategory.WEAPON -> Icons.Filled.GpsFixed
-              LootCategory.VEST -> Icons.Filled.Shield
+              LootCategory.WEAPON, LootCategory.ATTACHMENT -> Icons.Filled.GpsFixed
+              LootCategory.VEST, LootCategory.GLOO_WALL -> Icons.Filled.Shield
               LootCategory.HELMET -> Icons.Filled.Security
-              LootCategory.CURRENCY -> Icons.Filled.Backpack
-              LootCategory.GLOO_WALL -> Icons.Filled.Shield
+              LootCategory.CURRENCY, LootCategory.EVENT_ITEM, LootCategory.AMMO, LootCategory.GRENADE -> Icons.Filled.Backpack
             }
           val actionLabel =
             when (item.kind.category) {
               LootCategory.MEDICAL -> "HEAL"
               LootCategory.WEAPON ->
                 if (hud.equippedWeapon == item.kind.weapon) "ACTIVE" else "EQUIP"
-              LootCategory.VEST, LootCategory.HELMET -> "EQUIP"
-              LootCategory.CURRENCY -> "USE"
+              LootCategory.VEST, LootCategory.HELMET, LootCategory.ATTACHMENT -> "EQUIP"
+              LootCategory.CURRENCY, LootCategory.EVENT_ITEM, LootCategory.AMMO, LootCategory.GRENADE -> "USE"
               LootCategory.GLOO_WALL -> "DEPLOY"
             }
           val detailText =
             when (item.kind.category) {
               LootCategory.MEDICAL -> "Restores +${item.kind.healAmount.toInt()} HP"
               LootCategory.WEAPON -> "DMG ${item.kind.weapon?.damage?.toInt() ?: 0} · Range ${item.kind.weapon?.range?.toInt() ?: 0}m"
+              LootCategory.AMMO -> "Adds +30 Reserve Ammo & reloads magazine"
+              LootCategory.ATTACHMENT -> "Tightens bullet spread & speeds reload"
+              LootCategory.GRENADE -> "Adds +1 Frag Grenade to throwable slot"
               LootCategory.VEST, LootCategory.HELMET ->
                 "Level ${item.kind.armorLevel} Armor · Durability ${item.durability.toInt()}"
-              LootCategory.CURRENCY -> "$${item.kind.coinValue}"
+              LootCategory.CURRENCY, LootCategory.EVENT_ITEM -> "$${item.kind.coinValue}"
               LootCategory.GLOO_WALL -> "Deploys tactical ice shield cover (240 HP)"
             }
 

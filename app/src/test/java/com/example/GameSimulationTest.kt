@@ -1907,4 +1907,331 @@ class GameSimulationTest {
     sim.triggerEquipGunOverlay()
     assertEquals(0f, sim.aimNorm, 0.001f)
   }
+
+  @Test
+  fun freeFireControlsSettingsBehaviorWorksInSimulation() {
+    val sim = GameSimulation(WorldBuilder.buildKeyBayside())
+    sim.isPlaying = true
+    sim.dropPhase = DropPhase.GROUND
+
+    // 1. Hold Fire to Scope (Sniper Rifles): holding fire scopes in, releasing fires & unscopes
+    assertTrue(sim.buyOrEquipWeapon(WeaponType.SNIPER_RIFLE))
+    sim.input.holdFireToScopeSniper = true
+    sim.input.fireHeld = true
+    sim.step(0.03f)
+    assertTrue("Hold Fire should scope sniper in", sim.isScoped && sim.sniperHoldScoping)
+    assertEquals("Magazine should not spend shot while holding scope", 12, sim.currentMagAmmo(WeaponType.SNIPER_RIFLE))
+
+    sim.input.fireHeld = false
+    sim.step(0.03f)
+    assertFalse("Releasing fire shoots and unscopes sniper", sim.isScoped || sim.sniperHoldScoping)
+    assertEquals("Releasing fire spends 1 sniper round", 11, sim.currentMagAmmo(WeaponType.SNIPER_RIFLE))
+
+    // 2. Quick Reload Button + Reload Progress
+    assertTrue("Manual reload should start on partial mag", sim.triggerManualReload())
+    assertTrue(sim.isReloading)
+    repeat(35) { sim.step(0.05f) } // 1.75s -> mid/near finish of 1.8s reload
+    assertTrue("Reload progress should be advancing or finished", sim.snapshotHud(isMuted = false).reloadProgress >= 0f)
+    repeat(10) { sim.step(0.05f) }
+    assertFalse("Reload should finish", sim.isReloading)
+    assertEquals(12, sim.currentMagAmmo(WeaponType.SNIPER_RIFLE))
+
+    // 3. Auto Switch Gun when magazine empties
+    assertTrue(sim.buyOrEquipWeapon(WeaponType.PISTOL_9MM))
+    sim.weaponMagAmmo[WeaponType.PISTOL_9MM] = 1
+    sim.input.autoSwitchGun = true
+    sim.input.fireQueued = true
+    sim.step(0.03f)
+    assertEquals("Empty pistol clip should auto-switch to loaded Sniper", WeaponType.SNIPER_RIFLE, sim.equippedWeapon)
+
+    // 4. Free Camera Eye Look rotates camera offset without rotating player body
+    val bodyYawBefore = sim.playerYawRad
+    sim.input.freeLookActive = true
+    sim.input.addFreeLookDelta(120f, 0f)
+    sim.step(0.03f)
+    assertEquals("Free camera should not rotate playerYawRad", bodyYawBefore, sim.playerYawRad, 0.001f)
+    assertTrue("Free camera should build non-zero yaw offset", kotlin.math.abs(sim.freeLookOffsetYawRad) > 0.05f)
+    sim.input.freeLookActive = false
+    repeat(20) { sim.step(0.04f) }
+    assertTrue("Releasing free camera springs offset back toward zero", kotlin.math.abs(sim.freeLookOffsetYawRad) < 0.05f)
+
+    // 5. Frag Grenade throw & Single/Double Throwable toggle + Skill Alok cooldown
+    sim.toggleSingleThrowableType()
+    assertTrue(sim.snapshotHud(isMuted = false).selectedSingleThrowableIsFrag)
+    val startFrags = sim.playerReserveFragGrenades
+    assertTrue(sim.throwFragGrenade())
+    assertEquals(startFrags - 1, sim.playerReserveFragGrenades)
+    assertTrue(sim.fragGrenades.isNotEmpty())
+    repeat(40) { sim.step(0.05f) } // 2.0s -> past 1.35s fuse
+    assertTrue("Frag grenade should detonate after fuse", sim.fragGrenades.isEmpty())
+
+    sim.playerHealth = 70f
+    assertTrue(sim.activateSkillAlok())
+    val skillHud = sim.snapshotHud(isMuted = false)
+    assertTrue(skillHud.skillAlokActiveSec > 0f && skillHud.skillAlokCooldownSec > 10f)
+  }
+
+  @Test
+  fun freeFireInformationSettingsWorkInSimulationAndStore() {
+    // 1. Verify exact Information tab defaults & resetInformationToDefaults
+    val defaults = com.example.ui.hud.FreeFireSettingsData()
+    assertEquals("New", defaults.crosshairType)
+    assertEquals("New", defaults.damageIndicator)
+    assertEquals("New", defaults.hitmarkerStyle)
+    assertTrue(defaults.smartMessageSuggestions)
+    assertEquals("Display", defaults.teammateNickname)
+    assertFalse(defaults.enemyOutline)
+    assertFalse(defaults.displaySpNumberFirst)
+    assertEquals("Tap", defaults.scoreboardAccessType)
+    assertEquals("Classic", defaults.inMatchTips)
+    assertEquals("Classic", defaults.eliminationNotifications)
+    assertTrue(defaults.gunshotAlerts)
+    assertEquals("Always On", defaults.itemFinder)
+    assertTrue(defaults.autoQuickMessages)
+
+    val modified =
+      defaults.copy(
+        crosshairType = "Classic",
+        damageIndicator = "Classic",
+        hitmarkerStyle = "Classic",
+        smartMessageSuggestions = false,
+        teammateNickname = "Hide",
+        enemyOutline = true,
+        displaySpNumberFirst = true,
+        scoreboardAccessType = "Hold",
+        inMatchTips = "Simplified",
+        eliminationNotifications = "Simplified",
+        gunshotAlerts = false,
+        itemFinder = "Always Off",
+        autoQuickMessages = false,
+      )
+    val reset = modified.resetInformationToDefaults()
+    assertEquals(defaults.crosshairType, reset.crosshairType)
+    assertEquals(defaults.teammateNickname, reset.teammateNickname)
+    assertEquals(defaults.scoreboardAccessType, reset.scoreboardAccessType)
+    assertEquals(defaults.itemFinder, reset.itemFinder)
+    assertFalse(reset.enemyOutline)
+    assertFalse(reset.displaySpNumberFirst)
+
+    // 2. Hitmarker, Damage Indicator, Kill Feed & Scoreboard telemetry in simulation
+    val sim = GameSimulation(WorldBuilder.buildKeyBayside())
+    sim.isPlaying = true
+    sim.dropPhase = DropPhase.GROUND
+    sim.input.enemyOutlineEnabled = true
+    sim.playerCash = 2000
+    assertTrue(sim.buyOrEquipWeapon(WeaponType.ASSAULT_RIFLE))
+
+    val targetPed = sim.pedestrians.first { !it.isFriend }
+    targetPed.helmetLevel = 0
+    targetPed.hp = 60f
+    sim.applyDamageToPedestrian(
+      ped = targetPed,
+      damage = 120f,
+      knockbackSpeed = 2f,
+      dirX = 1f,
+      dirZ = 0f,
+      hitZone = HitZone.HEAD,
+      fromGunfire = true,
+      fromPlayer = true,
+    )
+    sim.recordGunshotAlert(targetPed.x, targetPed.z)
+
+    val snap = sim.snapshotHud(isMuted = false)
+    assertTrue("Hitmarker timer should trigger on hit", snap.lastHitmarkerTimerSec > 0.4f)
+    assertTrue("Last hit damage should be recorded", snap.lastHitDamage > 0)
+    assertEquals(HitZone.HEAD, snap.lastHitZone)
+    assertTrue("Total player damage dealt should update scoreboard", snap.playerDamageDealt > 0)
+    assertNotNull("Kill feed should populate on KO", snap.lastKillFeedText)
+    assertTrue(snap.lastKillWasHeadshot)
+    assertTrue("Gunshot radar alert should be queued", snap.gunshotAlertsMapPos.isNotEmpty())
+    val playerRow = snap.scoreboardRows.first { it.isLocalPlayer }
+    assertTrue(playerRow.kills >= 1 && playerRow.damage > 0)
+
+    // 3. Smart quick messages & context hints
+    sim.playerHealth = 30f
+    sim.bagItems.clear()
+    val lowHpSnap = sim.snapshotHud(isMuted = false)
+    assertEquals("Need Medkit!", lowHpSnap.smartQuickMessageHint)
+    sim.sendQuickMessage(lowHpSnap.smartQuickMessageHint)
+    assertTrue(sim.snapshotHud(isMuted = false).lastHitBanner?.contains("Need Medkit!") == true)
+
+    // Decay clears hitmarker & gunshot markers cleanly
+    repeat(50) { sim.step(0.05f) }
+    val decayed = sim.snapshotHud(isMuted = false)
+    assertEquals(0f, decayed.lastHitmarkerTimerSec, 0.001f)
+    assertTrue("Gunshot alerts should expire after 1.8s", decayed.gunshotAlertsMapPos.isEmpty())
+  }
+
+  @Test
+  fun freeFireAutoPickupSettingsWorkInSimulationAndStore() {
+    // 1. Verify defaults and resetAutoPickupToDefaults()
+    val defaults = com.example.ui.hud.FreeFireSettingsData()
+    assertEquals("Classic Modes", defaults.autoPickupModeTab)
+    assertEquals("Fast", defaults.autoPickupSpeed)
+    assertTrue(defaults.autoPickupWeapons && defaults.autoPickupAmmo && defaults.autoPickupArmor)
+    assertTrue(defaults.autoPickupAttachments && defaults.autoPickupMedkits && defaults.autoPickupGrenades)
+    assertTrue(defaults.autoPickupSpecialEquipments && defaults.autoPickupEventItems)
+    assertTrue(defaults.tcAutoPickupArmor && defaults.tcAutoPickupAttachments && defaults.tcAutoPickupMedkits)
+    assertTrue(defaults.tcAutoPickupGrenades && defaults.tcAutoPickupSpecialEquipments && defaults.tcAutoPickupEventItems)
+
+    val modified =
+      defaults.copy(
+        autoPickupModeTab = "Team Clash Modes",
+        autoPickupWeapons = false,
+        autoPickupAmmo = false,
+        tcAutoPickupMedkits = false,
+        autoPickupMaxMedkits = 2,
+        autoPickupAmmoLimit = 60,
+        autoPickupSpeed = "Default",
+        classicPickupOrder = defaults.classicPickupOrder.reversed(),
+      )
+    val reset = modified.resetAutoPickupToDefaults()
+    assertEquals("Classic Modes", reset.autoPickupModeTab)
+    assertEquals("Fast", reset.autoPickupSpeed)
+    assertTrue(reset.autoPickupWeapons && reset.autoPickupAmmo && reset.tcAutoPickupMedkits)
+    assertEquals(defaults.classicPickupOrder, reset.classicPickupOrder)
+
+    // 2. Simulation honors category toggles, limits, attachments, grenades, ammo, and event items
+    val sim = GameSimulation(WorldBuilder.buildKeyBayside())
+    sim.isPlaying = true
+    sim.dropPhase = DropPhase.GROUND
+    sim.worldLootItems.clear()
+    sim.bagItems.clear()
+    sim.playerX = 0f
+    sim.playerZ = 0f
+    sim.playerY = sim.computeGroundHeight(0f, 0f, 0f)
+
+    // Spawn one of every category right on player
+    val kinds =
+      listOf(
+        LootItemKind.AMMO_PACK,
+        LootItemKind.ATTACHMENT_OPTIC,
+        LootItemKind.FRAG_GRENADE,
+        LootItemKind.EVENT_TOKEN,
+        LootItemKind.MEDKIT,
+      )
+    kinds.forEachIndexed { i, kind ->
+      sim.worldLootItems +=
+        com.example.game.state.WorldLootItem(
+          uid = "test_pu_$i",
+          kind = kind,
+          x = 0.2f,
+          y = sim.playerY,
+          z = 0.2f,
+        )
+    }
+
+    // Turn off Ammo, Attachments, Grenades, Event Items, Medkits -> nothing gets picked up
+    sim.input.autoPickupAmmo = false
+    sim.input.autoPickupAttachments = false
+    sim.input.autoPickupGrenades = false
+    sim.input.autoPickupEventItems = false
+    sim.input.autoPickupMedkits = false
+    sim.step(0.02f)
+    assertEquals("All disabled category items must remain on ground", kinds.size, sim.worldLootItems.size)
+
+    // Capture baselines before enabling auto-pickup
+    val startCash = sim.playerCash
+    val startFrags = sim.playerReserveFragGrenades
+    val startAmmo = sim.playerReserveAmmo
+
+    // Re-enable all with Default (paced) speed -> picks up one item per ~0.36s interval
+    sim.input.autoPickupAmmo = true
+    sim.input.autoPickupAttachments = true
+    sim.input.autoPickupGrenades = true
+    sim.input.autoPickupEventItems = true
+    sim.input.autoPickupMedkits = true
+    sim.input.autoPickupFastMode = false
+    sim.step(0.02f)
+    assertEquals("Default speed picks up 1 item per step cooldown", kinds.size - 1, sim.worldLootItems.size)
+
+    // Switch to Fast mode -> scoops remaining items immediately and applies effects
+    sim.input.autoPickupFastMode = true
+    sim.step(0.02f)
+    assertTrue("Fast mode should collect remaining enabled loot", sim.worldLootItems.isEmpty())
+    assertTrue("Attachment pickup should raise tier", sim.playerAttachmentTier >= 1)
+    assertTrue("Ammo pickup should raise reserve ammo", sim.playerReserveAmmo > startAmmo)
+    assertTrue("Frag pickup should raise reserve grenades", sim.playerReserveFragGrenades > startFrags)
+    assertTrue("Event item should award coins", sim.playerCash > startCash)
+  }
+
+  @Test
+  fun freeFireDisplaySettingsWorkInSimulationAndStore() {
+    // 1. Verify screenshot-exact defaults and resetDisplayToDefaults()
+    val defaults = com.example.ui.hud.FreeFireSettingsData()
+    assertEquals("Smooth", defaults.graphicsQuality)
+    assertFalse(defaults.collectionSpecialEffects)
+    assertEquals("Normal", defaults.highFpsMode)
+    assertEquals("Rotating", defaults.minimapMode)
+    assertFalse(defaults.hdTextureEnabled)
+    assertFalse(defaults.visualEffectsEnabled)
+    assertTrue(defaults.notchScreenEnabled)
+    assertEquals("Classic", defaults.lobbyStyle)
+    assertFalse(defaults.displayOwnLobby)
+    assertFalse(defaults.displayTeamLeaderLobby)
+    assertTrue(defaults.gyroscopeEffectInLobby)
+
+    val modified =
+      defaults.copy(
+        graphicsQuality = "Max",
+        collectionSpecialEffects = true,
+        highFpsMode = "High",
+        minimapMode = "North Up",
+        hdTextureEnabled = true,
+        visualEffectsEnabled = true,
+        notchScreenEnabled = false,
+        lobbyStyle = "Dynamic",
+        displayOwnLobby = true,
+        displayTeamLeaderLobby = true,
+        gyroscopeEffectInLobby = false,
+      )
+    val reset = modified.resetDisplayToDefaults()
+    assertEquals("Smooth", reset.graphicsQuality)
+    assertFalse(reset.collectionSpecialEffects)
+    assertEquals("Normal", reset.highFpsMode)
+    assertEquals("Rotating", reset.minimapMode)
+    assertFalse(reset.hdTextureEnabled)
+    assertFalse(reset.visualEffectsEnabled)
+    assertTrue(reset.notchScreenEnabled)
+    assertEquals("Classic", reset.lobbyStyle)
+    assertFalse(reset.displayOwnLobby)
+    assertFalse(reset.displayTeamLeaderLobby)
+    assertTrue(reset.gyroscopeEffectInLobby)
+
+    // 2. Verify Lobby Style Dynamic & Gyroscope Effect in Lobby move lobby camera
+    val sim = GameSimulation(WorldBuilder.buildKeyBayside())
+    sim.isPlaying = false
+    sim.input.lobbyStyleDynamic = false
+    sim.input.gyroscopeEffectInLobby = false
+    sim.input.lobbyGyroYawOffset = 0.25f
+    sim.step(0.05f)
+    val classicCamX = sim.camPos.x
+    sim.step(0.05f)
+    assertEquals("Classic static lobby without gyro should not drift camX", classicCamX, sim.camPos.x, 0.001f)
+
+    sim.input.gyroscopeEffectInLobby = true
+    sim.input.lobbyGyroYawOffset = 0.25f
+    sim.step(0.05f)
+    assertTrue("Lobby gyroscope offset should shift camPos.x", sim.camPos.x > classicCamX + 0.15f)
+
+    sim.input.lobbyGyroYawOffset = 0f
+    sim.input.lobbyStyleDynamic = true
+    sim.worldTimeSec = 0.0f
+    sim.step(0.05f)
+    val dynCamX1 = sim.camPos.x
+    sim.worldTimeSec = 2.1f
+    sim.step(0.05f)
+    assertTrue(
+      "Dynamic lobby style should animate camera sway over time",
+      kotlin.math.abs(sim.camPos.x - dynCamX1) > 0.05f,
+    )
+
+    // 3. Verify Visual Effects = false suppresses hitSparks cleanly
+    sim.isPlaying = true
+    sim.dropPhase = DropPhase.GROUND
+    sim.input.visualEffectsEnabled = false
+    sim.hitSparks += com.example.game.state.HitSparkState(0f, 1f, 0f, floatArrayOf(1f, 0.8f, 0.2f))
+    sim.step(0.02f)
+    assertTrue("Disabled Visual Effects must suppress hit sparks", sim.hitSparks.isEmpty())
+  }
 }

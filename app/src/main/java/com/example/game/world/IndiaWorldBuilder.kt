@@ -568,28 +568,30 @@ object IndiaWorldBuilder {
   }
 
   private fun populateIndiaTrees(trees: MutableList<TreeSpec>) {
-    // 1. Kashmir Pine Conifer Forests
+    // 1. Kashmir & Himalayan Ridge Pine Conifer Forests
     val kashmirPines =
       listOf(
         Pair(-42f, -190f), Pair(-74f, -184f), Pair(-84f, -172f), Pair(-36f, -172f),
         Pair(-46f, -156f), Pair(-66f, -148f), Pair(-82f, -144f), Pair(-28f, -162f),
+        Pair(-52f, -206f), Pair(-68f, -198f), Pair(-24f, -142f), Pair(12f, -118f),
       )
     kashmirPines.forEachIndexed { idx, (tx, tz) ->
-      trees += TreeSpec(tx, tz, 6.2f + (idx % 3) * 1.1f, idx * 37f, TreeKind.PINE_CONIFER)
+      trees += TreeSpec(tx, tz, 6.4f + (idx % 3) * 1.1f, idx * 37f, TreeKind.PINE_CONIFER)
     }
 
-    // 2. Thar Desert & Deccan Acacia Trees
+    // 2. Thar, Malwa & Deccan Acacia / Savanna Trees
     val acaciaSpots =
       listOf(
         Pair(-104f, -126f), Pair(-146f, -108f), Pair(-102f, -84f), Pair(-144f, -68f),
         Pair(-84f, -62f), Pair(-64f, -44f), Pair(-28f, -44f), Pair(8f, -38f),
         Pair(-94f, -12f), Pair(-30f, 52f), Pair(-8f, 68f), Pair(-66f, 62f),
+        Pair(-72f, 22f), Pair(-30f, -12f),
       )
     acaciaSpots.forEachIndexed { idx, (tx, tz) ->
       trees += TreeSpec(tx, tz, 5.4f + (idx % 2) * 0.9f, idx * 43f, TreeKind.CYPRESS_ACACIA)
     }
 
-    // 3. Gangetic Plains, Assam Jungle & South Forests (Lush Tropical Shade Trees)
+    // 3. Gangetic Plains, Assam Jungle, Deccan & South Hillsides (Olive Broadleaf Trees)
     val shadeSpots =
       listOf(
         Pair(-34f, -126f), Pair(-64f, -126f), Pair(-10f, -110f), Pair(36f, -94f),
@@ -597,23 +599,26 @@ object IndiaWorldBuilder {
         Pair(182f, -98f), Pair(202f, -72f), Pair(196f, -98f), Pair(176f, -48f),
         Pair(152f, -32f), Pair(172f, -26f), Pair(-16f, 92f), Pair(-30f, 144f),
         Pair(-58f, 144f), Pair(-82f, 118f), Pair(-40f, 168f), Pair(-74f, 162f),
+        Pair(26f, -56f), Pair(-10f, 22f), Pair(-80f, 74f), Pair(-28f, 96f),
       )
     shadeSpots.forEachIndexed { idx, (tx, tz) ->
       trees += TreeSpec(tx, tz, 5.8f + (idx % 3) * 0.95f, idx * 51f, TreeKind.TROPICAL_SHADE)
     }
 
-    // 4. Coastal Beaches + Lakshadweep & Andaman-Nicobar Tropical Palms
+    // 4. Coastal Beaches + Konkan/Malabar + Lakshadweep & Andaman-Nicobar Coconut Palms
     val palmSpots =
       listOf(
         Pair(-184f, -44f), Pair(-174f, -16f), Pair(-124f, -4f), Pair(-114f, 26f),
         Pair(-94f, 76f), Pair(-62f, 212f), Pair(-44f, 210f), Pair(52f, -16f),
+        Pair(-108f, 44f), Pair(-86f, 102f), Pair(-72f, 144f), Pair(24f, -12f),
+        Pair(-164f, -58f), Pair(-134f, -20f),
         // Lakshadweep Palms
         Pair(-178f, 118f), Pair(-164f, 130f), Pair(-150f, 148f), Pair(-184f, 142f),
         // Andaman & Nicobar Palms
         Pair(182f, 108f), Pair(164f, 136f), Pair(192f, 148f), Pair(172f, 176f), Pair(192f, 196f),
       )
     palmSpots.forEachIndexed { idx, (tx, tz) ->
-      trees += TreeSpec(tx, tz, 6.4f + (idx % 3) * 0.8f, idx * 63f, TreeKind.PALM)
+      trees += TreeSpec(tx, tz, 6.6f + (idx % 3) * 0.8f, idx * 63f, TreeKind.PALM)
     }
   }
 }

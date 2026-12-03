@@ -74,7 +74,9 @@ fun FreeFireSettingsOverlay(
   onClose: () -> Unit,
 ) {
   var activeSection by remember { mutableStateOf(FreeFireSettingsSection.IN_MATCH) }
-  var activeInMatchTab by remember { mutableStateOf(InMatchSubTab.HUD) }
+  var activeInMatchTab by remember {
+    mutableStateOf(if (hud.isPlaying) InMatchSubTab.CONTROLS else InMatchSubTab.HUD)
+  }
   var switchToastText by remember { mutableStateOf<String?>(null) }
 
   LaunchedEffect(switchToastText) {
@@ -103,7 +105,9 @@ fun FreeFireSettingsOverlay(
           indication = null,
           onClick = {},
         )
-        .windowInsetsPadding(WindowInsets.safeDrawing)
+        .let { m ->
+          if (settingsData.notchScreenEnabled) m.windowInsetsPadding(WindowInsets.safeDrawing) else m
+        }
         .testTag("freefire_settings_overlay"),
   ) {
     BoxWithConstraints(
@@ -375,6 +379,39 @@ fun FreeFireSettingsOverlay(
                     }
                   }
                 }
+              } else if (activeInMatchTab == InMatchSubTab.CONTROLS) {
+                Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                  FreeFireControlsTab(
+                    data = settingsData,
+                    hud = hud,
+                    onUpdate = onUpdateSettings,
+                    onOpenCustomHud = onOpenCustomHud,
+                    onResetControls = {
+                      onUpdateSettings(settingsData.resetControlsToDefaults())
+                    },
+                  )
+                }
+              } else if (activeInMatchTab == InMatchSubTab.INFORMATION) {
+                Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                  FreeFireInformationTab(
+                    data = settingsData,
+                    hud = hud,
+                    onUpdate = onUpdateSettings,
+                    onResetInformation = {
+                      onUpdateSettings(settingsData.resetInformationToDefaults())
+                    },
+                  )
+                }
+              } else if (activeInMatchTab == InMatchSubTab.AUTO_PICKUP) {
+                Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                  FreeFireAutoPickupTab(
+                    data = settingsData,
+                    onUpdate = onUpdateSettings,
+                    onResetAutoPickup = {
+                      onUpdateSettings(settingsData.resetAutoPickupToDefaults())
+                    },
+                  )
+                }
               } else {
                 InMatchDetailTabContent(
                   subTab = activeInMatchTab,
@@ -396,6 +433,14 @@ fun FreeFireSettingsOverlay(
                   },
                 )
               }
+            } else if (activeSection == FreeFireSettingsSection.DISPLAY) {
+              FreeFireDisplayTab(
+                data = settingsData,
+                onUpdate = onUpdateSettings,
+                onResetDisplay = {
+                  onUpdateSettings(settingsData.resetDisplayToDefaults())
+                },
+              )
             } else {
               LeftSectionPageContent(
                 section = activeSection,
@@ -405,8 +450,6 @@ fun FreeFireSettingsOverlay(
                 displayName = displayName,
                 playerUidLabel = uidLabel,
                 onUpdate = onUpdateSettings,
-                onSelectTimePreset = onSelectTimePreset,
-                onSelectWeatherMode = onSelectWeatherMode,
                 onToggleAudioMute = onToggleAudioMute,
                 onToggleMicMute = onToggleMicMute,
                 onToggleSpeakerMute = onToggleSpeakerMute,

@@ -265,7 +265,7 @@ private fun MiniHudTextDecor(slot: Int) {
   }
 }
 
-private fun DrawScope.drawTrainingTarmacBackdrop() {
+internal fun DrawScope.drawTrainingTarmacBackdrop() {
   val w = size.width
   val h = size.height
   val horizonY = h * 0.50f
@@ -346,12 +346,17 @@ private fun DrawScope.drawTrainingTarmacBackdrop() {
  * (white-hooded crimson-and-gold tactical outfit seen from behind, dynamically tinted if
  * the player equipped a custom cloth/pants/hair style in the Vault).
  */
-private fun DrawScope.drawUserCharacterBackView(hud: HudSnapshot) {
+internal fun DrawScope.drawUserCharacterBackView(
+  hud: HudSnapshot,
+  cxFrac: Float = 0.485f,
+  footYFrac: Float = 0.96f,
+  charHFrac: Float = 0.64f,
+) {
   val w = size.width
   val h = size.height
-  val cx = w * 0.485f
-  val footY = h * 0.96f
-  val charH = h * 0.64f
+  val cx = w * cxFrac
+  val footY = h * footYFrac
+  val charH = h * charHFrac
 
   val useDefaultWhiteHood =
     hud.heroPresetIndex == 0 && hud.equippedCloth == ClothStyle.PRESET_DEFAULT

@@ -166,34 +166,38 @@ void main() {
   vec3 sunLin = toLinear(uSunColor);
 
   float h = clamp(dir.y, 0.0001, 1.0);
-  // Rayleigh zenith-to-horizon scattering curve + dense lower atmospheric haze band
-  vec3 sky = mix(skyHLin, skyZLin, pow(h, 0.50));
-  float horizonBand = exp(-abs(dir.y) * 9.5);
-  sky += skyHLin * horizonBand * 0.24;
+  // Crisp coastal daytime sky curve + airy bright blue-white horizon haze band
+  vec3 sky = mix(skyHLin, skyZLin, pow(h, 0.54));
+  float horizonBand = exp(-abs(dir.y) * 8.2);
+  sky += skyHLin * horizonBand * 0.28;
 
   // Mie forward solar halo + HDR solar disc
   float sunDot = max(dot(dir, sunDirN), 0.0001);
-  float mieHalo = pow(sunDot, 6.0) * 0.52 + pow(sunDot, 38.0) * 1.15;
+  float mieHalo = pow(sunDot, 6.0) * 0.44 + pow(sunDot, 38.0) * 1.05;
   sky += sunLin * mieHalo * (1.0 - uNightFactor * 0.55);
   float sunDisc = smoothstep(0.9972, 0.9991, sunDot);
   sky = mix(sky, sunLin * 4.2 + vec3(1.1), sunDisc * (1.0 - uNightFactor * 0.72));
 
-  // Below horizon subtle ocean/ground bounce so lower sky dome matches horizon seamlessly
+  // Below horizon ocean/mist bounce matching horizon seamlessly
   if (dir.y < 0.0) {
-    vec3 lowerBounce = mix(skyHLin * 0.55, vec3(0.03, 0.06, 0.09), clamp(-dir.y * 2.5, 0.0, 1.0));
-    sky = mix(sky, lowerBounce, clamp(-dir.y * 4.0, 0.0, 1.0));
+    vec3 lowerBounce = mix(skyHLin * 0.72, vec3(0.06, 0.14, 0.22), clamp(-dir.y * 2.4, 0.0, 1.0));
+    sky = mix(sky, lowerBounce, clamp(-dir.y * 3.8, 0.0, 1.0));
   }
 
-  // Multi-octave procedural clouds with sun rim scattering
-  if (dir.y > 0.02) {
-    vec2 cloudUv = dir.xz / (dir.y + 0.19) * 1.45 + vec2(uTime * 0.011, uTime * 0.0045);
+  // Airy high-altitude white cloud wisps & sunlit cumulus matching daytime coastal sky
+  if (dir.y > 0.015) {
+    vec2 cloudUv = dir.xz / (dir.y + 0.20) * 1.28 + vec2(uTime * 0.0085, uTime * 0.0038);
     float density = fbmClouds(cloudUv);
-    float cloudMask = smoothstep(0.49, 0.82, density) * smoothstep(0.02, 0.22, dir.y);
-    float sunSilver = pow(sunDot, 3.0) * 0.85 + 0.15;
-    vec3 cloudShadow = mix(skyZLin * 0.95, skyHLin * 0.75, 0.45);
-    vec3 cloudLit = sunLin * (1.55 * sunSilver) + skyHLin * 0.35;
-    vec3 cloudCol = mix(cloudShadow, cloudLit, smoothstep(0.45, 0.78, density) * 0.75 + sunSilver * 0.25);
-    sky = mix(sky, cloudCol, cloudMask * 0.62);
+    float wisp = fbmClouds(cloudUv * 2.1 + vec2(3.7, -1.9));
+    float combined = density * 0.72 + wisp * 0.28;
+    float cloudMask = smoothstep(0.51, 0.80, combined) * smoothstep(0.015, 0.18, dir.y);
+    float sunSilver = pow(sunDot, 3.0) * 0.70 + 0.30;
+    vec3 cloudShadow = mix(skyHLin * 0.95, vec3(0.78, 0.86, 0.94), 0.58);
+    vec3 cloudLit = sunLin * (1.42 * sunSilver) + skyHLin * 0.48 + vec3(0.32);
+    vec3 nightCloud = mix(skyZLin * 0.95, skyHLin * 0.75, 0.45);
+    vec3 dayCloud = mix(cloudShadow, cloudLit, smoothstep(0.46, 0.78, combined) * 0.76 + sunSilver * 0.24);
+    vec3 cloudCol = mix(dayCloud, nightCloud, clamp(uNightFactor * 1.1, 0.0, 1.0));
+    sky = mix(sky, cloudCol, cloudMask * mix(0.76, 0.52, uNightFactor));
   }
 
   // Twinkling stars & faint night sky glow
@@ -206,7 +210,7 @@ void main() {
     }
   }
 
-  vec3 mapped = acesFilmicToneMap(sky * 1.05);
+  vec3 mapped = acesFilmicToneMap(sky * 1.08);
   gl_FragColor = vec4(toSrgb(mapped), 1.0);
 }
 """
@@ -230,9 +234,11 @@ varying vec4 vShadowCoord;
 void main() {
   vec3 pos = aPos;
   if (uWind > 0.0) {
-    float sway = sin(uTime * 2.1 + pos.z * 1.4) * 0.08 * uWind * clamp(pos.z * 0.4, 0.0, 1.0);
+    // Pin grass tuft roots (pos.y <= 0.02, |pos.z| < 0.45) while swaying blade tips and arched palm fronds
+    float tipWeight = (pos.y > 0.02 || pos.z > 0.45) ? clamp(max(pos.y * 1.65, pos.z * 0.34), 0.0, 1.0) : 0.0;
+    float sway = sin(uTime * 2.3 + pos.z * 1.5 + pos.x * 1.3) * 0.075 * uWind * tipWeight;
     pos.x += sway;
-    pos.y += sway * 0.35;
+    pos.y += sway * 0.22;
   }
   vec4 wp = uModel * vec4(pos, 1.0);
   vWorldPos = wp.xyz;
@@ -281,6 +287,8 @@ uniform float uShadowTexelSize;
 uniform sampler2D uBaseTex;
 uniform float uUseBaseTex;
 uniform float uMapId;
+uniform float uHdTexture;
+uniform float uGraphicsQuality;
 
 const float PI = 3.14159265;
 
@@ -358,7 +366,7 @@ float computeSoftShadow(vec4 shadowCoord, vec3 n, vec3 l) {
   float pcf = sum / 9.0;
   float edgeFadeX = smoothstep(0.0, 0.06, proj.x) * (1.0 - smoothstep(0.94, 1.0, proj.x));
   float edgeFadeY = smoothstep(0.0, 0.06, proj.y) * (1.0 - smoothstep(0.94, 1.0, proj.y));
-  return mix(1.0, mix(0.22, 1.0, pcf), edgeFadeX * edgeFadeY);
+  return mix(1.0, mix(0.40, 1.0, pcf), edgeFadeX * edgeFadeY);
 }
 
 // Cook-Torrance GGX PBR functions (MeshStandardMaterial)
@@ -467,9 +475,10 @@ void computeSurfacePbr(
     outRough = clamp(mix(min(baseRough, 0.34), 0.86, grout), 0.18, 0.92);
     outMetal = mix(max(baseMetal, 0.06), 0.0, grout);
   } else if (matType == 7) {
-    float leaf = noise2(wp.xz * 2.5 + wp.y);
-    outAlbedo = base * (0.85 + leaf * 0.30);
-    outRough = clamp(0.68 + leaf * 0.16, 0.48, 0.90);
+    float leaf = noise2(wp.xz * 2.3 + wp.y * 1.4);
+    float bladeTip = clamp(vUv.y, 0.0, 1.0);
+    outAlbedo = base * (0.86 + leaf * 0.24 + bladeTip * 0.14);
+    outRough = clamp(0.68 + leaf * 0.14, 0.50, 0.90);
     outMetal = 0.0;
   } else if (matType == 11) {
     // Architectural Slate / Brushed Metal Panels / Structural Steel
@@ -483,78 +492,58 @@ void computeSurfacePbr(
     float weave = sin(vUv.x * 90.0) * sin(vUv.y * 90.0) * 0.018 + (noise2(vUv * 18.0) - 0.5) * 0.03;
     outAlbedo = base * (1.0 + weave);
   } else if (matType == 14) {
-    // Undulating Island Terrain with Biome PBR Roughness & Micro-Normal Relief
-    float macro = noise2(worldXZ * 0.07);
-    float micro = noise2(worldXZ * 0.55);
-    float detail = noise2(worldXZ * 2.6);
+    // Free Fire Bermuda-style Olive Grass + Warm Mitti Soil + Hillside Streaks on BOTH Maps
+    float macro = noise2(worldXZ * 0.055);
+    float mid = noise2(worldXZ * 0.24);
+    float micro = noise2(worldXZ * 0.72);
+    float detail = noise2(worldXZ * 2.4);
     float alt = wp.y;
     float slope = clamp(wn.y, 0.0, 1.0);
+    float streak = noise2(vec2(worldXZ.x * 0.15 + alt * 0.32, worldXZ.y * 0.40 - alt * 0.24));
 
-    vec3 sandCol = vec3(0.84, 0.75, 0.56) * (0.90 + micro * 0.16);
-    vec3 grassCol = mix(vec3(0.24, 0.43, 0.23), vec3(0.35, 0.51, 0.27), macro) * (0.92 + detail * 0.14);
-    float grassRough = mix(0.82, 0.92, detail);
+    vec3 sandCol = vec3(0.76, 0.69, 0.51) * (0.91 + detail * 0.15);
+    vec3 oliveGrass = mix(vec3(0.34, 0.41, 0.17), vec3(0.44, 0.50, 0.21), mid) * (0.92 + detail * 0.14);
+    vec3 mittiSoil = mix(vec3(0.50, 0.44, 0.31), vec3(0.41, 0.36, 0.25), mid) * (0.90 + detail * 0.16);
+    float soilPatch = smoothstep(0.36, 0.70, macro * 0.55 + mid * 0.45);
+    float slopeDirt = smoothstep(0.95, 0.73, slope) * 0.58;
+    vec3 turfAndMitti = mix(oliveGrass, mittiSoil, clamp(soilPatch * 0.72 + slopeDirt + (streak - 0.5) * 0.18, 0.0, 1.0));
+
+    vec3 grassCol = turfAndMitti;
+    float grassRough = mix(0.84, 0.94, clamp(soilPatch * 0.65 + detail * 0.35, 0.0, 1.0));
     float indiaSnowMask = 0.0;
 
     if (uMapId >= 0.5) {
-      // India 3D Landmark Biomes: Kashmir snow, Thar desert, Deccan ochre, Assam & South emerald
-      grassCol = mix(vec3(0.20, 0.50, 0.21), vec3(0.34, 0.62, 0.24), macro) * (0.92 + detail * 0.14);
-      grassRough = mix(0.78, 0.90, detail);
-      if (wp.z < -160.0) {
-        // Kashmir Pine Valleys & Snow-capped Himalayas
-        grassCol = mix(vec3(0.18, 0.42, 0.24), vec3(0.28, 0.50, 0.30), macro);
-        indiaSnowMask = smoothstep(5.4, 9.2, alt) * smoothstep(-160.0, -182.0, wp.z);
-      } else if (wp.x < -76.0 && wp.z > -158.0 && wp.z < -58.0) {
-        // Golden Thar Desert around Jaisalmer Fort
-        grassCol = mix(vec3(0.84, 0.69, 0.36), vec3(0.75, 0.59, 0.30), macro) * (0.92 + micro * 0.14);
-        grassRough = 0.88;
-      } else if (wp.x > -88.0 && wp.x < 10.0 && wp.z > -48.0 && wp.z < 52.0) {
-        // Central Deccan Highlands (rich terracotta-emerald mix)
-        float patchVal = smoothstep(0.36, 0.68, macro);
-        grassCol = mix(vec3(0.30, 0.52, 0.23), vec3(0.56, 0.44, 0.24), patchVal * 0.55);
-        grassRough = 0.84;
-      } else if (wp.x > 105.0 && wp.z < -15.0) {
-        // Kaziranga National Park Lush Assam Jungle
-        grassCol = mix(vec3(0.16, 0.48, 0.19), vec3(0.26, 0.62, 0.24), macro);
-        grassRough = 0.78;
+      // India Map shares identical mitti-olive Bermuda ground with regional Kashmir snow & subtle Thar sand
+      if (wp.z < -162.0) {
+        grassCol = mix(turfAndMitti, vec3(0.34, 0.42, 0.24), 0.35);
+        indiaSnowMask = smoothstep(5.6, 9.6, alt) * smoothstep(-162.0, -184.0, wp.z);
+      } else if (wp.x < -86.0 && wp.z > -152.0 && wp.z < -66.0) {
+        vec3 tharSand = mix(vec3(0.72, 0.62, 0.41), vec3(0.62, 0.52, 0.34), mid) * (0.92 + micro * 0.12);
+        grassCol = mix(turfAndMitti, tharSand, 0.52);
+        grassRough = 0.90;
       }
-    } else if (wp.x > -130.0 && wp.x < -28.0 && wp.z > -46.0 && wp.z < 64.0) {
-      float patchVal = step(0.48, fract(wp.x * 0.055 + wp.z * 0.032 + macro * 0.25));
-      vec3 cropSoil = vec3(0.64, 0.42, 0.24) * (0.92 + micro * 0.14);
-      vec3 cropGreen = vec3(0.32, 0.52, 0.25) * (0.92 + micro * 0.14);
-      grassCol = mix(cropSoil, cropGreen, patchVal);
-      grassRough = mix(0.90, 0.80, patchVal);
-    } else if (wp.x > 105.0 && wp.z > -128.0 && wp.z < 92.0) {
-      grassCol = mix(vec3(0.72, 0.62, 0.45), vec3(0.62, 0.52, 0.36), macro) * (0.92 + micro * 0.14);
-      grassRough = 0.88;
-    } else if (length(wp.xz - vec2(154.0, 148.0)) < 28.0) {
-      grassCol = mix(vec3(0.56, 0.46, 0.34), vec3(0.46, 0.39, 0.30), macro);
-      grassRough = mix(0.68, 0.88, detail);
-    } else if (length(wp.xz - vec2(24.0, 172.0)) < 30.0) {
-      grassCol = mix(vec3(0.84, 0.56, 0.72), vec3(0.76, 0.48, 0.66), micro * 0.6 + macro * 0.4);
-      grassRough = 0.42;
-    } else if (wp.z < -105.0) {
-      grassCol = mix(vec3(0.22, 0.44, 0.24), vec3(0.33, 0.52, 0.28), macro);
-      grassRough = 0.82;
+    } else if (wp.x > 110.0 && wp.z > -120.0 && wp.z < 88.0) {
+      // Slightly sandier warm mitti earth around Mortar Ruins / East Quarry
+      grassCol = mix(turfAndMitti, mittiSoil * 1.06, 0.42);
+      grassRough = 0.90;
     }
 
-    float grassBlend = smoothstep(0.18, 0.85, alt);
+    float grassBlend = smoothstep(0.16, 0.80, alt);
     vec3 col = mix(sandCol, grassCol, grassBlend);
     float terrainRough = mix(0.86, grassRough, grassBlend);
 
-    // Wet tidal shoreline sand has authentic glossy water sheen (low roughness)
-    float dryFactor = smoothstep(-0.35, 0.22, alt);
-    col = mix(vec3(0.38, 0.42, 0.34), col, dryFactor);
-    terrainRough = mix(0.26, terrainRough, dryFactor);
+    // Damp tidal edge sand
+    float dryFactor = smoothstep(-0.32, 0.24, alt);
+    col = mix(vec3(0.40, 0.42, 0.34), col, dryFactor);
+    terrainRough = mix(0.32, terrainRough, dryFactor);
 
-    // Steep coastal granite & sandstone cliffs
-    float rockMask = clamp(smoothstep(0.84, 0.55, slope) + smoothstep(10.0, 20.0, alt) * 0.75, 0.0, 1.0);
+    // Weathered grey-tan hillside rock streaks & rocky ridges (matching coastal hillside photo)
+    float rockMask = clamp(smoothstep(0.80, 0.52, slope) + smoothstep(10.5, 21.0, alt) * 0.62, 0.0, 1.0);
     vec3 rockCol =
       (uMapId >= 0.5 && wp.z < -165.0)
-        ? vec3(0.36, 0.42, 0.50) * (0.88 + micro * 0.20)
-        : ((uMapId < 0.5 && wp.x > 105.0 && wp.z > -128.0 && wp.z < 92.0)
-            ? vec3(0.62, 0.53, 0.40) * (0.86 + micro * 0.22)
-            : vec3(0.44, 0.46, 0.47) * (0.84 + micro * 0.24));
-    float strata = sin(alt * 2.1 + micro * 1.4) * 0.05;
+        ? vec3(0.46, 0.49, 0.54) * (0.88 + micro * 0.18)
+        : vec3(0.52, 0.51, 0.45) * (0.88 + streak * 0.20);
+    float strata = sin(alt * 1.9 + streak * 2.2) * 0.045;
     rockCol += vec3(strata);
     col = mix(col, rockCol, rockMask);
     if (indiaSnowMask > 0.01) {
@@ -563,11 +552,20 @@ void computeSurfacePbr(
       col = mix(col, snowCol, indiaSnowMask * (0.55 + 0.45 * snowSlope));
     }
     outAlbedo = col;
-    outRough = clamp(mix(mix(terrainRough, 0.72 + detail * 0.14, rockMask), 0.34, indiaSnowMask * 0.65), 0.22, 0.96);
-    outMetal = mix(0.02, 0.08, rockMask * 0.5 + (1.0 - dryFactor) * 0.25);
+    outRough = clamp(mix(mix(terrainRough, 0.78 + detail * 0.12, rockMask), 0.36, indiaSnowMask * 0.65), 0.26, 0.96);
+    outMetal = mix(0.01, 0.05, rockMask * 0.4 + (1.0 - dryFactor) * 0.2);
 
-    vec3 cliffPerturb = vec3((detail - 0.5) * 0.16, 0.0, (micro - 0.5) * 0.16) * (0.45 + rockMask * 0.75);
+    vec3 cliffPerturb = vec3((detail - 0.5) * 0.16, 0.0, (micro - 0.5) * 0.16) * (0.45 + rockMask * 0.70);
     outNormal = normalize(wn + cliffPerturb);
+  }
+
+  if (uHdTexture > 0.5) {
+    float hdA = noise2(worldXZ * 8.5 + vec2(wp.y * 3.5, -wp.y * 2.5));
+    float hdB = noise2(worldXZ * 14.0 - vec2(wp.y * 2.0, wp.y * 4.0));
+    float grain = (hdA * 0.65 + hdB * 0.35) - 0.5;
+    outAlbedo = clamp(outAlbedo * (1.0 + grain * 0.16), vec3(0.02), vec3(1.0));
+    outRough = clamp(outRough - grain * 0.10, 0.06, 0.96);
+    outNormal = normalize(outNormal + vec3((hdA - 0.5) * 0.16, 0.0, (hdB - 0.5) * 0.16));
   }
 }
 
@@ -607,7 +605,7 @@ void main() {
 
   // Cook-Torrance GGX PBR Direct Sun Light
   vec3 F0 = mix(vec3(0.04), albedoLin, metallic);
-  vec3 sunRadiance = sunLin * mix(2.55, 1.55, uNightFactor);
+  vec3 sunRadiance = sunLin * mix(2.75, 1.55, uNightFactor);
 
   vec3 directLight;
   if (uMaterialType == 12) {
@@ -618,7 +616,7 @@ void main() {
     float G = geometrySmith(NdotV, max(wrap, 0.05), max(roughness, 0.38));
     vec3 F = fresnelSchlick(HdotV, vec3(0.032));
     vec3 spec = (NDF * G * F) / max(4.0 * NdotV * max(wrap, 0.12), 0.001);
-    directLight = ((albedoLin / PI) * wrap * 1.15 + spec * 0.65 + skinBounce) * sunRadiance * mix(0.62, 1.0, shadow);
+    directLight = ((albedoLin / PI) * wrap * 1.15 + spec * 0.65 + skinBounce) * sunRadiance * mix(0.68, 1.0, shadow);
   } else {
     float NDF = distributionGGX(NdotH, roughness);
     float G = geometrySmith(NdotV, NdotL, roughness);
@@ -628,21 +626,28 @@ void main() {
     directLight = (kD * albedoLin / PI + specular) * sunRadiance * NdotL * shadow;
   }
 
-  // Realistic Skybox Environment Lighting (Hemisphere Diffuse IBL + GGX Skybox Specular Reflection)
+  // Bright Coastal Skybox Environment Lighting (Hemisphere Diffuse IBL + GGX Specular)
   float hemi = N.y * 0.5 + 0.5;
-  vec3 groundBounceLin = mix(skyHLin * 0.26, vec3(0.09, 0.075, 0.065), 0.55);
-  vec3 envIrradiance = mix(groundBounceLin, mix(skyHLin, skyZLin, 0.45), hemi) * mix(0.88, 0.42, uNightFactor);
+  vec3 groundBounceLin = mix(skyHLin * 0.34, vec3(0.14, 0.13, 0.10), 0.48);
+  vec3 envIrradiance = mix(groundBounceLin, mix(skyHLin, skyZLin, 0.38), hemi) * mix(1.06, 0.42, uNightFactor);
   envIrradiance += vec3(0.025, 0.030, 0.052) * uNightFactor;
 
   vec3 F_env = fresnelSchlickRoughness(NdotV, F0, roughness);
   vec3 kD_env = (vec3(1.0) - F_env) * (1.0 - metallic);
-  float cavityAO = (uMaterialType == 12) ? 1.12 : (0.78 + 0.22 * hemi);
+  float cavityAO = (uMaterialType == 12) ? 1.14 : (0.84 + 0.16 * hemi);
   vec3 ambientDiffuse = kD_env * albedoLin * envIrradiance * cavityAO;
 
   vec3 R = reflect(-V, N);
   vec3 envRad = sampleEnvRadiance(R, roughness, L, sunLin, skyZLin, skyHLin, uNightFactor);
   float envSpecWeight = (uMaterialType == 10) ? 1.05 : mix(0.78, 0.16, roughness * roughness);
   vec3 ambientSpec = F_env * envRad * envSpecWeight * mix(0.45, 1.0, shadow * 0.4 + 0.6);
+
+  if (uGraphicsQuality < 0.5) {
+    ambientDiffuse *= 1.12;
+  } else if (uGraphicsQuality >= 2.5) {
+    ambientSpec *= 1.24;
+    directLight *= 1.08;
+  }
 
   vec3 headlightAdd = vec3(0.0);
   if (uHeadlightOn > 0.5) {
@@ -660,15 +665,15 @@ void main() {
   vec3 emissiveAdd = (uEmissive > 0.01) ? albedoLin * (1.1 + uEmissive * 2.2) : vec3(0.0);
   vec3 colorLin = ambientDiffuse + ambientSpec + directLight + headlightAdd + emissiveAdd;
 
-  // Atmospheric Distance Aerial Perspective with Solar In-Scattering
+  // Bright Coastal Horizon Aerial Perspective
   float distCam = length(uCamPos - vWorldPos);
-  float fogD = distCam * 0.0044;
+  float fogD = distCam * 0.0040;
   float fog = 1.0 - exp(-(fogD * fogD));
   float viewSunCos = max(dot(-V, L), 0.0);
-  vec3 fogColorLin = mix(skyHLin * 0.88, skyZLin * 0.78, 0.24) + sunLin * pow(viewSunCos, 6.0) * 0.18 * (1.0 - uNightFactor * 0.6);
+  vec3 fogColorLin = mix(skyHLin * 0.95, skyZLin * 0.80, 0.18) + sunLin * pow(viewSunCos, 6.0) * 0.14 * (1.0 - uNightFactor * 0.6);
   colorLin = mix(colorLin, fogColorLin, clamp(fog, 0.0, 0.84));
 
-  vec3 mapped = acesFilmicToneMap(colorLin * 1.08);
+  vec3 mapped = acesFilmicToneMap(colorLin * 1.12);
   gl_FragColor = vec4(toSrgb(mapped), fragAlpha);
 }
 """

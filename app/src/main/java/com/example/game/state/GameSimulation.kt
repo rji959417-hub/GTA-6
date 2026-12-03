@@ -35,7 +35,7 @@ class GameSimulation(var world: WorldData) {
   @Volatile var isGunShopOpen: Boolean = false
   @Volatile var isStyleShopOpen: Boolean = false
   @Volatile var isProfileScreenOpen: Boolean = false
-  @Volatile var timePreset: TimeOfDayPreset = TimeOfDayPreset.SUNSET
+  @Volatile var timePreset: TimeOfDayPreset = TimeOfDayPreset.DAYLIGHT
   @Volatile var cameraMode: CameraDistanceMode = CameraDistanceMode.STANDARD
 
   var onCombatSfx: ((CombatSfxEvent) -> Unit)? = null
@@ -107,6 +107,25 @@ class GameSimulation(var world: WorldData) {
   private var muzzleFlashTimerSec: Float = 0f
   var npcDefeatedCount: Int = 0
 
+  // Magazine ammo, reload progress & sniper hold-to-scope state
+  val weaponMagAmmo = mutableMapOf<WeaponType, Int>()
+  var isReloading: Boolean = false
+  private var reloadElapsedSec: Float = 0f
+  private var reloadTotalSec: Float = 0.01f
+  var sniperHoldScoping: Boolean = false
+  var playerReserveAmmo: Int = 60
+  var playerAttachmentTier: Int = 0
+  private var autoPickupCooldownSec: Float = 0f
+
+  // Frag grenades & Single/Double throwable state
+  var playerReserveFragGrenades: Int = 2
+  var selectedSingleThrowableIsFrag: Boolean = false
+  val fragGrenades = mutableListOf<FragGrenadeState>()
+
+  // Free camera temporary look offset (returns smoothly when released)
+  var freeLookOffsetYawRad: Float = 0f
+  var freeLookOffsetPitchRad: Float = 0f
+
   // Elimination, Killer Spectate & Match Coin Rewards
   @Volatile var isPlayerEliminated: Boolean = false
   @Volatile var isSpectatingKiller: Boolean = false
@@ -137,9 +156,18 @@ class GameSimulation(var world: WorldData) {
 
   private var lastHitBanner: String? = null
   private var hitBannerTimerSec: Float = 0f
+  var hitmarkerFlashSec: Float = 0f
+  var lastHitDamage: Int = 0
+  var lastHitZone: HitZone = HitZone.NONE
+  var lastHitArmorAbsorbed: Boolean = false
+  var playerDamageDealt: Int = 0
+  var lastKillFeedText: String? = null
+  var lastKillFeedTimerSec: Float = 0f
+  var lastKillWasHeadshot: Boolean = false
 
   val bulletProjectiles = mutableListOf<BulletProjectileState>()
   val hitSparks = mutableListOf<HitSparkState>()
+  val gunshotAlertMarkers = mutableListOf<GunshotAlertMarker>()
 
   val attackProgress: Float
     get() = activeAttackMove?.let { (attackTimerSec / it.durationSec).coerceIn(0f, 1f) } ?: 0f
@@ -215,6 +243,10 @@ class GameSimulation(var world: WorldData) {
   var skillKellyEnabled: Boolean = false
   var skillAlokEnabled: Boolean = false
   var skillJosephEnabled: Boolean = false
+  var skillKellyCooldownSec: Float = 0f
+  var skillAlokActiveSec: Float = 0f
+  var skillAlokCooldownSec: Float = 0f
+  var skillJosephCooldownSec: Float = 0f
   var distanceRunMeters: Int = 0
     private set
   private var distanceRunAccum: Float = 0f
@@ -240,7 +272,7 @@ class GameSimulation(var world: WorldData) {
   fun currentSpeedBonusMultiplier(): Float {
     var bonus = 1f
     if (skillKellyEnabled) bonus += 0.06f
-    if (skillAlokEnabled) bonus += 0.15f
+    if (skillAlokEnabled || skillAlokActiveSec > 0f) bonus += 0.15f
     if (skillJosephEnabled) bonus += 0.15f
     return bonus
   }
@@ -259,6 +291,7 @@ class GameSimulation(var world: WorldData) {
   @Synchronized
   fun toggleSkillKelly(): Boolean {
     skillKellyEnabled = !skillKellyEnabled
+    if (skillKellyEnabled) skillKellyCooldownSec = 4.0f
     showBanner("KELLY +6% SPRINT: ${if (skillKellyEnabled) "ON" else "OFF"} (${String.format(java.util.Locale.US, "%.2f", currentBaseSprintSpeedMps())} m/s)")
     return skillKellyEnabled
   }
@@ -266,6 +299,12 @@ class GameSimulation(var world: WorldData) {
   @Synchronized
   fun toggleSkillAlok(): Boolean {
     skillAlokEnabled = !skillAlokEnabled
+    if (skillAlokEnabled) {
+      skillAlokActiveSec = 5.0f
+      skillAlokCooldownSec = 15.0f
+    } else {
+      skillAlokActiveSec = 0f
+    }
     showBanner("DJ ALOK +15% AURA: ${if (skillAlokEnabled) "ON" else "OFF"} (${String.format(java.util.Locale.US, "%.2f", currentBaseSprintSpeedMps())} m/s)")
     return skillAlokEnabled
   }
@@ -273,8 +312,24 @@ class GameSimulation(var world: WorldData) {
   @Synchronized
   fun toggleSkillJoseph(): Boolean {
     skillJosephEnabled = !skillJosephEnabled
+    if (skillJosephEnabled) skillJosephCooldownSec = 6.0f
     showBanner("JOSEPH +15% BOOST: ${if (skillJosephEnabled) "ON" else "OFF"} (${String.format(java.util.Locale.US, "%.2f", currentBaseSprintSpeedMps())} m/s)")
     return skillJosephEnabled
+  }
+
+  @Synchronized
+  fun activateSkillAlok(): Boolean {
+    if (!isPlaying || isPlayerEliminated) return false
+    if (skillAlokCooldownSec > 0f) {
+      showBanner("ALOK COOLDOWN · ${kotlin.math.ceil(skillAlokCooldownSec).toInt()}s")
+      return false
+    }
+    skillAlokEnabled = true
+    skillAlokActiveSec = 5.0f
+    skillAlokCooldownSec = 15.0f
+    onCombatSfx?.invoke(CombatSfxEvent.FRIEND)
+    showBanner("DROP THE BEAT! +15% SPEED & HEAL")
+    return true
   }
 
   @Synchronized
@@ -499,11 +554,16 @@ class GameSimulation(var world: WorldData) {
 
       val camDist = if (isProfileScreenOpen) 2.78f else 2.55f
       val camShiftX = if (isProfileScreenOpen) 0.34f else 0f
-      val camX = lobbyStageX + camShiftX
-      val camY = lobbyGroundY + (if (isProfileScreenOpen) 1.15f else 1.22f)
-      val camZ = lobbyStageZ + camDist
+      val dynSwayX = if (input.lobbyStyleDynamic && !isProfileScreenOpen) sin(worldTimeSec * 0.72f) * 0.16f else 0f
+      val dynSwayY = if (input.lobbyStyleDynamic && !isProfileScreenOpen) cos(worldTimeSec * 1.05f) * 0.05f else 0f
+      val dynZoom = if (input.lobbyStyleDynamic && !isProfileScreenOpen) sin(worldTimeSec * 0.58f) * 0.12f else 0f
+      val gyroX = if (input.gyroscopeEffectInLobby && !isProfileScreenOpen) input.lobbyGyroYawOffset.coerceIn(-0.42f, 0.42f) else 0f
+      val gyroY = if (input.gyroscopeEffectInLobby && !isProfileScreenOpen) input.lobbyGyroPitchOffset.coerceIn(-0.22f, 0.22f) else 0f
+      val camX = lobbyStageX + camShiftX + dynSwayX + gyroX
+      val camY = lobbyGroundY + (if (isProfileScreenOpen) 1.15f else 1.22f) + dynSwayY + gyroY
+      val camZ = lobbyStageZ + camDist + dynZoom
       camPos = Vec3(camX, camY, camZ)
-      camLookAt = Vec3(lobbyStageX + camShiftX, lobbyGroundY + 0.94f, lobbyStageZ - 1.5f)
+      camLookAt = Vec3(lobbyStageX + camShiftX + dynSwayX * 0.25f + gyroX * 0.20f, lobbyGroundY + 0.94f + gyroY * 0.14f, lobbyStageZ - 1.5f)
       camFovDeg = 45f
       return
     }
@@ -581,6 +641,26 @@ class GameSimulation(var world: WorldData) {
       userLookCooldown = max(0f, userLookCooldown - dt)
     }
 
+    val (flYaw, flPitch) = input.consumeFreeLookDelta()
+    if (input.freeLookActive) {
+      freeLookOffsetYawRad = normalizeAngleRad(freeLookOffsetYawRad - flYaw * 0.0068f)
+      freeLookOffsetPitchRad = (freeLookOffsetPitchRad + flPitch * 0.0046f).coerceIn(-0.42f, 0.55f)
+    } else {
+      val springAlpha = (1f - exp(-11f * dt)).coerceIn(0f, 1f)
+      freeLookOffsetYawRad = lerpAngleRad(freeLookOffsetYawRad, 0f, springAlpha)
+      freeLookOffsetPitchRad += (0f - freeLookOffsetPitchRad) * springAlpha
+    }
+
+    if (skillKellyCooldownSec > 0f) skillKellyCooldownSec = max(0f, skillKellyCooldownSec - dt)
+    if (skillJosephCooldownSec > 0f) skillJosephCooldownSec = max(0f, skillJosephCooldownSec - dt)
+    if (skillAlokCooldownSec > 0f) skillAlokCooldownSec = max(0f, skillAlokCooldownSec - dt)
+    if (skillAlokActiveSec > 0f) {
+      skillAlokActiveSec = max(0f, skillAlokActiveSec - dt)
+      if (playerHealth < 100f) {
+        playerHealth = min(100f, playerHealth + 4.5f * dt)
+      }
+    }
+
     if (wantedLevel > 0 && !policeChaseActive) {
       wantedDecaySec -= dt
       if (wantedDecaySec <= 0f) {
@@ -606,6 +686,7 @@ class GameSimulation(var world: WorldData) {
 
     stepCombatEffects(dt)
     stepGlooWalls(dt)
+    stepFragGrenades(dt)
     stepLootRespawn(dt)
     stepBullets(dt)
     stepAiRoadTraffic(dt)
@@ -707,7 +788,28 @@ class GameSimulation(var world: WorldData) {
     playerHelmetDurability = 0f
     bagItems.clear()
     glooWalls.clear()
+    fragGrenades.clear()
+    weaponMagAmmo.clear()
+    isReloading = false
+    reloadElapsedSec = 0f
+    sniperHoldScoping = false
+    playerReserveAmmo = 60
+    playerAttachmentTier = 0
+    autoPickupCooldownSec = 0f
+    freeLookOffsetYawRad = 0f
+    freeLookOffsetPitchRad = 0f
     playerReserveGlooWalls = 2
+    playerReserveFragGrenades = 2
+    selectedSingleThrowableIsFrag = false
+    hitmarkerFlashSec = 0f
+    lastHitDamage = 0
+    lastHitZone = HitZone.NONE
+    lastHitArmorAbsorbed = false
+    playerDamageDealt = 0
+    lastKillFeedText = null
+    lastKillFeedTimerSec = 0f
+    lastKillWasHeadshot = false
+    gunshotAlertMarkers.clear()
     vehicles.forEach { it.driverBotId = null }
     nearbyLootLabel = null
     recomputeOwnedWeaponsFromPurchasedAndBag()
@@ -912,16 +1014,36 @@ class GameSimulation(var world: WorldData) {
   }
 
   private fun stepCombatEffects(dt: Float) {
-    val sparkIter = hitSparks.iterator()
-    while (sparkIter.hasNext()) {
-      val sp = sparkIter.next()
-      sp.ageSec += dt
-      if (sp.ageSec >= sp.durationSec) sparkIter.remove()
+    if (!input.visualEffectsEnabled) {
+      hitSparks.clear()
+    } else {
+      val sparkIter = hitSparks.iterator()
+      while (sparkIter.hasNext()) {
+        val sp = sparkIter.next()
+        sp.ageSec += dt
+        if (sp.ageSec >= sp.durationSec) sparkIter.remove()
+      }
     }
 
     if (hitBannerTimerSec > 0f) {
       hitBannerTimerSec = max(0f, hitBannerTimerSec - dt)
       if (hitBannerTimerSec <= 0f) lastHitBanner = null
+    }
+
+    if (hitmarkerFlashSec > 0f) {
+      hitmarkerFlashSec = max(0f, hitmarkerFlashSec - dt)
+    }
+
+    if (lastKillFeedTimerSec > 0f) {
+      lastKillFeedTimerSec = max(0f, lastKillFeedTimerSec - dt)
+      if (lastKillFeedTimerSec <= 0f) lastKillFeedText = null
+    }
+
+    val alertIter = gunshotAlertMarkers.iterator()
+    while (alertIter.hasNext()) {
+      val alert = alertIter.next()
+      alert.ageSec += dt
+      if (alert.ageSec >= alert.durationSec) alertIter.remove()
     }
 
     if (landingReactionTimerSec > 0f) {
@@ -937,6 +1059,21 @@ class GameSimulation(var world: WorldData) {
     if (weaponAimTimerSec > 0f) weaponAimTimerSec = max(0f, weaponAimTimerSec - dt)
     if (muzzleFlashTimerSec > 0f) muzzleFlashTimerSec = max(0f, muzzleFlashTimerSec - dt)
     if (comboWindowSec > 0f) comboWindowSec = max(0f, comboWindowSec - dt)
+
+    if (isReloading) {
+      if (equippedWeapon == WeaponType.FISTS || isPlayerEliminated) {
+        isReloading = false
+        reloadElapsedSec = 0f
+      } else {
+        reloadElapsedSec += dt
+        if (reloadElapsedSec >= reloadTotalSec) {
+          weaponMagAmmo[equippedWeapon] = equippedWeapon.magazineSize
+          isReloading = false
+          reloadElapsedSec = 0f
+          onCombatSfx?.invoke(CombatSfxEvent.CASH)
+        }
+      }
+    }
   }
 
   // ---------------------------------------------------------
@@ -1430,6 +1567,111 @@ class GameSimulation(var world: WorldData) {
   }
 
   @Synchronized
+  fun toggleSingleThrowableType(): Boolean {
+    selectedSingleThrowableIsFrag = !selectedSingleThrowableIsFrag
+    showBanner(if (selectedSingleThrowableIsFrag) "THROWABLE: FRAG GRENADE" else "THROWABLE: GLOO WALL")
+    return selectedSingleThrowableIsFrag
+  }
+
+  @Synchronized
+  fun deployActiveSingleThrowable(): Boolean =
+    if (selectedSingleThrowableIsFrag) throwFragGrenade() else deployPlayerGlooWall()
+
+  @Synchronized
+  fun throwFragGrenade(): Boolean {
+    if (!canActOnFootCombat()) return false
+    if (playerReserveFragGrenades <= 0) {
+      showBanner("NO FRAG GRENADES LEFT")
+      return false
+    }
+    playerReserveFragGrenades--
+    isSitting = false
+    isProne = false
+    val yaw = if (isScoped) normalizeAngleRad(camYawRad + PI.toFloat()) else playerYawRad
+    val throwSpeed = 13.5f
+    val startX = playerX + sin(yaw) * 0.65f
+    val startY = playerY + 1.35f
+    val startZ = playerZ + cos(yaw) * 0.65f
+    fragGrenades +=
+      FragGrenadeState(
+        x = startX,
+        y = startY,
+        z = startZ,
+        vx = sin(yaw) * throwSpeed,
+        vy = 5.4f,
+        vz = cos(yaw) * throwSpeed,
+        fuseSec = 1.25f,
+      )
+    onCombatSfx?.invoke(CombatSfxEvent.KICK)
+    showBanner("FRAG GRENADE THROWN!")
+    return true
+  }
+
+  private fun stepFragGrenades(dt: Float) {
+    val iter = fragGrenades.iterator()
+    while (iter.hasNext()) {
+      val g = iter.next()
+      g.vy -= 14.5f * dt
+      g.x += g.vx * dt
+      g.y += g.vy * dt
+      g.z += g.vz * dt
+      val groundY = computeGroundHeight(g.x, g.z, g.y + 0.5f)
+      if (g.y <= groundY + 0.12f) {
+        g.y = groundY + 0.12f
+        g.vy = abs(g.vy) * 0.32f
+        g.vx *= 0.62f
+        g.vz *= 0.62f
+      }
+      g.fuseSec -= dt
+      if (g.fuseSec <= 0f) {
+        hitSparks += HitSparkState(g.x, g.y + 0.45f, g.z, floatArrayOf(1.0f, 0.45f, 0.12f), durationSec = 0.50f)
+        hitSparks += HitSparkState(g.x + 0.8f, g.y + 0.85f, g.z, floatArrayOf(1.0f, 0.82f, 0.25f), durationSec = 0.42f)
+        onCombatSfx?.invoke(CombatSfxEvent.GUN_HEAVY)
+        camImpactShake = max(camImpactShake, 0.65f)
+        var hitCount = 0
+        for (ped in pedestrians + policeOfficers) {
+          if (ped.reactionState == NpcReactionState.KNOCKED_DOWN || ped.isFriend) continue
+          val dx = ped.x - g.x
+          val dz = ped.z - g.z
+          val dist = hypot(dx, dz)
+          if (dist <= g.blastRadius) {
+            val falloff = (1f - (dist / g.blastRadius)).coerceIn(0.25f, 1f)
+            val nx = if (dist > 0.05f) dx / dist else 0f
+            val nz = if (dist > 0.05f) dz / dist else 1f
+            applyDamageToPedestrian(
+              ped = ped,
+              damage = g.maxDamage * falloff,
+              knockbackSpeed = 7.5f * falloff,
+              dirX = nx,
+              dirZ = nz,
+              hitZone = HitZone.TORSO,
+              fromGunfire = true,
+              fromPlayer = true,
+            )
+            hitCount++
+          }
+        }
+        for (npc in ejectedNpcs) {
+          if (npc.isDead || npc.inWater) continue
+          val dx = npc.x - g.x
+          val dz = npc.z - g.z
+          val dist = hypot(dx, dz)
+          if (dist <= g.blastRadius) {
+            val falloff = (1f - (dist / g.blastRadius)).coerceIn(0.25f, 1f)
+            val nx = if (dist > 0.05f) dx / dist else 0f
+            val nz = if (dist > 0.05f) dz / dist else 1f
+            applyDamageToEjectedNpc(npc, g.maxDamage * falloff, 6.5f * falloff, nx, nz, HitZone.TORSO)
+            hitCount++
+          }
+        }
+        alertNearbyPeople(g.x, g.z, radius = 36f, isGunfire = true)
+        if (hitCount > 0) showBanner("FRAG BLAST · HIT ×$hitCount")
+        iter.remove()
+      }
+    }
+  }
+
+  @Synchronized
   fun useOrEquipBagItem(uid: String): Boolean {
     val idx = bagItems.indexOfFirst { it.uid == uid }
     if (idx < 0) return false
@@ -1493,7 +1735,31 @@ class GameSimulation(var world: WorldData) {
         showBanner("EQUIPPED ${item.kind.displayName}")
         true
       }
-      LootCategory.CURRENCY -> false
+      LootCategory.CURRENCY, LootCategory.EVENT_ITEM -> false
+      LootCategory.AMMO -> {
+        bagItems.removeAt(idx)
+        playerReserveAmmo = min(input.autoPickupAmmoLimit, playerReserveAmmo + 30)
+        if (equippedWeapon != WeaponType.FISTS) {
+          weaponMagAmmo[equippedWeapon] = equippedWeapon.magazineSize
+        }
+        onCombatSfx?.invoke(CombatSfxEvent.CASH)
+        showBanner("USED AMMO BOX · RESERVE $playerReserveAmmo")
+        true
+      }
+      LootCategory.ATTACHMENT -> {
+        bagItems.removeAt(idx)
+        playerAttachmentTier = min(3, playerAttachmentTier + 1)
+        onCombatSfx?.invoke(CombatSfxEvent.FRIEND)
+        showBanner("ATTACHED TIER $playerAttachmentTier OPTIC")
+        true
+      }
+      LootCategory.GRENADE -> {
+        bagItems.removeAt(idx)
+        playerReserveFragGrenades = min(6, playerReserveFragGrenades + 1)
+        onCombatSfx?.invoke(CombatSfxEvent.KICK)
+        showBanner("FRAG GRENADE READY ($playerReserveFragGrenades)")
+        true
+      }
     }
   }
 
@@ -1558,6 +1824,10 @@ class GameSimulation(var world: WorldData) {
     sitProgress = 0f
     proneProgress = 0f
     lobbyHeroYawRad = 0f
+    hitmarkerFlashSec = 0f
+    lastKillFeedTimerSec = 0f
+    lastKillFeedText = null
+    gunshotAlertMarkers.clear()
     resetPoliceSystem()
     onEconomyChanged?.invoke()
   }
@@ -1904,10 +2174,33 @@ class GameSimulation(var world: WorldData) {
     }
   }
 
+  fun currentMagAmmo(w: WeaponType = equippedWeapon): Int {
+    if (w == WeaponType.FISTS || w.magazineSize <= 0) return 0
+    return weaponMagAmmo.getOrPut(w) { w.magazineSize }
+  }
+
+  @Synchronized
+  fun triggerManualReload(): Boolean {
+    val w = equippedWeapon
+    if (w == WeaponType.FISTS || w.magazineSize <= 0) return false
+    if (isReloading) return false
+    val cur = currentMagAmmo(w)
+    if (cur >= w.magazineSize) return false
+    isReloading = true
+    reloadElapsedSec = 0f
+    val attachSpeedMult = (1f - 0.14f * playerAttachmentTier.coerceIn(0, 3)).coerceIn(0.55f, 1f)
+    reloadTotalSec = (w.reloadDurationSec * attachSpeedMult).coerceAtLeast(0.32f)
+    onCombatSfx?.invoke(CombatSfxEvent.KICK)
+    return true
+  }
+
   @Synchronized
   fun buyOrEquipWeapon(weapon: WeaponType): Boolean {
     if (weapon in ownedWeapons) {
       equippedWeapon = weapon
+      isReloading = false
+      reloadElapsedSec = 0f
+      sniperHoldScoping = false
       if (weapon == WeaponType.FISTS) isScoped = false
       onCombatSfx?.invoke(CombatSfxEvent.CASH)
       onEconomyChanged?.invoke()
@@ -1917,7 +2210,11 @@ class GameSimulation(var world: WorldData) {
       playerCash -= weapon.price
       purchasedWeapons += weapon
       ownedWeapons += weapon
+      weaponMagAmmo[weapon] = weapon.magazineSize
       equippedWeapon = weapon
+      isReloading = false
+      reloadElapsedSec = 0f
+      sniperHoldScoping = false
       onCombatSfx?.invoke(CombatSfxEvent.CASH)
       onEconomyChanged?.invoke()
       return true
@@ -1933,6 +2230,9 @@ class GameSimulation(var world: WorldData) {
     }
     if (equippedWeapon !in ownedWeapons) {
       equippedWeapon = ownedWeapons.lastOrNull() ?: WeaponType.FISTS
+      isReloading = false
+      reloadElapsedSec = 0f
+      sniperHoldScoping = false
       if (equippedWeapon == WeaponType.FISTS) {
         isScoped = false
         weaponAimTimerSec = 0f
@@ -1946,6 +2246,9 @@ class GameSimulation(var world: WorldData) {
     if (ownedList.isEmpty()) return WeaponType.FISTS
     val curIdx = ownedList.indexOf(equippedWeapon).coerceAtLeast(0)
     equippedWeapon = ownedList[(curIdx + 1) % ownedList.size]
+    isReloading = false
+    reloadElapsedSec = 0f
+    sniperHoldScoping = false
     if (equippedWeapon == WeaponType.FISTS) {
       isScoped = false
       weaponAimTimerSec = 0f
@@ -1953,6 +2256,23 @@ class GameSimulation(var world: WorldData) {
       weaponAimTimerSec = 0.9f
     }
     return equippedWeapon
+  }
+
+  @Synchronized
+  fun quickSwapFirearm(): WeaponType {
+    val firearms = WeaponType.entries.filter { it != WeaponType.FISTS && it in ownedWeapons }
+    if (firearms.size >= 2) {
+      val curIdx = firearms.indexOf(equippedWeapon).coerceAtLeast(0)
+      equippedWeapon = firearms[(curIdx + 1) % firearms.size]
+      isReloading = false
+      reloadElapsedSec = 0f
+      sniperHoldScoping = false
+      isScoped = false
+      weaponAimTimerSec = 0.9f
+      showBanner("SWITCHED · ${equippedWeapon.shortTag}")
+      return equippedWeapon
+    }
+    return cycleWeapon()
   }
 
   /**
@@ -2018,6 +2338,21 @@ class GameSimulation(var world: WorldData) {
   internal fun showBanner(text: String) {
     lastHitBanner = text
     hitBannerTimerSec = 1.6f
+  }
+
+  @Synchronized
+  fun recordGunshotAlert(x: Float, z: Float) {
+    if (gunshotAlertMarkers.size >= 16) {
+      gunshotAlertMarkers.removeAt(0)
+    }
+    gunshotAlertMarkers += GunshotAlertMarker(x = x, z = z, ageSec = 0f, durationSec = 1.8f)
+  }
+
+  @Synchronized
+  fun sendQuickMessage(text: String) {
+    if (text.isBlank()) return
+    lastHitBanner = "SQUAD · $text"
+    hitBannerTimerSec = 2.2f
   }
 
   private fun canActOnFootCombat(): Boolean =
@@ -2143,12 +2478,31 @@ class GameSimulation(var world: WorldData) {
 
   private fun fireEquippedGun() {
     val weapon = equippedWeapon
-    if (weapon == WeaponType.FISTS || weaponCooldownSec > 0f) return
+    if (weapon == WeaponType.FISTS || weaponCooldownSec > 0f || isReloading) return
+
+    var magLeft = currentMagAmmo(weapon)
+    if (magLeft <= 0) {
+      if (input.autoSwitchGun) {
+        val nextReady =
+          WeaponType.entries.firstOrNull { it != WeaponType.FISTS && it != weapon && it in ownedWeapons && currentMagAmmo(it) > 0 }
+        if (nextReady != null) {
+          equippedWeapon = nextReady
+          isScoped = false
+          sniperHoldScoping = false
+          showBanner("AUTO SWITCH · ${nextReady.shortTag}")
+          return
+        }
+      }
+      triggerManualReload()
+      return
+    }
 
     isSitting = false
     weaponCooldownSec = weapon.fireIntervalSec
     weaponAimTimerSec = 1.65f
     muzzleFlashTimerSec = 0.08f
+    magLeft = max(0, magLeft - 1)
+    weaponMagAmmo[weapon] = magLeft
     onCombatSfx?.invoke(
       if (weapon == WeaponType.SHOTGUN || weapon == WeaponType.SNIPER_RIFLE || weapon == WeaponType.ASSAULT_RIFLE) {
         CombatSfxEvent.GUN_HEAVY
@@ -2157,15 +2511,29 @@ class GameSimulation(var world: WorldData) {
       }
     )
 
+    val precisionMode = input.aimPrecisionMode
     if (isScoped) {
       playerYawRad = normalizeAngleRad(camYawRad + PI.toFloat())
+      if (precisionMode == "Default") {
+        // Default aim assist gently snaps toward a target tightly inside the crosshair cone
+        val scopedLock = findClosestNonFriendNpc(maxDist = weapon.range, requireInFront = true, minDot = 0.94f)
+        if (scopedLock != null) {
+          val dx = scopedLock.first - playerX
+          val dz = scopedLock.second - playerZ
+          if (hypot(dx, dz) > 0.2f) {
+            playerYawRad = angleBetweenXZ(dx, dz)
+          }
+        }
+      }
     } else {
-      val lockTarget = findClosestNonFriendNpc(maxDist = weapon.range, requireInFront = true)
-      if (lockTarget != null) {
-        val dx = lockTarget.first - playerX
-        val dz = lockTarget.second - playerZ
-        if (hypot(dx, dz) > 0.1f) {
-          playerYawRad = angleBetweenXZ(dx, dz)
+      if (precisionMode != "Full Control") {
+        val lockTarget = findClosestNonFriendNpc(maxDist = weapon.range, requireInFront = true)
+        if (lockTarget != null) {
+          val dx = lockTarget.first - playerX
+          val dz = lockTarget.second - playerZ
+          if (hypot(dx, dz) > 0.1f) {
+            playerYawRad = angleBetweenXZ(dx, dz)
+          }
         }
       }
     }
@@ -2183,7 +2551,8 @@ class GameSimulation(var world: WorldData) {
 
     // Determine exact bullet elevation angle toward crosshair when scoped, or level-chest height when hip-firing!
     val scopeElevationRad = if (isScoped) (-camPitchRad).coerceIn(-0.42f, 0.38f) else 0.0f
-    val spreadMult = if (isScoped) 0.15f else 1.0f
+    val attachSpreadMult = (1f - 0.16f * playerAttachmentTier.coerceIn(0, 3)).coerceIn(0.45f, 1f)
+    val spreadMult = (if (isScoped) 0.15f else 1.0f) * attachSpreadMult
 
     val count = max(1, weapon.pelletCount)
     for (i in 0 until count) {
@@ -2238,6 +2607,23 @@ class GameSimulation(var world: WorldData) {
     }
 
     alertNearbyPeople(playerX, playerZ, radius = 38f, isGunfire = true)
+    recordGunshotAlert(playerX, playerZ)
+
+    // Auto Switch Gun or trigger automatic reload when clip empties
+    if (magLeft <= 0) {
+      if (input.autoSwitchGun) {
+        val nextReady =
+          WeaponType.entries.firstOrNull { it != WeaponType.FISTS && it != weapon && it in ownedWeapons && currentMagAmmo(it) > 0 }
+        if (nextReady != null) {
+          equippedWeapon = nextReady
+          isScoped = false
+          sniperHoldScoping = false
+          showBanner("AUTO SWITCH · ${nextReady.shortTag}")
+          return
+        }
+      }
+      triggerManualReload()
+    }
   }
 
   internal fun applyDamageToPedestrian(
@@ -2304,6 +2690,12 @@ class GameSimulation(var world: WorldData) {
       )
 
     if (fromPlayer) {
+      val dealtInt = effectiveDamage.toInt().coerceAtLeast(1)
+      hitmarkerFlashSec = 0.72f
+      lastHitDamage = dealtInt
+      lastHitZone = hitZone
+      lastHitArmorAbsorbed = armorAbsorbed
+      playerDamageDealt += dealtInt
       triggerPoliceDispatch(ped.x, ped.z, if (fromGunfire) "SHOOTING" else "ASSAULT")
       showBanner(
         when {
@@ -2336,12 +2728,22 @@ class GameSimulation(var world: WorldData) {
       if (fromPlayer) {
         npcDefeatedCount++
         playerCash += 65
+        val targetName = if (ped.isPoliceOfficer) "VICE PD" else rivalDisplayName(ped)
+        val hsPrefix = if (hitZone == HitZone.HEAD) "HEADSHOT " else ""
+        lastKillFeedText = "${hsPrefix}YOU [${equippedWeapon.shortTag}] ✕ $targetName"
+        lastKillFeedTimerSec = 3.2f
+        lastKillWasHeadshot = (hitZone == HitZone.HEAD)
         onEconomyChanged?.invoke()
         wantedLevel = min(5, max(1, wantedLevel + 1))
         wantedDecaySec = 28f
         onCombatSfx?.invoke(CombatSfxEvent.CASH)
       } else if (attackerBot != null) {
-        showBanner("${rivalDisplayName(attackerBot)} KO'D ${rivalDisplayName(ped)}")
+        val kName = rivalDisplayName(attackerBot)
+        val vName = rivalDisplayName(ped)
+        lastKillFeedText = "$kName [${attackerBot.weapon.shortTag}] ✕ $vName"
+        lastKillFeedTimerSec = 2.8f
+        lastKillWasHeadshot = (hitZone == HitZone.HEAD)
+        showBanner("$kName KO'D $vName")
       }
     } else if (ped.isFriend) {
       ped.reactionState = NpcReactionState.COMPANION
@@ -2440,7 +2842,11 @@ class GameSimulation(var world: WorldData) {
     }
   }
 
-  private fun findClosestNonFriendNpc(maxDist: Float, requireInFront: Boolean): Pair<Float, Float>? {
+  private fun findClosestNonFriendNpc(
+    maxDist: Float,
+    requireInFront: Boolean,
+    minDot: Float = 0.72f,
+  ): Pair<Float, Float>? {
     val fwdX = sin(playerYawRad)
     val fwdZ = cos(playerYawRad)
     var bestScore = maxDist
@@ -2454,7 +2860,7 @@ class GameSimulation(var world: WorldData) {
       if (d > maxDist) continue
       if (requireInFront && d > 0.2f) {
         val dot = (dx / d) * fwdX + (dz / d) * fwdZ
-        if (dot < 0.72f) continue
+        if (dot < minDot) continue
       }
       if (d < bestScore) {
         bestScore = d
@@ -3453,9 +3859,34 @@ class GameSimulation(var world: WorldData) {
       }
     }
 
-    if (input.fireQueued || (input.fireHeld && equippedWeapon != WeaponType.FISTS)) {
+    if (input.holdFireToScopeSniper && equippedWeapon == WeaponType.SNIPER_RIFLE && !inWater) {
+      if (input.fireHeld) {
+        if (!sniperHoldScoping) {
+          sniperHoldScoping = true
+          isScoped = true
+          isSitting = false
+          isProne = false
+          input.autoSprint = false
+          camYawRad = normalizeAngleRad(playerYawRad + PI.toFloat())
+          camPitchRad = 0.02f
+        }
+        input.fireQueued = false
+      } else if (sniperHoldScoping) {
+        sniperHoldScoping = false
+        input.fireQueued = false
+        fireEquippedGun()
+        isScoped = false
+        camPitchRad = 0.16f
+      } else if (input.fireQueued) {
+        input.fireQueued = false
+        fireEquippedGun()
+      }
+    } else if (input.fireQueued || (input.fireHeld && equippedWeapon != WeaponType.FISTS)) {
       input.fireQueued = false
+      sniperHoldScoping = false
       if (!inWater) fireEquippedGun()
+    } else {
+      sniperHoldScoping = false
     }
 
     // Update nearby parkour prompt & check climb trigger
@@ -4206,11 +4637,13 @@ class GameSimulation(var world: WorldData) {
         }
         val speedRatio = (abs(car.forwardSpeed) / car.maxSpeed).coerceIn(0f, 1f)
         val dist = cameraMode.carDist + speedRatio * 1.4f
+        val viewYaw = camYawRad + freeLookOffsetYawRad
+        val viewPitch = (camPitchRad + freeLookOffsetPitchRad).coerceIn(-0.08f, 1.05f)
         val targetLook = Vec3(car.x, car.y + 1.22f, car.z)
-        val camX = targetLook.x + sin(camYawRad) * cos(camPitchRad) * dist
-        val camZ = targetLook.z + cos(camYawRad) * cos(camPitchRad) * dist
+        val camX = targetLook.x + sin(viewYaw) * cos(viewPitch) * dist
+        val camZ = targetLook.z + cos(viewYaw) * cos(viewPitch) * dist
         val terrainClearY = TerrainHeightfield.elevationAt(camX, camZ) + 0.85f
-        val camY = (targetLook.y + sin(camPitchRad) * dist + 0.65f).coerceAtLeast(max(car.y + 1.0f, terrainClearY))
+        val camY = (targetLook.y + sin(viewPitch) * dist + 0.65f).coerceAtLeast(max(car.y + 1.0f, terrainClearY))
 
         val smooth = (dt * 12f).coerceAtMost(1f)
         camPos = Vec3.lerp(camPos, Vec3(camX, camY, camZ), smooth)
@@ -4240,7 +4673,9 @@ class GameSimulation(var world: WorldData) {
       else -> {
         val insideEnclosed = currentInsideHouse != null && playerY < 6.4f && activeParkour == null
         val dist = if (insideEnclosed) min(cameraMode.footDist, 2.25f) else cameraMode.footDist
-        val pitch = if (insideEnclosed) camPitchRad.coerceIn(-0.05f, 0.34f) else camPitchRad
+        val viewYaw = camYawRad + freeLookOffsetYawRad
+        val basePitch = camPitchRad + freeLookOffsetPitchRad
+        val pitch = if (insideEnclosed) basePitch.coerceIn(-0.05f, 0.34f) else basePitch.coerceIn(-0.22f, 1.08f)
         val sitLookDrop = sitProgress * 0.34f + proneProgress * 0.86f
         val dy = abs(playerY - smoothedCamGroundY)
         if (dy > 5.0f) {
@@ -4251,15 +4686,15 @@ class GameSimulation(var world: WorldData) {
         }
         val shakeX = if (camImpactShake > 0.08f) sin(worldTimeSec * 40f) * camImpactShake * 0.14f else 0f
         val shakeY = if (camImpactShake > 0.08f) cos(worldTimeSec * 46f) * camImpactShake * 0.10f else 0f
-        val shoulderRightX = cos(camYawRad) * 0.18f
-        val shoulderRightZ = -sin(camYawRad) * 0.18f
+        val shoulderRightX = cos(viewYaw) * 0.18f
+        val shoulderRightZ = -sin(viewYaw) * 0.18f
         val targetLook = Vec3(
           playerX + shoulderRightX + shakeX,
           smoothedCamGroundY + 1.28f - sitLookDrop + camLandingDipY * 0.65f + shakeY,
           playerZ + shoulderRightZ,
         )
-        val camX = targetLook.x + sin(camYawRad) * cos(pitch) * dist
-        val camZ = targetLook.z + cos(camYawRad) * cos(pitch) * dist
+        val camX = targetLook.x + sin(viewYaw) * cos(pitch) * dist
+        val camZ = targetLook.z + cos(viewYaw) * cos(pitch) * dist
         val terrainClearY = TerrainHeightfield.elevationAt(camX, camZ) + 0.60f
         val minH = max(smoothedCamGroundY + 0.50f + camLandingDipY * 0.35f, terrainClearY)
         val maxH = if (insideEnclosed) smoothedCamGroundY + 3.25f else smoothedCamGroundY + 26f
@@ -4676,6 +5111,9 @@ class GameSimulation(var world: WorldData) {
     playerVestDurability = 0f
     playerHelmetLevel = 0
     playerHelmetDurability = 0f
+    playerReserveAmmo = 60
+    playerAttachmentTier = 0
+    autoPickupCooldownSec = 0f
     nearbyLootLabel = null
     recomputeOwnedWeaponsFromPurchasedAndBag()
     populateHouseLoot()
@@ -4792,6 +5230,12 @@ class GameSimulation(var world: WorldData) {
       spawnLootSafely(LootItemKind.GLOO_WALL, cx - 2.2f, cz - 1.9f, 0.4f, h.id)
       spawnLootSafely(vestCycle[idx % vestCycle.size], cx + 2.4f, cz - 2.2f, 0.4f, h.id)
       spawnLootSafely(helmCycle[(idx + 1) % helmCycle.size], cx + 2.4f, cz + 2.1f, 0.4f, h.id)
+      spawnLootSafely(LootItemKind.AMMO_PACK, cx - 1.6f, cz + 1.5f, 0.4f, h.id)
+      when (idx % 3) {
+        0 -> spawnLootSafely(LootItemKind.ATTACHMENT_OPTIC, cx + 1.6f, cz - 0.4f, 0.4f, h.id)
+        1 -> spawnLootSafely(LootItemKind.FRAG_GRENADE, cx + 1.6f, cz - 0.4f, 0.4f, h.id)
+        else -> spawnLootSafely(LootItemKind.EVENT_TOKEN, cx + 1.6f, cz - 0.4f, 0.4f, h.id)
+      }
 
       // 2F & Rooftop premium loot for multi-story houses
       if (h.floors >= 2) {
@@ -4799,9 +5243,11 @@ class GameSimulation(var world: WorldData) {
         spawnLootSafely(rareGun, cx - 0.8f, cz - 2.4f, 3.8f, h.id)
         spawnLootSafely(LootItemKind.VEST_LV4, cx - 1.2f, cz + 2.2f, 3.8f, h.id)
         spawnLootSafely(LootItemKind.COIN, cx - 2.8f, cz + 1.8f, 3.8f, h.id)
+        spawnLootSafely(LootItemKind.ATTACHMENT_OPTIC, cx + 0.8f, cz - 1.8f, 3.8f, h.id)
         if (h.hasRooftop) {
           spawnLootSafely(LootItemKind.HELMET_LV4, cx + 1.4f, cz + 0.4f, 7.2f, h.id)
           spawnLootSafely(LootItemKind.MEDKIT, cx + 1.4f, cz - 1.4f, 7.2f, h.id)
+          spawnLootSafely(LootItemKind.EVENT_TOKEN, cx - 0.8f, cz + 1.4f, 7.2f, h.id)
         }
       }
     }
@@ -4847,6 +5293,7 @@ class GameSimulation(var world: WorldData) {
   private fun dropRivalLoot(ped: PedestrianRuntimeState) {
     spawnLootSafely(LootItemKind.COIN, ped.x - 0.6f, ped.z + 0.4f, ped.y + 0.5f, null)
     spawnLootSafely(LootItemKind.MEDKIT, ped.x + 0.6f, ped.z - 0.4f, ped.y + 0.5f, null)
+    spawnLootSafely(LootItemKind.AMMO_PACK, ped.x + 0.4f, ped.z + 0.6f, ped.y + 0.5f, null)
     if (ped.botGlooWalls > 0) {
       spawnLootSafely(LootItemKind.GLOO_WALL, ped.x - 0.5f, ped.z - 0.5f, ped.y + 0.5f, null)
     }
@@ -4856,115 +5303,217 @@ class GameSimulation(var world: WorldData) {
     }
   }
 
+  private fun priorityKeyForLoot(category: LootCategory): String =
+    when (category) {
+      LootCategory.WEAPON -> "WEAPONS"
+      LootCategory.AMMO -> "AMMO"
+      LootCategory.VEST, LootCategory.HELMET -> "ARMOR"
+      LootCategory.ATTACHMENT -> "ATTACHMENTS"
+      LootCategory.MEDICAL -> "MEDKITS"
+      LootCategory.GRENADE -> "GRENADES"
+      LootCategory.GLOO_WALL -> "SPECIAL"
+      LootCategory.CURRENCY, LootCategory.EVENT_ITEM -> "EVENT"
+    }
+
+  private fun isAutoPickupEnabledFor(category: LootCategory): Boolean =
+    when (category) {
+      LootCategory.WEAPON -> input.autoPickupWeapons
+      LootCategory.AMMO -> input.autoPickupAmmo
+      LootCategory.VEST, LootCategory.HELMET -> input.autoPickupArmor
+      LootCategory.ATTACHMENT -> input.autoPickupAttachments
+      LootCategory.MEDICAL -> input.autoPickupMedkits
+      LootCategory.GRENADE -> input.autoPickupGrenades
+      LootCategory.GLOO_WALL -> input.autoPickupSpecialEquipments
+      LootCategory.CURRENCY, LootCategory.EVENT_ITEM -> input.autoPickupEventItems
+    }
+
   private fun stepWorldLootAutoPickup(dt: Float) {
     if (bagFullBannerCooldownSec > 0f) {
       bagFullBannerCooldownSec = max(0f, bagFullBannerCooldownSec - dt)
     }
+    if (input.autoPickupFastMode) {
+      autoPickupCooldownSec = 0f
+    } else if (autoPickupCooldownSec > 0f) {
+      autoPickupCooldownSec = max(0f, autoPickupCooldownSec - dt)
+    }
+
+    val pickupRadius = if (input.autoPickupFastMode) 1.60f else 1.18f
+    val pickupStepDelaySec = if (input.autoPickupFastMode) 0f else 0.36f
+    val priorityOrder = input.autoPickupPriorityOrder
     var nearLabel: String? = null
-    val iter = worldLootItems.iterator()
-    while (iter.hasNext()) {
-      val item = iter.next()
+
+    val candidates = mutableListOf<Pair<WorldLootItem, Int>>()
+    for (item in worldLootItems) {
       if (item.pickupCooldownSec > 0f) {
         item.pickupCooldownSec = max(0f, item.pickupCooldownSec - dt)
       }
       val dist = CollisionSolver.distXZ(playerX, playerZ, item.x, item.z)
       if (abs(item.y - playerY) > 1.55f) continue
 
-      if (dist <= 1.35f && item.pickupCooldownSec <= 0f) {
-        when (item.kind.category) {
-          LootCategory.CURRENCY -> {
-            playerCash += item.kind.coinValue
-            hitSparks += HitSparkState(item.x, item.y + 0.45f, item.z, floatArrayOf(1.0f, 0.85f, 0.22f))
+      if (dist <= pickupRadius && item.pickupCooldownSec <= 0f) {
+        val key = priorityKeyForLoot(item.kind.category)
+        val pIdx = priorityOrder.indexOf(key).let { if (it >= 0) it else 99 }
+        candidates += Pair(item, pIdx)
+      } else if (dist <= 2.25f && item.pickupCooldownSec <= 0f) {
+        nearLabel =
+          when {
+            !isAutoPickupEnabledFor(item.kind.category) ->
+              "AUTO PICKUP OFF · ${item.kind.displayName}"
+            bagItems.size >= MAX_BAG_SLOTS && item.kind.category != LootCategory.CURRENCY && item.kind.category != LootCategory.EVENT_ITEM && item.kind.category != LootCategory.AMMO ->
+              "BAG FULL · REMOVE ITEM FOR ${item.kind.shortLabel}"
+            else -> "AUTO-PICKUP: ${item.kind.displayName}"
+          }
+      }
+    }
+
+    candidates.sortBy { it.second }
+    for ((item, _) in candidates) {
+      if (autoPickupCooldownSec > 0f) {
+        if (nearLabel == null) nearLabel = "PICKING UP: ${item.kind.displayName}"
+        break
+      }
+      if (!isAutoPickupEnabledFor(item.kind.category)) {
+        if (nearLabel == null) nearLabel = "AUTO PICKUP OFF · ${item.kind.displayName}"
+        continue
+      }
+
+      var picked = false
+      when (item.kind.category) {
+        LootCategory.CURRENCY, LootCategory.EVENT_ITEM -> {
+          playerCash += item.kind.coinValue
+          hitSparks += HitSparkState(item.x, item.y + 0.45f, item.z, floatArrayOf(1.0f, 0.85f, 0.22f))
+          onCombatSfx?.invoke(CombatSfxEvent.CASH)
+          val msg =
+            if (item.kind.category == LootCategory.EVENT_ITEM) {
+              "EVENT ITEM +$${item.kind.coinValue} PICKED UP"
+            } else {
+              "+$${item.kind.coinValue} COIN PICKED UP"
+            }
+          showBanner(msg)
+          picked = true
+        }
+        LootCategory.AMMO -> {
+          val maxAmmo = input.autoPickupAmmoLimit.coerceIn(30, 240)
+          if (playerReserveAmmo < maxAmmo) {
+            playerReserveAmmo = min(maxAmmo, playerReserveAmmo + 30)
+            if (input.autoPickupAutoReloadOnAmmo && equippedWeapon != WeaponType.FISTS) {
+              weaponMagAmmo[equippedWeapon] = equippedWeapon.magazineSize
+            }
+            hitSparks += HitSparkState(item.x, item.y + 0.45f, item.z, floatArrayOf(0.95f, 0.78f, 0.25f))
             onCombatSfx?.invoke(CombatSfxEvent.CASH)
-            showBanner("+$${item.kind.coinValue} COIN PICKED UP")
-            iter.remove()
-            continue
-          }
-          LootCategory.VEST -> {
-            val lvl = item.kind.armorLevel
-            val maxDur = item.kind.maxDurability
-            if (lvl > playerVestLevel || (lvl == playerVestLevel && playerVestDurability < maxDur * 0.85f)) {
-              playerVestLevel = lvl
-              playerVestDurability = maxDur
-              hitSparks += HitSparkState(item.x, item.y + 0.55f, item.z, floatArrayOf(0.24f, 0.90f, 1.0f))
-              onCombatSfx?.invoke(CombatSfxEvent.FRIEND)
-              showBanner("AUTO-EQUIPPED ${item.kind.displayName}")
-              iter.remove()
-              continue
-            } else if (bagItems.size < MAX_BAG_SLOTS) {
-              bagItems.add(BagItem("bag_${++lootUidSeq}", item.kind, maxDur))
-              onCombatSfx?.invoke(CombatSfxEvent.CASH)
-              showBanner("LOOTED ${item.kind.displayName} (${bagItems.size}/$MAX_BAG_SLOTS)")
-              iter.remove()
-              continue
-            }
-          }
-          LootCategory.HELMET -> {
-            val lvl = item.kind.armorLevel
-            val maxDur = item.kind.maxDurability
-            if (lvl > playerHelmetLevel || (lvl == playerHelmetLevel && playerHelmetDurability < maxDur * 0.85f)) {
-              playerHelmetLevel = lvl
-              playerHelmetDurability = maxDur
-              hitSparks += HitSparkState(item.x, item.y + 0.55f, item.z, floatArrayOf(1.0f, 0.80f, 0.24f))
-              onCombatSfx?.invoke(CombatSfxEvent.FRIEND)
-              showBanner("AUTO-EQUIPPED ${item.kind.displayName}")
-              iter.remove()
-              continue
-            } else if (bagItems.size < MAX_BAG_SLOTS) {
-              bagItems.add(BagItem("bag_${++lootUidSeq}", item.kind, maxDur))
-              onCombatSfx?.invoke(CombatSfxEvent.CASH)
-              showBanner("LOOTED ${item.kind.displayName} (${bagItems.size}/$MAX_BAG_SLOTS)")
-              iter.remove()
-              continue
-            }
-          }
-          LootCategory.MEDICAL -> {
-            if (bagItems.size < MAX_BAG_SLOTS) {
-              bagItems.add(BagItem("bag_${++lootUidSeq}", item.kind))
-              onCombatSfx?.invoke(CombatSfxEvent.FRIEND)
-              showBanner("AUTO-LOOT: MEDKIT (${bagItems.size}/$MAX_BAG_SLOTS)")
-              iter.remove()
-              continue
-            }
-          }
-          LootCategory.GLOO_WALL -> {
-            if (bagItems.size < MAX_BAG_SLOTS) {
-              bagItems.add(BagItem("bag_${++lootUidSeq}", item.kind))
-              onCombatSfx?.invoke(CombatSfxEvent.CLIMB)
-              showBanner("AUTO-LOOT: GLOO WALL (${bagItems.size}/$MAX_BAG_SLOTS)")
-              iter.remove()
-              continue
-            }
-          }
-          LootCategory.WEAPON -> {
-            val weapon = item.kind.weapon
-            if (bagItems.size < MAX_BAG_SLOTS && weapon != null) {
-              bagItems.add(BagItem("bag_${++lootUidSeq}", item.kind))
-              ownedWeapons += weapon
-              if (equippedWeapon == WeaponType.FISTS) {
-                equippedWeapon = weapon
-              }
-              hitSparks += HitSparkState(item.x, item.y + 0.45f, item.z, floatArrayOf(0.28f, 0.92f, 0.72f))
-              onCombatSfx?.invoke(CombatSfxEvent.CASH)
-              showBanner("AUTO-LOOT: ${weapon.displayName} (${bagItems.size}/$MAX_BAG_SLOTS)")
-              iter.remove()
-              continue
-            }
+            showBanner("AUTO-LOOT: AMMO ($playerReserveAmmo/$maxAmmo)")
+            picked = true
+          } else {
+            nearLabel = "AMMO FULL ($playerReserveAmmo/$maxAmmo)"
           }
         }
-        // Bag is full -> alert player cleanly without spamming
+        LootCategory.ATTACHMENT -> {
+          if (playerAttachmentTier < 3) {
+            playerAttachmentTier++
+            hitSparks += HitSparkState(item.x, item.y + 0.50f, item.z, floatArrayOf(0.32f, 0.92f, 0.85f))
+            onCombatSfx?.invoke(CombatSfxEvent.FRIEND)
+            showBanner("ATTACHMENT TIER $playerAttachmentTier EQUIPPED")
+            picked = true
+          } else if (bagItems.size < MAX_BAG_SLOTS) {
+            bagItems.add(BagItem("bag_${++lootUidSeq}", item.kind))
+            onCombatSfx?.invoke(CombatSfxEvent.FRIEND)
+            showBanner("AUTO-LOOT: ${item.kind.displayName}")
+            picked = true
+          }
+        }
+        LootCategory.GRENADE -> {
+          if (playerReserveFragGrenades < 6) {
+            playerReserveFragGrenades++
+            hitSparks += HitSparkState(item.x, item.y + 0.45f, item.z, floatArrayOf(0.96f, 0.38f, 0.24f))
+            onCombatSfx?.invoke(CombatSfxEvent.KICK)
+            showBanner("AUTO-LOOT: FRAG GRENADE ($playerReserveFragGrenades/6)")
+            picked = true
+          } else {
+            nearLabel = "GRENADES FULL ($playerReserveFragGrenades/6)"
+          }
+        }
+        LootCategory.VEST -> {
+          val lvl = item.kind.armorLevel
+          val maxDur = item.kind.maxDurability
+          if (lvl > playerVestLevel || (lvl == playerVestLevel && playerVestDurability < maxDur * 0.85f)) {
+            playerVestLevel = lvl
+            playerVestDurability = maxDur
+            hitSparks += HitSparkState(item.x, item.y + 0.55f, item.z, floatArrayOf(0.24f, 0.90f, 1.0f))
+            onCombatSfx?.invoke(CombatSfxEvent.FRIEND)
+            showBanner("AUTO-EQUIPPED ${item.kind.displayName}")
+            picked = true
+          } else if (bagItems.size < MAX_BAG_SLOTS) {
+            bagItems.add(BagItem("bag_${++lootUidSeq}", item.kind, maxDur))
+            onCombatSfx?.invoke(CombatSfxEvent.CASH)
+            showBanner("LOOTED ${item.kind.displayName} (${bagItems.size}/$MAX_BAG_SLOTS)")
+            picked = true
+          }
+        }
+        LootCategory.HELMET -> {
+          val lvl = item.kind.armorLevel
+          val maxDur = item.kind.maxDurability
+          if (lvl > playerHelmetLevel || (lvl == playerHelmetLevel && playerHelmetDurability < maxDur * 0.85f)) {
+            playerHelmetLevel = lvl
+            playerHelmetDurability = maxDur
+            hitSparks += HitSparkState(item.x, item.y + 0.55f, item.z, floatArrayOf(1.0f, 0.80f, 0.24f))
+            onCombatSfx?.invoke(CombatSfxEvent.FRIEND)
+            showBanner("AUTO-EQUIPPED ${item.kind.displayName}")
+            picked = true
+          } else if (bagItems.size < MAX_BAG_SLOTS) {
+            bagItems.add(BagItem("bag_${++lootUidSeq}", item.kind, maxDur))
+            onCombatSfx?.invoke(CombatSfxEvent.CASH)
+            showBanner("LOOTED ${item.kind.displayName} (${bagItems.size}/$MAX_BAG_SLOTS)")
+            picked = true
+          }
+        }
+        LootCategory.MEDICAL -> {
+          val curMeds = bagItems.count { it.kind == LootItemKind.MEDKIT }
+          val medCap = input.autoPickupMaxMedkits.coerceIn(1, MAX_BAG_SLOTS)
+          if (curMeds >= medCap) {
+            nearLabel = "MED KITS CAP ($curMeds/$medCap)"
+          } else if (bagItems.size < MAX_BAG_SLOTS) {
+            bagItems.add(BagItem("bag_${++lootUidSeq}", item.kind))
+            onCombatSfx?.invoke(CombatSfxEvent.FRIEND)
+            showBanner("AUTO-LOOT: MEDKIT (${curMeds + 1}/$medCap)")
+            picked = true
+          }
+        }
+        LootCategory.GLOO_WALL -> {
+          if (bagItems.size < MAX_BAG_SLOTS) {
+            bagItems.add(BagItem("bag_${++lootUidSeq}", item.kind))
+            onCombatSfx?.invoke(CombatSfxEvent.CLIMB)
+            showBanner("AUTO-LOOT: GLOO WALL (${bagItems.size}/$MAX_BAG_SLOTS)")
+            picked = true
+          }
+        }
+        LootCategory.WEAPON -> {
+          val weapon = item.kind.weapon
+          if (bagItems.size < MAX_BAG_SLOTS && weapon != null) {
+            bagItems.add(BagItem("bag_${++lootUidSeq}", item.kind))
+            ownedWeapons += weapon
+            if (equippedWeapon == WeaponType.FISTS) {
+              equippedWeapon = weapon
+            }
+            hitSparks += HitSparkState(item.x, item.y + 0.45f, item.z, floatArrayOf(0.28f, 0.92f, 0.72f))
+            onCombatSfx?.invoke(CombatSfxEvent.CASH)
+            showBanner("AUTO-LOOT: ${weapon.displayName} (${bagItems.size}/$MAX_BAG_SLOTS)")
+            picked = true
+          }
+        }
+      }
+
+      if (picked) {
+        worldLootItems.remove(item)
+        if (pickupStepDelaySec > 0f) {
+          autoPickupCooldownSec = pickupStepDelaySec
+          break
+        }
+      } else if (bagItems.size >= MAX_BAG_SLOTS && nearLabel == null) {
         nearLabel = "BAG FULL · OPEN BAG TO REMOVE (${item.kind.shortLabel})"
         if (bagFullBannerCooldownSec <= 0f) {
           bagFullBannerCooldownSec = 2.4f
           showBanner("BAG FULL ($MAX_BAG_SLOTS/$MAX_BAG_SLOTS) · REMOVE ITEM")
         }
-      } else if (dist <= 2.2f && item.pickupCooldownSec <= 0f) {
-        nearLabel =
-          if (bagItems.size >= MAX_BAG_SLOTS && item.kind.category != LootCategory.CURRENCY) {
-            "BAG FULL · REMOVE ITEM FOR ${item.kind.shortLabel}"
-          } else {
-            "AUTO-PICKUP: ${item.kind.displayName}"
-          }
       }
     }
     nearbyLootLabel = nearLabel
@@ -5416,7 +5965,89 @@ class GameSimulation(var world: WorldData) {
       playerInsideSafeZone = hypot(playerX - safeZoneCenterX, playerZ - safeZoneCenterZ) <= safeZoneRadius,
       mapAutoSprintTarget = mapAutoSprintTarget,
       playerTrailMapPos = playerTrailHistory.toList(),
+      magazineAmmo = currentMagAmmo(),
+      magazineMax = equippedWeapon.magazineSize,
+      isReloading = isReloading,
+      reloadProgress = if (isReloading) (reloadElapsedSec / reloadTotalSec).coerceIn(0f, 1f) else 0f,
+      fragGrenadeCount = playerReserveFragGrenades,
+      selectedSingleThrowableIsFrag = selectedSingleThrowableIsFrag,
+      skillKellyCooldownSec = skillKellyCooldownSec,
+      skillAlokActiveSec = skillAlokActiveSec,
+      skillAlokCooldownSec = skillAlokCooldownSec,
+      skillJosephCooldownSec = skillJosephCooldownSec,
+      lastHitmarkerTimerSec = hitmarkerFlashSec,
+      lastHitDamage = lastHitDamage,
+      lastHitZone = lastHitZone,
+      lastHitArmorAbsorbed = lastHitArmorAbsorbed,
+      playerDamageDealt = playerDamageDealt,
+      lastKillFeedText = lastKillFeedText,
+      lastKillFeedTimerSec = lastKillFeedTimerSec,
+      lastKillWasHeadshot = lastKillWasHeadshot,
+      gunshotAlertsMapPos = gunshotAlertMarkers.map { Pair(it.x, it.z) },
+      scoreboardRows = buildScoreboardRows(),
+      smartQuickMessageHint = computeSmartQuickMessageHint(),
     )
+  }
+
+  private fun buildScoreboardRows(): List<ScoreboardRow> {
+    val rows = mutableListOf<ScoreboardRow>()
+    val localName = HERO_PRESETS.getOrNull(heroPresetIndex)?.first ?: "YOU"
+    rows +=
+      ScoreboardRow(
+        name = localName,
+        isLocalPlayer = true,
+        isSquad = true,
+        kills = npcDefeatedCount,
+        damage = playerDamageDealt,
+        isAlive = !isPlayerEliminated,
+      )
+    lobbySquadMembers.take(3).forEach { mate ->
+      rows +=
+        ScoreboardRow(
+          name = mate.name,
+          isLocalPlayer = false,
+          isSquad = true,
+          kills = 0,
+          damage = 0,
+          isAlive = true,
+        )
+    }
+    pedestrians
+      .filter { it.isRivalFighter }
+      .take(4)
+      .forEach { rival ->
+        rows +=
+          ScoreboardRow(
+            name = rivalDisplayName(rival),
+            isLocalPlayer = false,
+            isSquad = false,
+            kills = if (rival.reactionState == NpcReactionState.KNOCKED_DOWN) 0 else 1,
+            damage = ((100f - rival.hp).coerceAtLeast(0f)).toInt(),
+            isAlive = rival.reactionState != NpcReactionState.KNOCKED_DOWN,
+          )
+      }
+    return rows
+  }
+
+  private fun computeSmartQuickMessageHint(): String {
+    val insideZone = hypot(playerX - safeZoneCenterX, playerZ - safeZoneCenterZ) <= safeZoneRadius
+    val hasMedkit = bagItems.any { it.kind == LootItemKind.MEDKIT }
+    val enemyClose =
+      pedestrians.any {
+        !it.isFriend &&
+          it.reactionState != NpcReactionState.KNOCKED_DOWN &&
+          (it.isRivalFighter || it.isHostileTarget) &&
+          CollisionSolver.distXZ(playerX, playerZ, it.x, it.z) < 32f
+      }
+    val lootClose =
+      worldLootItems.any { CollisionSolver.distXZ(playerX, playerZ, it.x, it.z) < 16f }
+    return when {
+      playerHealth <= 45f && !hasMedkit -> "Need Medkit!"
+      !insideZone -> "Move to Safe Zone!"
+      enemyClose -> "Enemy ahead!"
+      lootClose -> "Supplies here!"
+      else -> "Follow me!"
+    }
   }
 
   // ---------------------------------------------------------

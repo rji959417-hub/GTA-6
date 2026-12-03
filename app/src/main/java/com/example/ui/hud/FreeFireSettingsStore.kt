@@ -22,33 +22,85 @@ enum class InMatchSubTab(val label: String) {
 
 data class FreeFireSettingsData(
   val selectedHudSlot: Int = 4,
+  // SHOOTING
   val aimPrecision: String = "Default",
   val leftFireButton: String = "Always",
-  val quickWeaponSwitch: Boolean = true,
-  val autoSprint: Boolean = false,
-  val crosshairType: String = "Classic",
-  val hitmarkerStyle: String = "New",
+  val holdFireToScopeSniper: Boolean = true,
+  // ASSISTANCE
+  val quickWeaponSwitchButton: Boolean = true,
+  val quickReloadButton: Boolean = true,
+  val reloadProgressCrosshair: Boolean = true,
+  val freeCameraButton: Boolean = true,
+  val autoSwitchGun: Boolean = true,
+  val hudTips: Boolean = false,
+  val skillCooldownHud: Boolean = false,
+  // THROWABLES
+  val throwableSlotMode: String = "Single Slot",
+  // MOVEMENT
+  val leftWheelSetting: String = "Dynamic",
+  val runMode: String = "Mixed",
+  val vehicleControlMode: String = "Two-handed",
+  // INFORMATION -> VISUAL
+  val crosshairType: String = "New",
   val damageIndicator: String = "New",
-  val freeLook: Boolean = true,
-  val minimapRotation: String = "Rotating",
+  val hitmarkerStyle: String = "New",
+  val smartMessageSuggestions: Boolean = true,
+  val teammateNickname: String = "Display",
+  val enemyOutline: Boolean = false,
+  val displaySpNumberFirst: Boolean = false,
+  // INFORMATION -> SCOREBOARD
+  val scoreboardAccessType: String = "Tap",
+  // INFORMATION -> NOTIFICATIONS
+  val inMatchTips: String = "Classic",
+  val eliminationNotifications: String = "Classic",
+  val gunshotAlerts: Boolean = true,
+  val itemFinder: String = "Always On",
+  val autoQuickMessages: Boolean = true,
+  // SENSITIVITY, AUTO PICKUP, VIBRATION & OTHERS
   val generalSens: Int = 95,
   val redDotSens: Int = 88,
   val scope2xSens: Int = 80,
   val scope4xSens: Int = 72,
   val sniperSens: Int = 60,
   val freeLookSens: Int = 75,
+  // AUTO PICKUP (Classic Modes & Team Clash Modes)
+  val autoPickupModeTab: String = "Classic Modes",
   val autoPickupWeapons: Boolean = true,
-  val autoPickupArmor: Boolean = true,
-  val autoPickupMedkits: Boolean = true,
   val autoPickupAmmo: Boolean = true,
-  val autoPickupGloo: Boolean = true,
+  val autoPickupArmor: Boolean = true,
+  val autoPickupAttachments: Boolean = true,
+  val autoPickupMedkits: Boolean = true,
+  val autoPickupGrenades: Boolean = true,
+  val autoPickupSpecialEquipments: Boolean = true,
+  val autoPickupEventItems: Boolean = true,
+  val tcAutoPickupArmor: Boolean = true,
+  val tcAutoPickupAttachments: Boolean = true,
+  val tcAutoPickupMedkits: Boolean = true,
+  val tcAutoPickupGrenades: Boolean = true,
+  val tcAutoPickupSpecialEquipments: Boolean = true,
+  val tcAutoPickupEventItems: Boolean = true,
+  val autoPickupMaxMedkits: Int = 6,
+  val autoPickupAmmoLimit: Int = 120,
+  val autoPickupAutoReloadOnAmmo: Boolean = true,
+  val classicPickupOrder: List<String> = DEFAULT_CLASSIC_PICKUP_ORDER,
+  val tcPickupOrder: List<String> = DEFAULT_TC_PICKUP_ORDER,
   val autoPickupSpeed: String = "Fast",
   val vibrationMaster: Boolean = true,
   val vibrationGunshot: Boolean = true,
   val vibrationDamage: Boolean = true,
   val vibrationVehicle: Boolean = false,
-  val graphicsQuality: String = "Ultra",
-  val highFpsMode: String = "High",
+  // DISPLAY
+  val graphicsQuality: String = "Smooth",
+  val collectionSpecialEffects: Boolean = false,
+  val highFpsMode: String = "Normal",
+  val minimapMode: String = "Rotating",
+  val hdTextureEnabled: Boolean = false,
+  val visualEffectsEnabled: Boolean = false,
+  val notchScreenEnabled: Boolean = true,
+  val lobbyStyle: String = "Classic",
+  val displayOwnLobby: Boolean = false,
+  val displayTeamLeaderLobby: Boolean = false,
+  val gyroscopeEffectInLobby: Boolean = true,
   val replayEnabled: Boolean = true,
   val highlightsEnabled: Boolean = true,
   val recordVoiceEnabled: Boolean = false,
@@ -58,37 +110,214 @@ data class FreeFireSettingsData(
 ) {
   fun effectiveCameraMultiplier(): Float =
     (0.45f + (generalSens.coerceIn(10, 200) / 100f) * 0.65f).coerceIn(0.45f, 1.95f)
+
+  fun effectiveWeaponsPickup(): Boolean =
+    if (autoPickupModeTab == "Team Clash Modes") true else autoPickupWeapons
+
+  fun effectiveAmmoPickup(): Boolean =
+    if (autoPickupModeTab == "Team Clash Modes") true else autoPickupAmmo
+
+  fun effectiveArmorPickup(): Boolean =
+    if (autoPickupModeTab == "Team Clash Modes") tcAutoPickupArmor else autoPickupArmor
+
+  fun effectiveAttachmentsPickup(): Boolean =
+    if (autoPickupModeTab == "Team Clash Modes") tcAutoPickupAttachments else autoPickupAttachments
+
+  fun effectiveMedkitsPickup(): Boolean =
+    if (autoPickupModeTab == "Team Clash Modes") tcAutoPickupMedkits else autoPickupMedkits
+
+  fun effectiveGrenadesPickup(): Boolean =
+    if (autoPickupModeTab == "Team Clash Modes") tcAutoPickupGrenades else autoPickupGrenades
+
+  fun effectiveSpecialEquipmentsPickup(): Boolean =
+    if (autoPickupModeTab == "Team Clash Modes") tcAutoPickupSpecialEquipments else autoPickupSpecialEquipments
+
+  fun effectiveEventItemsPickup(): Boolean =
+    if (autoPickupModeTab == "Team Clash Modes") tcAutoPickupEventItems else autoPickupEventItems
+
+  fun activePickupPriorityOrder(): List<String> =
+    if (autoPickupModeTab == "Team Clash Modes") tcPickupOrder else classicPickupOrder
+
+  fun resetControlsToDefaults(): FreeFireSettingsData =
+    copy(
+      aimPrecision = "Default",
+      leftFireButton = "Always",
+      holdFireToScopeSniper = true,
+      quickWeaponSwitchButton = true,
+      quickReloadButton = true,
+      reloadProgressCrosshair = true,
+      freeCameraButton = true,
+      autoSwitchGun = true,
+      hudTips = false,
+      skillCooldownHud = false,
+      throwableSlotMode = "Single Slot",
+      leftWheelSetting = "Dynamic",
+      runMode = "Mixed",
+      vehicleControlMode = "Two-handed",
+    )
+
+  fun resetInformationToDefaults(): FreeFireSettingsData =
+    copy(
+      crosshairType = "New",
+      damageIndicator = "New",
+      hitmarkerStyle = "New",
+      smartMessageSuggestions = true,
+      teammateNickname = "Display",
+      enemyOutline = false,
+      displaySpNumberFirst = false,
+      scoreboardAccessType = "Tap",
+      inMatchTips = "Classic",
+      eliminationNotifications = "Classic",
+      gunshotAlerts = true,
+      itemFinder = "Always On",
+      autoQuickMessages = true,
+    )
+
+  fun resetAutoPickupToDefaults(): FreeFireSettingsData =
+    copy(
+      autoPickupModeTab = "Classic Modes",
+      autoPickupWeapons = true,
+      autoPickupAmmo = true,
+      autoPickupArmor = true,
+      autoPickupAttachments = true,
+      autoPickupMedkits = true,
+      autoPickupGrenades = true,
+      autoPickupSpecialEquipments = true,
+      autoPickupEventItems = true,
+      tcAutoPickupArmor = true,
+      tcAutoPickupAttachments = true,
+      tcAutoPickupMedkits = true,
+      tcAutoPickupGrenades = true,
+      tcAutoPickupSpecialEquipments = true,
+      tcAutoPickupEventItems = true,
+      autoPickupMaxMedkits = 6,
+      autoPickupAmmoLimit = 120,
+      autoPickupAutoReloadOnAmmo = true,
+      classicPickupOrder = DEFAULT_CLASSIC_PICKUP_ORDER,
+      tcPickupOrder = DEFAULT_TC_PICKUP_ORDER,
+      autoPickupSpeed = "Fast",
+    )
+
+  fun resetDisplayToDefaults(): FreeFireSettingsData =
+    copy(
+      graphicsQuality = "Smooth",
+      collectionSpecialEffects = false,
+      highFpsMode = "Normal",
+      minimapMode = "Rotating",
+      hdTextureEnabled = false,
+      visualEffectsEnabled = false,
+      notchScreenEnabled = true,
+      lobbyStyle = "Classic",
+      displayOwnLobby = false,
+      displayTeamLeaderLobby = false,
+      gyroscopeEffectInLobby = true,
+    )
+
+  companion object {
+    const val KEY_WEAPONS = "WEAPONS"
+    const val KEY_AMMO = "AMMO"
+    const val KEY_ARMOR = "ARMOR"
+    const val KEY_ATTACHMENTS = "ATTACHMENTS"
+    const val KEY_MEDKITS = "MEDKITS"
+    const val KEY_GRENADES = "GRENADES"
+    const val KEY_SPECIAL = "SPECIAL"
+    const val KEY_EVENT = "EVENT"
+
+    val DEFAULT_CLASSIC_PICKUP_ORDER =
+      listOf(
+        KEY_WEAPONS,
+        KEY_AMMO,
+        KEY_ARMOR,
+        KEY_ATTACHMENTS,
+        KEY_MEDKITS,
+        KEY_GRENADES,
+        KEY_SPECIAL,
+        KEY_EVENT,
+      )
+
+    val DEFAULT_TC_PICKUP_ORDER =
+      listOf(
+        KEY_ARMOR,
+        KEY_ATTACHMENTS,
+        KEY_MEDKITS,
+        KEY_GRENADES,
+        KEY_SPECIAL,
+        KEY_EVENT,
+      )
+  }
 }
 
 object FreeFireSettingsStore {
   private const val K_HUD_SLOT = "ff_set_hud_slot"
   private const val K_AIM_PRECISION = "ff_set_aim_precision"
   private const val K_LEFT_FIRE = "ff_set_left_fire"
-  private const val K_QUICK_SWAP = "ff_set_quick_swap"
-  private const val K_AUTO_SPRINT = "ff_set_auto_sprint"
+  private const val K_HOLD_FIRE_SNIPER = "ff_set_hold_fire_sniper"
+  private const val K_QUICK_SWAP_BTN = "ff_set_quick_swap_btn"
+  private const val K_QUICK_RELOAD_BTN = "ff_set_quick_reload_btn"
+  private const val K_RELOAD_CROSSHAIR = "ff_set_reload_crosshair"
+  private const val K_FREE_CAM_BTN = "ff_set_free_cam_btn"
+  private const val K_AUTO_SWITCH_GUN = "ff_set_auto_switch_gun"
+  private const val K_HUD_TIPS = "ff_set_hud_tips"
+  private const val K_SKILL_COOLDOWN = "ff_set_skill_cooldown"
+  private const val K_THROWABLE_SLOT = "ff_set_throwable_slot"
+  private const val K_LEFT_WHEEL = "ff_set_left_wheel"
+  private const val K_RUN_MODE = "ff_set_run_mode"
+  private const val K_VEHICLE_CTRL = "ff_set_vehicle_ctrl"
   private const val K_CROSSHAIR = "ff_set_crosshair"
   private const val K_HITMARKER = "ff_set_hitmarker"
   private const val K_DMG_IND = "ff_set_dmg_ind"
-  private const val K_FREE_LOOK = "ff_set_free_look"
-  private const val K_MINIMAP_ROT = "ff_set_minimap_rot"
+  private const val K_SMART_MSG = "ff_set_smart_msg"
+  private const val K_TEAM_NICK = "ff_set_team_nick"
+  private const val K_ENEMY_OUTLINE = "ff_set_enemy_outline"
+  private const val K_SP_FIRST = "ff_set_sp_first"
+  private const val K_SCOREBOARD_ACC = "ff_set_scoreboard_acc"
+  private const val K_IN_MATCH_TIPS = "ff_set_in_match_tips"
+  private const val K_ELIM_NOTIF = "ff_set_elim_notif"
+  private const val K_GUNSHOT_ALERTS = "ff_set_gunshot_alerts"
+  private const val K_ITEM_FINDER = "ff_set_item_finder"
+  private const val K_AUTO_QUICK_MSG = "ff_set_auto_quick_msg"
   private const val K_SENS_GEN = "ff_set_sens_gen"
   private const val K_SENS_RED = "ff_set_sens_red"
   private const val K_SENS_2X = "ff_set_sens_2x"
   private const val K_SENS_4X = "ff_set_sens_4x"
   private const val K_SENS_SNIPER = "ff_set_sens_sniper"
   private const val K_SENS_FREE = "ff_set_sens_free"
+  private const val K_PU_MODE_TAB = "ff_set_pu_mode_tab"
   private const val K_PU_WEAPONS = "ff_set_pu_weapons"
-  private const val K_PU_ARMOR = "ff_set_pu_armor"
-  private const val K_PU_MED = "ff_set_pu_med"
   private const val K_PU_AMMO = "ff_set_pu_ammo"
-  private const val K_PU_GLOO = "ff_set_pu_gloo"
+  private const val K_PU_ARMOR = "ff_set_pu_armor"
+  private const val K_PU_ATTACH = "ff_set_pu_attach"
+  private const val K_PU_MED = "ff_set_pu_med"
+  private const val K_PU_GRENADES = "ff_set_pu_grenades"
+  private const val K_PU_SPECIAL = "ff_set_pu_special"
+  private const val K_PU_EVENT = "ff_set_pu_event"
+  private const val K_TC_PU_ARMOR = "ff_set_tc_pu_armor"
+  private const val K_TC_PU_ATTACH = "ff_set_tc_pu_attach"
+  private const val K_TC_PU_MED = "ff_set_tc_pu_med"
+  private const val K_TC_PU_GRENADES = "ff_set_tc_pu_grenades"
+  private const val K_TC_PU_SPECIAL = "ff_set_tc_pu_special"
+  private const val K_TC_PU_EVENT = "ff_set_tc_pu_event"
+  private const val K_PU_MAX_MEDKITS = "ff_set_pu_max_medkits"
+  private const val K_PU_AMMO_LIMIT = "ff_set_pu_ammo_limit"
+  private const val K_PU_AUTO_RELOAD_AMMO = "ff_set_pu_auto_reload_ammo"
+  private const val K_PU_CLASSIC_ORDER = "ff_set_pu_classic_order"
+  private const val K_PU_TC_ORDER = "ff_set_pu_tc_order"
   private const val K_PU_SPEED = "ff_set_pu_speed"
   private const val K_VIB_MASTER = "ff_set_vib_master"
   private const val K_VIB_GUN = "ff_set_vib_gun"
   private const val K_VIB_DMG = "ff_set_vib_dmg"
   private const val K_VIB_VEH = "ff_set_vib_veh"
-  private const val K_GFX = "ff_set_gfx"
-  private const val K_FPS = "ff_set_fps"
+  private const val K_GFX = "ff_set_gfx_v2"
+  private const val K_COLLECTION_VFX = "ff_set_col_vfx"
+  private const val K_FPS = "ff_set_fps_v2"
+  private const val K_MINIMAP_MODE = "ff_set_minimap_mode"
+  private const val K_HD_TEXTURE = "ff_set_hd_tex"
+  private const val K_VISUAL_FX = "ff_set_visual_fx"
+  private const val K_NOTCH_SCREEN = "ff_set_notch_screen"
+  private const val K_LOBBY_STYLE = "ff_set_lobby_style"
+  private const val K_DISPLAY_OWN_LOBBY = "ff_set_own_lobby"
+  private const val K_DISPLAY_LEADER_LOBBY = "ff_set_leader_lobby"
+  private const val K_GYRO_LOBBY = "ff_set_gyro_lobby"
   private const val K_REC_REPLAY = "ff_set_rec_replay"
   private const val K_REC_HIGHLIGHT = "ff_set_rec_highlight"
   private const val K_REC_VOICE = "ff_set_rec_voice"
@@ -96,37 +325,111 @@ object FreeFireSettingsStore {
   private const val K_NTF_FRND = "ff_set_ntf_frnd"
   private const val K_NTF_EVT = "ff_set_ntf_evt"
 
+  private fun parseOrder(raw: String?, fallback: List<String>): List<String> {
+    if (raw.isNullOrBlank()) return fallback
+    val parsed = raw.split(',').map { it.trim() }.filter { it in fallback }.distinct()
+    val missing = fallback.filter { it !in parsed }
+    val combined = parsed + missing
+    return if (combined.size == fallback.size) combined else fallback
+  }
+
   fun load(prefs: SharedPreferences?): FreeFireSettingsData {
     if (prefs == null) return FreeFireSettingsData()
+    val rawLeftFire = prefs.getString(K_LEFT_FIRE, "Always") ?: "Always"
+    val normalizedLeftFire = if (rawLeftFire == "Scope Only") "Show when scoped" else rawLeftFire
+    val rawModeTab = prefs.getString(K_PU_MODE_TAB, "Classic Modes") ?: "Classic Modes"
+    val normalizedModeTab =
+      if (rawModeTab == "Team Clash Modes") "Team Clash Modes" else "Classic Modes"
+    val legacyGloo = prefs.getBoolean("ff_set_pu_gloo", true)
     return FreeFireSettingsData(
       selectedHudSlot = prefs.getInt(K_HUD_SLOT, 4).coerceIn(1, 4),
       aimPrecision = prefs.getString(K_AIM_PRECISION, "Default") ?: "Default",
-      leftFireButton = prefs.getString(K_LEFT_FIRE, "Always") ?: "Always",
-      quickWeaponSwitch = prefs.getBoolean(K_QUICK_SWAP, true),
-      autoSprint = prefs.getBoolean(K_AUTO_SPRINT, false),
-      crosshairType = prefs.getString(K_CROSSHAIR, "Classic") ?: "Classic",
-      hitmarkerStyle = prefs.getString(K_HITMARKER, "New") ?: "New",
+      leftFireButton = normalizedLeftFire,
+      holdFireToScopeSniper = prefs.getBoolean(K_HOLD_FIRE_SNIPER, true),
+      quickWeaponSwitchButton = prefs.getBoolean(K_QUICK_SWAP_BTN, true),
+      quickReloadButton = prefs.getBoolean(K_QUICK_RELOAD_BTN, true),
+      reloadProgressCrosshair = prefs.getBoolean(K_RELOAD_CROSSHAIR, true),
+      freeCameraButton = prefs.getBoolean(K_FREE_CAM_BTN, true),
+      autoSwitchGun = prefs.getBoolean(K_AUTO_SWITCH_GUN, true),
+      hudTips = prefs.getBoolean(K_HUD_TIPS, false),
+      skillCooldownHud = prefs.getBoolean(K_SKILL_COOLDOWN, false),
+      throwableSlotMode = prefs.getString(K_THROWABLE_SLOT, "Single Slot") ?: "Single Slot",
+      leftWheelSetting = prefs.getString(K_LEFT_WHEEL, "Dynamic") ?: "Dynamic",
+      runMode = prefs.getString(K_RUN_MODE, "Mixed") ?: "Mixed",
+      vehicleControlMode = prefs.getString(K_VEHICLE_CTRL, "Two-handed") ?: "Two-handed",
+      crosshairType = prefs.getString(K_CROSSHAIR, "New") ?: "New",
       damageIndicator = prefs.getString(K_DMG_IND, "New") ?: "New",
-      freeLook = prefs.getBoolean(K_FREE_LOOK, true),
-      minimapRotation = prefs.getString(K_MINIMAP_ROT, "Rotating") ?: "Rotating",
+      hitmarkerStyle = prefs.getString(K_HITMARKER, "New") ?: "New",
+      smartMessageSuggestions = prefs.getBoolean(K_SMART_MSG, true),
+      teammateNickname = prefs.getString(K_TEAM_NICK, "Display") ?: "Display",
+      enemyOutline = prefs.getBoolean(K_ENEMY_OUTLINE, false),
+      displaySpNumberFirst = prefs.getBoolean(K_SP_FIRST, false),
+      scoreboardAccessType = prefs.getString(K_SCOREBOARD_ACC, "Tap") ?: "Tap",
+      inMatchTips = prefs.getString(K_IN_MATCH_TIPS, "Classic") ?: "Classic",
+      eliminationNotifications = prefs.getString(K_ELIM_NOTIF, "Classic") ?: "Classic",
+      gunshotAlerts = prefs.getBoolean(K_GUNSHOT_ALERTS, true),
+      itemFinder = prefs.getString(K_ITEM_FINDER, "Always On") ?: "Always On",
+      autoQuickMessages = prefs.getBoolean(K_AUTO_QUICK_MSG, true),
       generalSens = prefs.getInt(K_SENS_GEN, 95).coerceIn(0, 200),
       redDotSens = prefs.getInt(K_SENS_RED, 88).coerceIn(0, 200),
       scope2xSens = prefs.getInt(K_SENS_2X, 80).coerceIn(0, 200),
       scope4xSens = prefs.getInt(K_SENS_4X, 72).coerceIn(0, 200),
       sniperSens = prefs.getInt(K_SENS_SNIPER, 60).coerceIn(0, 200),
       freeLookSens = prefs.getInt(K_SENS_FREE, 75).coerceIn(0, 200),
+      autoPickupModeTab = normalizedModeTab,
       autoPickupWeapons = prefs.getBoolean(K_PU_WEAPONS, true),
-      autoPickupArmor = prefs.getBoolean(K_PU_ARMOR, true),
-      autoPickupMedkits = prefs.getBoolean(K_PU_MED, true),
       autoPickupAmmo = prefs.getBoolean(K_PU_AMMO, true),
-      autoPickupGloo = prefs.getBoolean(K_PU_GLOO, true),
+      autoPickupArmor = prefs.getBoolean(K_PU_ARMOR, true),
+      autoPickupAttachments = prefs.getBoolean(K_PU_ATTACH, true),
+      autoPickupMedkits = prefs.getBoolean(K_PU_MED, true),
+      autoPickupGrenades = prefs.getBoolean(K_PU_GRENADES, true),
+      autoPickupSpecialEquipments = prefs.getBoolean(K_PU_SPECIAL, legacyGloo),
+      autoPickupEventItems = prefs.getBoolean(K_PU_EVENT, true),
+      tcAutoPickupArmor = prefs.getBoolean(K_TC_PU_ARMOR, true),
+      tcAutoPickupAttachments = prefs.getBoolean(K_TC_PU_ATTACH, true),
+      tcAutoPickupMedkits = prefs.getBoolean(K_TC_PU_MED, true),
+      tcAutoPickupGrenades = prefs.getBoolean(K_TC_PU_GRENADES, true),
+      tcAutoPickupSpecialEquipments = prefs.getBoolean(K_TC_PU_SPECIAL, true),
+      tcAutoPickupEventItems = prefs.getBoolean(K_TC_PU_EVENT, true),
+      autoPickupMaxMedkits = prefs.getInt(K_PU_MAX_MEDKITS, 6).coerceIn(1, 8),
+      autoPickupAmmoLimit = prefs.getInt(K_PU_AMMO_LIMIT, 120).coerceIn(30, 240),
+      autoPickupAutoReloadOnAmmo = prefs.getBoolean(K_PU_AUTO_RELOAD_AMMO, true),
+      classicPickupOrder =
+        parseOrder(
+          prefs.getString(K_PU_CLASSIC_ORDER, null),
+          FreeFireSettingsData.DEFAULT_CLASSIC_PICKUP_ORDER,
+        ),
+      tcPickupOrder =
+        parseOrder(
+          prefs.getString(K_PU_TC_ORDER, null),
+          FreeFireSettingsData.DEFAULT_TC_PICKUP_ORDER,
+        ),
       autoPickupSpeed = prefs.getString(K_PU_SPEED, "Fast") ?: "Fast",
       vibrationMaster = prefs.getBoolean(K_VIB_MASTER, true),
       vibrationGunshot = prefs.getBoolean(K_VIB_GUN, true),
       vibrationDamage = prefs.getBoolean(K_VIB_DMG, true),
       vibrationVehicle = prefs.getBoolean(K_VIB_VEH, false),
-      graphicsQuality = prefs.getString(K_GFX, "Ultra") ?: "Ultra",
-      highFpsMode = prefs.getString(K_FPS, "High") ?: "High",
+      graphicsQuality =
+        when (prefs.getString(K_GFX, "Smooth")) {
+          "Smooth", "Standard", "Ultra", "Max" -> prefs.getString(K_GFX, "Smooth") ?: "Smooth"
+          else -> "Smooth"
+        },
+      collectionSpecialEffects = prefs.getBoolean(K_COLLECTION_VFX, false),
+      highFpsMode =
+        when (prefs.getString(K_FPS, "Normal")) {
+          "Normal", "Enhanced", "High" -> prefs.getString(K_FPS, "Normal") ?: "Normal"
+          else -> "Normal"
+        },
+      minimapMode =
+        if (prefs.getString(K_MINIMAP_MODE, "Rotating") == "North Up") "North Up" else "Rotating",
+      hdTextureEnabled = prefs.getBoolean(K_HD_TEXTURE, false),
+      visualEffectsEnabled = prefs.getBoolean(K_VISUAL_FX, false),
+      notchScreenEnabled = prefs.getBoolean(K_NOTCH_SCREEN, true),
+      lobbyStyle =
+        if (prefs.getString(K_LOBBY_STYLE, "Classic") == "Dynamic") "Dynamic" else "Classic",
+      displayOwnLobby = prefs.getBoolean(K_DISPLAY_OWN_LOBBY, false),
+      displayTeamLeaderLobby = prefs.getBoolean(K_DISPLAY_LEADER_LOBBY, false),
+      gyroscopeEffectInLobby = prefs.getBoolean(K_GYRO_LOBBY, true),
       replayEnabled = prefs.getBoolean(K_REC_REPLAY, true),
       highlightsEnabled = prefs.getBoolean(K_REC_HIGHLIGHT, true),
       recordVoiceEnabled = prefs.getBoolean(K_REC_VOICE, false),
@@ -141,31 +444,73 @@ object FreeFireSettingsStore {
       putInt(K_HUD_SLOT, data.selectedHudSlot.coerceIn(1, 4))
       putString(K_AIM_PRECISION, data.aimPrecision)
       putString(K_LEFT_FIRE, data.leftFireButton)
-      putBoolean(K_QUICK_SWAP, data.quickWeaponSwitch)
-      putBoolean(K_AUTO_SPRINT, data.autoSprint)
+      putBoolean(K_HOLD_FIRE_SNIPER, data.holdFireToScopeSniper)
+      putBoolean(K_QUICK_SWAP_BTN, data.quickWeaponSwitchButton)
+      putBoolean(K_QUICK_RELOAD_BTN, data.quickReloadButton)
+      putBoolean(K_RELOAD_CROSSHAIR, data.reloadProgressCrosshair)
+      putBoolean(K_FREE_CAM_BTN, data.freeCameraButton)
+      putBoolean(K_AUTO_SWITCH_GUN, data.autoSwitchGun)
+      putBoolean(K_HUD_TIPS, data.hudTips)
+      putBoolean(K_SKILL_COOLDOWN, data.skillCooldownHud)
+      putString(K_THROWABLE_SLOT, data.throwableSlotMode)
+      putString(K_LEFT_WHEEL, data.leftWheelSetting)
+      putString(K_RUN_MODE, data.runMode)
+      putString(K_VEHICLE_CTRL, data.vehicleControlMode)
       putString(K_CROSSHAIR, data.crosshairType)
-      putString(K_HITMARKER, data.hitmarkerStyle)
       putString(K_DMG_IND, data.damageIndicator)
-      putBoolean(K_FREE_LOOK, data.freeLook)
-      putString(K_MINIMAP_ROT, data.minimapRotation)
+      putString(K_HITMARKER, data.hitmarkerStyle)
+      putBoolean(K_SMART_MSG, data.smartMessageSuggestions)
+      putString(K_TEAM_NICK, data.teammateNickname)
+      putBoolean(K_ENEMY_OUTLINE, data.enemyOutline)
+      putBoolean(K_SP_FIRST, data.displaySpNumberFirst)
+      putString(K_SCOREBOARD_ACC, data.scoreboardAccessType)
+      putString(K_IN_MATCH_TIPS, data.inMatchTips)
+      putString(K_ELIM_NOTIF, data.eliminationNotifications)
+      putBoolean(K_GUNSHOT_ALERTS, data.gunshotAlerts)
+      putString(K_ITEM_FINDER, data.itemFinder)
+      putBoolean(K_AUTO_QUICK_MSG, data.autoQuickMessages)
       putInt(K_SENS_GEN, data.generalSens)
       putInt(K_SENS_RED, data.redDotSens)
       putInt(K_SENS_2X, data.scope2xSens)
       putInt(K_SENS_4X, data.scope4xSens)
       putInt(K_SENS_SNIPER, data.sniperSens)
       putInt(K_SENS_FREE, data.freeLookSens)
+      putString(K_PU_MODE_TAB, data.autoPickupModeTab)
       putBoolean(K_PU_WEAPONS, data.autoPickupWeapons)
-      putBoolean(K_PU_ARMOR, data.autoPickupArmor)
-      putBoolean(K_PU_MED, data.autoPickupMedkits)
       putBoolean(K_PU_AMMO, data.autoPickupAmmo)
-      putBoolean(K_PU_GLOO, data.autoPickupGloo)
+      putBoolean(K_PU_ARMOR, data.autoPickupArmor)
+      putBoolean(K_PU_ATTACH, data.autoPickupAttachments)
+      putBoolean(K_PU_MED, data.autoPickupMedkits)
+      putBoolean(K_PU_GRENADES, data.autoPickupGrenades)
+      putBoolean(K_PU_SPECIAL, data.autoPickupSpecialEquipments)
+      putBoolean(K_PU_EVENT, data.autoPickupEventItems)
+      putBoolean(K_TC_PU_ARMOR, data.tcAutoPickupArmor)
+      putBoolean(K_TC_PU_ATTACH, data.tcAutoPickupAttachments)
+      putBoolean(K_TC_PU_MED, data.tcAutoPickupMedkits)
+      putBoolean(K_TC_PU_GRENADES, data.tcAutoPickupGrenades)
+      putBoolean(K_TC_PU_SPECIAL, data.tcAutoPickupSpecialEquipments)
+      putBoolean(K_TC_PU_EVENT, data.tcAutoPickupEventItems)
+      putInt(K_PU_MAX_MEDKITS, data.autoPickupMaxMedkits)
+      putInt(K_PU_AMMO_LIMIT, data.autoPickupAmmoLimit)
+      putBoolean(K_PU_AUTO_RELOAD_AMMO, data.autoPickupAutoReloadOnAmmo)
+      putString(K_PU_CLASSIC_ORDER, data.classicPickupOrder.joinToString(","))
+      putString(K_PU_TC_ORDER, data.tcPickupOrder.joinToString(","))
       putString(K_PU_SPEED, data.autoPickupSpeed)
       putBoolean(K_VIB_MASTER, data.vibrationMaster)
       putBoolean(K_VIB_GUN, data.vibrationGunshot)
       putBoolean(K_VIB_DMG, data.vibrationDamage)
       putBoolean(K_VIB_VEH, data.vibrationVehicle)
       putString(K_GFX, data.graphicsQuality)
+      putBoolean(K_COLLECTION_VFX, data.collectionSpecialEffects)
       putString(K_FPS, data.highFpsMode)
+      putString(K_MINIMAP_MODE, data.minimapMode)
+      putBoolean(K_HD_TEXTURE, data.hdTextureEnabled)
+      putBoolean(K_VISUAL_FX, data.visualEffectsEnabled)
+      putBoolean(K_NOTCH_SCREEN, data.notchScreenEnabled)
+      putString(K_LOBBY_STYLE, data.lobbyStyle)
+      putBoolean(K_DISPLAY_OWN_LOBBY, data.displayOwnLobby)
+      putBoolean(K_DISPLAY_LEADER_LOBBY, data.displayTeamLeaderLobby)
+      putBoolean(K_GYRO_LOBBY, data.gyroscopeEffectInLobby)
       putBoolean(K_REC_REPLAY, data.replayEnabled)
       putBoolean(K_REC_HIGHLIGHT, data.highlightsEnabled)
       putBoolean(K_REC_VOICE, data.recordVoiceEnabled)

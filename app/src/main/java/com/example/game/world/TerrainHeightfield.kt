@@ -311,7 +311,7 @@ object TerrainHeightfield {
     return landDist + warp
   }
 
-  private fun distanceToFlatInfrastructure(x: Float, z: Float): Float =
+  fun distanceToFlatInfrastructure(x: Float, z: Float): Float =
     if (activeMap == GameMapId.INDIA) {
       distanceToFlatIndiaInfrastructure(x, z)
     } else {

@@ -3,6 +3,10 @@ package com.example.ui.hud
 import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -14,6 +18,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -39,9 +44,11 @@ import androidx.compose.material.icons.automirrored.filled.DirectionsRun
 import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Backpack
+import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.GpsFixed
 import androidx.compose.material.icons.filled.Group
+import androidx.compose.material.icons.filled.Leaderboard
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MedicalServices
 import androidx.compose.material.icons.filled.Menu
@@ -64,6 +71,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -73,8 +81,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -100,6 +110,7 @@ import com.example.game.gl.ViceGlRenderer
 import com.example.game.state.CameraDistanceMode
 import com.example.game.state.DropPhase
 import com.example.game.state.GameSimulation
+import com.example.game.state.HitZone
 import com.example.game.state.HudElementId
 import com.example.game.state.HudLayoutConfig
 import com.example.game.state.HudLayoutStore
@@ -147,10 +158,14 @@ fun ViceHorizonScreen(
   var isSettingsOpen by remember { mutableStateOf(false) }
   var isHudCustomizeOpen by remember { mutableStateOf(false) }
   var isProfileOpen by remember { mutableStateOf(false) }
+  var isScoreboardOpen by remember { mutableStateOf(false) }
   val voiceState by voiceManager.uiState.collectAsStateWithLifecycle()
   val voiceBridgeActivated by voiceManager.bridgeActivated.collectAsStateWithLifecycle()
   val aiState by aiAssistant.state.collectAsStateWithLifecycle()
   var pendingAiRecordOnPermission by remember { mutableStateOf(false) }
+  var prevAutoMsgLowHp by remember { mutableStateOf(false) }
+  var prevAutoMsgOutsideZone by remember { mutableStateOf(false) }
+  var prevAutoMsgKoCount by remember { mutableStateOf(0) }
 
   LaunchedEffect(isProfileOpen, hud.isPlaying, hud.isGunShopOpen, hud.isStyleShopOpen) {
     if (hud.isPlaying) {
@@ -161,7 +176,128 @@ fun ViceHorizonScreen(
 
   LaunchedEffect(settingsData) {
     sim.input.sensitivityMultiplier = settingsData.effectiveCameraMultiplier()
-    sim.input.autoSprint = settingsData.autoSprint
+    sim.input.aimPrecisionMode = settingsData.aimPrecision
+    sim.input.holdFireToScopeSniper = settingsData.holdFireToScopeSniper
+    sim.input.autoSwitchGun = settingsData.autoSwitchGun
+    sim.input.enemyOutlineEnabled = settingsData.enemyOutline
+    sim.input.graphicsQualityLevel =
+      when (settingsData.graphicsQuality) {
+        "Smooth" -> 0
+        "Standard" -> 1
+        "Ultra" -> 2
+        else -> 3
+      }
+    sim.input.collectionSpecialEffects = settingsData.collectionSpecialEffects
+    sim.input.highFpsLevel =
+      when (settingsData.highFpsMode) {
+        "Normal" -> 0
+        "Enhanced" -> 1
+        else -> 2
+      }
+    sim.input.hdTextureEnabled = settingsData.hdTextureEnabled
+    sim.input.visualEffectsEnabled = settingsData.visualEffectsEnabled
+    sim.input.lobbyStyleDynamic = settingsData.lobbyStyle == "Dynamic"
+    sim.input.displayOwnLobby = settingsData.displayOwnLobby
+    sim.input.displayTeamLeaderLobby = settingsData.displayTeamLeaderLobby
+    sim.input.gyroscopeEffectInLobby = settingsData.gyroscopeEffectInLobby
+    sim.input.autoPickupWeapons = settingsData.effectiveWeaponsPickup()
+    sim.input.autoPickupAmmo = settingsData.effectiveAmmoPickup()
+    sim.input.autoPickupArmor = settingsData.effectiveArmorPickup()
+    sim.input.autoPickupAttachments = settingsData.effectiveAttachmentsPickup()
+    sim.input.autoPickupMedkits = settingsData.effectiveMedkitsPickup()
+    sim.input.autoPickupGrenades = settingsData.effectiveGrenadesPickup()
+    sim.input.autoPickupSpecialEquipments = settingsData.effectiveSpecialEquipmentsPickup()
+    sim.input.autoPickupEventItems = settingsData.effectiveEventItemsPickup()
+    sim.input.autoPickupFastMode = settingsData.autoPickupSpeed == "Fast"
+    sim.input.autoPickupMaxMedkits = settingsData.autoPickupMaxMedkits
+    sim.input.autoPickupAmmoLimit = settingsData.autoPickupAmmoLimit
+    sim.input.autoPickupAutoReloadOnAmmo = settingsData.autoPickupAutoReloadOnAmmo
+    sim.input.autoPickupPriorityOrder = settingsData.activePickupPriorityOrder()
+    if (settingsData.scoreboardAccessType == "Off") {
+      isScoreboardOpen = false
+    }
+    if (settingsData.runMode == "Tap") {
+      sim.input.sprintHeld = false
+    }
+  }
+
+  // Real Android SensorManager listener for "Gyroscope Effect in Lobby"
+  DisposableEffect(context, hud.isPlaying, settingsData.gyroscopeEffectInLobby, isSettingsOpen) {
+    val active = !hud.isPlaying && settingsData.gyroscopeEffectInLobby && !isSettingsOpen
+    if (!active) {
+      sim.input.lobbyGyroYawOffset = 0f
+      sim.input.lobbyGyroPitchOffset = 0f
+      onDispose {}
+    } else {
+      val sm = context.getSystemService(Context.SENSOR_SERVICE) as? SensorManager
+      val gyro = sm?.getDefaultSensor(Sensor.TYPE_GYROSCOPE)
+      val accel = if (gyro == null) sm?.getDefaultSensor(Sensor.TYPE_ACCELEROMETER) else null
+      val sensor = gyro ?: accel
+      if (sm == null || sensor == null) {
+        onDispose {}
+      } else {
+        var yawAcc = 0f
+        var pitchAcc = 0f
+        var lastTs = 0L
+        val listener =
+          object : SensorEventListener {
+            override fun onSensorChanged(event: SensorEvent) {
+              if (event.sensor.type == Sensor.TYPE_GYROSCOPE) {
+                if (lastTs != 0L) {
+                  val dtSec = ((event.timestamp - lastTs) / 1_000_000_000f).coerceIn(0f, 0.1f)
+                  yawAcc = (yawAcc * 0.96f + event.values[1] * dtSec * 0.42f).coerceIn(-0.42f, 0.42f)
+                  pitchAcc = (pitchAcc * 0.96f + event.values[0] * dtSec * 0.28f).coerceIn(-0.22f, 0.22f)
+                  sim.input.lobbyGyroYawOffset = yawAcc
+                  sim.input.lobbyGyroPitchOffset = pitchAcc
+                }
+                lastTs = event.timestamp
+              } else {
+                val targetYaw = ((event.values[0] / 9.81f) * 0.32f).coerceIn(-0.42f, 0.42f)
+                val targetPitch = (((event.values[1] - 4.5f) / 9.81f) * 0.20f).coerceIn(-0.22f, 0.22f)
+                yawAcc += (targetYaw - yawAcc) * 0.12f
+                pitchAcc += (targetPitch - pitchAcc) * 0.12f
+                sim.input.lobbyGyroYawOffset = yawAcc
+                sim.input.lobbyGyroPitchOffset = pitchAcc
+              }
+            }
+
+            override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
+          }
+        sm.registerListener(listener, sensor, SensorManager.SENSOR_DELAY_GAME)
+        onDispose {
+          sm.unregisterListener(listener)
+          sim.input.lobbyGyroYawOffset = 0f
+          sim.input.lobbyGyroPitchOffset = 0f
+        }
+      }
+    }
+  }
+
+  LaunchedEffect(hud.isPlaying, hud.playerHealth, hud.playerInsideSafeZone, hud.npcDefeatedCount, settingsData.autoQuickMessages) {
+    if (!hud.isPlaying) {
+      prevAutoMsgLowHp = false
+      prevAutoMsgOutsideZone = false
+      prevAutoMsgKoCount = hud.npcDefeatedCount
+      isScoreboardOpen = false
+      return@LaunchedEffect
+    }
+    if (!settingsData.autoQuickMessages) return@LaunchedEffect
+    val isLowHp = hud.playerHealth in 1..35
+    if (isLowHp && !prevAutoMsgLowHp) {
+      sim.sendQuickMessage("Need Medkit!")
+    }
+    prevAutoMsgLowHp = isLowHp
+
+    val isOutside = !hud.playerInsideSafeZone
+    if (isOutside && !prevAutoMsgOutsideZone) {
+      sim.sendQuickMessage("Move to Safe Zone!")
+    }
+    prevAutoMsgOutsideZone = isOutside
+
+    if (hud.npcDefeatedCount > prevAutoMsgKoCount) {
+      sim.sendQuickMessage("Enemy down!")
+      prevAutoMsgKoCount = hud.npcDefeatedCount
+    }
   }
 
   LaunchedEffect(voiceManager, aiAssistant, context) {
@@ -314,9 +450,42 @@ fun ViceHorizonScreen(
       )
     }
 
-    // 2B. Non-blocking Tactical Scope Reticle Overlay when scoped in
-    if (hud.isPlaying && !hud.isPlayerEliminated && hud.isScoped && !hud.isPaused && !hud.isGunShopOpen) {
-      TacticalScopeOverlay(weapon = hud.equippedWeapon)
+    // 2B. Tactical Scope Reticle & Unscoped Crosshair / Hitmarker / Damage Indicator / Reload Ring
+    if (hud.isPlaying && !hud.isPlayerEliminated && !hud.isPaused && !hud.isGunShopOpen) {
+      if (hud.isScoped) {
+        TacticalScopeOverlay(
+          weapon = hud.equippedWeapon,
+          showReloadRing = hud.isReloading && settingsData.reloadProgressCrosshair,
+          reloadProgress = hud.reloadProgress,
+          magazineAmmo = hud.magazineAmmo,
+          magazineMax = hud.magazineMax,
+        )
+        if (hud.lastHitmarkerTimerSec > 0f) {
+          CombatHitmarkerAndDamageOverlay(
+            hitmarkerStyle = settingsData.hitmarkerStyle,
+            damageIndicator = settingsData.damageIndicator,
+            hitmarkerTimerSec = hud.lastHitmarkerTimerSec,
+            lastHitDamage = hud.lastHitDamage,
+            lastHitZone = hud.lastHitZone,
+            lastHitArmorAbsorbed = hud.lastHitArmorAbsorbed,
+          )
+        }
+      } else if (hud.equippedWeapon != WeaponType.FISTS && !hud.isDriving && hud.dropPhase == DropPhase.GROUND) {
+        CenterCrosshairAndReloadOverlay(
+          weapon = hud.equippedWeapon,
+          crosshairType = settingsData.crosshairType,
+          showReloadRing = hud.isReloading && settingsData.reloadProgressCrosshair,
+          reloadProgress = hud.reloadProgress,
+          magazineAmmo = hud.magazineAmmo,
+          magazineMax = hud.magazineMax,
+          hitmarkerStyle = settingsData.hitmarkerStyle,
+          damageIndicator = settingsData.damageIndicator,
+          hitmarkerTimerSec = hud.lastHitmarkerTimerSec,
+          lastHitDamage = hud.lastHitDamage,
+          lastHitZone = hud.lastHitZone,
+          lastHitArmorAbsorbed = hud.lastHitArmorAbsorbed,
+        )
+      }
     }
 
     // 2C. PUBG-style Hard Rooftop Fall Screen-Edge Impact Flash
@@ -432,6 +601,11 @@ fun ViceHorizonScreen(
         },
         onActivateVoiceBridge = { voiceManager.activateVoiceBridge() },
         hudScaleMultiplier = hudConfig.effectiveScale(HudElementId.LOBBY_UI),
+        notchScreenEnabled = settingsData.notchScreenEnabled,
+        lobbyStyle = settingsData.lobbyStyle,
+        displayOwnLobby = settingsData.displayOwnLobby,
+        displayTeamLeaderLobby = settingsData.displayTeamLeaderLobby,
+        collectionSpecialEffects = settingsData.collectionSpecialEffects,
       )
     }
 
@@ -467,7 +641,7 @@ fun ViceHorizonScreen(
       BoxWithConstraints(
         modifier =
           Modifier.fillMaxSize()
-            .windowInsetsPadding(WindowInsets.safeDrawing)
+            .let { m -> if (settingsData.notchScreenEnabled) m.windowInsetsPadding(WindowInsets.safeDrawing) else m }
             .padding(horizontal = 7.dp, vertical = 5.dp)
       ) {
         val compactLandscape = maxHeight <= 500.dp || maxWidth <= 950.dp
@@ -491,6 +665,12 @@ fun ViceHorizonScreen(
             horizontalArrangement = Arrangement.spacedBy(if (compactLandscape) 5.dp else 8.dp),
             verticalAlignment = Alignment.Top,
           ) {
+            val showLootFinder =
+              when (settingsData.itemFinder) {
+                "Always Off" -> false
+                "Recommended Time" -> hud.vestLevel < 3 || hud.equippedWeapon == WeaponType.FISTS || hud.medkitCount == 0
+                else -> true
+              }
             MinimapRadar(
               hud = hud,
               houses = sim.world.houses,
@@ -499,6 +679,10 @@ fun ViceHorizonScreen(
                 onHudForceRefresh()
               },
               radarSize = radarSize,
+              showGunshotAlerts = settingsData.gunshotAlerts,
+              showLootFinder = showLootFinder,
+              showTeammateNicknames = (settingsData.teammateNickname == "Display"),
+              isRotatingMinimap = (settingsData.minimapMode == "Rotating"),
               modifier = Modifier.hudElementOffset(HudElementId.MINIMAP, hudConfig, containerWidthPx, containerHeightPx),
             )
 
@@ -506,7 +690,9 @@ fun ViceHorizonScreen(
               verticalArrangement = Arrangement.spacedBy(((if (compactLandscape) 3f else 5f) * statusScale).dp),
               modifier = Modifier.hudElementOffset(HudElementId.STATUS_BAR, hudConfig, containerWidthPx, containerHeightPx),
             ) {
-              // Health & Cash Pill
+              // Health / Shield (SP) & Cash Pill (respects Display SP number first)
+              val spCur = hud.vestDurability + hud.helmetDurability
+              val spMax = (hud.vestMaxDurability + hud.helmetMaxDurability).coerceAtLeast(1)
               Column(
                 modifier =
                   Modifier.clip(RoundedCornerShape(((if (compactLandscape) 8f else 12f) * statusScale).dp))
@@ -518,6 +704,9 @@ fun ViceHorizonScreen(
                     ),
                 verticalArrangement = Arrangement.spacedBy(((if (compactLandscape) 2.5f else 4f) * statusScale).dp),
               ) {
+                if (settingsData.displaySpNumberFirst) {
+                  StatusSpBarRow(spCur = spCur, spMax = spMax, compact = compactLandscape, statusScale = statusScale)
+                }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                   Icon(
                     Icons.Filled.Favorite,
@@ -547,6 +736,9 @@ fun ViceHorizonScreen(
                     style = MaterialTheme.typography.labelSmall.copy(fontSize = ((if (compactLandscape) 8.5f else 10f) * statusScale).coerceIn(6f, 16f).sp),
                     color = TextPrimary,
                   )
+                }
+                if (!settingsData.displaySpNumberFirst && spCur > 0) {
+                  StatusSpBarRow(spCur = spCur, spMax = spMax, compact = compactLandscape, statusScale = statusScale)
                 }
 
                 Row(
@@ -752,7 +944,20 @@ fun ViceHorizonScreen(
             modifier = Modifier.hudElementOffset(HudElementId.VOICE_HUD, hudConfig, containerWidthPx, containerHeightPx),
             compact = compactLandscape,
             scaleFactor = voiceScale,
+            showTeammateNicknames = (settingsData.teammateNickname == "Display"),
           )
+
+          if (settingsData.smartMessageSuggestions && !hud.isPaused && !hud.isGunShopOpen) {
+            SmartQuickMessageSuggestionChip(
+              hintText = hud.smartQuickMessageHint,
+              compact = compactLandscape,
+              onSend = {
+                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                sim.sendQuickMessage(hud.smartQuickMessageHint)
+                onHudForceRefresh()
+              },
+            )
+          }
         }
 
         // Top-Right: Two Compact Rows (Utilities + Anytime Gun Shop / Weapon Switcher)
@@ -837,6 +1042,55 @@ fun ViceHorizonScreen(
               },
               testTagName = "hud_settings_button",
             )
+            if (settingsData.scoreboardAccessType != "Off") {
+              val sbInteractionMod =
+                if (settingsData.scoreboardAccessType == "Hold") {
+                  Modifier.pointerInput("hold_scoreboard") {
+                    detectTapGestures(
+                      onPress = {
+                        isScoreboardOpen = true
+                        tryAwaitRelease()
+                        isScoreboardOpen = false
+                      }
+                    )
+                  }
+                } else {
+                  Modifier.clickable { isScoreboardOpen = !isScoreboardOpen }
+                }
+              Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                modifier =
+                  Modifier.clip(RoundedCornerShape(((if (compactLandscape) 9f else 14f) * topUtilScale).dp))
+                    .background(if (isScoreboardOpen) SettingsGoldAmber.copy(alpha = 0.25f) else ViceSurface.copy(alpha = 0.86f))
+                    .border(
+                      1.1.dp,
+                      if (isScoreboardOpen) SettingsGoldAmber else SettingsGoldAmber.copy(alpha = 0.55f),
+                      RoundedCornerShape(((if (compactLandscape) 9f else 14f) * topUtilScale).dp),
+                    )
+                    .then(sbInteractionMod)
+                    .padding(
+                      horizontal = ((if (compactLandscape) 6f else 8f) * topUtilScale).dp,
+                      vertical = ((if (compactLandscape) 4f else 6f) * topUtilScale).dp,
+                    )
+                    .testTag("hud_scoreboard_button"),
+              ) {
+                Icon(
+                  imageVector = Icons.Filled.Leaderboard,
+                  contentDescription = "Scoreboard (${settingsData.scoreboardAccessType})",
+                  tint = SettingsGoldAmber,
+                  modifier = Modifier.size(((if (compactLandscape) 13f else 17f) * topUtilScale).dp),
+                )
+                Text(
+                  text = "SCORE",
+                  style = MaterialTheme.typography.labelSmall.copy(
+                    fontSize = ((if (compactLandscape) 9f else 11f) * topUtilScale).coerceIn(6.5f, 17f).sp,
+                    fontWeight = FontWeight.Bold,
+                  ),
+                  color = TextPrimary,
+                )
+              }
+            }
             HudIconPill(
               icon = Icons.Filled.Menu,
               label = "MAP",
@@ -861,8 +1115,10 @@ fun ViceHorizonScreen(
               icon =
                 if (hud.equippedWeapon == WeaponType.FISTS) Icons.Filled.SportsMma
                 else Icons.Filled.GpsFixed,
-              label = hud.equippedWeapon.shortTag,
-              accent = ElectricCyan,
+              label =
+                if (hud.equippedWeapon == WeaponType.FISTS || hud.magazineMax <= 0) hud.equippedWeapon.shortTag
+                else "${hud.equippedWeapon.shortTag} ${hud.magazineAmmo}/${hud.magazineMax}",
+              accent = if (hud.isReloading) GoldenHour else ElectricCyan,
               trailingIcon = if (hud.ownedWeapons.size > 1) Icons.Filled.SwapHoriz else null,
               compact = compactLandscape,
               scaleFactor = actionPillScale,
@@ -934,29 +1190,54 @@ fun ViceHorizonScreen(
           }
         }
 
-        // Top-Center: On-Screen PeerJS Voice Squad Card & Hit Banner
+        // Top-Center: Elimination Notifications, In-Match Tips Banner, Scoreboard & Voice Squad Card
         Column(
           horizontalAlignment = Alignment.CenterHorizontally,
-          verticalArrangement = Arrangement.spacedBy(6.dp),
+          verticalArrangement = Arrangement.spacedBy(5.dp),
           modifier =
             Modifier.align(Alignment.TopCenter)
               .padding(top = if (maxWidth < 900.dp) 82.dp else 4.dp),
         ) {
+          val killFeed = hud.lastKillFeedText
+          if (killFeed != null && hud.lastKillFeedTimerSec > 0f) {
+            KillFeedNotificationBanner(
+              text = killFeed,
+              isHeadshot = hud.lastKillWasHeadshot,
+              style = settingsData.eliminationNotifications,
+            )
+          }
+
           if (hud.lastHitBanner != null) {
+            val isClassicTip = settingsData.inMatchTips == "Classic"
             Box(
               modifier =
-                Modifier.clip(RoundedCornerShape(50))
-                  .background(ViceSurface.copy(alpha = 0.88f))
-                  .border(1.2.dp, GoldenHour.copy(alpha = 0.78f), RoundedCornerShape(50))
-                  .padding(horizontal = 14.dp, vertical = 5.dp)
+                Modifier.clip(RoundedCornerShape(if (isClassicTip) 50 else 4))
+                  .background(ViceSurface.copy(alpha = if (isClassicTip) 0.88f else 0.65f))
+                  .border(
+                    width = if (isClassicTip) 1.2.dp else 0.dp,
+                    color = if (isClassicTip) GoldenHour.copy(alpha = 0.78f) else Color.Transparent,
+                    shape = RoundedCornerShape(if (isClassicTip) 50 else 4),
+                  )
+                  .padding(horizontal = if (isClassicTip) 14.dp else 9.dp, vertical = if (isClassicTip) 5.dp else 2.dp)
                   .testTag("combat_hit_banner")
             ) {
               Text(
                 text = hud.lastHitBanner,
-                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                style = MaterialTheme.typography.labelSmall.copy(
+                  fontSize = if (isClassicTip) 11.sp else 9.sp,
+                  fontWeight = FontWeight.Bold,
+                ),
                 color = GoldenHour,
               )
             }
+          }
+
+          if (isScoreboardOpen && settingsData.scoreboardAccessType != "Off") {
+            MatchScoreboardOverlay(
+              rows = hud.scoreboardRows,
+              accessType = settingsData.scoreboardAccessType,
+              onClose = { isScoreboardOpen = false },
+            )
           }
 
           val incomingInGame = voiceState.incomingInvite
@@ -980,7 +1261,22 @@ fun ViceHorizonScreen(
           }
         }
 
-        // Bottom-Center Context Prompt
+        // Skill Cooldown Badges (shown when Skill Cooldown is turned On in Controls)
+        if (settingsData.skillCooldownHud && !hud.isPaused && !hud.isGunShopOpen && !hud.isBagOpen) {
+          SkillCooldownHudStrip(
+            hud = hud,
+            onActivateAlok = {
+              haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+              sim.activateSkillAlok()
+              onHudForceRefresh()
+            },
+            modifier =
+              Modifier.align(Alignment.TopStart)
+                .padding(top = radarSize + (if (compactLandscape) 56.dp else 72.dp)),
+          )
+        }
+
+        // Bottom-Center Context Prompt (non-critical hints gated by HUD Tips toggle)
         val promptText =
           when {
             hud.dropPhase == DropPhase.AIRPLANE ->
@@ -992,6 +1288,7 @@ fun ViceHorizonScreen(
             hud.isCarjacking -> "PULLING DRIVER OUT · ${hud.carjackTargetName?.uppercase() ?: ""}"
             hud.activeParkourType == ParkourActionType.CLIMB_LEDGE -> "PULLING UP OVER LEDGE..."
             hud.activeParkourType == ParkourActionType.VAULT_OVER -> "VAULTING BARRIER..."
+            !settingsData.hudTips -> null
             hud.activeAttackMove != null -> hud.activeAttackMove.name.replace('_', ' ')
             hud.nearbyParkourLabel != null -> "${hud.nearbyParkourLabel} · TAP CLIMB OR JUMP"
             hud.isProne -> "PRONE · TAP SLEEP OR JUMP TO STAND"
@@ -1011,18 +1308,23 @@ fun ViceHorizonScreen(
             else -> null
           }
         if (promptText != null) {
+          val isClassicTip = settingsData.inMatchTips == "Classic"
           Box(
             modifier =
               Modifier.align(Alignment.BottomCenter)
                 .padding(bottom = 12.dp)
-                .clip(RoundedCornerShape(50))
-                .background(ViceSurface.copy(alpha = 0.84f))
-                .border(1.dp, GoldenHour.copy(alpha = 0.45f), RoundedCornerShape(50))
-                .padding(horizontal = 14.dp, vertical = 6.dp)
+                .clip(RoundedCornerShape(if (isClassicTip) 50 else 4))
+                .background(ViceSurface.copy(alpha = if (isClassicTip) 0.84f else 0.58f))
+                .border(
+                  width = if (isClassicTip) 1.dp else 0.dp,
+                  color = if (isClassicTip) GoldenHour.copy(alpha = 0.45f) else Color.Transparent,
+                  shape = RoundedCornerShape(if (isClassicTip) 50 else 4),
+                )
+                .padding(horizontal = if (isClassicTip) 14.dp else 9.dp, vertical = if (isClassicTip) 6.dp else 2.5.dp)
           ) {
             Text(
               text = promptText,
-              style = MaterialTheme.typography.labelSmall,
+              style = MaterialTheme.typography.labelSmall.copy(fontSize = if (isClassicTip) 11.sp else 9.sp),
               color = TextPrimary,
             )
           }
@@ -1067,15 +1369,29 @@ fun ViceHorizonScreen(
               )
             }
             hud.isDriving -> {
-              DrivingControlsLeft(
-                onSteerLeft = { sim.input.steerLeft = it },
-                onSteerRight = { sim.input.steerRight = it },
-                compactScale = controlScale,
-                hudConfig = hudConfig,
-                containerWidthPx = containerWidthPx,
-                containerHeightPx = containerHeightPx,
-                modifier = Modifier.align(Alignment.BottomStart).padding(bottom = 4.dp),
-              )
+              if (settingsData.vehicleControlMode == "One-handed") {
+                OneHandedDrivingWheel(
+                  onSteerLeft = { sim.input.steerLeft = it },
+                  onSteerRight = { sim.input.steerRight = it },
+                  onGasChange = { sim.input.gasHeld = it },
+                  onBrakeChange = { sim.input.brakeHeld = it },
+                  size = joystickSize * 1.08f,
+                  modifier =
+                    Modifier.align(Alignment.BottomStart)
+                      .padding(bottom = 4.dp)
+                      .hudElementOffset(HudElementId.DRIVING_PAD, hudConfig, containerWidthPx, containerHeightPx),
+                )
+              } else {
+                DrivingControlsLeft(
+                  onSteerLeft = { sim.input.steerLeft = it },
+                  onSteerRight = { sim.input.steerRight = it },
+                  compactScale = controlScale,
+                  hudConfig = hudConfig,
+                  containerWidthPx = containerWidthPx,
+                  containerHeightPx = containerHeightPx,
+                  modifier = Modifier.align(Alignment.BottomStart).padding(bottom = 4.dp),
+                )
+              }
               DrivingControlsRight(
                 speedKmh = hud.speedKmh,
                 isDrifting = hud.isDrifting,
@@ -1110,22 +1426,59 @@ fun ViceHorizonScreen(
                   .padding(bottom = if (promptText != null) 42.dp else 10.dp),
             )
             val sprintScale = controlScale * hudConfig.effectiveScale(HudElementId.SPRINT)
-            FreeFireCircleTapButton(
-              kind = FreeFirePostureKind.RUN,
-              onClick = {
-                sim.toggleAutoSprint()
-                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                onHudForceRefresh()
-              },
-              modifier =
-                Modifier.align(Alignment.BottomStart)
-                  .padding(start = (joystickSize * 0.28f), bottom = joystickSize + 14.dp)
-                  .hudElementOffset(HudElementId.SPRINT, hudConfig, containerWidthPx, containerHeightPx),
-              diameter = (54f * sprintScale).dp,
-              isActive = hud.isAutoSprinting,
-              activeAccent = PalmMint,
-              testTagName = "sprint_button",
-            )
+            if (settingsData.runMode != "Drag") {
+              FreeFireCircleTapButton(
+                kind = FreeFirePostureKind.RUN,
+                onClick = {
+                  sim.toggleAutoSprint()
+                  haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                  onHudForceRefresh()
+                },
+                modifier =
+                  Modifier.align(Alignment.BottomStart)
+                    .padding(start = (joystickSize * 0.28f), bottom = joystickSize + 14.dp)
+                    .hudElementOffset(HudElementId.SPRINT, hudConfig, containerWidthPx, containerHeightPx),
+                diameter = (54f * sprintScale).dp,
+                isActive = hud.isAutoSprinting,
+                activeAccent = PalmMint,
+                testTagName = "sprint_button",
+              )
+            }
+            val showLeftFire =
+              hud.equippedWeapon != WeaponType.FISTS &&
+                (settingsData.leftFireButton == "Always" ||
+                  (settingsData.leftFireButton == "Show when scoped" && hud.isScoped))
+            if (showLeftFire) {
+              HoldControlButton(
+                label = "FIRE",
+                icon = Icons.Filled.GpsFixed,
+                accentColor = SunsetCoral,
+                onPressChange = { held ->
+                  sim.input.fireHeld = held
+                  if (held) sim.input.fireQueued = true
+                },
+                width = (56f * controlScale).dp,
+                height = (48f * controlScale).dp,
+                testTagName = "left_fire_button",
+                modifier =
+                  Modifier.align(Alignment.BottomStart)
+                    .padding(start = joystickSize + 8.dp, bottom = joystickSize * 0.56f),
+              )
+            }
+            if (settingsData.freeCameraButton) {
+              FreeCameraEyeButton(
+                onDragStart = { sim.input.freeLookActive = true },
+                onDragDelta = { dx, dy ->
+                  val freeScale = (settingsData.freeLookSens / 75f).coerceIn(0.2f, 2.5f)
+                  sim.input.addFreeLookDelta(dx * freeScale, dy * freeScale)
+                },
+                onDragEnd = { sim.input.freeLookActive = false },
+                diameter = (44f * controlScale).dp,
+                modifier =
+                  Modifier.align(Alignment.CenterEnd)
+                    .padding(end = 10.dp, bottom = 54.dp),
+              )
+            }
             VirtualJoystick(
               onMove = { mx, my ->
                 sim.input.moveX = mx
@@ -1136,6 +1489,10 @@ fun ViceHorizonScreen(
                   .padding(bottom = 4.dp)
                   .hudElementOffset(HudElementId.JOYSTICK, hudConfig, containerWidthPx, containerHeightPx),
               size = joystickSize,
+              isDynamicWheel = settingsData.leftWheelSetting == "Dynamic",
+              runMode = settingsData.runMode,
+              isSprintingActive = hud.isAutoSprinting || hud.isSprinting,
+              onDragSprintChange = { sprinting -> sim.input.sprintHeld = sprinting },
             )
             OnFootActionPad(
               nearbyVehicleName = hud.nearbyVehicleName,
@@ -1151,6 +1508,14 @@ fun ViceHorizonScreen(
               isScoped = hud.isScoped,
               equippedWeapon = hud.equippedWeapon,
               glooWallCount = hud.glooWallCount,
+              fragGrenadeCount = hud.fragGrenadeCount,
+              throwableSlotMode = settingsData.throwableSlotMode,
+              selectedSingleThrowableIsFrag = hud.selectedSingleThrowableIsFrag,
+              quickWeaponSwitchVisible = settingsData.quickWeaponSwitchButton,
+              quickReloadVisible = settingsData.quickReloadButton,
+              magazineAmmo = hud.magazineAmmo,
+              magazineMax = hud.magazineMax,
+              isReloading = hud.isReloading,
               onJumpTap = {
                 sim.input.jumpQueued = true
                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -1196,6 +1561,16 @@ fun ViceHorizonScreen(
                 sim.input.fireHeld = held
                 if (held) sim.input.fireQueued = true
               },
+              onQuickWeaponSwitchTap = {
+                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                sim.quickSwapFirearm()
+                onHudForceRefresh()
+              },
+              onQuickReloadTap = {
+                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                sim.triggerManualReload()
+                onHudForceRefresh()
+              },
               onOpenGunShopTap = {
                 sim.openGunShop()
                 onHudForceRefresh()
@@ -1208,6 +1583,16 @@ fun ViceHorizonScreen(
               onDeployGlooWallTap = {
                 haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                 sim.deployPlayerGlooWall()
+                onHudForceRefresh()
+              },
+              onThrowFragTap = {
+                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                sim.throwFragGrenade()
+                onHudForceRefresh()
+              },
+              onToggleSingleThrowableTap = {
+                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                sim.toggleSingleThrowableType()
                 onHudForceRefresh()
               },
               compactScale = controlScale,
@@ -1621,7 +2006,13 @@ private fun HudIconPill(
 }
 
 @Composable
-private fun TacticalScopeOverlay(weapon: WeaponType) {
+private fun TacticalScopeOverlay(
+  weapon: WeaponType,
+  showReloadRing: Boolean = false,
+  reloadProgress: Float = 0f,
+  magazineAmmo: Int = 0,
+  magazineMax: Int = 0,
+) {
   Box(modifier = Modifier.fillMaxSize().testTag("scope_reticle_overlay")) {
     Canvas(modifier = Modifier.fillMaxSize()) {
       val cx = size.width * 0.5f
@@ -1671,17 +2062,37 @@ private fun TacticalScopeOverlay(weapon: WeaponType) {
         }
       }
 
-      // Precision red/gold center aim dot
-      drawCircle(color = SunsetCoral, radius = 4.2.dp.toPx(), center = Offset(cx, cy))
-      drawCircle(color = GoldenHour, radius = 2.0.dp.toPx(), center = Offset(cx, cy))
+      if (showReloadRing) {
+        val r = 24.dp.toPx()
+        drawCircle(
+          color = Color.White.copy(alpha = 0.28f),
+          radius = r,
+          center = Offset(cx, cy),
+          style = Stroke(width = 3.dp.toPx()),
+        )
+        drawArc(
+          color = GoldenHour,
+          startAngle = -90f,
+          sweepAngle = (reloadProgress.coerceIn(0f, 1f) * 360f),
+          useCenter = false,
+          topLeft = Offset(cx - r, cy - r),
+          size = Size(r * 2f, r * 2f),
+          style = Stroke(width = 3.2.dp.toPx(), cap = StrokeCap.Round),
+        )
+      } else {
+        // Precision red/gold center aim dot
+        drawCircle(color = SunsetCoral, radius = 4.2.dp.toPx(), center = Offset(cx, cy))
+        drawCircle(color = GoldenHour, radius = 2.0.dp.toPx(), center = Offset(cx, cy))
+      }
     }
 
     Text(
       text =
-        if (weapon == WeaponType.SNIPER_RIFLE) "5X LONGSHOT OPTIC · DRAG TO AIM"
+        if (showReloadRing) "RELOADING · $magazineAmmo/$magazineMax"
+        else if (weapon == WeaponType.SNIPER_RIFLE) "5X LONGSHOT OPTIC · DRAG TO AIM"
         else "ADS SCOPE · DRAG TO AIM",
       style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-      color = ElectricCyan,
+      color = if (showReloadRing) GoldenHour else ElectricCyan,
       modifier =
         Modifier.align(Alignment.Center)
           .padding(top = 128.dp)
@@ -1689,6 +2100,309 @@ private fun TacticalScopeOverlay(weapon: WeaponType) {
           .background(ViceSurface.copy(alpha = 0.72f))
           .padding(horizontal = 8.dp, vertical = 3.dp),
     )
+  }
+}
+
+@Composable
+private fun StatusSpBarRow(
+  spCur: Int,
+  spMax: Int,
+  compact: Boolean,
+  statusScale: Float,
+) {
+  Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.testTag("hud_sp_bar_row")) {
+    Icon(
+      Icons.Filled.Shield,
+      contentDescription = "Armor SP",
+      tint = ElectricCyan,
+      modifier = Modifier.size(((if (compact) 10f else 13f) * statusScale).dp),
+    )
+    Spacer(modifier = Modifier.width((4f * statusScale).dp))
+    Box(
+      modifier =
+        Modifier.width(((if (compact) 44f else 58f) * statusScale).dp)
+          .height(((if (compact) 5f else 7f) * statusScale).dp)
+          .clip(RoundedCornerShape(4.dp))
+          .background(Color.White.copy(alpha = 0.15f))
+    ) {
+      Box(
+        modifier =
+          Modifier.fillMaxWidth((spCur.toFloat() / spMax.toFloat()).coerceIn(0f, 1f))
+            .fillMaxHeight()
+            .clip(RoundedCornerShape(4.dp))
+            .background(ElectricCyan)
+      )
+    }
+    Spacer(modifier = Modifier.width((4f * statusScale).dp))
+    Text(
+      text = "SP $spCur",
+      style = MaterialTheme.typography.labelSmall.copy(fontSize = ((if (compact) 8f else 9.5f) * statusScale).coerceIn(6f, 16f).sp),
+      color = ElectricCyan,
+    )
+  }
+}
+
+@Composable
+private fun CombatHitmarkerAndDamageOverlay(
+  hitmarkerStyle: String,
+  damageIndicator: String,
+  hitmarkerTimerSec: Float,
+  lastHitDamage: Int,
+  lastHitZone: HitZone,
+  lastHitArmorAbsorbed: Boolean,
+) {
+  val alpha = (hitmarkerTimerSec / 0.72f).coerceIn(0f, 1f)
+  Box(modifier = Modifier.fillMaxSize()) {
+    Canvas(modifier = Modifier.fillMaxSize()) {
+      val cx = size.width * 0.5f
+      val cy = size.height * 0.5f
+      val r = 18.dp.toPx()
+      val hitCol =
+        if (lastHitZone == HitZone.HEAD) Color(0xFFFF2E2E).copy(alpha = alpha)
+        else Color(0xFFFF7A26).copy(alpha = alpha)
+      if (hitmarkerStyle == "New") {
+        drawArc(hitCol, -36f, 72f, false, Offset(cx - r, cy - r), Size(r * 2f, r * 2f), style = Stroke(3.2.dp.toPx(), cap = StrokeCap.Round))
+        drawArc(hitCol, 144f, 72f, false, Offset(cx - r, cy - r), Size(r * 2f, r * 2f), style = Stroke(3.2.dp.toPx(), cap = StrokeCap.Round))
+      } else {
+        val outer = 13.dp.toPx()
+        val inner = 5.5.dp.toPx()
+        drawLine(hitCol, Offset(cx - outer, cy - outer), Offset(cx - inner, cy - inner), strokeWidth = 2.4.dp.toPx())
+        drawLine(hitCol, Offset(cx + outer, cy - outer), Offset(cx + inner, cy - inner), strokeWidth = 2.4.dp.toPx())
+        drawLine(hitCol, Offset(cx - outer, cy + outer), Offset(cx - inner, cy + inner), strokeWidth = 2.4.dp.toPx())
+        drawLine(hitCol, Offset(cx + outer, cy + outer), Offset(cx + inner, cy + inner), strokeWidth = 2.4.dp.toPx())
+      }
+    }
+
+    if (lastHitDamage > 0) {
+      val dmgText =
+        when {
+          lastHitZone == HitZone.HEAD -> "HEAD $lastHitDamage"
+          lastHitArmorAbsorbed -> "ARMOR $lastHitDamage"
+          else -> "$lastHitDamage"
+        }
+      val dmgCol =
+        when {
+          lastHitZone == HitZone.HEAD -> Color(0xFFFF3B30)
+          lastHitArmorAbsorbed -> ElectricCyan
+          else -> GoldenHour
+        }
+      if (damageIndicator == "New") {
+        Box(
+          modifier =
+            Modifier.align(Alignment.Center)
+              .padding(bottom = 52.dp)
+              .clip(RoundedCornerShape(6.dp))
+              .background(Color(0xD812151E))
+              .border(1.dp, dmgCol.copy(alpha = alpha), RoundedCornerShape(6.dp))
+              .padding(horizontal = 8.dp, vertical = 2.dp)
+              .testTag("damage_indicator_popup"),
+        ) {
+          Text(
+            text = dmgText,
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp, fontWeight = FontWeight.ExtraBold),
+            color = dmgCol.copy(alpha = alpha),
+          )
+        }
+      } else {
+        Text(
+          text = "$lastHitDamage",
+          style = MaterialTheme.typography.titleMedium.copy(fontSize = 15.sp, fontWeight = FontWeight.ExtraBold),
+          color = dmgCol.copy(alpha = alpha),
+          modifier =
+            Modifier.align(Alignment.Center)
+              .padding(bottom = 52.dp)
+              .testTag("damage_indicator_popup"),
+        )
+      }
+    }
+  }
+}
+
+@Composable
+private fun CenterCrosshairAndReloadOverlay(
+  weapon: WeaponType,
+  crosshairType: String,
+  showReloadRing: Boolean,
+  reloadProgress: Float,
+  magazineAmmo: Int,
+  magazineMax: Int,
+  hitmarkerStyle: String,
+  damageIndicator: String,
+  hitmarkerTimerSec: Float,
+  lastHitDamage: Int,
+  lastHitZone: HitZone,
+  lastHitArmorAbsorbed: Boolean,
+) {
+  Box(modifier = Modifier.fillMaxSize().testTag("center_crosshair_overlay")) {
+    Canvas(modifier = Modifier.fillMaxSize()) {
+      val cx = size.width * 0.5f
+      val cy = size.height * 0.5f
+      val hair = Color.White.copy(alpha = 0.80f)
+
+      if (crosshairType == "New") {
+        when (weapon) {
+          WeaponType.PISTOL_9MM -> {
+            val gap = 4.dp.toPx()
+            val arm = 9.dp.toPx()
+            drawCircle(color = GoldenHour, radius = 1.8.dp.toPx(), center = Offset(cx, cy))
+            drawLine(hair, Offset(cx - arm, cy), Offset(cx - gap, cy), strokeWidth = 1.4.dp.toPx())
+            drawLine(hair, Offset(cx + gap, cy), Offset(cx + arm, cy), strokeWidth = 1.4.dp.toPx())
+            drawLine(hair, Offset(cx, cy - arm), Offset(cx, cy - gap), strokeWidth = 1.4.dp.toPx())
+            drawLine(hair, Offset(cx, cy + gap), Offset(cx, cy + arm), strokeWidth = 1.4.dp.toPx())
+          }
+          WeaponType.SHOTGUN -> {
+            val r = 18.dp.toPx()
+            drawCircle(
+              color = Color(0xFFFF8833).copy(alpha = 0.85f),
+              radius = r,
+              center = Offset(cx, cy),
+              style = Stroke(width = 1.8.dp.toPx()),
+            )
+            drawCircle(color = Color.White, radius = 2.dp.toPx(), center = Offset(cx, cy))
+          }
+          WeaponType.SNIPER_RIFLE -> {
+            val r = 19.dp.toPx()
+            val cyanCol = ElectricCyan.copy(alpha = 0.85f)
+            drawArc(cyanCol, -35f, 70f, false, Offset(cx - r, cy - r), Size(r * 2f, r * 2f), style = Stroke(2.dp.toPx()))
+            drawArc(cyanCol, 145f, 70f, false, Offset(cx - r, cy - r), Size(r * 2f, r * 2f), style = Stroke(2.dp.toPx()))
+            drawLine(GoldenHour, Offset(cx - 10.dp.toPx(), cy), Offset(cx - 4.dp.toPx(), cy), strokeWidth = 1.6.dp.toPx())
+            drawLine(GoldenHour, Offset(cx + 4.dp.toPx(), cy), Offset(cx + 10.dp.toPx(), cy), strokeWidth = 1.6.dp.toPx())
+            drawCircle(color = Color.White, radius = 1.6.dp.toPx(), center = Offset(cx, cy))
+          }
+          else -> {
+            // SMG & Assault Rifle curved orange-white tactical brackets
+            val r = 13.dp.toPx()
+            val arcCol = Color(0xFFFFB240).copy(alpha = 0.85f)
+            drawArc(arcCol, -42f, 84f, false, Offset(cx - r, cy - r), Size(r * 2f, r * 2f), style = Stroke(1.8.dp.toPx()))
+            drawArc(arcCol, 138f, 84f, false, Offset(cx - r, cy - r), Size(r * 2f, r * 2f), style = Stroke(1.8.dp.toPx()))
+            drawCircle(color = Color.White.copy(alpha = 0.92f), radius = 1.8.dp.toPx(), center = Offset(cx, cy))
+          }
+        }
+      } else {
+        // Classic uniform 4-arm crosshair
+        val gap = 6.dp.toPx()
+        val arm = 12.dp.toPx()
+        drawLine(hair, Offset(cx - arm, cy), Offset(cx - gap, cy), strokeWidth = 1.6.dp.toPx())
+        drawLine(hair, Offset(cx + gap, cy), Offset(cx + arm, cy), strokeWidth = 1.6.dp.toPx())
+        drawLine(hair, Offset(cx, cy - arm), Offset(cx, cy - gap), strokeWidth = 1.6.dp.toPx())
+        drawLine(hair, Offset(cx, cy + gap), Offset(cx, cy + arm), strokeWidth = 1.6.dp.toPx())
+        drawCircle(color = Color.White.copy(alpha = 0.9f), radius = 1.8.dp.toPx(), center = Offset(cx, cy))
+      }
+
+      if (showReloadRing) {
+        val r = 20.dp.toPx()
+        drawCircle(
+          color = Color.Black.copy(alpha = 0.45f),
+          radius = r,
+          center = Offset(cx, cy),
+          style = Stroke(width = 3.dp.toPx()),
+        )
+        drawArc(
+          color = GoldenHour,
+          startAngle = -90f,
+          sweepAngle = (reloadProgress.coerceIn(0f, 1f) * 360f),
+          useCenter = false,
+          topLeft = Offset(cx - r, cy - r),
+          size = Size(r * 2f, r * 2f),
+          style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round),
+        )
+      }
+    }
+
+    if (hitmarkerTimerSec > 0f) {
+      CombatHitmarkerAndDamageOverlay(
+        hitmarkerStyle = hitmarkerStyle,
+        damageIndicator = damageIndicator,
+        hitmarkerTimerSec = hitmarkerTimerSec,
+        lastHitDamage = lastHitDamage,
+        lastHitZone = lastHitZone,
+        lastHitArmorAbsorbed = lastHitArmorAbsorbed,
+      )
+    }
+
+    if (showReloadRing && magazineMax > 0) {
+      Text(
+        text = "$magazineAmmo/$magazineMax",
+        style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, fontWeight = FontWeight.Bold),
+        color = GoldenHour,
+        modifier =
+          Modifier.align(Alignment.Center)
+            .padding(top = 54.dp)
+            .clip(RoundedCornerShape(6.dp))
+            .background(ViceSurface.copy(alpha = 0.75f))
+            .padding(horizontal = 6.dp, vertical = 2.dp),
+      )
+    }
+  }
+}
+
+@Composable
+private fun SkillCooldownHudStrip(
+  hud: HudSnapshot,
+  onActivateAlok: () -> Unit,
+  modifier: Modifier = Modifier,
+) {
+  Row(
+    horizontalArrangement = Arrangement.spacedBy(5.dp),
+    verticalAlignment = Alignment.CenterVertically,
+    modifier = modifier.testTag("skill_cooldown_strip"),
+  ) {
+    val alokLabel =
+      when {
+        hud.skillAlokActiveSec > 0.05f -> "ALOK ${hud.skillAlokActiveSec.toInt() + 1}s"
+        hud.skillAlokCooldownSec > 0.05f -> "ALOK ${hud.skillAlokCooldownSec.toInt() + 1}s"
+        else -> "ALOK READY"
+      }
+    Row(
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(3.dp),
+      modifier =
+        Modifier.clip(RoundedCornerShape(8.dp))
+          .background(ViceSurface.copy(alpha = 0.82f))
+          .border(
+            1.dp,
+            if (hud.skillAlokActiveSec > 0f) PalmMint else if (hud.skillAlokCooldownSec <= 0f) GoldenHour else Color.White.copy(alpha = 0.35f),
+            RoundedCornerShape(8.dp),
+          )
+          .clickable(onClick = onActivateAlok)
+          .padding(horizontal = 7.dp, vertical = 3.dp)
+          .testTag("skill_alok_hud_badge"),
+    ) {
+      Icon(
+        imageVector = Icons.Filled.Bolt,
+        contentDescription = "DJ Alok Skill",
+        tint = if (hud.skillAlokActiveSec > 0f) PalmMint else GoldenHour,
+        modifier = Modifier.size(11.dp),
+      )
+      Text(
+        text = alokLabel,
+        style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.5.sp, fontWeight = FontWeight.Bold),
+        color = TextPrimary,
+      )
+    }
+    if (hud.skillKellyEnabled || hud.skillJosephEnabled) {
+      val statusTxt = buildString {
+        if (hud.skillKellyEnabled) append("KELLY ON")
+        if (hud.skillKellyEnabled && hud.skillJosephEnabled) append(" · ")
+        if (hud.skillJosephEnabled) {
+          if (hud.skillJosephCooldownSec > 0.05f) append("JOSEPH ${hud.skillJosephCooldownSec.toInt() + 1}s")
+          else append("JOSEPH RDY")
+        }
+      }
+      Box(
+        modifier =
+          Modifier.clip(RoundedCornerShape(8.dp))
+            .background(ViceSurface.copy(alpha = 0.78f))
+            .border(0.8.dp, ElectricCyan.copy(alpha = 0.55f), RoundedCornerShape(8.dp))
+            .padding(horizontal = 7.dp, vertical = 3.dp),
+      ) {
+        Text(
+          text = statusTxt,
+          style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.5.sp, fontWeight = FontWeight.Bold),
+          color = ElectricCyan,
+        )
+      }
+    }
   }
 }
 

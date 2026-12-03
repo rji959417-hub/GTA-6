@@ -106,36 +106,40 @@ internal class ExpandedWorldRenderer(
         drawTransformedBox(wf.x, bandY, wf.z + 0.15f + scroll * 0.55f, wf.width * (0.94f + scroll * 0.08f), bandH, 0.55f, 0f, uModel)
         boxMesh.draw()
       }
-      // Billowing mist clouds at plunge basin
-      GLES20.glUniform3fv(uBaseColor, 1, cascadeFoam, 0)
-      GLES20.glUniform1f(uEmissive, 0.45f)
-      for (m in 0 until 4) {
-        val phase = (sim.worldTimeSec * 1.6f + m * 1.57f) % 6.28f
-        val mx = wf.x + sin(phase) * wf.width * 0.42f
-        val my = wf.baseY + 1.0f + ((sim.worldTimeSec * 1.3f + m * 0.4f) % 1.4f)
-        val mz = wf.z + 1.6f + (m % 2) * 1.4f
-        GLES20.glUniform1f(uAlpha, 0.46f)
-        drawTransformedBox(mx, my, mz, 2.8f, 2.0f, 2.8f, 0f, uModel)
-        sphereMesh.draw()
+      // Billowing mist clouds at plunge basin (only when Visual Effects enabled)
+      if (sim.input.visualEffectsEnabled) {
+        GLES20.glUniform3fv(uBaseColor, 1, cascadeFoam, 0)
+        GLES20.glUniform1f(uEmissive, 0.45f)
+        for (m in 0 until 4) {
+          val phase = (sim.worldTimeSec * 1.6f + m * 1.57f) % 6.28f
+          val mx = wf.x + sin(phase) * wf.width * 0.42f
+          val my = wf.baseY + 1.0f + ((sim.worldTimeSec * 1.3f + m * 0.4f) % 1.4f)
+          val mz = wf.z + 1.6f + (m % 2) * 1.4f
+          GLES20.glUniform1f(uAlpha, 0.46f)
+          drawTransformedBox(mx, my, mz, 2.8f, 2.0f, 2.8f, 0f, uModel)
+          sphereMesh.draw()
+        }
       }
     }
 
     // 2. Expanding Water Ripple Rings on ocean & waterfall lagoons
-    GLES20.glUniform3fv(uBaseColor, 1, floatArrayOf(0.84f, 0.96f, 1.0f), 0)
-    GLES20.glUniform1f(uEmissive, 0.42f)
-    for (rip in lw.waterRipples) {
-      val progress = (rip.ageSec / rip.maxAgeSec).coerceIn(0f, 1f)
-      val rad = 0.6f + progress * rip.maxRadius
-      val alpha = (1f - progress) * 0.45f * rip.intensity
-      if (alpha > 0.02f) {
-        GLES20.glUniform1f(uAlpha, alpha)
-        drawTransformedBox(rip.x, -0.34f, rip.z, rad * 2f, 0.04f, rad * 2f, 0f, uModel)
-        cylinderMesh.draw()
+    if (sim.input.visualEffectsEnabled) {
+      GLES20.glUniform3fv(uBaseColor, 1, floatArrayOf(0.84f, 0.96f, 1.0f), 0)
+      GLES20.glUniform1f(uEmissive, 0.42f)
+      for (rip in lw.waterRipples) {
+        val progress = (rip.ageSec / rip.maxAgeSec).coerceIn(0f, 1f)
+        val rad = 0.6f + progress * rip.maxRadius
+        val alpha = (1f - progress) * 0.45f * rip.intensity
+        if (alpha > 0.02f) {
+          GLES20.glUniform1f(uAlpha, alpha)
+          drawTransformedBox(rip.x, -0.34f, rip.z, rad * 2f, 0.04f, rad * 2f, 0f, uModel)
+          cylinderMesh.draw()
+        }
       }
     }
 
     // 3. Live Weather Particles (3D Rain Streaks or Floating Misty Petals)
-    if (lw.rainIntensity > 0.04f) {
+    if (sim.input.visualEffectsEnabled && lw.rainIntensity > 0.04f) {
       val isPetals = lw.weatherMode == WeatherMode.MISTY_PETALS
       val dropCol = if (isPetals) floatArrayOf(0.98f, 0.72f, 0.86f) else floatArrayOf(0.74f, 0.86f, 0.98f)
       GLES20.glUniform3fv(uBaseColor, 1, dropCol, 0)

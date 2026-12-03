@@ -147,6 +147,11 @@ fun ViceLobbyOverlay(
   onOpenProfile: () -> Unit = {},
   onActivateVoiceBridge: () -> Unit = {},
   hudScaleMultiplier: Float = 1f,
+  notchScreenEnabled: Boolean = true,
+  lobbyStyle: String = "Classic",
+  displayOwnLobby: Boolean = false,
+  displayTeamLeaderLobby: Boolean = false,
+  collectionSpecialEffects: Boolean = false,
   modifier: Modifier = Modifier,
 ) {
   val haptics = LocalHapticFeedback.current
@@ -171,15 +176,16 @@ fun ViceLobbyOverlay(
 
   Box(modifier = modifier.fillMaxSize()) {
     // 1. Center drag-to-spin 3D Hero stage (unchanged 3D camera orbit)
+    val isDynamicLobby = lobbyStyle == "Dynamic"
     Box(
       modifier =
         Modifier.fillMaxSize()
           .background(
             Brush.horizontalGradient(
-              0.0f to ViceVoid.copy(alpha = 0.42f),
+              0.0f to (if (isDynamicLobby) Color(0xFF102038) else ViceVoid).copy(alpha = if (isDynamicLobby) 0.48f else 0.42f),
               0.16f to Color.Transparent,
               0.84f to Color.Transparent,
-              1.0f to ViceVoid.copy(alpha = 0.46f),
+              1.0f to (if (isDynamicLobby) Color(0xFF281726) else ViceVoid).copy(alpha = if (isDynamicLobby) 0.52f else 0.46f),
             )
           )
           .pointerInput(Unit) {
@@ -192,7 +198,9 @@ fun ViceLobbyOverlay(
 
     // 2. Responsive Free Fire Lobby Frame
     BoxWithConstraints(
-      modifier = Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)
+      modifier =
+        Modifier.fillMaxSize()
+          .let { m -> if (notchScreenEnabled) m.windowInsetsPadding(WindowInsets.safeDrawing) else m }
     ) {
       val s = remember(maxWidth, maxHeight, hudScaleMultiplier) {
         LobbyScaleSpec(maxWidth.value, maxHeight.value, hudScaleMultiplier)
@@ -369,8 +377,18 @@ fun ViceLobbyOverlay(
                 .clickable { activeModal = LobbyModalKind.EVENTS }
                 .padding(horizontal = 10.dp, vertical = 3.dp),
           ) {
+            val bannerDefaultText =
+              when {
+                displayTeamLeaderLobby && hud.lobbySquadMembers.isNotEmpty() && !displayOwnLobby ->
+                  "TEAM LEADER LOBBY · ${hud.lobbySquadMembers.first().name.uppercase()}"
+                displayOwnLobby ->
+                  "MY LOBBY · ${displayName.uppercase()}"
+                collectionSpecialEffects ->
+                  "COLLECTION SPECIAL EFFECTS · ${hud.equippedGunSkin.displayName.uppercase()}"
+                else -> "SCORE TO HIGHEST LEVEL WITH ANY NEW DIAMONDS"
+              }
             Text(
-              text = spectateToast ?: hud.lastHitBanner ?: "SCORE TO HIGHEST LEVEL WITH ANY NEW DIAMONDS",
+              text = spectateToast ?: hud.lastHitBanner ?: bannerDefaultText,
               fontFamily = TacticalCondensedFontFamily,
               fontWeight = FontWeight.Bold,
               fontSize = s.microSp,

@@ -179,24 +179,28 @@ object MeshBuilder {
   }
 
   /**
-   * Curved, gracefully drooping palm frond blade extending along +Z from origin (0,0,0) to ~2.8m.
+   * Curved, feathered palm frond blade extending along +Z from origin (0,0,0) to ~3.4m
+   * with notched leaflet silhouettes and a crisp V-fold midrib matching coastal palm crowns.
    */
   fun createPalmFrond(): Mesh {
     val verts = ArrayList<Float>()
     val indices = ArrayList<Short>()
-    val segs = 7
+    val segs = 12
 
     for (i in 0..segs) {
       val t = i.toFloat() / segs
-      val z = t * 2.9f
-      val y = sin(t * PI.toFloat() * 0.8f) * 0.45f - t * t * 1.15f
-      val halfW = (0.48f * sin(t * PI.toFloat() * 0.92f + 0.12f)).coerceAtLeast(0.04f)
-      val edgeDroop = halfW * 0.35f
+      val z = t * 3.45f
+      val y = sin(t * PI.toFloat() * 0.72f) * 0.42f - t * t * 1.48f
+      val envelope = sin(t * PI.toFloat() * 0.90f + 0.14f).coerceAtLeast(0.06f)
+      // Serrated leaflet notches on odd/even rings create genuine feathered palm silhouette
+      val leafletWave = if (i in 1 until segs && i % 2 == 1) 1.18f else 0.54f
+      val halfW = (0.52f * envelope * leafletWave).coerceAtLeast(0.045f)
+      val edgeDroop = halfW * 0.44f
 
-      // Left edge, spine center, right edge (V-folded leaflet ridge!)
-      verts.addAll(listOf(-halfW, y - edgeDroop, z, -0.35f, 0.9f, 0f, 0f, t))
-      verts.addAll(listOf(0f, y, z, 0f, 1f, 0f, 0.5f, t))
-      verts.addAll(listOf(halfW, y - edgeDroop, z, 0.35f, 0.9f, 0f, 1f, t))
+      // Left leaflet tip, central spine, right leaflet tip
+      verts.addAll(listOf(-halfW, y - edgeDroop, z, -0.42f, 0.88f, 0.08f, 0f, t))
+      verts.addAll(listOf(0f, y, z, 0f, 1f, 0.12f, 0.5f, t))
+      verts.addAll(listOf(halfW, y - edgeDroop, z, 0.42f, 0.88f, 0.08f, 1f, t))
     }
 
     for (i in 0 until segs) {
@@ -208,6 +212,62 @@ object MeshBuilder {
       // Right quad
       indices.add((r0 + 1).toShort()); indices.add((r0 + 2).toShort()); indices.add((r1 + 1).toShort())
       indices.add((r0 + 2).toShort()); indices.add((r1 + 2).toShort()); indices.add((r1 + 1).toShort())
+    }
+    return Mesh(verts.toFloatArray(), indices.toShortArray())
+  }
+
+  /**
+   * Multi-blade 3D ground grass tuft clump (~1.05m spread, ~0.46m tall) with tapered,
+   * outward-curving blades for natural scattered grass patches across open ground and slopes.
+   */
+  fun createGrassTuftMesh(): Mesh {
+    val verts = ArrayList<Float>()
+    val indices = ArrayList<Short>()
+    // (offsetX, offsetZ, yawDeg, height, leanOut, baseHalfWidth)
+    val blades =
+      arrayOf(
+        floatArrayOf(0.00f, 0.00f, 12f, 0.48f, 0.16f, 0.052f),
+        floatArrayOf(-0.14f, 0.10f, 68f, 0.42f, 0.22f, 0.048f),
+        floatArrayOf(0.16f, 0.08f, 128f, 0.46f, 0.24f, 0.050f),
+        floatArrayOf(0.10f, -0.15f, 194f, 0.38f, 0.20f, 0.046f),
+        floatArrayOf(-0.15f, -0.12f, 254f, 0.44f, 0.23f, 0.048f),
+        floatArrayOf(0.24f, -0.02f, 312f, 0.34f, 0.25f, 0.044f),
+        floatArrayOf(-0.04f, 0.22f, 350f, 0.36f, 0.21f, 0.045f),
+      )
+
+    for (b in blades) {
+      val ox = b[0]
+      val oz = b[1]
+      val rad = b[2] * (PI.toFloat() / 180f)
+      val h = b[3]
+      val lean = b[4]
+      val w0 = b[5]
+
+      val rx = cos(rad)
+      val rz = -sin(rad)
+      val fx = sin(rad)
+      val fz = cos(rad)
+      val nx = fx
+      val nz = fz
+
+      val baseIdx = (verts.size / 8).toShort()
+      // Row 0: root on ground
+      verts.addAll(listOf(ox - rx * w0, 0f, oz - rz * w0, nx, 0.45f, nz, 0f, 0f))
+      verts.addAll(listOf(ox + rx * w0, 0f, oz + rz * w0, nx, 0.45f, nz, 1f, 0f))
+      // Row 1: mid-blade bend
+      val w1 = w0 * 0.62f
+      val mx = ox + fx * lean * 0.38f
+      val mz = oz + fz * lean * 0.38f
+      verts.addAll(listOf(mx - rx * w1, h * 0.54f, mz - rz * w1, nx, 0.55f, nz, 0f, 0.55f))
+      verts.addAll(listOf(mx + rx * w1, h * 0.54f, mz + rz * w1, nx, 0.55f, nz, 1f, 0.55f))
+      // Tip point
+      val tx = ox + fx * lean
+      val tz = oz + fz * lean
+      verts.addAll(listOf(tx, h, tz, nx, 0.72f, nz, 0.5f, 1f))
+
+      indices.add(baseIdx); indices.add((baseIdx + 1).toShort()); indices.add((baseIdx + 2).toShort())
+      indices.add((baseIdx + 1).toShort()); indices.add((baseIdx + 3).toShort()); indices.add((baseIdx + 2).toShort())
+      indices.add((baseIdx + 2).toShort()); indices.add((baseIdx + 3).toShort()); indices.add((baseIdx + 4).toShort())
     }
     return Mesh(verts.toFloatArray(), indices.toShortArray())
   }

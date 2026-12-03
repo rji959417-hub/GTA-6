@@ -29,8 +29,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.game.state.CameraDistanceMode
 import com.example.game.state.HudSnapshot
-import com.example.game.state.TimeOfDayPreset
-import com.example.game.state.WeatherMode
 import com.example.game.voice.VoiceChatUiState
 import com.example.ui.theme.TacticalCondensedFontFamily
 
@@ -48,70 +46,7 @@ internal fun InMatchDetailTabContent(
     modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = 6.dp, bottom = 8.dp),
   ) {
     when (subTab) {
-      InMatchSubTab.HUD -> Unit
-      InMatchSubTab.CONTROLS -> {
-        SettingsSegmentedRow(
-          title = "Aim Precision",
-          options = listOf("Default", "Precise on Scope", "Full Control"),
-          selected = data.aimPrecision,
-          onSelect = { onUpdate(data.copy(aimPrecision = it)) },
-        )
-        SettingsSegmentedRow(
-          title = "Left Fire Button",
-          options = listOf("Always", "Scope Only"),
-          selected = data.leftFireButton,
-          onSelect = { onUpdate(data.copy(leftFireButton = it)) },
-        )
-        SettingsToggleRow(
-          title = "Quick Weapon Switch",
-          enabled = data.quickWeaponSwitch,
-          onToggle = { onUpdate(data.copy(quickWeaponSwitch = it)) },
-        )
-        SettingsToggleRow(
-          title = "Auto Sprint",
-          enabled = data.autoSprint,
-          onToggle = { onUpdate(data.copy(autoSprint = it)) },
-        )
-        SettingsSegmentedRow(
-          title = "Camera Distance",
-          options = listOf("STANDARD", "CLOSE", "WIDE"),
-          selected = hud.cameraMode.name,
-          onSelect = { name ->
-            CameraDistanceMode.entries.firstOrNull { it.name == name }?.let(onSelectCameraMode)
-          },
-        )
-      }
-      InMatchSubTab.INFORMATION -> {
-        SettingsSegmentedRow(
-          title = "Crosshair Type",
-          options = listOf("Classic", "New"),
-          selected = data.crosshairType,
-          onSelect = { onUpdate(data.copy(crosshairType = it)) },
-        )
-        SettingsSegmentedRow(
-          title = "Hitmarker",
-          options = listOf("Classic", "New"),
-          selected = data.hitmarkerStyle,
-          onSelect = { onUpdate(data.copy(hitmarkerStyle = it)) },
-        )
-        SettingsSegmentedRow(
-          title = "Damage Indicator",
-          options = listOf("Classic", "New"),
-          selected = data.damageIndicator,
-          onSelect = { onUpdate(data.copy(damageIndicator = it)) },
-        )
-        SettingsToggleRow(
-          title = "Free Look",
-          enabled = data.freeLook,
-          onToggle = { onUpdate(data.copy(freeLook = it)) },
-        )
-        SettingsSegmentedRow(
-          title = "Minimap",
-          options = listOf("Rotating", "North Up"),
-          selected = data.minimapRotation,
-          onSelect = { onUpdate(data.copy(minimapRotation = it)) },
-        )
-      }
+      InMatchSubTab.HUD, InMatchSubTab.CONTROLS, InMatchSubTab.INFORMATION, InMatchSubTab.AUTO_PICKUP -> Unit
       InMatchSubTab.SENSITIVITY -> {
         SettingsSliderRow("General", data.generalSens) { onUpdate(data.copy(generalSens = it)) }
         SettingsSliderRow("Red Dot", data.redDotSens) { onUpdate(data.copy(redDotSens = it)) }
@@ -137,19 +72,6 @@ internal fun InMatchDetailTabContent(
           }
         }
       }
-      InMatchSubTab.AUTO_PICKUP -> {
-        SettingsToggleRow("Weapons", data.autoPickupWeapons) { onUpdate(data.copy(autoPickupWeapons = it)) }
-        SettingsToggleRow("Armor & Backpacks", data.autoPickupArmor) { onUpdate(data.copy(autoPickupArmor = it)) }
-        SettingsToggleRow("Medkits", data.autoPickupMedkits) { onUpdate(data.copy(autoPickupMedkits = it)) }
-        SettingsToggleRow("Ammo", data.autoPickupAmmo) { onUpdate(data.copy(autoPickupAmmo = it)) }
-        SettingsToggleRow("Gloo Wall", data.autoPickupGloo) { onUpdate(data.copy(autoPickupGloo = it)) }
-        SettingsSegmentedRow(
-          title = "Auto-Pickup Speed",
-          options = listOf("Default", "Fast"),
-          selected = data.autoPickupSpeed,
-          onSelect = { onUpdate(data.copy(autoPickupSpeed = it)) },
-        )
-      }
       InMatchSubTab.VIBRATION -> {
         SettingsToggleRow("Vibration", data.vibrationMaster) { onUpdate(data.copy(vibrationMaster = it)) }
         SettingsToggleRow("Gunshot Haptics", data.vibrationGunshot) { onUpdate(data.copy(vibrationGunshot = it)) }
@@ -169,8 +91,6 @@ internal fun LeftSectionPageContent(
   displayName: String,
   playerUidLabel: String,
   onUpdate: (FreeFireSettingsData) -> Unit,
-  onSelectTimePreset: (TimeOfDayPreset) -> Unit,
-  onSelectWeatherMode: (WeatherMode) -> Unit,
   onToggleAudioMute: () -> Unit,
   onToggleMicMute: () -> Unit,
   onToggleSpeakerMute: () -> Unit,
@@ -182,37 +102,7 @@ internal fun LeftSectionPageContent(
   ) {
     SettingsSectionHeaderBanner(section.label)
     when (section) {
-      FreeFireSettingsSection.IN_MATCH -> Unit
-      FreeFireSettingsSection.DISPLAY -> {
-        SettingsSegmentedRow(
-          title = "Graphics",
-          options = listOf("Smooth", "Standard", "Ultra", "Max"),
-          selected = data.graphicsQuality,
-          onSelect = { onUpdate(data.copy(graphicsQuality = it)) },
-        )
-        SettingsSegmentedRow(
-          title = "High FPS",
-          options = listOf("Normal", "High"),
-          selected = data.highFpsMode,
-          onSelect = { onUpdate(data.copy(highFpsMode = it)) },
-        )
-        SettingsSegmentedRow(
-          title = "Lobby & World Lighting",
-          options = listOf("SUNSET", "DAYLIGHT", "NEON_NIGHT"),
-          selected = hud.timePreset.name,
-          onSelect = { name ->
-            TimeOfDayPreset.entries.firstOrNull { it.name == name }?.let(onSelectTimePreset)
-          },
-        )
-        SettingsSegmentedRow(
-          title = "Weather Mode",
-          options = WeatherMode.entries.map { it.name },
-          selected = hud.weatherMode.name,
-          onSelect = { name ->
-            WeatherMode.entries.firstOrNull { it.name == name }?.let(onSelectWeatherMode)
-          },
-        )
-      }
+      FreeFireSettingsSection.IN_MATCH, FreeFireSettingsSection.DISPLAY -> Unit
       FreeFireSettingsSection.SOUND -> {
         SettingsToggleRow(
           title = "Master Sound Effects",

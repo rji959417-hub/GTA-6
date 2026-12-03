@@ -72,13 +72,15 @@ enum class WeaponType(
   val spreadRad: Float,
   val twoHanded: Boolean,
   val scopeFovDeg: Float,
+  val magazineSize: Int = 0,
+  val reloadDurationSec: Float = 1.35f,
 ) {
-  FISTS("FISTS", "MELEE", 0, 30f, 2.35f, 0f, 0.34f, 0, 0f, false, 60f),
-  PISTOL_9MM("9MM PISTOL", "PISTOL", 150, 46f, 38f, 72f, 0.28f, 1, 0.024f, false, 40f),
-  SMG_MICRO("MICRO SMG", "SMG", 450, 26f, 34f, 68f, 0.10f, 1, 0.070f, false, 42f),
-  SHOTGUN("COMBAT SHOTGUN", "SHOTGUN", 800, 28f, 24f, 62f, 0.65f, 5, 0.16f, true, 44f),
-  SNIPER_RIFLE("LONGSHOT .50", "SNIPER", 950, 95f, 105f, 118f, 0.78f, 1, 0.004f, true, 20f),
-  ASSAULT_RIFLE("V-47 RIFLE", "RIFLE", 1400, 56f, 58f, 88f, 0.14f, 1, 0.032f, true, 30f),
+  FISTS("FISTS", "MELEE", 0, 30f, 2.35f, 0f, 0.34f, 0, 0f, false, 60f, 0, 0f),
+  PISTOL_9MM("9MM PISTOL", "PISTOL", 150, 46f, 38f, 72f, 0.28f, 1, 0.024f, false, 40f, 15, 1.15f),
+  SMG_MICRO("MICRO SMG", "SMG", 450, 26f, 34f, 68f, 0.10f, 1, 0.070f, false, 42f, 30, 1.35f),
+  SHOTGUN("COMBAT SHOTGUN", "SHOTGUN", 800, 28f, 24f, 62f, 0.65f, 5, 0.16f, true, 44f, 6, 1.65f),
+  SNIPER_RIFLE("LONGSHOT .50", "SNIPER", 950, 95f, 105f, 118f, 0.78f, 1, 0.004f, true, 20f, 12, 1.80f),
+  ASSAULT_RIFLE("V-47 RIFLE", "RIFLE", 1400, 56f, 58f, 88f, 0.14f, 1, 0.032f, true, 30f, 30, 1.50f),
 }
 
 enum class CombatMoveType(
@@ -109,9 +111,13 @@ enum class LootCategory {
   CURRENCY,
   MEDICAL,
   WEAPON,
+  AMMO,
   VEST,
   HELMET,
+  ATTACHMENT,
+  GRENADE,
   GLOO_WALL,
+  EVENT_ITEM,
 }
 
 enum class LootItemKind(
@@ -127,6 +133,10 @@ enum class LootItemKind(
   COIN("GOLD COIN", "$50", LootCategory.CURRENCY, coinValue = 50),
   MEDKIT("MEDKIT", "+65 HP", LootCategory.MEDICAL, healAmount = 65f),
   GLOO_WALL("GLOO WALL", "GLOO", LootCategory.GLOO_WALL),
+  AMMO_PACK("AMMO BOX (+30)", "AMMO", LootCategory.AMMO),
+  ATTACHMENT_OPTIC("2X SCOPE & GRIP", "ATTACH", LootCategory.ATTACHMENT),
+  FRAG_GRENADE("FRAG GRENADE", "FRAG", LootCategory.GRENADE),
+  EVENT_TOKEN("FF INDIA TOKEN", "TOKEN", LootCategory.EVENT_ITEM, coinValue = 75),
   PISTOL_9MM("9MM PISTOL", "PISTOL", LootCategory.WEAPON, weapon = WeaponType.PISTOL_9MM),
   SMG_MICRO("MICRO SMG", "SMG", LootCategory.WEAPON, weapon = WeaponType.SMG_MICRO),
   SHOTGUN("COMBAT SHOTGUN", "SHOTGUN", LootCategory.WEAPON, weapon = WeaponType.SHOTGUN),
@@ -205,6 +215,18 @@ data class HitSparkState(
   val color: FloatArray,
   var ageSec: Float = 0f,
   val durationSec: Float = 0.24f,
+)
+
+data class FragGrenadeState(
+  var x: Float,
+  var y: Float,
+  var z: Float,
+  var vx: Float,
+  var vy: Float,
+  var vz: Float,
+  var fuseSec: Float = 1.35f,
+  val blastRadius: Float = 7.5f,
+  val maxDamage: Float = 92f,
 )
 
 data class VehicleRuntimeState(
@@ -438,6 +460,22 @@ data class RemotePlayerPose(
   val walkCycle: Float = 0f,
 )
 
+data class GunshotAlertMarker(
+  val x: Float,
+  val z: Float,
+  var ageSec: Float = 0f,
+  val durationSec: Float = 1.8f,
+)
+
+data class ScoreboardRow(
+  val name: String,
+  val isLocalPlayer: Boolean,
+  val isSquad: Boolean,
+  val kills: Int,
+  val damage: Int,
+  val isAlive: Boolean,
+)
+
 data class HudSnapshot(
   val isPlaying: Boolean = false,
   val isPaused: Boolean = false,
@@ -494,7 +532,7 @@ data class HudSnapshot(
   val nearbyBoatOccupied: Boolean = false,
   val insideHouseName: String? = null,
   val zoneName: String = "FARMTOPIA",
-  val timePreset: TimeOfDayPreset = TimeOfDayPreset.SUNSET,
+  val timePreset: TimeOfDayPreset = TimeOfDayPreset.DAYLIGHT,
   val cameraMode: CameraDistanceMode = CameraDistanceMode.STANDARD,
   val isMuted: Boolean = false,
   val vehiclesMapPos: List<Triple<String, Float, Float>> = emptyList(),
@@ -568,6 +606,27 @@ data class HudSnapshot(
   val playerInsideSafeZone: Boolean = true,
   val mapAutoSprintTarget: Pair<Float, Float>? = null,
   val playerTrailMapPos: List<Pair<Float, Float>> = emptyList(),
+  val magazineAmmo: Int = 0,
+  val magazineMax: Int = 0,
+  val isReloading: Boolean = false,
+  val reloadProgress: Float = 0f,
+  val fragGrenadeCount: Int = 2,
+  val selectedSingleThrowableIsFrag: Boolean = false,
+  val skillKellyCooldownSec: Float = 0f,
+  val skillAlokActiveSec: Float = 0f,
+  val skillAlokCooldownSec: Float = 0f,
+  val skillJosephCooldownSec: Float = 0f,
+  val lastHitmarkerTimerSec: Float = 0f,
+  val lastHitDamage: Int = 0,
+  val lastHitZone: HitZone = HitZone.NONE,
+  val lastHitArmorAbsorbed: Boolean = false,
+  val playerDamageDealt: Int = 0,
+  val lastKillFeedText: String? = null,
+  val lastKillFeedTimerSec: Float = 0f,
+  val lastKillWasHeadshot: Boolean = false,
+  val gunshotAlertsMapPos: List<Pair<Float, Float>> = emptyList(),
+  val scoreboardRows: List<ScoreboardRow> = emptyList(),
+  val smartQuickMessageHint: String = "Enemy spotted!",
 )
 
 class InputState {
@@ -589,9 +648,41 @@ class InputState {
   @Volatile var handbrakeHeld: Boolean = false
 
   @Volatile var sensitivityMultiplier: Float = 1.0f
+  @Volatile var aimPrecisionMode: String = "Default"
+  @Volatile var holdFireToScopeSniper: Boolean = true
+  @Volatile var autoSwitchGun: Boolean = true
+  @Volatile var freeLookActive: Boolean = false
+  @Volatile var enemyOutlineEnabled: Boolean = false
+  @Volatile var graphicsQualityLevel: Int = 2
+  @Volatile var collectionSpecialEffects: Boolean = false
+  @Volatile var highFpsLevel: Int = 2
+  @Volatile var hdTextureEnabled: Boolean = false
+  @Volatile var visualEffectsEnabled: Boolean = true
+  @Volatile var lobbyStyleDynamic: Boolean = false
+  @Volatile var displayOwnLobby: Boolean = false
+  @Volatile var displayTeamLeaderLobby: Boolean = false
+  @Volatile var gyroscopeEffectInLobby: Boolean = true
+  @Volatile var lobbyGyroYawOffset: Float = 0f
+  @Volatile var lobbyGyroPitchOffset: Float = 0f
+  @Volatile var autoPickupWeapons: Boolean = true
+  @Volatile var autoPickupAmmo: Boolean = true
+  @Volatile var autoPickupArmor: Boolean = true
+  @Volatile var autoPickupAttachments: Boolean = true
+  @Volatile var autoPickupMedkits: Boolean = true
+  @Volatile var autoPickupGrenades: Boolean = true
+  @Volatile var autoPickupSpecialEquipments: Boolean = true
+  @Volatile var autoPickupEventItems: Boolean = true
+  @Volatile var autoPickupFastMode: Boolean = true
+  @Volatile var autoPickupMaxMedkits: Int = 6
+  @Volatile var autoPickupAmmoLimit: Int = 120
+  @Volatile var autoPickupAutoReloadOnAmmo: Boolean = true
+  @Volatile var autoPickupPriorityOrder: List<String> =
+    listOf("WEAPONS", "AMMO", "ARMOR", "ATTACHMENTS", "MEDKITS", "GRENADES", "SPECIAL", "EVENT")
 
   private var pendingOrbitYaw: Float = 0f
   private var pendingOrbitPitch: Float = 0f
+  private var pendingFreeLookYaw: Float = 0f
+  private var pendingFreeLookPitch: Float = 0f
 
   @Synchronized
   fun addOrbitDelta(dYaw: Float, dPitch: Float) {
@@ -605,6 +696,21 @@ class InputState {
     val out = Pair(pendingOrbitYaw, pendingOrbitPitch)
     pendingOrbitYaw = 0f
     pendingOrbitPitch = 0f
+    return out
+  }
+
+  @Synchronized
+  fun addFreeLookDelta(dYaw: Float, dPitch: Float) {
+    val mult = sensitivityMultiplier.coerceIn(0.35f, 2.2f)
+    pendingFreeLookYaw += dYaw * mult
+    pendingFreeLookPitch += dPitch * mult
+  }
+
+  @Synchronized
+  fun consumeFreeLookDelta(): Pair<Float, Float> {
+    val out = Pair(pendingFreeLookYaw, pendingFreeLookPitch)
+    pendingFreeLookYaw = 0f
+    pendingFreeLookPitch = 0f
     return out
   }
 }

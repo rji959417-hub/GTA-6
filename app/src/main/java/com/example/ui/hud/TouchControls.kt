@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.clickable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.DirectionsRun
 import androidx.compose.material.icons.automirrored.filled.ExitToApp
@@ -32,12 +33,16 @@ import androidx.compose.material.icons.filled.FlightTakeoff
 import androidx.compose.material.icons.filled.GpsFixed
 import androidx.compose.material.icons.filled.Paragliding
 import androidx.compose.material.icons.filled.PersonAdd
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.ShoppingBasket
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.SportsMma
 import androidx.compose.material.icons.filled.Storefront
+import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.Upgrade
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.Whatshot
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -95,9 +100,15 @@ fun VirtualJoystick(
   onMove: (Float, Float) -> Unit,
   modifier: Modifier = Modifier,
   size: Dp = 128.dp,
+  isDynamicWheel: Boolean = true,
+  runMode: String = "Mixed",
+  isSprintingActive: Boolean = false,
+  onDragSprintChange: (Boolean) -> Unit = {},
 ) {
+  var originOffset by remember { mutableStateOf(Offset.Zero) }
   var knobOffset by remember { mutableStateOf(Offset.Zero) }
   var isActive by remember { mutableStateOf(false) }
+  var dragSprintTriggered by remember { mutableStateOf(false) }
 
   Box(
     modifier =
@@ -107,11 +118,16 @@ fun VirtualJoystick(
         .background(ViceSurface.copy(alpha = if (isActive) 0.85f else 0.60f))
         .border(
           width = 1.5.dp,
-          color = if (isActive) ElectricCyan else Color.White.copy(alpha = 0.25f),
+          color =
+            when {
+              dragSprintTriggered || isSprintingActive -> GoldenHour
+              isActive -> ElectricCyan
+              else -> Color.White.copy(alpha = 0.25f)
+            },
           shape = CircleShape,
         )
         .testTag("movement_joystick")
-        .pointerInput(Unit) {
+        .pointerInput(isDynamicWheel, runMode) {
           val maxRadius = this.size.width * 0.36f
           val center = Offset(this.size.width * 0.5f, this.size.height * 0.5f)
           awaitEachGesture {
@@ -119,15 +135,41 @@ fun VirtualJoystick(
             down.consume()
             isActive = true
 
+            val origin =
+              if (isDynamicWheel) {
+                val maxOriginShift = this.size.width * 0.20f
+                val dx0 = down.position.x - center.x
+                val dy0 = down.position.y - center.y
+                val d0 = hypot(dx0, dy0)
+                if (d0 > maxOriginShift && d0 > 1e-3f) {
+                  Offset(center.x + dx0 / d0 * maxOriginShift, center.y + dy0 / d0 * maxOriginShift)
+                } else {
+                  down.position
+                }
+              } else {
+                center
+              }
+            originOffset = origin - center
+
             fun updateStick(pos: Offset) {
-              val dx = pos.x - center.x
-              val dy = pos.y - center.y
+              val dx = pos.x - origin.x
+              val dy = pos.y - origin.y
               val dist = hypot(dx, dy)
               val clampedDist = dist.coerceAtMost(maxRadius)
               val nx = if (dist > 1e-3f) (dx / dist) * (clampedDist / maxRadius) else 0f
               val ny = if (dist > 1e-3f) (dy / dist) * (clampedDist / maxRadius) else 0f
               knobOffset = Offset(nx * maxRadius, ny * maxRadius)
               onMove(nx, ny)
+              if (runMode == "Drag" || runMode == "Mixed") {
+                val shouldSprint = ny < -0.76f && kotlin.math.abs(nx) < 0.62f
+                if (shouldSprint != dragSprintTriggered) {
+                  dragSprintTriggered = shouldSprint
+                  onDragSprintChange(shouldSprint)
+                }
+              } else if (dragSprintTriggered) {
+                dragSprintTriggered = false
+                onDragSprintChange(false)
+              }
             }
 
             updateStick(down.position)
@@ -143,26 +185,40 @@ fun VirtualJoystick(
             }
 
             isActive = false
+            originOffset = Offset.Zero
             knobOffset = Offset.Zero
+            if (dragSprintTriggered) {
+              dragSprintTriggered = false
+              onDragSprintChange(false)
+            }
             onMove(0f, 0f)
           }
         },
     contentAlignment = Alignment.Center,
   ) {
     Canvas(modifier = Modifier.matchParentSize()) {
-      val c = Offset(this.size.width * 0.5f, this.size.height * 0.5f)
+      val c = Offset(this.size.width * 0.5f, this.size.height * 0.5f) + originOffset
       val dim = this.size.minDimension
       drawCircle(
         color = Color.White.copy(alpha = 0.08f),
         radius = dim * 0.28f,
         center = c,
       )
+      if ((runMode == "Drag" || runMode == "Mixed") && isActive) {
+        drawCircle(
+          color = if (dragSprintTriggered) GoldenHour else Color.White.copy(alpha = 0.35f),
+          radius = dim * 0.075f,
+          center = Offset(c.x, (c.y - dim * 0.36f).coerceAtLeast(dim * 0.10f)),
+        )
+      }
       val knobCenter = c + knobOffset
       val knobRadius = (dim * 0.172f).coerceIn(10f, 70f)
       drawCircle(
         brush =
           Brush.radialGradient(
-            colors = listOf(ElectricCyan, Color(0xFF158A9E)),
+            colors =
+              if (dragSprintTriggered || isSprintingActive) listOf(GoldenHour, Color(0xFFB57C00))
+              else listOf(ElectricCyan, Color(0xFF158A9E)),
             center = knobCenter,
             radius = (dim * 0.24f).coerceAtLeast(12f),
           ),
@@ -175,6 +231,60 @@ fun VirtualJoystick(
         center = knobCenter,
       )
     }
+  }
+}
+
+@Composable
+fun FreeCameraEyeButton(
+  onDragStart: () -> Unit,
+  onDragDelta: (Float, Float) -> Unit,
+  onDragEnd: () -> Unit,
+  modifier: Modifier = Modifier,
+  diameter: Dp = 46.dp,
+) {
+  var isDragging by remember { mutableStateOf(false) }
+  Box(
+    contentAlignment = Alignment.Center,
+    modifier =
+      modifier
+        .size(diameter)
+        .clip(CircleShape)
+        .background(if (isDragging) GoldenHour.copy(alpha = 0.35f) else ViceSurface.copy(alpha = 0.80f))
+        .border(
+          width = if (isDragging) 1.8.dp else 1.2.dp,
+          color = if (isDragging) GoldenHour else ElectricCyan.copy(alpha = 0.65f),
+          shape = CircleShape,
+        )
+        .testTag("free_camera_eye_button")
+        .pointerInput(Unit) {
+          awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false)
+            down.consume()
+            isDragging = true
+            onDragStart()
+            var lastPos = down.position
+            while (true) {
+              val event = awaitPointerEvent()
+              val change = event.changes.firstOrNull { it.id == down.id }
+              if (change == null || !change.pressed) break
+              change.consume()
+              val delta = change.position - lastPos
+              lastPos = change.position
+              if (kotlin.math.abs(delta.x) > 0.01f || kotlin.math.abs(delta.y) > 0.01f) {
+                onDragDelta(delta.x, delta.y)
+              }
+            }
+            isDragging = false
+            onDragEnd()
+          }
+        },
+  ) {
+    Icon(
+      imageVector = Icons.Filled.Visibility,
+      contentDescription = "Free Camera Look",
+      tint = if (isDragging) Color.White else GoldenHour,
+      modifier = Modifier.size((diameter.value * 0.46f).dp),
+    )
   }
 }
 
@@ -259,6 +369,14 @@ fun OnFootActionPad(
   isScoped: Boolean,
   equippedWeapon: WeaponType,
   glooWallCount: Int = 0,
+  fragGrenadeCount: Int = 0,
+  throwableSlotMode: String = "Single Slot",
+  selectedSingleThrowableIsFrag: Boolean = false,
+  quickWeaponSwitchVisible: Boolean = false,
+  quickReloadVisible: Boolean = false,
+  magazineAmmo: Int = 0,
+  magazineMax: Int = 0,
+  isReloading: Boolean = false,
   onJumpTap: () -> Unit,
   onClimbTap: () -> Unit,
   onEnterCraftTap: () -> Unit,
@@ -269,9 +387,13 @@ fun OnFootActionPad(
   onPunchTap: () -> Unit,
   onKickTap: () -> Unit,
   onFireChange: (Boolean) -> Unit,
+  onQuickWeaponSwitchTap: () -> Unit = {},
+  onQuickReloadTap: () -> Unit = {},
   onOpenGunShopTap: () -> Unit,
   onBuyMarketSnackTap: () -> Unit = {},
   onDeployGlooWallTap: () -> Unit = {},
+  onThrowFragTap: () -> Unit = {},
+  onToggleSingleThrowableTap: () -> Unit = {},
   modifier: Modifier = Modifier,
   compactScale: Float = 1f,
   hudConfig: HudLayoutConfig = HudLayoutConfig.DEFAULT,
@@ -368,19 +490,91 @@ fun OnFootActionPad(
       }
     }
 
-    // Upper Combat & Jump Row: GLOO · KICK · PUNCH · JUMP (Free Fire style)
+    // Upper Combat & Jump Row: QUICK SWAP · QUICK RELOAD · THROWABLES · KICK · PUNCH · JUMP
     Row(horizontalArrangement = Arrangement.spacedBy(gap), verticalAlignment = Alignment.CenterVertically) {
-      if (glooWallCount > 0) {
+      if (quickWeaponSwitchVisible) {
         TapControlButton(
-          label = "GLOO×$glooWallCount",
-          icon = Icons.Filled.Shield,
-          accentColor = ElectricCyan,
-          onClick = onDeployGlooWallTap,
-          modifier = Modifier.hudElementOffset(HudElementId.GLOO_WALL, hudConfig, containerWidthPx, containerHeightPx),
-          width = (72f * glooScale).dp,
-          height = (52f * glooScale).dp,
-          testTagName = "gloo_wall_button",
+          label = "SWAP",
+          icon = Icons.Filled.SwapHoriz,
+          accentColor = GoldenHour,
+          onClick = onQuickWeaponSwitchTap,
+          width = (56f * compactScale).dp,
+          height = (48f * compactScale).dp,
+          testTagName = "quick_weapon_switch_button",
         )
+      }
+      if (quickReloadVisible && equippedWeapon != WeaponType.FISTS && magazineMax > 0) {
+        TapControlButton(
+          label = if (isReloading) "RLD..." else "$magazineAmmo/$magazineMax",
+          icon = Icons.Filled.Refresh,
+          accentColor = if (magazineAmmo == 0) SunsetCoral else ElectricCyan,
+          onClick = onQuickReloadTap,
+          isActive = isReloading,
+          width = (62f * compactScale).dp,
+          height = (48f * compactScale).dp,
+          testTagName = "quick_reload_button",
+        )
+      }
+      if (throwableSlotMode == "Double Slot") {
+        if (fragGrenadeCount > 0) {
+          TapControlButton(
+            label = "FRAG×$fragGrenadeCount",
+            icon = Icons.Filled.Whatshot,
+            accentColor = SunsetCoral,
+            onClick = onThrowFragTap,
+            width = (68f * glooScale).dp,
+            height = (50f * glooScale).dp,
+            testTagName = "frag_grenade_button",
+          )
+        }
+        if (glooWallCount > 0) {
+          TapControlButton(
+            label = "GLOO×$glooWallCount",
+            icon = Icons.Filled.Shield,
+            accentColor = ElectricCyan,
+            onClick = onDeployGlooWallTap,
+            modifier = Modifier.hudElementOffset(HudElementId.GLOO_WALL, hudConfig, containerWidthPx, containerHeightPx),
+            width = (68f * glooScale).dp,
+            height = (50f * glooScale).dp,
+            testTagName = "gloo_wall_button",
+          )
+        }
+      } else if (glooWallCount > 0 || fragGrenadeCount > 0) {
+        Row(
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy((3f * glooScale).dp),
+          modifier = Modifier.hudElementOffset(HudElementId.GLOO_WALL, hudConfig, containerWidthPx, containerHeightPx),
+        ) {
+          val activeFrag = (selectedSingleThrowableIsFrag && fragGrenadeCount > 0) || glooWallCount <= 0
+          TapControlButton(
+            label = if (activeFrag) "FRAG×$fragGrenadeCount" else "GLOO×$glooWallCount",
+            icon = if (activeFrag) Icons.Filled.Whatshot else Icons.Filled.Shield,
+            accentColor = if (activeFrag) SunsetCoral else ElectricCyan,
+            onClick = if (activeFrag) onThrowFragTap else onDeployGlooWallTap,
+            width = (68f * glooScale).dp,
+            height = (50f * glooScale).dp,
+            testTagName = if (activeFrag) "frag_grenade_button" else "gloo_wall_button",
+          )
+          if (glooWallCount > 0 && fragGrenadeCount > 0) {
+            Box(
+              contentAlignment = Alignment.Center,
+              modifier =
+                Modifier.size((26f * glooScale).dp)
+                  .clip(CircleShape)
+                  .background(ViceSurface.copy(alpha = 0.85f))
+                  .border(1.dp, GoldenHour.copy(alpha = 0.7f), CircleShape)
+                  .clickable(onClick = onToggleSingleThrowableTap)
+                  .testTag("toggle_single_throwable_button"),
+            ) {
+              Icon(
+                imageVector = Icons.Filled.SwapHoriz,
+                contentDescription = "Switch Throwable",
+                tint = GoldenHour,
+                modifier = Modifier.size((15f * glooScale).dp),
+              )
+            }
+          }
+        }
       }
       TapControlButton(
         label = "KICK",
@@ -455,6 +649,29 @@ fun OnFootActionPad(
       )
     }
   }
+}
+
+@Composable
+fun OneHandedDrivingWheel(
+  onSteerLeft: (Boolean) -> Unit,
+  onSteerRight: (Boolean) -> Unit,
+  onGasChange: (Boolean) -> Unit,
+  onBrakeChange: (Boolean) -> Unit,
+  modifier: Modifier = Modifier,
+  size: Dp = 132.dp,
+) {
+  VirtualJoystick(
+    onMove = { nx, ny ->
+      onSteerLeft(nx < -0.22f)
+      onSteerRight(nx > 0.22f)
+      onGasChange(ny < -0.18f)
+      onBrakeChange(ny > 0.25f)
+    },
+    modifier = modifier.testTag("one_handed_driving_wheel"),
+    size = size,
+    isDynamicWheel = false,
+    runMode = "Tap",
+  )
 }
 
 @Composable

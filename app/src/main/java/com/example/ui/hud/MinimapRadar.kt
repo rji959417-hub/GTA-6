@@ -49,6 +49,10 @@ fun MinimapRadar(
   onTapMap: () -> Unit,
   modifier: Modifier = Modifier,
   radarSize: Dp = 116.dp,
+  showGunshotAlerts: Boolean = true,
+  showLootFinder: Boolean = true,
+  showTeammateNicknames: Boolean = true,
+  isRotatingMinimap: Boolean = true,
 ) {
   Column(horizontalAlignment = Alignment.Start, modifier = modifier) {
     Box(
@@ -69,8 +73,9 @@ fun MinimapRadar(
         drawRect(color = Color(0xFF0A243D))
 
         val camYawDeg = Math.toDegrees(hud.cameraYawRad.toDouble()).toFloat()
+        val mapRotationDeg = if (isRotatingMinimap) -camYawDeg else 0f
 
-        rotate(degrees = -camYawDeg, pivot = Offset(cx, cy)) {
+        rotate(degrees = mapRotationDeg, pivot = Offset(cx, cy)) {
           fun toRadar(wx: Float, wz: Float): Offset {
             val dx = (wx - hud.playerX) * scale
             val dz = (wz - hud.playerZ) * scale
@@ -367,21 +372,39 @@ fun MinimapRadar(
             )
           }
 
-          // House & Dropped Loot Markers on Radar
-          for ((lx, lz, category) in hud.lootMapPos) {
-            val lPos = toRadar(lx, lz)
-            val lColor =
-              when (category) {
-                LootCategory.CURRENCY, LootCategory.WEAPON -> GoldenHour
-                LootCategory.MEDICAL -> PalmMint
-                LootCategory.VEST, LootCategory.HELMET, LootCategory.GLOO_WALL -> ElectricCyan
-              }
-            drawCircle(color = lColor.copy(alpha = 0.85f), radius = 1.9f, center = lPos)
+          // House & Dropped Loot Markers on Radar (controlled by Item Finder setting)
+          if (showLootFinder) {
+            for ((lx, lz, category) in hud.lootMapPos) {
+              val lPos = toRadar(lx, lz)
+              val lColor =
+                when (category) {
+                  LootCategory.CURRENCY, LootCategory.WEAPON, LootCategory.EVENT_ITEM, LootCategory.AMMO -> GoldenHour
+                  LootCategory.MEDICAL -> PalmMint
+                  LootCategory.VEST, LootCategory.HELMET, LootCategory.GLOO_WALL, LootCategory.ATTACHMENT -> ElectricCyan
+                  LootCategory.GRENADE -> SunsetCoral
+                }
+              drawCircle(color = lColor.copy(alpha = 0.85f), radius = 1.9f, center = lPos)
+            }
           }
 
           // Active Gloo Walls on Radar
           for ((gx, gz) in hud.glooWallsMapPos) {
             drawCircle(color = ElectricCyan, radius = 2.6f, center = toRadar(gx, gz))
+          }
+
+          // Gunshot Alerts on Radar (pulsing red-orange directional wave rings)
+          if (showGunshotAlerts) {
+            for ((gx, gz) in hud.gunshotAlertsMapPos) {
+              val gPos = toRadar(gx, gz)
+              drawCircle(color = Color(0xFFFF3B24).copy(alpha = 0.32f), radius = 8.5f, center = gPos)
+              drawCircle(
+                color = Color(0xFFFF6E2E).copy(alpha = 0.90f),
+                radius = 6.2f,
+                center = gPos,
+                style = Stroke(width = 1.4f),
+              )
+              drawCircle(color = Color(0xFFFF2A1E), radius = 2.4f, center = gPos)
+            }
           }
 
           // Armed Rival Fighters on Radar in pulsing SunsetCoral
@@ -396,6 +419,14 @@ fun MinimapRadar(
             val pos = toRadar(fx, fz)
             drawCircle(color = ViceVoid, radius = 5.0f, center = pos)
             drawCircle(color = PalmMint, radius = 3.4f, center = pos)
+            if (showTeammateNicknames) {
+              drawCircle(
+                color = Color.White.copy(alpha = 0.88f),
+                radius = 5.8f,
+                center = pos,
+                style = Stroke(width = 0.9f),
+              )
+            }
           }
 
           // Vehicles on map
@@ -520,7 +551,12 @@ fun MinimapRadar(
         }
 
         // Player directional triangle / icon at center
-        val playerRelDeg = Math.toDegrees((hud.playerYawRad - hud.cameraYawRad).toDouble()).toFloat() + 180f
+        val playerRelDeg =
+          if (isRotatingMinimap) {
+            Math.toDegrees((hud.playerYawRad - hud.cameraYawRad).toDouble()).toFloat() + 180f
+          } else {
+            180f - Math.toDegrees(hud.playerYawRad.toDouble()).toFloat()
+          }
         rotate(degrees = playerRelDeg, pivot = Offset(cx, cy)) {
           val arrow =
             Path().apply {
@@ -532,6 +568,19 @@ fun MinimapRadar(
             }
           drawPath(path = arrow, color = Color.White)
         }
+      }
+
+      if (!isRotatingMinimap) {
+        Text(
+          text = "N",
+          style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.5.sp, fontWeight = FontWeight.ExtraBold),
+          color = GoldenHour,
+          modifier =
+            Modifier.align(Alignment.TopCenter)
+              .padding(top = 3.dp)
+              .background(ViceVoid.copy(alpha = 0.72f), RoundedCornerShape(3.dp))
+              .padding(horizontal = 4.dp, vertical = 0.5.dp),
+        )
       }
 
       val badgeText =

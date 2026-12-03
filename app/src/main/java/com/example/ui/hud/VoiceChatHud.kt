@@ -278,6 +278,7 @@ fun FreeFireInGameVoiceHud(
   modifier: Modifier = Modifier,
   compact: Boolean = false,
   scaleFactor: Float = 1f,
+  showTeammateNicknames: Boolean = true,
 ) {
   val pulseTransition = rememberInfiniteTransition(label = "voicePulse")
   val pulseAlpha by pulseTransition.animateFloat(
@@ -490,12 +491,14 @@ fun FreeFireInGameVoiceHud(
               tint = mateColor,
               modifier = Modifier.size(if (compact) 9.dp else 11.dp),
             )
-            Text(
-              text = mate.name,
-              style = MaterialTheme.typography.labelSmall.copy(fontSize = if (compact) 7.5.sp else 9.sp, fontWeight = FontWeight.Bold),
-              color = if (mateSpeaking) PalmMint else TextPrimary,
-              maxLines = 1,
-            )
+            if (showTeammateNicknames) {
+              Text(
+                text = mate.name,
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = if (compact) 7.5.sp else 9.sp, fontWeight = FontWeight.Bold),
+                color = if (mateSpeaking) PalmMint else TextPrimary,
+                maxLines = 1,
+              )
+            }
           }
         }
       }
