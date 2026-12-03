@@ -2575,4 +2575,93 @@ class GameSimulationTest {
     vcm.sendInGamePoseIfReady(2040L, 4f, 0f, 4f, 0f, 0.5f, false, false, com.example.game.state.DropPhase.GROUND, com.example.game.state.WeaponType.FISTS, 2)
     assertEquals(2, jsCalls.count { it.contains("PLAYER_STATE") })
   }
+
+  @Test
+  fun freeFireRunJumpAndTurnAnimationsWork() {
+    val sim = GameSimulation(WorldBuilder.buildIndiaMap())
+    sim.isPlaying = true
+    sim.dropPhase = DropPhase.GROUND
+    sim.teleportOnFootTo(0f, 0f, 0f)
+
+    // 1. Sprint forward -> smooth speed buildup, forward torso lean, and bent-elbow arm pump
+    sim.input.moveX = 0f
+    sim.input.moveY = -1f
+    sim.input.sprintHeld = true
+    repeat(15) { sim.step(0.016f) }
+    assertTrue("Sprint speedNorm should ramp up smoothly near 1.0", sim.playerSpeedNorm > 0.85f)
+
+    val runPose =
+      com.example.game.gl.GlbGpuModel.buildHumanoidPose(
+        walkCycle = sim.playerWalkCycle,
+        speedNorm = sim.playerSpeedNorm,
+        isSprinting = true,
+        isSwimming = false,
+        fallProgress = 0f,
+        worldTimeSec = sim.worldTimeSec,
+      )
+    assertTrue("Sprint pose should lean torso athletically forward", runPose.torsoLeanDeg >= 14f)
+    assertTrue(
+      "At least one arm should show bent-elbow pump during sprint",
+      runPose.leftForearmBendDeg < -35f || runPose.rightForearmBendDeg < -35f,
+    )
+
+    // 2. Sharp lateral turn while sprinting -> turnBankNorm banks pelvis into the turn
+    sim.input.moveX = -1f
+    sim.input.moveY = 0f
+    repeat(6) { sim.step(0.016f) }
+    assertTrue("Turning left while running should produce non-zero turnBankNorm", kotlin.math.abs(sim.turnBankNorm) > 0.12f)
+    val bankPose =
+      com.example.game.gl.GlbGpuModel.buildHumanoidPose(
+        walkCycle = sim.playerWalkCycle,
+        speedNorm = sim.playerSpeedNorm,
+        isSprinting = true,
+        isSwimming = false,
+        fallProgress = 0f,
+        worldTimeSec = sim.worldTimeSec,
+        turnBankNorm = sim.turnBankNorm,
+      )
+    assertTrue("Turn bank should roll pelvis laterally", kotlin.math.abs(bankPose.pelvisRollDeg) > 1.0f)
+
+    // 3. Jump while sprinting -> activates jumpAnimNorm (not rooftop airborneFallNorm) and wide-arm split-knee pose
+    sim.input.moveX = 0f
+    sim.input.moveY = -1f
+    sim.input.jumpQueued = true
+    var peakJumpNorm = 0f
+    var peakJumpPose: com.example.game.gl.GlbCharacterPose? = null
+    var sawSoftLand = false
+    repeat(70) {
+      sim.step(0.016f)
+      if (!sim.isGrounded && sim.jumpAnimNorm > peakJumpNorm) {
+        peakJumpNorm = sim.jumpAnimNorm
+        peakJumpPose =
+          com.example.game.gl.GlbGpuModel.buildHumanoidPose(
+            walkCycle = sim.playerWalkCycle,
+            speedNorm = sim.playerSpeedNorm,
+            isSprinting = true,
+            isSwimming = false,
+            fallProgress = 0f,
+            worldTimeSec = sim.worldTimeSec,
+            airborneFallNorm = sim.airborneFallNorm,
+            jumpNorm = sim.jumpAnimNorm,
+            jumpVelYNorm = sim.jumpVelYNorm,
+            jumpLegLeadSign = sim.jumpLegLeadSign,
+          )
+      }
+      if (sim.activeLandingReaction == LandingReactionType.SOFT_LAND) {
+        sawSoftLand = true
+      }
+    }
+    assertTrue("Normal jump should reach high jumpAnimNorm", peakJumpNorm > 0.80f)
+    assertEquals("Normal ground jump must not trigger high-altitude fall pose", 0f, sim.airborneFallNorm, 0.01f)
+    val jp = peakJumpPose!!
+    assertTrue("Free Fire jump pose must flare left arm outward", jp.leftArmOutDeg >= 45f)
+    assertTrue("Free Fire jump pose must flare right arm outward", jp.rightArmOutDeg >= 45f)
+    val leadThigh = if (sim.jumpLegLeadSign > 0f) jp.rightThighPitchDeg else jp.leftThighPitchDeg
+    val trailThigh = if (sim.jumpLegLeadSign > 0f) jp.leftThighPitchDeg else jp.rightThighPitchDeg
+    assertTrue("Lead knee should drive forward on jump", leadThigh < -25f)
+    assertTrue("Trailing leg should sweep back on jump", trailThigh > 10f)
+    assertTrue("Player should return to grounded sprint after jump", sim.isGrounded)
+    assertTrue("Jump touchdown should trigger brief SOFT_LAND knee absorption", sawSoftLand)
+    assertEquals("jumpAnimNorm must reset to 0 after landing", 0f, sim.jumpAnimNorm, 0.01f)
+  }
 }

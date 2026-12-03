@@ -192,6 +192,10 @@ class GameSimulation(var world: WorldData) {
   private var landingReactionTimerSec: Float = 0f
   private var landingReactionDurationSec: Float = 0.01f
   var airborneFallNorm: Float = 0f
+  var jumpAnimNorm: Float = 0f
+  var jumpVelYNorm: Float = 0f
+  var jumpLegLeadSign: Float = 1f
+  var turnBankNorm: Float = 0f
   private var airPeakY: Float = 0f
   private var airStartY: Float = 0f
   private var airborneLaunchVx: Float = 0f
@@ -777,6 +781,9 @@ class GameSimulation(var world: WorldData) {
     activeLandingReaction = null
     landingReactionTimerSec = 0f
     airborneFallNorm = 0f
+    jumpAnimNorm = 0f
+    jumpVelYNorm = 0f
+    turnBankNorm = 0f
     airborneLaunchVx = 0f
     airborneLaunchVz = 0f
     camLandingDipY = 0f
@@ -2327,6 +2334,9 @@ class GameSimulation(var world: WorldData) {
     activeLandingReaction = null
     landingReactionTimerSec = 0f
     airborneFallNorm = 0f
+    jumpAnimNorm = 0f
+    jumpVelYNorm = 0f
+    turnBankNorm = 0f
     playerX = world.gunShopBuyPos.first
     playerZ = world.gunShopBuyPos.second + 1.2f
     playerY = computeGroundHeight(playerX, playerZ, 0f)
@@ -3388,6 +3398,9 @@ class GameSimulation(var world: WorldData) {
     activeLandingReaction = null
     landingReactionTimerSec = 0f
     airborneFallNorm = 0f
+    jumpAnimNorm = 0f
+    jumpVelYNorm = 0f
+    turnBankNorm = 0f
     airborneLaunchVx = 0f
     airborneLaunchVz = 0f
     activeParkour = seq
@@ -3728,6 +3741,8 @@ class GameSimulation(var world: WorldData) {
 
   private fun applyLandingImpact(dropDist: Float, touchY: Float) {
     airborneFallNorm = 0f
+    jumpAnimNorm = 0f
+    jumpVelYNorm = 0f
     airborneLaunchVx = 0f
     airborneLaunchVz = 0f
     airPeakY = touchY
@@ -3771,9 +3786,15 @@ class GameSimulation(var world: WorldData) {
       }
       dropDist >= 1.15f -> {
         activeLandingReaction = LandingReactionType.SOFT_LAND
-        landingReactionDurationSec = 0.22f
-        landingReactionTimerSec = 0.22f
-        camLandingDipY = -0.14f
+        landingReactionDurationSec = 0.19f
+        landingReactionTimerSec = 0.19f
+        camLandingDipY = -0.11f
+      }
+      dropDist >= 0.45f -> {
+        activeLandingReaction = LandingReactionType.SOFT_LAND
+        landingReactionDurationSec = 0.15f
+        landingReactionTimerSec = 0.15f
+        camLandingDipY = -0.06f
       }
     }
   }
@@ -3947,6 +3968,19 @@ class GameSimulation(var world: WorldData) {
     var candX = playerX
     var candZ = playerZ
 
+    val targetSpeedNorm =
+      when {
+        mag <= 0.08f || isSitting -> 0f
+        isCrawlingProne -> 0.28f * mag
+        sprinting -> 1f
+        else -> 0.58f * mag
+      }
+    val speedBlendRate = if (targetSpeedNorm >= playerSpeedNorm) 14f else 10f
+    playerSpeedNorm += (targetSpeedNorm - playerSpeedNorm) * (1f - exp(-speedBlendRate * dt))
+    if (targetSpeedNorm == 0f && playerSpeedNorm < 0.015f) {
+      playerSpeedNorm = 0f
+    }
+
     if (mag > 0.08f && !isSitting) {
       val dirX: Float
       val dirZ: Float
@@ -3968,26 +4002,39 @@ class GameSimulation(var world: WorldData) {
 
       if (!isScoped) {
         val targetYaw = angleBetweenXZ(dirX, dirZ)
-        val yawAlpha = 1f - exp(-11f * dt)
+        val yawDelta = normalizeAngleRad(targetYaw - playerYawRad)
+        val yawRate = if (sprinting) 13.5f else 11.5f
+        val yawAlpha = 1f - exp(-yawRate * dt)
         playerYawRad = lerpAngleRad(playerYawRad, targetYaw, yawAlpha)
+        val targetBank =
+          if (isGrounded) (yawDelta / 0.68f).coerceIn(-1f, 1f) * playerSpeedNorm.coerceIn(0f, 1f)
+          else 0f
+        turnBankNorm += (targetBank - turnBankNorm) * (1f - exp(-12f * dt))
         if (hasMapSteerDir && userLookCooldown <= 0f) {
           val camAlpha = 1f - exp(-3.5f * dt)
           camYawRad = lerpAngleRad(camYawRad, normalizeAngleRad(targetYaw + PI.toFloat()), camAlpha)
         }
+      } else {
+        turnBankNorm += (0f - turnBankNorm) * (1f - exp(-10f * dt))
       }
 
-      candX += dirX * speed * dt
-      candZ += dirZ * speed * dt
+      val speedRatio = (playerSpeedNorm / targetSpeedNorm.coerceAtLeast(0.05f)).coerceIn(0f, 1f)
+      val rampScale =
+        if (isCrawlingProne || isStaggered || isScoped) 1f
+        else (0.45f + 0.55f * speedRatio)
+      candX += dirX * speed * rampScale * dt
+      candZ += dirZ * speed * rampScale * dt
       val strideRate =
         when {
+          !isGrounded -> 0f
           isCrawlingProne -> 4.4f
-          sprinting -> 18.5f * mag.coerceIn(0.8f, 1f)
-          else -> 15.0f * mag.coerceIn(0.75f, 1f)
+          sprinting -> 16.4f * max(0.75f, playerSpeedNorm.coerceIn(0f, 1f))
+          else -> 13.6f * mag.coerceIn(0.65f, 1f)
         }
       playerWalkCycle += dt * strideRate
-      playerSpeedNorm = if (isCrawlingProne) 0.28f * mag else if (sprinting) 1f else 0.55f * mag
     } else {
-      playerSpeedNorm = (playerSpeedNorm - dt * 6.0f).coerceAtLeast(0f)
+      turnBankNorm += (0f - turnBankNorm) * (1f - exp(-10f * dt))
+      if (abs(turnBankNorm) < 0.01f) turnBankNorm = 0f
     }
 
     if (isRolling) {
@@ -4041,15 +4088,18 @@ class GameSimulation(var world: WorldData) {
         startParkour(jumpParkour)
         return
       } else if (isGrounded && !inWater && !isStaggered) {
-        playerVelY = 7.7f
+        playerVelY = 7.9f
         isGrounded = false
         airPeakY = playerY
         airStartY = playerY
         activeLandingReaction = null
         landingReactionTimerSec = 0f
+        jumpLegLeadSign = if (sin(playerWalkCycle) >= 0f) -1f else 1f
+        jumpAnimNorm = 0.28f
+        jumpVelYNorm = 1f
         if (mag > 0.14f) {
-          airborneLaunchVx = sin(playerYawRad) * 2.4f
-          airborneLaunchVz = cos(playerYawRad) * 2.4f
+          airborneLaunchVx = sin(playerYawRad) * 1.4f
+          airborneLaunchVz = cos(playerYawRad) * 1.4f
         }
       }
     }
@@ -4072,6 +4122,8 @@ class GameSimulation(var world: WorldData) {
       playerVelY = 0f
       isGrounded = true
       airborneFallNorm = 0f
+      jumpAnimNorm = 0f
+      jumpVelYNorm = 0f
       airPeakY = playerY
       airborneLaunchVx = 0f
       airborneLaunchVz = 0f
@@ -4113,6 +4165,8 @@ class GameSimulation(var world: WorldData) {
         isGrounded = true
         airPeakY = playerY
         airborneFallNorm = 0f
+        jumpAnimNorm = 0f
+        jumpVelYNorm = 0f
       } else {
         if (prevGrounded && playerY - floorHeight > 0.48f) {
           // Stepped off a roof / cliff / balcony! Begin airborne fall tracking
@@ -4120,7 +4174,7 @@ class GameSimulation(var world: WorldData) {
           airPeakY = playerY
           airStartY = playerY
         }
-        playerVelY -= 21f * dt
+        playerVelY -= 20.5f * dt
         playerY += playerVelY * dt
         airPeakY = max(airPeakY, playerY)
 
@@ -4138,6 +4192,10 @@ class GameSimulation(var world: WorldData) {
             } else {
               0f
             }
+          val targetJumpNorm = (1f - airborneFallNorm).coerceIn(0f, 1f)
+          val jumpRate = if (targetJumpNorm > jumpAnimNorm) 24f else 14f
+          jumpAnimNorm += (targetJumpNorm - jumpAnimNorm) * (1f - exp(-jumpRate * dt))
+          jumpVelYNorm = (playerVelY / 7.9f).coerceIn(-1f, 1f)
         }
       }
     }
@@ -4919,6 +4977,9 @@ class GameSimulation(var world: WorldData) {
     activeLandingReaction = null
     landingReactionTimerSec = 0f
     airborneFallNorm = 0f
+    jumpAnimNorm = 0f
+    jumpVelYNorm = 0f
+    turnBankNorm = 0f
     if (h.facingX != 0) {
       playerX = h.centerX + h.facingX * (h.width * 0.5f + 4.4f)
       playerZ = h.centerZ - 1.4f
@@ -5079,6 +5140,9 @@ class GameSimulation(var world: WorldData) {
     activeLandingReaction = null
     landingReactionTimerSec = 0f
     airborneFallNorm = 0f
+    jumpAnimNorm = 0f
+    jumpVelYNorm = 0f
+    turnBankNorm = 0f
     airborneLaunchVx = 0f
     airborneLaunchVz = 0f
     camLandingDipY = 0f
