@@ -691,6 +691,8 @@ class InputState {
       "Attack!",
       "Stay together!",
     )
+  @Volatile var allowPlayersToFollowInMatch: String = "All Players"
+  @Volatile var networkOptimization: Boolean = false
 
   private var pendingOrbitYaw: Float = 0f
   private var pendingOrbitPitch: Float = 0f

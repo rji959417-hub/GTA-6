@@ -84,6 +84,10 @@ data class VoiceChatUiState(
   val receiveTeamInvitesAndRequestsAccept: Boolean = true,
   val arenaTeamInvitationsAccept: Boolean = true,
   val arenaTeamJoinRequestsAccept: Boolean = true,
+  val allowFriendsToSpectate: Boolean = true,
+  val allowOthersToViewRole: Boolean = true,
+  val allowPlayersToFollowInMatch: String = "All Players",
+  val networkOptimization: Boolean = false,
   val isAppInBackground: Boolean = false,
 )
 
@@ -322,6 +326,36 @@ class VoiceChatManager {
     }
   }
 
+  fun updateAccountVisibilityAndNetworkSettings(
+    allowFriendsToSpectate: Boolean,
+    allowOthersToViewRole: Boolean,
+    allowPlayersToFollowInMatch: String,
+    networkOptimization: Boolean,
+  ) {
+    val normalizedFollow =
+      when (allowPlayersToFollowInMatch) {
+        "Don't Allow", "Friends Only", "All Players" -> allowPlayersToFollowInMatch
+        else -> "All Players"
+      }
+    _uiState.update {
+      it.copy(
+        allowFriendsToSpectate = allowFriendsToSpectate,
+        allowOthersToViewRole = allowOthersToViewRole,
+        allowPlayersToFollowInMatch = normalizedFollow,
+        networkOptimization = networkOptimization,
+      )
+    }
+  }
+
+  fun canPlayerFollowInMatch(isFriend: Boolean): Boolean =
+    when (_uiState.value.allowPlayersToFollowInMatch) {
+      "Don't Allow" -> false
+      "Friends Only" -> isFriend
+      else -> true
+    }
+
+  fun canFriendSpectate(): Boolean = _uiState.value.allowFriendsToSpectate
+
   fun shouldBlockLowBehaviorInvite(behaviorRating: Int): Boolean =
     _uiState.value.blockLowBehaviorPlayers && behaviorRating < 70
 
@@ -500,14 +534,19 @@ class VoiceChatManager {
     }
     onRemoteSquadChanged?.invoke(peers)
     if (firstLivePeerId != null && _uiState.value.myPeerId.isNotBlank()) {
+      val state = _uiState.value
       val payload =
         buildJsonMap(
           "type" to "LOBBY_SYNC",
-          "peerId" to _uiState.value.myPeerId,
+          "peerId" to state.myPeerId,
           "name" to localName,
           "heroIdx" to heroIndex.toString(),
           "weapon" to weapon.name,
           "ready" to "true",
+          "spectate" to state.allowFriendsToSpectate.toString(),
+          "rolePublic" to state.allowOthersToViewRole.toString(),
+          "followPolicy" to state.allowPlayersToFollowInMatch,
+          "netOpt" to state.networkOptimization.toString(),
         )
       evalJs("window.viceVoice && window.viceVoice.sendToPeer(${quoteJsString(firstLivePeerId)}, ${quoteJsString(payload)});")
       if (isHost && _uiState.value.hasMicPermission &&
@@ -679,15 +718,20 @@ class VoiceChatManager {
   }
 
   fun broadcastLobbySync(localName: String, heroIndex: Int, weapon: WeaponType, ready: Boolean) {
-    if (_uiState.value.remoteSquadPeers.isEmpty()) return
+    val state = _uiState.value
+    if (state.remoteSquadPeers.isEmpty()) return
     val payload =
       buildJsonMap(
         "type" to "LOBBY_SYNC",
-        "peerId" to _uiState.value.myPeerId,
+        "peerId" to state.myPeerId,
         "name" to localName,
         "heroIdx" to heroIndex.toString(),
         "weapon" to weapon.name,
         "ready" to ready.toString(),
+        "spectate" to state.allowFriendsToSpectate.toString(),
+        "rolePublic" to state.allowOthersToViewRole.toString(),
+        "followPolicy" to state.allowPlayersToFollowInMatch,
+        "netOpt" to state.networkOptimization.toString(),
       )
     evalJs("window.viceVoice && window.viceVoice.broadcastSquad(${quoteJsString(payload)});")
   }
@@ -711,8 +755,10 @@ class VoiceChatManager {
     weapon: WeaponType,
     heroIndex: Int,
   ) {
-    if (_uiState.value.remoteSquadPeers.isEmpty()) return
-    if (abs(nowMs - lastStateBroadcastMs) < 65L) return
+    val state = _uiState.value
+    if (state.remoteSquadPeers.isEmpty()) return
+    val minIntervalMs = if (state.networkOptimization) 35L else 65L
+    if (abs(nowMs - lastStateBroadcastMs) < minIntervalMs) return
     lastStateBroadcastMs = nowMs
     val payload =
       buildJsonMap(

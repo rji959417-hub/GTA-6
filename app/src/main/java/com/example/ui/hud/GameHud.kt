@@ -7,6 +7,9 @@ import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import java.io.File
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -172,6 +175,14 @@ fun ViceHorizonScreen(
   var wasPlayingInMatch by remember { mutableStateOf(false) }
   var postMatchRecommendationBanner by remember { mutableStateOf<String?>(null) }
 
+  LaunchedEffect(accountDisplayName) {
+    val activeName = accountDisplayName.ifBlank { "NS☞RAFTAR√②" }
+    FreeFireSettingsStore.appendLoginHistory(
+      hudPrefs,
+      "Session · Google ($activeName) · Region INDIA",
+    )
+  }
+
   LaunchedEffect(isProfileOpen, hud.isPlaying, hud.isGunShopOpen, hud.isStyleShopOpen) {
     if (hud.isPlaying) {
       isProfileOpen = false
@@ -238,6 +249,14 @@ fun ViceHorizonScreen(
       receiveTeamInvitesAndRequestsAccept = settingsData.receiveTeamInvitesAndRequestsAccept,
       arenaTeamInvitationsAccept = settingsData.arenaTeamInvitationsAccept,
       arenaTeamJoinRequestsAccept = settingsData.arenaTeamJoinRequestsAccept,
+    )
+    sim.input.allowPlayersToFollowInMatch = settingsData.allowPlayersToFollowInMatch
+    sim.input.networkOptimization = settingsData.networkOptimization
+    voiceManager.updateAccountVisibilityAndNetworkSettings(
+      allowFriendsToSpectate = settingsData.allowFriendsToSpectate,
+      allowOthersToViewRole = settingsData.allowOthersToViewRole,
+      allowPlayersToFollowInMatch = settingsData.allowPlayersToFollowInMatch,
+      networkOptimization = settingsData.networkOptimization,
     )
     if (settingsData.scoreboardAccessType == "Off") {
       isScoreboardOpen = false
@@ -657,6 +676,8 @@ fun ViceHorizonScreen(
         pushDiamondMembership = settingsData.pushDiamondMembership,
         pushOfflineFriendNotification = settingsData.pushOfflineFriendNotification,
         pushVeteranReturnNotificationToFriends = settingsData.pushVeteranReturnNotificationToFriends,
+        allowFriendsToSpectate = settingsData.allowFriendsToSpectate,
+        networkOptimization = settingsData.networkOptimization,
         postMatchRecommendationBanner = postMatchRecommendationBanner,
       )
     }
@@ -1920,8 +1941,15 @@ fun ViceHorizonScreen(
         accountDisplayName = accountDisplayName,
         permanentPlayerCode = permanentPlayerCode,
         onUpdateSettings = { updated ->
-          settingsData = updated
-          FreeFireSettingsStore.save(hudPrefs, updated)
+          val next =
+            if (updated.autoUploadSetting) {
+              val ts = FreeFireSettingsStore.uploadSettingsBackup(hudPrefs, updated)
+              updated.copy(lastSettingsSyncMs = ts)
+            } else {
+              updated
+            }
+          settingsData = next
+          FreeFireSettingsStore.save(hudPrefs, next)
         },
         onSelectHudSlot = { slot ->
           val nextData = settingsData.copy(selectedHudSlot = slot)
@@ -1965,6 +1993,58 @@ fun ViceHorizonScreen(
         onSendQuickMessage = { msg ->
           sim.sendQuickMessage(msg)
           onHudForceRefresh()
+        },
+        loginHistoryEntries =
+          FreeFireSettingsStore.loadLoginHistory(
+            hudPrefs,
+            accountDisplayName.ifBlank { "NS☞RAFTAR√②" },
+          ),
+        onUploadSettingsSync = {
+          val ts = FreeFireSettingsStore.uploadSettingsBackup(hudPrefs, settingsData)
+          val synced = settingsData.copy(lastSettingsSyncMs = ts)
+          settingsData = synced
+          FreeFireSettingsStore.save(hudPrefs, synced)
+          "Settings Sync: Uploaded successfully"
+        },
+        onDownloadSettingsSync = {
+          val restored = FreeFireSettingsStore.downloadSettingsBackup(hudPrefs, settingsData)
+          if (restored != null) {
+            restored to "Settings Sync: Downloaded & applied"
+          } else {
+            null to "No uploaded settings backup found"
+          }
+        },
+        onClearBrowserCache = {
+          val freedBytes = clearDirectoryContents(context.cacheDir) + clearDirectoryContents(context.codeCacheDir)
+          val freedKb = (freedBytes / 1024L).coerceAtLeast(1L)
+          "Browser cache cleared (${freedKb} KB freed)"
+        },
+        onReportNetworkIssues = {
+          val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+          val caps = cm?.activeNetwork?.let { cm.getNetworkCapabilities(it) }
+          val transport =
+            when {
+              caps == null -> "Offline"
+              caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> "Wi-Fi"
+              caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> "Mobile Data"
+              else -> "Active Network"
+            }
+          val optLabel = if (settingsData.networkOptimization) "OPT ON" else "Standard"
+          "Network report sent ($transport · Voice: ${voiceState.status.name} · $optLabel)"
+        },
+        onDeleteLocalAccount = {
+          hudPrefs.edit().clear().apply()
+          val defaults = FreeFireSettingsData()
+          settingsData = defaults
+          FreeFireSettingsStore.save(hudPrefs, defaults)
+          HudLayoutStore.saveSelectedSlot(hudPrefs, 4)
+          hudConfig = HudLayoutConfig.DEFAULT
+          HudLayoutStore.save(hudPrefs, HudLayoutConfig.DEFAULT)
+          if (hud.isPlaying) {
+            sim.returnToLobby()
+          }
+          onHudForceRefresh()
+          isSettingsOpen = false
         },
         onClose = { isSettingsOpen = false },
       )
@@ -2021,9 +2101,27 @@ fun ViceHorizonScreen(
         },
         onClose = { isProfileOpen = false },
         outOfMatchVibration = settingsData.outOfMatchVibration,
+        allowOthersToViewRole = settingsData.allowOthersToViewRole,
       )
     }
   }
+}
+
+private fun clearDirectoryContents(dir: File?): Long {
+  if (dir == null || !dir.exists()) return 0L
+  var freed = 0L
+  dir.listFiles()?.forEach { child ->
+    freed +=
+      if (child.isDirectory) {
+        val sub = clearDirectoryContents(child)
+        child.delete()
+        sub
+      } else {
+        val len = child.length()
+        if (child.delete()) len else 0L
+      }
+  }
+  return freed
 }
 
 @Composable

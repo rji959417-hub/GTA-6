@@ -92,6 +92,7 @@ fun FreeFireProfileOverlay(
   onOpenSettings: () -> Unit,
   onClose: () -> Unit,
   outOfMatchVibration: Boolean = true,
+  allowOthersToViewRole: Boolean = true,
   modifier: Modifier = Modifier,
 ) {
   val clipboardManager = LocalClipboardManager.current
@@ -390,6 +391,7 @@ fun FreeFireProfileOverlay(
                 likesCount = likesCount,
                 bioText = bioText,
                 isBattleRoyaleMode = isBattleRoyaleMode,
+                allowOthersToViewRole = allowOthersToViewRole,
                 compact = compact,
                 onOpenSettings = onOpenSettings,
                 onCopyUid = copyUidAction,
@@ -412,6 +414,7 @@ fun FreeFireProfileOverlay(
                 hud = hud,
                 likesCount = likesCount,
                 isBattleRoyaleMode = isBattleRoyaleMode,
+                allowOthersToViewRole = allowOthersToViewRole,
                 onToggleMode = { isBattleRoyaleMode = !isBattleRoyaleMode },
                 onOpenGunShop = onOpenGunShop,
                 onOpenStyleShop = onOpenStyleShop,
@@ -455,6 +458,7 @@ private fun ProfileMainIdentityCard(
   likesCount: Int,
   bioText: String,
   isBattleRoyaleMode: Boolean,
+  allowOthersToViewRole: Boolean,
   compact: Boolean,
   onOpenSettings: () -> Unit,
   onCopyUid: () -> Unit,
@@ -764,11 +768,11 @@ private fun ProfileMainIdentityCard(
         Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.weight(1f)) {
           ProfileRusherBadge2(modifier = Modifier.size(if (compact) 25.dp else 30.dp))
           Text(
-            text = "Rusher",
+            text = if (allowOthersToViewRole) "Rusher" else "Private",
             fontFamily = TacticalCondensedFontFamily,
             fontWeight = FontWeight.Bold,
             fontSize = if (compact) 8.5.sp else 9.5.sp,
-            color = Color(0xFFB5BECE),
+            color = if (allowOthersToViewRole) Color(0xFFB5BECE) else Color(0xFFFFB800),
           )
         }
       }

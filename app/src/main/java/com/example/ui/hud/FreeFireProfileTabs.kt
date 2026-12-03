@@ -71,6 +71,7 @@ internal fun ProfileSecondaryTabPanel(
   hud: HudSnapshot,
   likesCount: Int,
   isBattleRoyaleMode: Boolean,
+  allowOthersToViewRole: Boolean = true,
   onToggleMode: () -> Unit,
   onOpenGunShop: () -> Unit,
   onOpenStyleShop: () -> Unit,
@@ -160,13 +161,35 @@ internal fun ProfileSecondaryTabPanel(
       }
 
       ProfileSidebarTab.ROLE -> {
-        Text(
-          text = "COMBAT ROLE PROGRESSION",
-          fontFamily = TacticalCondensedFontFamily,
-          fontWeight = FontWeight.Bold,
-          fontSize = if (compact) 10.sp else 11.sp,
-          color = Color(0xFFB7C0D1),
-        )
+        Row(
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.SpaceBetween,
+          modifier = Modifier.fillMaxWidth(),
+        ) {
+          Text(
+            text = "COMBAT ROLE PROGRESSION",
+            fontFamily = TacticalCondensedFontFamily,
+            fontWeight = FontWeight.Bold,
+            fontSize = if (compact) 10.sp else 11.sp,
+            color = Color(0xFFB7C0D1),
+          )
+          Text(
+            text = if (allowOthersToViewRole) "PUBLIC" else "PRIVATE",
+            fontFamily = TacticalCondensedFontFamily,
+            fontWeight = FontWeight.ExtraBold,
+            fontSize = if (compact) 8.5.sp else 9.5.sp,
+            color = if (allowOthersToViewRole) Color(0xFF39D98A) else FFGoldBright,
+            modifier =
+              Modifier.clip(RoundedCornerShape(3.dp))
+                .background(Color(0xCC0D111A))
+                .border(
+                  0.8.dp,
+                  if (allowOthersToViewRole) Color(0x6639D98A) else FFBorderGold,
+                  RoundedCornerShape(3.dp),
+                )
+                .padding(horizontal = 6.dp, vertical = 2.dp),
+          )
+        }
         ProfileRoleRow(
           roleName = "RUSHER · Lv. 2",
           desc = "Close-quarters assault specialist · SMG & Shotgun speed boost",

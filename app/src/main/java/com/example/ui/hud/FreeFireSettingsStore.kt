@@ -122,6 +122,18 @@ data class FreeFireSettingsData(
   val pushDiamondMembership: Boolean = true,
   val pushOfflineFriendNotification: Boolean = false,
   val pushVeteranReturnNotificationToFriends: Boolean = false,
+  // ACCOUNT & BASIC
+  val recoveryEmail: String = "",
+  val ageRange: String = "18 or above",
+  val ageRangeLastChangedMs: Long = 0L,
+  val appLanguage: String = "English",
+  val autoUploadSetting: Boolean = true,
+  val lastSettingsSyncMs: Long = 0L,
+  val allowFriendsToSpectate: Boolean = true,
+  val allowOthersToViewRole: Boolean = true,
+  val allowPlayersToFollowInMatch: String = "All Players",
+  val networkOptimization: Boolean = false,
+  val playGamesConnected: Boolean = false,
   // SOUND -> GAME AUDIO
   val musicVolume: Int = 25,
   val sfxVolume: Int = 22,
@@ -135,6 +147,8 @@ data class FreeFireSettingsData(
   val blockLowBehaviorPlayers: Boolean = true,
   val quickMessages: List<String> = DEFAULT_QUICK_MESSAGES,
 ) {
+  fun securityLevelBars(): Int =
+    if (recoveryEmail.isNotBlank() || playGamesConnected) 3 else 2
   fun effectiveCameraMultiplier(): Float =
     (0.45f + (generalSens.coerceIn(10, 200) / 100f) * 0.65f).coerceIn(0.45f, 1.95f)
 
@@ -271,6 +285,17 @@ data class FreeFireSettingsData(
       pushDiamondMembership = true,
       pushOfflineFriendNotification = false,
       pushVeteranReturnNotificationToFriends = false,
+    )
+
+  fun resetAccountBasicToDefaults(): FreeFireSettingsData =
+    copy(
+      ageRange = "18 or above",
+      appLanguage = "English",
+      autoUploadSetting = true,
+      allowFriendsToSpectate = true,
+      allowOthersToViewRole = true,
+      allowPlayersToFollowInMatch = "All Players",
+      networkOptimization = false,
     )
 
   companion object {
@@ -424,6 +449,19 @@ object FreeFireSettingsStore {
   private const val K_NTF_PUSH_DIA = "ff_set_ntf_push_dia"
   private const val K_NTF_PUSH_OFFLINE_FR = "ff_set_ntf_push_offline_fr"
   private const val K_NTF_PUSH_VET_RET = "ff_set_ntf_push_vet_ret"
+  private const val K_ACC_RECOVERY_EMAIL = "ff_set_acc_recovery_email"
+  private const val K_ACC_AGE_RANGE = "ff_set_acc_age_range"
+  private const val K_ACC_AGE_CHANGED_MS = "ff_set_acc_age_changed_ms"
+  private const val K_ACC_LANGUAGE = "ff_set_acc_language"
+  private const val K_ACC_AUTO_UPLOAD = "ff_set_acc_auto_upload"
+  private const val K_ACC_SYNC_TS = "ff_set_acc_sync_ts"
+  private const val K_ACC_SPECTATE = "ff_set_acc_spectate"
+  private const val K_ACC_VIEW_ROLE = "ff_set_acc_view_role"
+  private const val K_ACC_FOLLOW_IN_MATCH = "ff_set_acc_follow_in_match"
+  private const val K_ACC_NET_OPT = "ff_set_acc_net_opt"
+  private const val K_ACC_PLAY_GAMES = "ff_set_acc_play_games"
+  private const val K_ACC_SYNC_BACKUP = "ff_cloud_sync_snapshot"
+  private const val K_ACC_LOGIN_HISTORY = "ff_acc_login_history"
   private const val K_SND_MUSIC = "ff_set_snd_music"
   private const val K_SND_SFX = "ff_set_snd_sfx"
   private const val K_SND_STREAK = "ff_set_snd_streak"
@@ -569,6 +607,23 @@ object FreeFireSettingsStore {
       pushDiamondMembership = prefs.getBoolean(K_NTF_PUSH_DIA, true),
       pushOfflineFriendNotification = prefs.getBoolean(K_NTF_PUSH_OFFLINE_FR, false),
       pushVeteranReturnNotificationToFriends = prefs.getBoolean(K_NTF_PUSH_VET_RET, false),
+      recoveryEmail = prefs.getString(K_ACC_RECOVERY_EMAIL, "") ?: "",
+      ageRange =
+        if (prefs.getString(K_ACC_AGE_RANGE, "18 or above") == "Below 18") "Below 18" else "18 or above",
+      ageRangeLastChangedMs = prefs.getLong(K_ACC_AGE_CHANGED_MS, 0L),
+      appLanguage = prefs.getString(K_ACC_LANGUAGE, "English") ?: "English",
+      autoUploadSetting = prefs.getBoolean(K_ACC_AUTO_UPLOAD, true),
+      lastSettingsSyncMs = prefs.getLong(K_ACC_SYNC_TS, 0L),
+      allowFriendsToSpectate = prefs.getBoolean(K_ACC_SPECTATE, true),
+      allowOthersToViewRole = prefs.getBoolean(K_ACC_VIEW_ROLE, true),
+      allowPlayersToFollowInMatch =
+        when (prefs.getString(K_ACC_FOLLOW_IN_MATCH, "All Players")) {
+          "Don't Allow", "Friends Only", "All Players" ->
+            prefs.getString(K_ACC_FOLLOW_IN_MATCH, "All Players") ?: "All Players"
+          else -> "All Players"
+        },
+      networkOptimization = prefs.getBoolean(K_ACC_NET_OPT, false),
+      playGamesConnected = prefs.getBoolean(K_ACC_PLAY_GAMES, false),
       musicVolume = prefs.getInt(K_SND_MUSIC, 25).coerceIn(0, 100),
       sfxVolume = prefs.getInt(K_SND_SFX, 22).coerceIn(0, 100),
       eliminationStreakVolume = prefs.getInt(K_SND_STREAK, 24).coerceIn(0, 100),
@@ -672,6 +727,17 @@ object FreeFireSettingsStore {
       putBoolean(K_NTF_PUSH_DIA, data.pushDiamondMembership)
       putBoolean(K_NTF_PUSH_OFFLINE_FR, data.pushOfflineFriendNotification)
       putBoolean(K_NTF_PUSH_VET_RET, data.pushVeteranReturnNotificationToFriends)
+      putString(K_ACC_RECOVERY_EMAIL, data.recoveryEmail.trim())
+      putString(K_ACC_AGE_RANGE, data.ageRange)
+      putLong(K_ACC_AGE_CHANGED_MS, data.ageRangeLastChangedMs)
+      putString(K_ACC_LANGUAGE, data.appLanguage)
+      putBoolean(K_ACC_AUTO_UPLOAD, data.autoUploadSetting)
+      putLong(K_ACC_SYNC_TS, data.lastSettingsSyncMs)
+      putBoolean(K_ACC_SPECTATE, data.allowFriendsToSpectate)
+      putBoolean(K_ACC_VIEW_ROLE, data.allowOthersToViewRole)
+      putString(K_ACC_FOLLOW_IN_MATCH, data.allowPlayersToFollowInMatch)
+      putBoolean(K_ACC_NET_OPT, data.networkOptimization)
+      putBoolean(K_ACC_PLAY_GAMES, data.playGamesConnected)
       putInt(K_SND_MUSIC, data.musicVolume.coerceIn(0, 100))
       putInt(K_SND_SFX, data.sfxVolume.coerceIn(0, 100))
       putInt(K_SND_STREAK, data.eliminationStreakVolume.coerceIn(0, 100))
@@ -690,5 +756,81 @@ object FreeFireSettingsStore {
       )
       apply()
     }
+  }
+
+  fun uploadSettingsBackup(
+    prefs: SharedPreferences?,
+    data: FreeFireSettingsData,
+    nowMs: Long = System.currentTimeMillis(),
+  ): Long {
+    val payload =
+      listOf(
+        data.selectedHudSlot.toString(),
+        data.generalSens.toString(),
+        data.graphicsQuality,
+        data.musicVolume.toString(),
+        data.sfxVolume.toString(),
+        data.voiceVolume.toString(),
+        data.appLanguage,
+        data.allowFriendsToSpectate.toString(),
+        data.allowOthersToViewRole.toString(),
+        data.allowPlayersToFollowInMatch,
+        data.networkOptimization.toString(),
+        data.ageRange,
+      ).joinToString("|")
+    prefs?.edit()?.apply {
+      putString(K_ACC_SYNC_BACKUP, payload)
+      putLong(K_ACC_SYNC_TS, nowMs)
+      apply()
+    }
+    return nowMs
+  }
+
+  fun downloadSettingsBackup(
+    prefs: SharedPreferences?,
+    current: FreeFireSettingsData,
+  ): FreeFireSettingsData? {
+    val raw = prefs?.getString(K_ACC_SYNC_BACKUP, null) ?: return null
+    val parts = raw.split('|')
+    if (parts.size < 12) return null
+    val ts = prefs.getLong(K_ACC_SYNC_TS, current.lastSettingsSyncMs)
+    return current.copy(
+      selectedHudSlot = parts[0].toIntOrNull()?.coerceIn(1, 4) ?: current.selectedHudSlot,
+      generalSens = parts[1].toIntOrNull()?.coerceIn(0, 200) ?: current.generalSens,
+      graphicsQuality = parts[2].ifBlank { current.graphicsQuality },
+      musicVolume = parts[3].toIntOrNull()?.coerceIn(0, 100) ?: current.musicVolume,
+      sfxVolume = parts[4].toIntOrNull()?.coerceIn(0, 100) ?: current.sfxVolume,
+      voiceVolume = parts[5].toIntOrNull()?.coerceIn(0, 100) ?: current.voiceVolume,
+      appLanguage = parts[6].ifBlank { current.appLanguage },
+      allowFriendsToSpectate = parts[7].toBooleanStrictOrNull() ?: current.allowFriendsToSpectate,
+      allowOthersToViewRole = parts[8].toBooleanStrictOrNull() ?: current.allowOthersToViewRole,
+      allowPlayersToFollowInMatch = parts[9].ifBlank { current.allowPlayersToFollowInMatch },
+      networkOptimization = parts[10].toBooleanStrictOrNull() ?: current.networkOptimization,
+      ageRange = parts[11].ifBlank { current.ageRange },
+      lastSettingsSyncMs = ts,
+    )
+  }
+
+  fun loadLoginHistory(prefs: SharedPreferences?, fallbackDisplayName: String): List<String> {
+    val raw = prefs?.getString(K_ACC_LOGIN_HISTORY, null)
+    if (!raw.isNullOrBlank()) {
+      val list = raw.split("||").filter { it.isNotBlank() }
+      if (list.isNotEmpty()) return list
+    }
+    return listOf(
+      "Active Session · Google ($fallbackDisplayName) · Region INDIA",
+      "Previous Login · Android Device · Security Verified",
+    )
+  }
+
+  fun appendLoginHistory(prefs: SharedPreferences?, entry: String) {
+    if (prefs == null || entry.isBlank()) return
+    val existing =
+      prefs.getString(K_ACC_LOGIN_HISTORY, null)
+        ?.split("||")
+        ?.filter { it.isNotBlank() }
+        .orEmpty()
+    val updated = (listOf(entry.replace("||", " ").trim()) + existing).distinct().take(6)
+    prefs.edit().putString(K_ACC_LOGIN_HISTORY, updated.joinToString("||")).apply()
   }
 }

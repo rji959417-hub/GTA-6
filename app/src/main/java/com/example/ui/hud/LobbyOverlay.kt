@@ -162,6 +162,8 @@ fun ViceLobbyOverlay(
   pushDiamondMembership: Boolean = true,
   pushOfflineFriendNotification: Boolean = false,
   pushVeteranReturnNotificationToFriends: Boolean = false,
+  allowFriendsToSpectate: Boolean = true,
+  networkOptimization: Boolean = false,
   postMatchRecommendationBanner: String? = null,
   modifier: Modifier = Modifier,
 ) {
@@ -368,6 +370,20 @@ fun ViceLobbyOverlay(
                   .clickable(onClick = onOpenHudSettings)
                   .testTag("lobby_hud_settings_button"),
             )
+            if (networkOptimization) {
+              Text(
+                text = "OPT",
+                fontFamily = TacticalCondensedFontFamily,
+                fontWeight = FontWeight.ExtraBold,
+                fontSize = 8.sp,
+                color = Color(0xFF0E161E),
+                modifier =
+                  Modifier.clip(RoundedCornerShape(2.dp))
+                    .background(PalmMint)
+                    .padding(horizontal = 4.dp, vertical = 1.dp)
+                    .testTag("lobby_net_opt_badge"),
+              )
+            }
             LobbyWifiSignalIcon(modifier = Modifier.size(if (s.compact) 13.dp else 15.dp))
             LobbyBatteryLevelIcon(
               percent = batteryPercent,
@@ -724,7 +740,8 @@ fun ViceLobbyOverlay(
             onOpenTeamcode = { activeModal = LobbyModalKind.TEAMCODE },
             onOpenLeaderboard = { activeModal = LobbyModalKind.LEADERBOARD },
             onSpectateFriend = { friendName ->
-              spectateToast = "SPECTATING $friendName · IN RANKED MATCH"
+              spectateToast =
+                "SPECTATING $friendName · YOUR SPECTATE: ${if (allowFriendsToSpectate) "ON" else "OFF"}"
             },
             friendRecommendationViaFriendsSystem = friendRecommendationViaFriendsSystem,
             teamUpRecommendation = teamUpRecommendation,

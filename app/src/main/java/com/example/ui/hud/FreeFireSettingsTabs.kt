@@ -105,35 +105,12 @@ internal fun LeftSectionPageContent(
       FreeFireSettingsSection.IN_MATCH,
       FreeFireSettingsSection.DISPLAY,
       FreeFireSettingsSection.SOUND,
-      FreeFireSettingsSection.NOTIFICATION -> Unit
+      FreeFireSettingsSection.NOTIFICATION,
+      FreeFireSettingsSection.ACCOUNT_BASIC -> Unit
       FreeFireSettingsSection.RECORDING -> {
         SettingsToggleRow("Replay", data.replayEnabled) { onUpdate(data.copy(replayEnabled = it)) }
         SettingsToggleRow("Highlight Moments", data.highlightsEnabled) { onUpdate(data.copy(highlightsEnabled = it)) }
         SettingsToggleRow("Record Voice Audio", data.recordVoiceEnabled) { onUpdate(data.copy(recordVoiceEnabled = it)) }
-      }
-      FreeFireSettingsSection.ACCOUNT_BASIC -> {
-        SettingsInfoRow("Nickname", displayName)
-        SettingsInfoRow("UID", playerUidLabel)
-        SettingsInfoRow("Region", "INDIA")
-        SettingsInfoRow("Settings Sync", "LOCAL SAVED · AUTO")
-        Spacer(modifier = Modifier.height(4.dp))
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-          Box(
-            modifier =
-              Modifier.clip(RoundedCornerShape(2.dp))
-                .background(SettingsGoldAmber)
-                .clickable(onClick = onResetAllSettings)
-                .padding(horizontal = 18.dp, vertical = 7.dp),
-          ) {
-            Text(
-              text = "RESET ALL SETTINGS",
-              fontFamily = TacticalCondensedFontFamily,
-              fontWeight = FontWeight.ExtraBold,
-              fontSize = 11.sp,
-              color = Color(0xFF141414),
-            )
-          }
-        }
       }
     }
   }
@@ -274,34 +251,6 @@ private fun SettingsSliderRow(
       fontSize = 12.sp,
       color = SettingsGoldAmber,
       modifier = Modifier.width(34.dp),
-    )
-  }
-}
-
-@Composable
-private fun SettingsInfoRow(label: String, value: String) {
-  Row(
-    verticalAlignment = Alignment.CenterVertically,
-    horizontalArrangement = Arrangement.SpaceBetween,
-    modifier =
-      Modifier.fillMaxWidth()
-        .clip(RoundedCornerShape(2.dp))
-        .background(Color(0x99181D29))
-        .border(0.6.dp, Color(0x28FFFFFF), RoundedCornerShape(2.dp))
-        .padding(horizontal = 12.dp, vertical = 9.dp),
-  ) {
-    Text(
-      text = label,
-      fontSize = 11.5.sp,
-      fontWeight = FontWeight.SemiBold,
-      color = Color(0xFFBFC7D6),
-    )
-    Text(
-      text = value,
-      fontFamily = TacticalCondensedFontFamily,
-      fontWeight = FontWeight.Bold,
-      fontSize = 11.5.sp,
-      color = Color(0xFFF3F6FA),
     )
   }
 }

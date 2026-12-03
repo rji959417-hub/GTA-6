@@ -74,6 +74,12 @@ fun FreeFireSettingsOverlay(
   onResetAllSettings: () -> Unit,
   onPlaySoundPreview: (CombatSfxEvent) -> Unit = {},
   onSendQuickMessage: (String) -> Unit = {},
+  loginHistoryEntries: List<String> = emptyList(),
+  onUploadSettingsSync: () -> String = { "Settings uploaded to backup" },
+  onDownloadSettingsSync: () -> Pair<FreeFireSettingsData?, String> = { null to "No backup available" },
+  onClearBrowserCache: () -> String = { "Browser cache cleared" },
+  onReportNetworkIssues: () -> String = { "Network diagnostic logged" },
+  onDeleteLocalAccount: () -> Unit = {},
   onClose: () -> Unit,
 ) {
   var activeSection by remember { mutableStateOf(FreeFireSettingsSection.IN_MATCH) }
@@ -461,6 +467,24 @@ fun FreeFireSettingsOverlay(
                 onResetNotification = {
                   onUpdateSettings(settingsData.resetNotificationToDefaults())
                 },
+              )
+            } else if (activeSection == FreeFireSettingsSection.ACCOUNT_BASIC) {
+              val resolvedHistory =
+                remember(loginHistoryEntries, displayName) {
+                  loginHistoryEntries.ifEmpty {
+                    FreeFireSettingsStore.loadLoginHistory(null, displayName)
+                  }
+                }
+              FreeFireAccountBasicTab(
+                data = settingsData,
+                displayName = displayName,
+                loginHistoryEntries = resolvedHistory,
+                onUpdate = onUpdateSettings,
+                onUploadSettingsSync = onUploadSettingsSync,
+                onDownloadSettingsSync = onDownloadSettingsSync,
+                onClearBrowserCache = onClearBrowserCache,
+                onReportNetworkIssues = onReportNetworkIssues,
+                onDeleteAccount = onDeleteLocalAccount,
               )
             } else {
               LeftSectionPageContent(

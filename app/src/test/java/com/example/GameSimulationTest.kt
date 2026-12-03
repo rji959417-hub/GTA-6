@@ -2486,4 +2486,93 @@ class GameSimulationTest {
     )
     assertNull("Arena join request must be rejected when Arena Team Join Requests is Reject", vcm.uiState.value.incomingInvite)
   }
+
+  @Test
+  fun freeFireAccountBasicSettingsWorkInVoiceAndStore() {
+    // 1. Verify exact screenshot defaults for ACCOUNT & BASIC
+    val defaults = com.example.ui.hud.FreeFireSettingsData()
+    assertEquals("", defaults.recoveryEmail)
+    assertEquals(2, defaults.securityLevelBars())
+    assertEquals("18 or above", defaults.ageRange)
+    assertEquals("English", defaults.appLanguage)
+    assertTrue(defaults.autoUploadSetting)
+    assertTrue(defaults.allowFriendsToSpectate)
+    assertTrue(defaults.allowOthersToViewRole)
+    assertEquals("All Players", defaults.allowPlayersToFollowInMatch)
+    assertFalse(defaults.networkOptimization)
+    assertFalse(defaults.playGamesConnected)
+
+    // 2. Security level upgrades to 3 bars when Recovery email is bound or Play Games connected
+    assertEquals(3, defaults.copy(recoveryEmail = "player@example.com").securityLevelBars())
+    assertEquals(3, defaults.copy(playGamesConnected = true).securityLevelBars())
+
+    // 3. resetAccountBasicToDefaults() restores screenshot defaults
+    val modified =
+      defaults.copy(
+        ageRange = "Below 18",
+        appLanguage = "हिन्दी",
+        autoUploadSetting = false,
+        allowFriendsToSpectate = false,
+        allowOthersToViewRole = false,
+        allowPlayersToFollowInMatch = "Don't Allow",
+        networkOptimization = true,
+      )
+    val reset = modified.resetAccountBasicToDefaults()
+    assertEquals("18 or above", reset.ageRange)
+    assertEquals("English", reset.appLanguage)
+    assertTrue(reset.autoUploadSetting)
+    assertTrue(reset.allowFriendsToSpectate)
+    assertTrue(reset.allowOthersToViewRole)
+    assertEquals("All Players", reset.allowPlayersToFollowInMatch)
+    assertFalse(reset.networkOptimization)
+
+    // 4. VoiceChatManager visibility, follow-in-match, and network optimization cadence
+    val jsCalls = mutableListOf<String>()
+    val vcm = com.example.game.voice.VoiceChatManager()
+    vcm.setJsExecutorForTest { jsCalls += it }
+    vcm.handlePeerOpen("vh-acc-test")
+    vcm.handleSquadMessage(
+      "vh-mate",
+      """{"type":"LOBBY_SYNC","peerId":"vh-mate","name":"Mate","heroIdx":"2","weapon":"FISTS","ready":"true"}""",
+    )
+
+    vcm.updateAccountVisibilityAndNetworkSettings(
+      allowFriendsToSpectate = false,
+      allowOthersToViewRole = false,
+      allowPlayersToFollowInMatch = "Friends Only",
+      networkOptimization = false,
+    )
+    assertFalse(vcm.canFriendSpectate())
+    assertFalse(vcm.uiState.value.allowOthersToViewRole)
+    assertTrue(vcm.canPlayerFollowInMatch(isFriend = true))
+    assertFalse(vcm.canPlayerFollowInMatch(isFriend = false))
+
+    vcm.updateAccountVisibilityAndNetworkSettings(
+      allowFriendsToSpectate = true,
+      allowOthersToViewRole = true,
+      allowPlayersToFollowInMatch = "Don't Allow",
+      networkOptimization = false,
+    )
+    assertFalse(vcm.canPlayerFollowInMatch(isFriend = true))
+    assertFalse(vcm.canPlayerFollowInMatch(isFriend = false))
+
+    // Standard network mode throttles < 65ms
+    jsCalls.clear()
+    vcm.sendInGamePoseIfReady(1000L, 1f, 0f, 1f, 0f, 0.5f, false, false, com.example.game.state.DropPhase.GROUND, com.example.game.state.WeaponType.FISTS, 2)
+    vcm.sendInGamePoseIfReady(1040L, 2f, 0f, 2f, 0f, 0.5f, false, false, com.example.game.state.DropPhase.GROUND, com.example.game.state.WeaponType.FISTS, 2)
+    assertEquals(1, jsCalls.count { it.contains("PLAYER_STATE") })
+
+    // Optimization = On allows 40ms high-frequency pose updates (>= 35ms)
+    vcm.updateAccountVisibilityAndNetworkSettings(
+      allowFriendsToSpectate = true,
+      allowOthersToViewRole = true,
+      allowPlayersToFollowInMatch = "All Players",
+      networkOptimization = true,
+    )
+    assertTrue(vcm.canPlayerFollowInMatch(isFriend = false))
+    jsCalls.clear()
+    vcm.sendInGamePoseIfReady(2000L, 3f, 0f, 3f, 0f, 0.5f, false, false, com.example.game.state.DropPhase.GROUND, com.example.game.state.WeaponType.FISTS, 2)
+    vcm.sendInGamePoseIfReady(2040L, 4f, 0f, 4f, 0f, 0.5f, false, false, com.example.game.state.DropPhase.GROUND, com.example.game.state.WeaponType.FISTS, 2)
+    assertEquals(2, jsCalls.count { it.contains("PLAYER_STATE") })
+  }
 }
