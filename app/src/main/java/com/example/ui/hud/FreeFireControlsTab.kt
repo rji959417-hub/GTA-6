@@ -221,6 +221,17 @@ internal fun FreeFireControlsTab(
           },
           testTagName = "ctrl_run_mode",
         )
+        ControlsSegmentedRow(
+          title = "Gyroscope",
+          options = listOf("Always On", "Scope On", "Off"),
+          selected = data.gyroscopeMode,
+          highlighted = selectedKey == ControlsSettingKey.GYROSCOPE,
+          onSelect = {
+            selectedKey = ControlsSettingKey.GYROSCOPE
+            onUpdate(data.copy(gyroscopeMode = it))
+          },
+          testTagName = "ctrl_gyroscope",
+        )
 
         VehicleControlsCardGroup(
           selectedMode = data.vehicleControlMode,

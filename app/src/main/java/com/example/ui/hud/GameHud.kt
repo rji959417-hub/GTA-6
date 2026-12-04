@@ -9,6 +9,7 @@ import android.hardware.SensorEventListener
 import android.hardware.SensorManager
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
+import android.view.Surface
 import java.io.File
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -87,6 +88,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -210,6 +212,8 @@ fun ViceHorizonScreen(
     sim.input.displayOwnLobby = settingsData.displayOwnLobby
     sim.input.displayTeamLeaderLobby = settingsData.displayTeamLeaderLobby
     sim.input.gyroscopeEffectInLobby = settingsData.gyroscopeEffectInLobby
+    sim.input.inMatchGyroMode = settingsData.gyroscopeMode
+    sim.input.gyroSensitivityMultiplier = settingsData.effectiveGyroMultiplier()
     sim.input.autoPickupWeapons = settingsData.effectiveWeaponsPickup()
     sim.input.autoPickupAmmo = settingsData.effectiveAmmoPickup()
     sim.input.autoPickupArmor = settingsData.effectiveArmorPickup()
@@ -260,10 +264,34 @@ fun ViceHorizonScreen(
     }
   }
 
-  // Real Android SensorManager listener for "Gyroscope Effect in Lobby"
-  DisposableEffect(context, hud.isPlaying, settingsData.gyroscopeEffectInLobby, isSettingsOpen) {
-    val active = !hud.isPlaying && settingsData.gyroscopeEffectInLobby && !isSettingsOpen
-    if (!active) {
+  val hostView = LocalView.current
+
+  // Real Android SensorManager listener for Lobby & PUBG-style In-Match Gyroscope aiming/turning
+  DisposableEffect(
+    context,
+    hostView,
+    hud.isPlaying,
+    hud.isPaused,
+    hud.isPlayerEliminated,
+    hud.isGunShopOpen,
+    hud.isBagOpen,
+    settingsData.gyroscopeEffectInLobby,
+    settingsData.gyroscopeMode,
+    isSettingsOpen,
+    isHudCustomizeOpen,
+  ) {
+    val lobbyActive = !hud.isPlaying && settingsData.gyroscopeEffectInLobby && !isSettingsOpen
+    val matchGyroActive =
+      hud.isPlaying &&
+        !hud.isPaused &&
+        !hud.isPlayerEliminated &&
+        !hud.isGunShopOpen &&
+        !hud.isBagOpen &&
+        !isSettingsOpen &&
+        !isHudCustomizeOpen &&
+        settingsData.gyroscopeMode != "Off"
+
+    if (!lobbyActive && !matchGyroActive) {
       sim.input.lobbyGyroYawOffset = 0f
       sim.input.lobbyGyroPitchOffset = 0f
       onDispose {}
@@ -277,26 +305,84 @@ fun ViceHorizonScreen(
       } else {
         var yawAcc = 0f
         var pitchAcc = 0f
+        var prevAccelInit = false
+        var prevAx = 0f
+        var prevAy = 0f
+        var prevAz = 0f
         var lastTs = 0L
         val listener =
           object : SensorEventListener {
             override fun onSensorChanged(event: SensorEvent) {
-              if (event.sensor.type == Sensor.TYPE_GYROSCOPE) {
-                if (lastTs != 0L) {
-                  val dtSec = ((event.timestamp - lastTs) / 1_000_000_000f).coerceIn(0f, 0.1f)
-                  yawAcc = (yawAcc * 0.96f + event.values[1] * dtSec * 0.42f).coerceIn(-0.42f, 0.42f)
-                  pitchAcc = (pitchAcc * 0.96f + event.values[0] * dtSec * 0.28f).coerceIn(-0.22f, 0.22f)
+              if (matchGyroActive) {
+                val rotation = hostView.display?.rotation ?: Surface.ROTATION_90
+                if (event.sensor.type == Sensor.TYPE_GYROSCOPE) {
+                  if (lastTs != 0L) {
+                    val dtSec = ((event.timestamp - lastTs) / 1_000_000_000f).coerceIn(0f, 0.08f)
+                    val wx = if (kotlin.math.abs(event.values[0]) < 0.015f) 0f else event.values[0]
+                    val wy = if (kotlin.math.abs(event.values[1]) < 0.015f) 0f else event.values[1]
+                    val (rawYawVel, rawPitchVel) =
+                      when (rotation) {
+                        Surface.ROTATION_270 -> wx to -wy
+                        Surface.ROTATION_0 -> -wy to -wx
+                        Surface.ROTATION_180 -> wy to wx
+                        else -> -wx to wy // Surface.ROTATION_90 (standard landscape)
+                      }
+                    val dYawRad = (rawYawVel * dtSec * 1.15f).coerceIn(-0.35f, 0.35f)
+                    val dPitchRad = (rawPitchVel * dtSec * 0.92f).coerceIn(-0.28f, 0.28f)
+                    if (kotlin.math.abs(dYawRad) > 0.0001f || kotlin.math.abs(dPitchRad) > 0.0001f) {
+                      sim.input.addGyroDelta(dYawRad, dPitchRad)
+                    }
+                  }
+                  lastTs = event.timestamp
+                } else {
+                  // Accelerometer fallback on devices without hardware gyroscope
+                  val gx = event.values[0]
+                  val gy = event.values[1]
+                  val gz = event.values[2]
+                  if (!prevAccelInit) {
+                    prevAccelInit = true
+                    prevAx = gx
+                    prevAy = gy
+                    prevAz = gz
+                  } else {
+                    val dx = gx - prevAx
+                    val dy = gy - prevAy
+                    val dz = gz - prevAz
+                    prevAx += dx * 0.32f
+                    prevAy += dy * 0.32f
+                    prevAz += dz * 0.32f
+                    val (rawTiltYaw, rawTiltPitch) =
+                      when (rotation) {
+                        Surface.ROTATION_270 -> -dy to dx
+                        Surface.ROTATION_0 -> dx to dz
+                        Surface.ROTATION_180 -> -dx to -dz
+                        else -> dy to -dx
+                      }
+                    val dYawRad = if (kotlin.math.abs(rawTiltYaw) > 0.06f) (rawTiltYaw * 0.022f).coerceIn(-0.12f, 0.12f) else 0f
+                    val dPitchRad = if (kotlin.math.abs(rawTiltPitch) > 0.06f) (rawTiltPitch * 0.018f).coerceIn(-0.10f, 0.10f) else 0f
+                    if (dYawRad != 0f || dPitchRad != 0f) {
+                      sim.input.addGyroDelta(dYawRad, dPitchRad)
+                    }
+                  }
+                }
+              } else if (lobbyActive) {
+                if (event.sensor.type == Sensor.TYPE_GYROSCOPE) {
+                  if (lastTs != 0L) {
+                    val dtSec = ((event.timestamp - lastTs) / 1_000_000_000f).coerceIn(0f, 0.1f)
+                    yawAcc = (yawAcc * 0.96f + event.values[1] * dtSec * 0.42f).coerceIn(-0.42f, 0.42f)
+                    pitchAcc = (pitchAcc * 0.96f + event.values[0] * dtSec * 0.28f).coerceIn(-0.22f, 0.22f)
+                    sim.input.lobbyGyroYawOffset = yawAcc
+                    sim.input.lobbyGyroPitchOffset = pitchAcc
+                  }
+                  lastTs = event.timestamp
+                } else {
+                  val targetYaw = ((event.values[0] / 9.81f) * 0.32f).coerceIn(-0.42f, 0.42f)
+                  val targetPitch = (((event.values[1] - 4.5f) / 9.81f) * 0.20f).coerceIn(-0.22f, 0.22f)
+                  yawAcc += (targetYaw - yawAcc) * 0.12f
+                  pitchAcc += (targetPitch - pitchAcc) * 0.12f
                   sim.input.lobbyGyroYawOffset = yawAcc
                   sim.input.lobbyGyroPitchOffset = pitchAcc
                 }
-                lastTs = event.timestamp
-              } else {
-                val targetYaw = ((event.values[0] / 9.81f) * 0.32f).coerceIn(-0.42f, 0.42f)
-                val targetPitch = (((event.values[1] - 4.5f) / 9.81f) * 0.20f).coerceIn(-0.22f, 0.22f)
-                yawAcc += (targetYaw - yawAcc) * 0.12f
-                pitchAcc += (targetPitch - pitchAcc) * 0.12f
-                sim.input.lobbyGyroYawOffset = yawAcc
-                sim.input.lobbyGyroPitchOffset = pitchAcc
               }
             }
 

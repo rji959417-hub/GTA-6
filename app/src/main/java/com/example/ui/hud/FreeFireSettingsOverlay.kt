@@ -437,6 +437,7 @@ fun FreeFireSettingsOverlay(
                         scope4xSens = 72,
                         sniperSens = 60,
                         freeLookSens = 75,
+                        gyroscopeSens = 100,
                       )
                     )
                   },

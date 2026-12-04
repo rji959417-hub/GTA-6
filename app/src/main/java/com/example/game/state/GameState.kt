@@ -662,6 +662,8 @@ class InputState {
   @Volatile var displayOwnLobby: Boolean = false
   @Volatile var displayTeamLeaderLobby: Boolean = false
   @Volatile var gyroscopeEffectInLobby: Boolean = true
+  @Volatile var inMatchGyroMode: String = "Always On" // "Always On", "Scope On", "Off"
+  @Volatile var gyroSensitivityMultiplier: Float = 1.0f
   @Volatile var lobbyGyroYawOffset: Float = 0f
   @Volatile var lobbyGyroPitchOffset: Float = 0f
   @Volatile var autoPickupWeapons: Boolean = true
@@ -696,6 +698,8 @@ class InputState {
 
   private var pendingOrbitYaw: Float = 0f
   private var pendingOrbitPitch: Float = 0f
+  private var pendingGyroYaw: Float = 0f
+  private var pendingGyroPitch: Float = 0f
   private var pendingFreeLookYaw: Float = 0f
   private var pendingFreeLookPitch: Float = 0f
 
@@ -711,6 +715,21 @@ class InputState {
     val out = Pair(pendingOrbitYaw, pendingOrbitPitch)
     pendingOrbitYaw = 0f
     pendingOrbitPitch = 0f
+    return out
+  }
+
+  @Synchronized
+  fun addGyroDelta(dYawRad: Float, dPitchRad: Float) {
+    val mult = gyroSensitivityMultiplier.coerceIn(0f, 2.2f)
+    pendingGyroYaw += dYawRad * mult
+    pendingGyroPitch += dPitchRad * mult
+  }
+
+  @Synchronized
+  fun consumeGyroDelta(): Pair<Float, Float> {
+    val out = Pair(pendingGyroYaw, pendingGyroPitch)
+    pendingGyroYaw = 0f
+    pendingGyroPitch = 0f
     return out
   }
 

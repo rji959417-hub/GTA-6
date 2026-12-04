@@ -62,6 +62,7 @@ internal enum class ControlsSettingKey {
   THROWABLE_SLOT,
   LEFT_WHEEL,
   RUN_MODE,
+  GYROSCOPE,
   VEHICLE_CONTROLS,
 }
 
@@ -605,6 +606,17 @@ private fun previewCaptionFor(key: ControlsSettingKey, data: FreeFireSettingsDat
         append(
           if (data.leftWheelSetting == "Dynamic") " (Joystick re-centers where thumb touches)"
           else " (Joystick stays locked at fixed pad center)"
+        )
+      }
+      ControlsSettingKey.GYROSCOPE -> {
+        append("Gyroscope set to ")
+        withStyle(gold) { append(data.gyroscopeMode) }
+        append(
+          when (data.gyroscopeMode) {
+            "Always On" -> ": Tilt phone left/right/up/down anytime to turn & aim like PUBG"
+            "Scope On" -> ": Tilt phone to aim only while ADS Scope is open"
+            else -> ": In-match gyroscope camera rotation disabled"
+          }
         )
       }
       ControlsSettingKey.VEHICLE_CONTROLS -> {

@@ -63,6 +63,8 @@ data class FreeFireSettingsData(
   val scope4xSens: Int = 72,
   val sniperSens: Int = 60,
   val freeLookSens: Int = 75,
+  val gyroscopeMode: String = "Always On",
+  val gyroscopeSens: Int = 100,
   // AUTO PICKUP (Classic Modes & Team Clash Modes)
   val autoPickupModeTab: String = "Classic Modes",
   val autoPickupWeapons: Boolean = true,
@@ -152,6 +154,9 @@ data class FreeFireSettingsData(
   fun effectiveCameraMultiplier(): Float =
     (0.45f + (generalSens.coerceIn(10, 200) / 100f) * 0.65f).coerceIn(0.45f, 1.95f)
 
+  fun effectiveGyroMultiplier(): Float =
+    (gyroscopeSens.coerceIn(0, 200) / 100f).coerceIn(0f, 2.2f)
+
   fun effectiveWeaponsPickup(): Boolean =
     if (autoPickupModeTab == "Team Clash Modes") true else autoPickupWeapons
 
@@ -195,6 +200,7 @@ data class FreeFireSettingsData(
       leftWheelSetting = "Dynamic",
       runMode = "Mixed",
       vehicleControlMode = "Two-handed",
+      gyroscopeMode = "Always On",
     )
 
   fun resetInformationToDefaults(): FreeFireSettingsData =
@@ -395,6 +401,8 @@ object FreeFireSettingsStore {
   private const val K_SENS_4X = "ff_set_sens_4x"
   private const val K_SENS_SNIPER = "ff_set_sens_sniper"
   private const val K_SENS_FREE = "ff_set_sens_free"
+  private const val K_GYRO_MODE = "ff_set_gyro_mode"
+  private const val K_SENS_GYRO = "ff_set_sens_gyro"
   private const val K_PU_MODE_TAB = "ff_set_pu_mode_tab"
   private const val K_PU_WEAPONS = "ff_set_pu_weapons"
   private const val K_PU_AMMO = "ff_set_pu_ammo"
@@ -535,6 +543,12 @@ object FreeFireSettingsStore {
       scope4xSens = prefs.getInt(K_SENS_4X, 72).coerceIn(0, 200),
       sniperSens = prefs.getInt(K_SENS_SNIPER, 60).coerceIn(0, 200),
       freeLookSens = prefs.getInt(K_SENS_FREE, 75).coerceIn(0, 200),
+      gyroscopeMode =
+        when (prefs.getString(K_GYRO_MODE, "Always On")) {
+          "Always On", "Scope On", "Off" -> prefs.getString(K_GYRO_MODE, "Always On") ?: "Always On"
+          else -> "Always On"
+        },
+      gyroscopeSens = prefs.getInt(K_SENS_GYRO, 100).coerceIn(0, 200),
       autoPickupModeTab = normalizedModeTab,
       autoPickupWeapons = prefs.getBoolean(K_PU_WEAPONS, true),
       autoPickupAmmo = prefs.getBoolean(K_PU_AMMO, true),
@@ -673,6 +687,8 @@ object FreeFireSettingsStore {
       putInt(K_SENS_4X, data.scope4xSens)
       putInt(K_SENS_SNIPER, data.sniperSens)
       putInt(K_SENS_FREE, data.freeLookSens)
+      putString(K_GYRO_MODE, data.gyroscopeMode)
+      putInt(K_SENS_GYRO, data.gyroscopeSens)
       putString(K_PU_MODE_TAB, data.autoPickupModeTab)
       putBoolean(K_PU_WEAPONS, data.autoPickupWeapons)
       putBoolean(K_PU_AMMO, data.autoPickupAmmo)

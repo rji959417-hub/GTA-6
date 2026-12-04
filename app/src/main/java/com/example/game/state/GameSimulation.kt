@@ -630,14 +630,28 @@ class GameSimulation(var world: WorldData) {
     }
 
     val (dYaw, dPitch) = input.consumeOrbitDelta()
-    if (abs(dYaw) > 0.0005f || abs(dPitch) > 0.0005f) {
+    val (gyroYaw, gyroPitch) = input.consumeGyroDelta()
+    val applyGyro =
+      dropPhase != DropPhase.AIRPLANE &&
+        when (input.inMatchGyroMode) {
+          "Always On" -> true
+          "Scope On" -> isScoped
+          else -> false
+        }
+    val gYaw = if (applyGyro) gyroYaw else 0f
+    val gPitch = if (applyGyro) gyroPitch else 0f
+
+    if (abs(dYaw) > 0.0005f || abs(dPitch) > 0.0005f || abs(gYaw) > 0.0003f || abs(gPitch) > 0.0003f) {
       val yawSensitivity = if (isScoped) 0.0028f else 0.0065f
       val pitchSensitivity = if (isScoped) 0.0024f else 0.0052f
-      camYawRad = normalizeAngleRad(camYawRad - dYaw * yawSensitivity)
-      val maxPitch = if (isScoped) 0.36f else 1.08f
-      val minPitch = if (isScoped) -0.32f else -0.08f
-      camPitchRad = (camPitchRad + dPitch * pitchSensitivity).coerceIn(minPitch, maxPitch)
-      userLookCooldown = 1.6f
+      val gyroScale = if (isScoped) 0.62f else 1.0f
+      camYawRad = normalizeAngleRad(camYawRad - dYaw * yawSensitivity - gYaw * gyroScale)
+      val maxPitch = if (isScoped) 0.40f else 1.08f
+      val minPitch = if (isScoped) -0.36f else -0.32f
+      camPitchRad = (camPitchRad + dPitch * pitchSensitivity + gPitch * gyroScale).coerceIn(minPitch, maxPitch)
+      if (abs(dYaw) > 0.0005f || abs(dPitch) > 0.0005f || abs(gYaw) > 0.002f || abs(gPitch) > 0.002f) {
+        userLookCooldown = 1.2f
+      }
       if (isScoped && activeVehicle == null && activeBoat == null) {
         playerYawRad = normalizeAngleRad(camYawRad + PI.toFloat())
       }
@@ -4784,7 +4798,7 @@ class GameSimulation(var world: WorldData) {
         val dist = if (insideEnclosed) min(cameraMode.footDist, 2.25f) else cameraMode.footDist
         val viewYaw = camYawRad + freeLookOffsetYawRad
         val basePitch = camPitchRad + freeLookOffsetPitchRad
-        val pitch = if (insideEnclosed) basePitch.coerceIn(-0.05f, 0.34f) else basePitch.coerceIn(-0.22f, 1.08f)
+        val pitch = if (insideEnclosed) basePitch.coerceIn(-0.10f, 0.34f) else basePitch.coerceIn(-0.32f, 1.08f)
         val sitLookDrop = sitProgress * 0.34f + proneProgress * 0.86f
         val dy = abs(playerY - smoothedCamGroundY)
         if (dy > 5.0f) {

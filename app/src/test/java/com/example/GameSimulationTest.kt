@@ -2735,4 +2735,43 @@ class GameSimulationTest {
     assertTrue("Jump touchdown should trigger brief SOFT_LAND knee absorption", sawSoftLand)
     assertEquals("jumpAnimNorm must reset to 0 after landing", 0f, sim.jumpAnimNorm, 0.01f)
   }
+
+  @Test
+  fun inMatchGyroscopeMovesCameraInAlwaysOnAndScopeOnModes() {
+    val sim = GameSimulation(WorldBuilder.buildKeyBayside())
+    sim.isPlaying = true
+    sim.dropPhase = DropPhase.GROUND
+    sim.input.inMatchGyroMode = "Always On"
+    sim.input.gyroSensitivityMultiplier = 1.0f
+
+    val startYaw = sim.camYawRad
+    val startPitch = sim.camPitchRad
+    sim.input.addGyroDelta(0.25f, -0.15f)
+    sim.step(0.016f)
+
+    assertTrue("Gyroscope yaw should rotate camera in Always On mode", kotlin.math.abs(sim.camYawRad - startYaw) > 0.1f)
+    assertTrue("Gyroscope pitch should tilt camera upward when negative delta", sim.camPitchRad < startPitch)
+
+    // Off mode should ignore gyro deltas
+    sim.input.inMatchGyroMode = "Off"
+    val frozenYaw = sim.camYawRad
+    sim.input.addGyroDelta(0.30f, 0.20f)
+    sim.step(0.016f)
+    assertEquals("Gyroscope Off mode must not move camera", frozenYaw, sim.camYawRad, 0.0001f)
+
+    // Scope On mode should apply only while scoped and also rotate playerYawRad
+    sim.input.inMatchGyroMode = "Scope On"
+    sim.playerCash = 2000
+    assertTrue(sim.buyOrEquipWeapon(WeaponType.ASSAULT_RIFLE))
+    val unScopedYaw = sim.camYawRad
+    sim.input.addGyroDelta(0.25f, 0f)
+    sim.step(0.016f)
+    assertEquals("Scope On mode must stay stationary while hip-fire", unScopedYaw, sim.camYawRad, 0.0001f)
+
+    assertTrue(sim.toggleScope())
+    sim.step(0.016f)
+    sim.input.addGyroDelta(0.35f, 0.10f)
+    sim.step(0.016f)
+    assertTrue("Scope On mode must rotate camera & aim when scoped", kotlin.math.abs(sim.camYawRad - unScopedYaw) > 0.1f)
+  }
 }

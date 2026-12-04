@@ -54,6 +54,7 @@ internal fun InMatchDetailTabContent(
         SettingsSliderRow("4x Scope", data.scope4xSens) { onUpdate(data.copy(scope4xSens = it)) }
         SettingsSliderRow("Sniper Scope", data.sniperSens) { onUpdate(data.copy(sniperSens = it)) }
         SettingsSliderRow("Free Look", data.freeLookSens) { onUpdate(data.copy(freeLookSens = it)) }
+        SettingsSliderRow("Gyroscope", data.gyroscopeSens) { onUpdate(data.copy(gyroscopeSens = it)) }
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
           Box(
             modifier =
