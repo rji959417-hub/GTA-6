@@ -910,17 +910,6 @@ fun ViceHorizonScreen(
                   modifier = Modifier.size((15f * voiceScale).dp),
                 )
 
-                FreeFireGlyphTapCircle(
-                  glyph = FreeFireHudGlyph.SQUAD_INVITE,
-                  contentDesc = "Squad Voice Panel",
-                  onClick = { voiceManager.togglePanelExpanded() },
-                  diameter = ((if (compactLandscape) 26f else 30f) * voiceScale).coerceIn(22f, 44f).dp,
-                  badgeText = "${hud.lobbySquadMembers.size.coerceAtLeast(1)}",
-                  isActive = voiceState.isPanelExpanded,
-                  activeAccent = ElectricCyan,
-                  testTagName = "voice_squad_invite_button",
-                )
-
                 Row(
                   verticalAlignment = Alignment.CenterVertically,
                   horizontalArrangement = Arrangement.spacedBy(2.dp),
@@ -1102,7 +1091,7 @@ fun ViceHorizonScreen(
           verticalArrangement = Arrangement.spacedBy(if (compactLandscape) 4.dp else 5.dp),
           modifier = Modifier.align(Alignment.TopEnd),
         ) {
-          // Row 1: Coins, AUTO, ALIVE, KILL, Settings Gear, Exit Door
+          // Row 1: AUTO, ALIVE, KILL, Settings Gear, Exit Door
           Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(((if (compactLandscape) 6f else 8f) * topUtilScale).dp),
@@ -1112,19 +1101,6 @@ fun ViceHorizonScreen(
                 .background(Color(0x9E12161E))
                 .padding(horizontal = 7.dp, vertical = 3.dp),
           ) {
-            Icon(
-              imageVector = Icons.Filled.Favorite,
-              contentDescription = null,
-              tint = Color(0xFFFFB400),
-              modifier = Modifier.size((13f * topUtilScale).dp),
-            )
-            Text(
-              text = "$${hud.playerCash}",
-              fontSize = (10f * topUtilScale).coerceIn(7.5f, 15f).sp,
-              fontWeight = FontWeight.ExtraBold,
-              color = Color(0xFFFFB400),
-              modifier = Modifier.testTag("hud_cash_text"),
-            )
             Box(
               modifier =
                 Modifier.clip(RoundedCornerShape(3.dp))
@@ -1426,17 +1402,6 @@ fun ViceHorizonScreen(
               invite = incomingInGame,
               onAccept = onAcceptPeerInvite,
               onDecline = onDeclinePeerInvite,
-            )
-          }
-
-          if (!hud.isPaused && !hud.isGunShopOpen) {
-            VoiceChatPanel(
-              uiState = voiceState,
-              onRemotePeerIdChange = { voiceManager.updateRemotePeerIdInput(it) },
-              onConnectVoice = handleConnectVoice,
-              onDisconnectVoice = { voiceManager.disconnectVoice() },
-              onToggleMicMute = handleMicToggle,
-              onCollapse = { voiceManager.setPanelExpanded(false) },
             )
           }
         }
