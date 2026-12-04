@@ -124,23 +124,28 @@ internal class CartoonCharacterRenderer(
 
     val breath = sin(worldTimeSec * 2.2f)
     val idleShiftX = sin(worldTimeSec * 0.9f) * 0.014f * idleFactor
+    val stridePhase2 = walkCycle * 2f
+    val flightWave = 0.5f - 0.5f * cos(stridePhase2 - 0.55f)
 
     val runBounceY =
       if (isSwimming || fallProgress > 0.1f || sitProgress > 0.1f || activeOverride || airborneFallNorm > 0.1f) 0f
-      else abs(cos(walkCycle)) * 0.062f * runAmp * (1f - jumpP) + breath * 0.0035f * idleFactor
+      else (flightWave * 0.058f - 0.014f) * runAmp * (1f - jumpP) + breath * 0.0035f * idleFactor
     val bounceY = runBounceY + 0.038f * jumpP * (1f - descentPrepare * 0.65f)
-    val pelvisSwayX = cos(walkCycle) * 0.016f * runAmp * (1f - jumpP) + idleShiftX
+    val pelvisSwayX = cos(walkCycle + 0.18f) * 0.028f * runAmp * (1f - jumpP) + idleShiftX
+    val pelvisSurgeZ =
+      if (isSwimming || fallProgress > 0.1f || sitProgress > 0.1f || activeOverride || airborneFallNorm > 0.1f) 0f
+      else sin(stridePhase2 - 0.30f) * 0.022f * runAmp * (1f - jumpP)
     val legHitRoll =
       if (hitReactZone == HitZone.LEGS) hitReactDirSign * 14f * reactCurve else 0f
     val pelvisRollDeg =
-      cos(walkCycle) * 3.0f * runAmp * (1f - jumpP) +
+      cos(walkCycle + 0.15f) * 5.2f * runAmp * (1f - jumpP) +
         sin(worldTimeSec * 0.9f) * 1.1f * idleFactor -
-        turnBank * 9.5f * (1f - jumpP * 0.6f) +
+        turnBank * 10.5f * (1f - jumpP * 0.6f) +
         legHitRoll +
         (if (isVaulting) 22f * vaultCurve else 0f) +
         (if (attackMove == CombatMoveType.KICK_ROUNDHOUSE) -16f * strikeCurve else 0f)
     val pelvisYawDeg =
-      -sin(walkCycle) * 7.5f * runAmp * (1f - jumpP) +
+      -sin(walkCycle) * 9.5f * runAmp * (1f - jumpP) +
         (if (attackMove == CombatMoveType.KICK_ROUNDHOUSE) -46f * strikeCurve else 0f)
 
     val attackTorsoYaw =
@@ -154,14 +159,28 @@ internal class CartoonCharacterRenderer(
       }
     val hitTorsoYaw =
       if (hitReactZone == HitZone.HEAD) hitReactDirSign * 18f * reactCurve else 0f
+    val gunYawDamp = if (equippedWeapon != WeaponType.FISTS && aimNorm < 0.15f) 0.68f else 1.0f
     val torsoCounterYawDeg =
-      sin(walkCycle) * 13.5f * runAmp * (1f - jumpP * 0.7f) +
-        turnBank * 6.5f * (1f - jumpP * 0.5f) +
+      sin(walkCycle) * 14.5f * runAmp * (1f - jumpP * 0.7f) * gunYawDamp +
+        turnBank * 7.5f * (1f - jumpP * 0.5f) +
         attackTorsoYaw +
         hitTorsoYaw
+    val torsoRollDeg =
+      (-cos(walkCycle + 0.15f) * 4.2f * runAmp * (1f - jumpP) -
+        turnBank * 4.0f * (1f - jumpP * 0.5f)) *
+        (1f - sitProgress * 0.8f) *
+        (1f - fallProgress)
 
     val idleTorsoLean = 0.8f + breath * 0.6f + 9f * softLandCurve
-    val targetRunLean = (if (isSprinting) 16.2f else 12.5f) + cos(walkCycle * 2f) * 1.6f + 7f * softLandCurve
+    val runRootPitchTarget = if (isSprinting) 6.2f else 3.8f
+    val pelvisRunPitchDeg =
+      if (activeOverride || isSwimming || isSkydiving || isParachuting || fallProgress > 0.01f || sitProgress > 0.05f) 0f
+      else (runRootPitchTarget + cos(stridePhase2 - 0.35f) * 1.1f) * runLeanWeight * (1f - jumpP) * (1f - airborneFallNorm)
+    val targetRunLean =
+      (if (isSprinting) 16.5f else 12.2f) +
+        cos(stridePhase2 - 0.35f) * 1.8f +
+        abs(turnBank) * 2.2f +
+        7f * softLandCurve
     val jumpTorsoLean = 7.0f - jumpVelYNorm.coerceIn(-1f, 1f) * 2.0f + descentPrepare * 4.5f
     val baseGroundLean =
       when {
@@ -219,7 +238,7 @@ internal class CartoonCharacterRenderer(
     val legLen = hipY - 0.07f
 
     Matrix.setIdentityM(tmpMat, 0)
-    Matrix.translateM(tmpMat, 0, pelvisSwayX, 0f, 0f)
+    Matrix.translateM(tmpMat, 0, pelvisSwayX, 0f, pelvisSurgeZ)
     if (isCombatRoll) {
       val rollPivotY = hipY * 0.72f
       Matrix.translateM(tmpMat, 0, 0f, rollPivotY, 0f)
@@ -227,6 +246,10 @@ internal class CartoonCharacterRenderer(
       Matrix.translateM(tmpMat, 0, 0f, -rollPivotY, 0f)
     } else if (fallProgress > 0.01f || isSwimming || isSkydiving) {
       Matrix.rotateM(tmpMat, 0, torsoLeanDeg, 1f, 0f, 0f)
+    } else if (abs(pelvisRunPitchDeg) > 0.05f) {
+      Matrix.translateM(tmpMat, 0, 0f, hipY, 0f)
+      Matrix.rotateM(tmpMat, 0, pelvisRunPitchDeg, 1f, 0f, 0f)
+      Matrix.translateM(tmpMat, 0, 0f, -hipY, 0f)
     }
     Matrix.rotateM(tmpMat, 0, pelvisYawDeg, 0f, 1f, 0f)
     Matrix.rotateM(tmpMat, 0, pelvisRollDeg, 0f, 0f, 1f)
@@ -311,10 +334,10 @@ internal class CartoonCharacterRenderer(
           baseKneeBend = max(6f, 38f * (1f - strikeCurve * 0.85f))
         }
         else -> {
-          val runThigh = (-5.0f - sin(phase) * 35.0f) * runAmp
+          val runThigh = (-5.5f - sin(phase) * 35.5f - pelvisRunPitchDeg * 0.65f) * runAmp
           val swingLift = ((cos(phase) + 0.35f) / 1.35f).coerceIn(0f, 1f)
-          val backKick = max(0f, sin(phase)) * 34.0f
-          val stanceFlex = max(0f, -cos(phase)) * 12.0f
+          val backKick = max(0f, sin(phase)) * 36.0f
+          val stanceFlex = max(0f, -cos(phase)) * 14.0f
           val runKnee = 4.0f + (10.0f + swingLift * 58.0f + backKick + stanceFlex) * runAmp + 26f * softLandCurve
           if (jumpP > 0.02f) {
             val isLeadLeg = legSign * jumpLegLeadSign > 0f
@@ -392,6 +415,7 @@ internal class CartoonCharacterRenderer(
     Matrix.translateM(tmpMat, 0, 0f, hipY, 0f)
     Matrix.rotateM(tmpMat, 0, torsoCounterYawDeg, 0f, 1f, 0f)
     Matrix.rotateM(tmpMat, 0, spineLean, 1f, 0f, 0f)
+    Matrix.rotateM(tmpMat, 0, torsoRollDeg, 0f, 0f, 1f)
     Matrix.translateM(tmpMat, 0, 0f, -hipY + breath * 0.008f, 0f)
     Matrix.multiplyMM(torsoMat, 0, pelvisMat, 0, tmpMat, 0)
 
@@ -633,10 +657,15 @@ internal class CartoonCharacterRenderer(
       }
     val headHitRoll = if (hitReactZone == HitZone.HEAD) -hitReactDirSign * 18f * reactCurve else 0f
 
-    val headYaw = -torsoCounterYawDeg * 0.45f + sin(worldTimeSec * 0.85f) * 6.5f * idleFactor + headHitYaw
+    val totalForwardLean = spineLean + pelvisRunPitchDeg * 0.85f
+    val headYaw = -torsoCounterYawDeg * 0.65f + sin(worldTimeSec * 0.85f) * 6.5f * idleFactor + headHitYaw
     val headPitch =
-      -spineLean * 0.55f + cos(worldTimeSec * 1.1f) * 2.2f * idleFactor - breath * 1.1f + headHitPitch
-    val headRoll = cos(worldTimeSec * 0.62f) * 2.5f * idleFactor - pelvisRollDeg * 0.4f + headHitRoll
+      -totalForwardLean * 0.68f +
+        cos(stridePhase2 - 0.4f) * 1.4f * runAmp * (1f - jumpP) +
+        cos(worldTimeSec * 1.1f) * 2.2f * idleFactor -
+        breath * 1.1f +
+        headHitPitch
+    val headRoll = cos(worldTimeSec * 0.62f) * 2.5f * idleFactor - (pelvisRollDeg + torsoRollDeg) * 0.45f + headHitRoll
 
     headRenderer.drawExpressiveHead(
       parent = torsoMat,

@@ -2671,6 +2671,9 @@ class GameSimulationTest {
         worldTimeSec = sim.worldTimeSec,
       )
     assertTrue("Sprint pose should lean torso athletically forward", runPose.torsoLeanDeg >= 14f)
+    assertTrue("Sprint pose should tilt pelvis slightly forward for real human lean", runPose.rootPitchDeg >= 4.5f)
+    assertTrue("Sprint pose should counter-roll torso against pelvis hip drop", runPose.torsoRollDeg * runPose.pelvisRollDeg <= 0f)
+    assertTrue("Sprint pose should stabilize head pitch opposite to forward lean", runPose.headPitchDeg < -8f)
     assertTrue(
       "At least one arm should show bent-elbow pump during sprint",
       runPose.leftForearmBendDeg < -35f || runPose.rightForearmBendDeg < -35f,

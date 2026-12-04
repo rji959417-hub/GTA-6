@@ -4084,8 +4084,8 @@ class GameSimulation(var world: WorldData) {
         when {
           !isGrounded -> 0f
           isCrawlingProne -> 4.4f
-          sprinting -> 17.4f * max(0.78f, playerSpeedNorm.coerceIn(0f, 1f))
-          else -> 13.8f * mag.coerceIn(0.65f, 1f)
+          sprinting -> 13.8f * max(0.76f, playerSpeedNorm.coerceIn(0f, 1f))
+          else -> 10.6f * mag.coerceIn(0.65f, 1f)
         }
       playerWalkCycle += dt * strideRate
     } else {

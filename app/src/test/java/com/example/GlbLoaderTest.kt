@@ -280,8 +280,11 @@ class GlbLoaderTest {
         fallProgress = 0f,
         worldTimeSec = 1.0f,
       )
-    assertTrue("Running torso should lean athletically forward (12..18 deg), got ${poseMid.torsoLeanDeg}", poseMid.torsoLeanDeg in 12.0f..18.0f)
-    assertEquals("Vertical bounce at walkCycle=0 should match abs(cos)*0.062", 0.062f, poseMid.pelvisBounceY, 0.005f)
+    assertTrue("Running spine should lean athletically forward (14..20 deg), got ${poseMid.torsoLeanDeg}", poseMid.torsoLeanDeg in 14.0f..20.0f)
+    assertTrue("Running pelvis should tilt athletically forward (>4.5 deg), got ${poseMid.rootPitchDeg}", poseMid.rootPitchDeg > 4.5f)
+    assertTrue("Combined human sprint forward lean (pelvis+spine) should be in 20..28 deg, got ${poseMid.torsoLeanDeg + poseMid.rootPitchDeg}", (poseMid.torsoLeanDeg + poseMid.rootPitchDeg) in 20.0f..28.0f)
+    assertTrue("Spine must counter-roll against pelvis hip drop", poseMid.torsoRollDeg * poseMid.pelvisRollDeg < 0f)
+    assertTrue("Stance foot-strike phase should absorb weight slightly below 0", poseMid.pelvisBounceY < 0.01f)
     assertTrue("Mid-swing knee must tuck athletically (>60 deg), got ${poseMid.leftKneeBendDeg}", poseMid.leftKneeBendDeg > 60f)
 
     val poseSwingA =
@@ -293,19 +296,20 @@ class GlbLoaderTest {
         fallProgress = 0f,
         worldTimeSec = 1.0f,
       )
-    assertEquals("Forward leg drive should reach ~-40 deg", -40.0f, poseSwingA.leftThighPitchDeg, 0.5f)
-    assertEquals("Rear push-off leg should stay compact around +30 deg", 30.0f, poseSwingA.rightThighPitchDeg, 0.5f)
-    assertEquals("Opposite back-swing arm should be ~39 deg", 39.0f, poseSwingA.leftArmPitchDeg, 0.5f)
-    assertEquals("Forward arm pump should be ~-41 deg", -41.0f, poseSwingA.rightArmPitchDeg, 0.5f)
+    assertTrue("Forward leg drive should reach -47..-38 deg (got ${poseSwingA.leftThighPitchDeg})", poseSwingA.leftThighPitchDeg in -47.0f..-38.0f)
+    assertTrue("Rear push-off leg should extend cleanly around 23..32 deg (got ${poseSwingA.rightThighPitchDeg})", poseSwingA.rightThighPitchDeg in 23.0f..32.0f)
+    assertEquals("Opposite back-swing arm should stay ~39 deg", 39.0f, poseSwingA.leftArmPitchDeg, 0.5f)
+    assertEquals("Forward arm pump should stay ~-41 deg", -41.0f, poseSwingA.rightArmPitchDeg, 0.5f)
     assertTrue(
       "Forward-pumping runner elbow (${poseSwingA.rightForearmBendDeg}) must bend sharply (~-84 deg) and deeper than back swing (${poseSwingA.leftForearmBendDeg})",
       poseSwingA.rightForearmBendDeg < -75f && poseSwingA.rightForearmBendDeg < poseSwingA.leftForearmBendDeg - 20f,
     )
     assertTrue(
       "Full-body counter-rotation must twist torso opposite to hips",
-      poseSwingA.torsoYawDeg * poseSwingA.pelvisYawDeg < 0f && kotlin.math.abs(poseSwingA.torsoYawDeg) >= 10f,
+      poseSwingA.torsoYawDeg * poseSwingA.pelvisYawDeg < 0f && kotlin.math.abs(poseSwingA.torsoYawDeg) >= 12f,
     )
-    assertEquals("Vertical bounce at walkCycle=PI/2 should approach 0", 0f, poseSwingA.pelvisBounceY, 0.005f)
+    assertTrue("Push-off/flight phase should lift center of gravity higher than stance dip", poseSwingA.pelvisBounceY > poseMid.pelvisBounceY + 0.025f)
+    assertTrue("Head pitch must counter torso+pelvis lean to stay level on horizon", poseSwingA.headPitchDeg < -10f)
 
     val mixer = com.example.game.gl.CharacterAnimationMixer()
     val runningOutput = mixer.updateAndEvaluatePose(
@@ -318,7 +322,7 @@ class GlbLoaderTest {
       equippedWeapon = WeaponType.FISTS,
       aimNorm = 0f,
     )
-    assertEquals(-40.0f, runningOutput.leftThighPitchDeg, 0.5f)
+    assertEquals(poseSwingA.leftThighPitchDeg, runningOutput.leftThighPitchDeg, 0.5f)
 
     val restingIdle =
       GlbGpuModel.buildHumanoidPose(
@@ -330,6 +334,7 @@ class GlbLoaderTest {
         worldTimeSec = 1.0f,
       )
     assertEquals("Resting idle legs should return to 0 deg", 0f, restingIdle.leftThighPitchDeg, 0.01f)
+    assertEquals("Resting idle pelvis pitch should return to 0 deg", 0f, restingIdle.rootPitchDeg, 0.01f)
     assertTrue("Resting idle torso should be upright", restingIdle.torsoLeanDeg in -0.5f..1.5f)
 
     val stopStep1 = mixer.updateAndEvaluatePose(

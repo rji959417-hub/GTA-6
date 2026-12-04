@@ -107,13 +107,16 @@ data class HumanRigMapping(
 data class GlbCharacterPose(
   val pelvisBounceY: Float = 0f,
   val pelvisSwayX: Float = 0f,
+  val pelvisSurgeZ: Float = 0f,
   val pelvisYawDeg: Float = 0f,
   val pelvisRollDeg: Float = 0f,
   val rootPitchDeg: Float = 0f,
   val torsoYawDeg: Float = 0f,
   val torsoLeanDeg: Float = 0f,
+  val torsoRollDeg: Float = 0f,
   val headPitchDeg: Float = 0f,
   val headYawDeg: Float = 0f,
+  val headRollDeg: Float = 0f,
   val leftThighPitchDeg: Float = 0f,
   val leftKneeBendDeg: Float = 0f,
   val leftAnklePitchDeg: Float = 0f,
@@ -870,11 +873,13 @@ object GlbLoader {
       var rz = 0f
       var tx = 0f
       var ty = 0f
+      var tz = 0f
 
       when (nodeIdx) {
         rig.hips -> {
           tx = pose.pelvisSwayX
           ty = pose.pelvisBounceY
+          tz = pose.pelvisSurgeZ
           rx = pose.rootPitchDeg
           ry = pose.pelvisYawDeg
           rz = pose.pelvisRollDeg
@@ -883,23 +888,28 @@ object GlbLoader {
           val f = if (rig.spine2 >= 0 || rig.spine3 >= 0) 0.40f else 1.0f
           rx = pose.torsoLeanDeg * f
           ry = pose.torsoYawDeg * f
+          rz = pose.torsoRollDeg * f
         }
         rig.spine2 -> {
           val f = if (rig.spine3 >= 0) 0.35f else 0.60f
           rx = pose.torsoLeanDeg * f
           ry = pose.torsoYawDeg * f
+          rz = pose.torsoRollDeg * f
         }
         rig.spine3 -> {
           rx = pose.torsoLeanDeg * 0.25f
           ry = pose.torsoYawDeg * 0.25f
+          rz = pose.torsoRollDeg * 0.25f
         }
         rig.neck -> {
           rx = pose.headPitchDeg * 0.40f
           ry = pose.headYawDeg * 0.40f
+          rz = pose.headRollDeg * 0.40f
         }
         rig.head -> {
           rx = pose.headPitchDeg * 0.60f
           ry = pose.headYawDeg * 0.60f
+          rz = pose.headRollDeg * 0.60f
         }
         rig.leftThigh -> rx = pose.leftThighPitchDeg
         rig.leftShin -> rx = pose.leftKneeBendDeg
@@ -947,7 +957,7 @@ object GlbLoader {
       val isAdductedForearm =
         rig.armAdductDeg > 0.5f && (nodeIdx == rig.leftForearm || nodeIdx == rig.rightForearm)
 
-      if (abs(rx) < 0.01f && abs(ry) < 0.01f && abs(rz) < 0.01f && abs(tx) < 1e-4f && abs(ty) < 1e-4f) {
+      if (abs(rx) < 0.01f && abs(ry) < 0.01f && abs(rz) < 0.01f && abs(tx) < 1e-4f && abs(ty) < 1e-4f && abs(tz) < 1e-4f) {
         setIdentity4(out)
         return
       }
@@ -977,11 +987,11 @@ object GlbLoader {
         mulMat4(tmp2, tmp1, rotZ)
       }
 
-      // out = Translate(px + tx, py + ty, pz) * R * Translate(-px, -py, -pz)
+      // out = Translate(px + tx, py + ty, pz + tz) * R * Translate(-px, -py, -pz)
       System.arraycopy(tmp2, 0, out, 0, 16)
       out[12] = px + tx - (tmp2[0] * px + tmp2[4] * py + tmp2[8] * pz)
       out[13] = py + ty - (tmp2[1] * px + tmp2[5] * py + tmp2[9] * pz)
-      out[14] = pz - (tmp2[2] * px + tmp2[6] * py + tmp2[10] * pz)
+      out[14] = pz + tz - (tmp2[2] * px + tmp2[6] * py + tmp2[10] * pz)
       out[15] = 1f
     }
 
