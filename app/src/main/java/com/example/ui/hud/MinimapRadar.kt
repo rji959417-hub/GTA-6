@@ -58,9 +58,9 @@ fun MinimapRadar(
     Box(
       modifier =
         Modifier.size(radarSize)
-          .clip(RoundedCornerShape(18.dp))
+          .clip(RoundedCornerShape(3.dp))
           .background(ViceSurface)
-          .border(1.5.dp, ElectricCyan.copy(alpha = 0.55f), RoundedCornerShape(18.dp))
+          .border(1.2.dp, Color.White.copy(alpha = 0.62f), RoundedCornerShape(3.dp))
           .clickable(onClick = onTapMap)
           .testTag("minimap_radar")
     ) {

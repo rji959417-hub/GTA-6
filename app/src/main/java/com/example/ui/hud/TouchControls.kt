@@ -541,14 +541,13 @@ fun OnFootActionPad(
           )
         }
         if (glooWallCount > 0) {
-          TapControlButton(
-            label = "GLOO×$glooWallCount",
+          FreeFireCircleCountButton(
             icon = Icons.Filled.Shield,
-            accentColor = ElectricCyan,
+            contentDesc = "Gloo Wall",
+            count = glooWallCount,
             onClick = onDeployGlooWallTap,
+            diameter = (48f * glooScale).dp,
             modifier = Modifier.hudElementOffset(HudElementId.GLOO_WALL, hudConfig, containerWidthPx, containerHeightPx),
-            width = (62f * glooScale).dp,
-            height = (48f * glooScale).dp,
             testTagName = "gloo_wall_button",
           )
         }
@@ -569,13 +568,12 @@ fun OnFootActionPad(
               testTagName = "frag_grenade_button",
             )
           } else {
-            TapControlButton(
-              label = "GLOO×$glooWallCount",
+            FreeFireCircleCountButton(
               icon = Icons.Filled.Shield,
-              accentColor = ElectricCyan,
+              contentDesc = "Gloo Wall",
+              count = glooWallCount,
               onClick = onDeployGlooWallTap,
-              width = (62f * glooScale).dp,
-              height = (48f * glooScale).dp,
+              diameter = (48f * glooScale).dp,
               testTagName = "gloo_wall_button",
             )
           }
@@ -583,18 +581,18 @@ fun OnFootActionPad(
             Box(
               contentAlignment = Alignment.Center,
               modifier =
-                Modifier.size((24f * glooScale).dp)
+                Modifier.size((22f * glooScale).dp)
                   .clip(CircleShape)
-                  .background(ViceSurface.copy(alpha = 0.85f))
-                  .border(1.dp, GoldenHour.copy(alpha = 0.7f), CircleShape)
+                  .background(Color(0xFF141820).copy(alpha = 0.72f))
+                  .border(1.dp, Color.White.copy(alpha = 0.45f), CircleShape)
                   .clickable(onClick = onToggleSingleThrowableTap)
                   .testTag("toggle_single_throwable_button"),
             ) {
               Icon(
                 imageVector = Icons.Filled.SwapHoriz,
                 contentDescription = "Switch Throwable",
-                tint = GoldenHour,
-                modifier = Modifier.size((14f * glooScale).dp),
+                tint = Color.White,
+                modifier = Modifier.size((13f * glooScale).dp),
               )
             }
           }
@@ -683,6 +681,7 @@ fun FreeFireGlyphTapCircle(
   badgeText: String? = null,
   isActive: Boolean = false,
   activeAccent: Color = GoldenHour,
+  iconTint: Color = Color.White,
   testTagName: String = "",
 ) {
   var pressed by remember { mutableStateOf(false) }
@@ -726,7 +725,7 @@ fun FreeFireGlyphTapCircle(
   ) {
     FreeFireHudGlyphIcon(
       glyph = glyph,
-      tint = Color.White,
+      tint = iconTint,
       modifier = Modifier.size(diameter * 0.62f),
     )
     if (!badgeText.isNullOrEmpty()) {
@@ -742,6 +741,68 @@ fun FreeFireGlyphTapCircle(
             .padding(end = 3.dp, bottom = 2.dp),
       )
     }
+  }
+}
+
+@Composable
+fun FreeFireCircleCountButton(
+  icon: ImageVector,
+  contentDesc: String,
+  count: Int,
+  onClick: () -> Unit,
+  modifier: Modifier = Modifier,
+  diameter: Dp = 48.dp,
+  testTagName: String = "",
+) {
+  var pressed by remember { mutableStateOf(false) }
+  Box(
+    contentAlignment = Alignment.Center,
+    modifier =
+      modifier
+        .size(diameter)
+        .clip(CircleShape)
+        .background(if (pressed) Color.White.copy(alpha = 0.24f) else Color(0xFF141820).copy(alpha = 0.62f))
+        .border(
+          width = if (pressed) 1.7.dp else 1.1.dp,
+          color = Color.White.copy(alpha = 0.42f),
+          shape = CircleShape,
+        )
+        .then(if (testTagName.isNotEmpty()) Modifier.testTag(testTagName) else Modifier)
+        .pointerInput(onClick) {
+          awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false)
+            down.consume()
+            pressed = true
+            var fired = false
+            while (true) {
+              val event = awaitPointerEvent()
+              val change = event.changes.firstOrNull { it.id == down.id }
+              if (change == null || !change.pressed) {
+                fired = true
+                break
+              }
+              change.consume()
+            }
+            pressed = false
+            if (fired) onClick()
+          }
+        },
+  ) {
+    Icon(
+      imageVector = icon,
+      contentDescription = contentDesc,
+      tint = Color.White,
+      modifier = Modifier.size(diameter * 0.52f),
+    )
+    Text(
+      text = "$count",
+      style = MaterialTheme.typography.labelSmall.copy(
+        fontSize = (diameter.value * 0.20f).coerceIn(7.5f, 12f).sp,
+        fontWeight = FontWeight.ExtraBold,
+      ),
+      color = Color.White,
+      modifier = Modifier.align(Alignment.BottomEnd).padding(end = 4.dp, bottom = 2.dp),
+    )
   }
 }
 
