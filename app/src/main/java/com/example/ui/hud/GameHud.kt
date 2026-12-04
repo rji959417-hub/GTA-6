@@ -20,7 +20,8 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -79,6 +80,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -159,8 +161,10 @@ fun ViceHorizonScreen(
   val hudPrefs = remember(context) {
     context.applicationContext.getSharedPreferences("vice_local_profile", Context.MODE_PRIVATE)
   }
-  var hudConfig by remember(hudPrefs) { mutableStateOf(HudLayoutStore.load(hudPrefs)) }
   var settingsData by remember(hudPrefs) { mutableStateOf(FreeFireSettingsStore.load(hudPrefs)) }
+  var hudConfig by remember(hudPrefs) {
+    mutableStateOf(HudLayoutStore.loadSlot(hudPrefs, settingsData.selectedHudSlot))
+  }
   var isSettingsOpen by remember { mutableStateOf(false) }
   var isHudCustomizeOpen by remember { mutableStateOf(false) }
   var isProfileOpen by remember { mutableStateOf(false) }
@@ -499,12 +503,44 @@ fun ViceHorizonScreen(
         !isHudCustomizeOpen &&
         (!hud.isPlayerEliminated || hud.isSpectatingKiller)
     if (canOrbitCamera) {
+      val latestIsDriving by rememberUpdatedState(hud.isDriving)
+      val latestIsEliminated by rememberUpdatedState(hud.isPlayerEliminated)
+      val latestDropPhase by rememberUpdatedState(hud.dropPhase)
       Box(
         modifier =
           Modifier.fillMaxSize().pointerInput(Unit) {
-            detectDragGestures { change, dragAmount ->
-              change.consume()
-              sim.input.addOrbitDelta(dragAmount.x, dragAmount.y)
+            val slop = viewConfiguration.touchSlop
+            awaitEachGesture {
+              val down = awaitFirstDown(requireUnconsumed = true)
+              if (
+                down.position.x < this.size.width * 0.5f &&
+                  !latestIsDriving &&
+                  !latestIsEliminated &&
+                  latestDropPhase == DropPhase.GROUND
+              ) {
+                if (sim.cancelAutoSprint()) {
+                  onHudForceRefresh()
+                }
+              }
+              var lastPos = down.position
+              var dragging = false
+              while (true) {
+                val event = awaitPointerEvent()
+                val change = event.changes.firstOrNull { it.id == down.id }
+                if (change == null || !change.pressed) break
+                val delta = change.position - lastPos
+                if (!dragging) {
+                  val distFromDown = (change.position - down.position).getDistance()
+                  if (distFromDown >= slop) {
+                    dragging = true
+                    lastPos = change.position
+                  }
+                } else if (delta != Offset.Zero) {
+                  change.consume()
+                  sim.input.addOrbitDelta(delta.x, delta.y)
+                  lastPos = change.position
+                }
+              }
             }
           }
       )
@@ -1038,6 +1074,66 @@ fun ViceHorizonScreen(
             },
           )
 
+          // Top-Left Free Fire Social & Camera Action Circles (Emote, Chat, Pet Scan, Camera Snap)
+          Row(
+            horizontalArrangement = Arrangement.spacedBy(if (compactLandscape) 4.dp else 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            val emoteScale = controlScale * hudConfig.effectiveScale(HudElementId.EMOTE)
+            FreeFireGlyphTapCircle(
+              glyph = FreeFireHudGlyph.EMOTE_SMILE,
+              contentDesc = "Emote",
+              onClick = {
+                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                sim.triggerEmote()
+                onHudForceRefresh()
+              },
+              diameter = (38f * emoteScale).coerceIn(30f, 58f).dp,
+              modifier = Modifier.hudElementOffset(HudElementId.EMOTE, hudConfig, containerWidthPx, containerHeightPx),
+              testTagName = "hud_emote_button",
+            )
+            val chatScale = controlScale * hudConfig.effectiveScale(HudElementId.QUICK_CHAT)
+            FreeFireGlyphTapCircle(
+              glyph = FreeFireHudGlyph.QUICK_CHAT_BUBBLE,
+              contentDesc = "Quick Chat",
+              onClick = {
+                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                val msg = settingsData.quickMessages.firstOrNull { it.isNotBlank() } ?: "Enemy spotted!"
+                sim.sendQuickMessage(msg)
+                onHudForceRefresh()
+              },
+              diameter = (36f * chatScale).coerceIn(28f, 54f).dp,
+              modifier = Modifier.hudElementOffset(HudElementId.QUICK_CHAT, hudConfig, containerWidthPx, containerHeightPx),
+              testTagName = "hud_quick_chat_button",
+            )
+            val petScale = controlScale * hudConfig.effectiveScale(HudElementId.PET_ACTION)
+            FreeFireGlyphTapCircle(
+              glyph = FreeFireHudGlyph.PET_PAW,
+              contentDesc = "Pet Radar Scan",
+              onClick = {
+                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                sim.triggerPetScan()
+                onHudForceRefresh()
+              },
+              diameter = (36f * petScale).coerceIn(28f, 54f).dp,
+              modifier = Modifier.hudElementOffset(HudElementId.PET_ACTION, hudConfig, containerWidthPx, containerHeightPx),
+              testTagName = "hud_pet_scan_button",
+            )
+            val camSnapScale = controlScale * hudConfig.effectiveScale(HudElementId.CAMERA_MODE)
+            FreeFireGlyphTapCircle(
+              glyph = FreeFireHudGlyph.CAMERA_SNAP,
+              contentDesc = "Camera Angle",
+              onClick = {
+                val modes = CameraDistanceMode.entries
+                sim.cameraMode = modes[(hud.cameraMode.ordinal + 1) % modes.size]
+                onHudForceRefresh()
+              },
+              diameter = (36f * camSnapScale).coerceIn(28f, 54f).dp,
+              modifier = Modifier.hudElementOffset(HudElementId.CAMERA_MODE, hudConfig, containerWidthPx, containerHeightPx),
+              testTagName = "hud_cam_snap_button",
+            )
+          }
+
           if (settingsData.smartMessageSuggestions && !hud.isPaused && !hud.isGunShopOpen) {
             SmartQuickMessageSuggestionChip(
               hintText = hud.smartQuickMessageHint,
@@ -1047,6 +1143,7 @@ fun ViceHorizonScreen(
                 sim.sendQuickMessage(hud.smartQuickMessageHint)
                 onHudForceRefresh()
               },
+              modifier = Modifier.hudElementOffset(HudElementId.SMART_MSG, hudConfig, containerWidthPx, containerHeightPx),
             )
           }
         }
@@ -1194,6 +1291,16 @@ fun ViceHorizonScreen(
               },
               testTagName = "pause_menu_button",
             )
+            FreeFireGlyphTapCircle(
+              glyph = FreeFireHudGlyph.EXIT_DOOR,
+              contentDesc = "Match Menu",
+              onClick = {
+                sim.isPaused = true
+                onHudForceRefresh()
+              },
+              diameter = ((if (compactLandscape) 26f else 32f) * topUtilScale).coerceIn(22f, 44f).dp,
+              testTagName = "hud_exit_match_button",
+            )
           }
 
           // Second Top-Right Row: Weapon, Bag, Quick Medkit, Gun Shop, Voice Panel Toggle, Free Fire Mic Toggle
@@ -1287,7 +1394,8 @@ fun ViceHorizonScreen(
           verticalArrangement = Arrangement.spacedBy(5.dp),
           modifier =
             Modifier.align(Alignment.TopCenter)
-              .padding(top = if (maxWidth < 900.dp) 82.dp else 4.dp),
+              .padding(top = if (maxWidth < 900.dp) 82.dp else 4.dp)
+              .hudElementOffset(HudElementId.KILL_FEED, hudConfig, containerWidthPx, containerHeightPx),
         ) {
           val killFeed = hud.lastKillFeedText
           if (killFeed != null && hud.lastKillFeedTimerSec > 0f) {
@@ -1363,7 +1471,8 @@ fun ViceHorizonScreen(
             },
             modifier =
               Modifier.align(Alignment.TopStart)
-                .padding(top = radarSize + (if (compactLandscape) 56.dp else 72.dp)),
+                .padding(top = radarSize + (if (compactLandscape) 78.dp else 96.dp))
+                .hudElementOffset(HudElementId.SKILL_BAR, hudConfig, containerWidthPx, containerHeightPx),
           )
         }
 
@@ -1436,6 +1545,7 @@ fun ViceHorizonScreen(
                       .padding(bottom = 6.dp)
                       .hudElementOffset(HudElementId.JOYSTICK, hudConfig, containerWidthPx, containerHeightPx),
                   size = joystickSize,
+                  onTouchDown = { if (sim.cancelAutoSprint()) onHudForceRefresh() },
                 )
               }
               AirborneDropActionPad(
@@ -1503,19 +1613,87 @@ fun ViceHorizonScreen(
               )
             }
             else -> {
-            EquipGunOverlayButton(
-              isGunEquipped = hud.equippedWeapon != WeaponType.FISTS,
-              weaponLabel = hud.equippedWeapon.shortTag,
-              onClick = {
-                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                sim.triggerEquipGunOverlay()
-                onHudForceRefresh()
-                onSyncLobbyState()
-              },
+            // Bottom-Center Free Fire Tactical Bar: Help-Up, Ping Mark, Equip Gun, Preset 1..4 Switch
+            Row(
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(if (compactLandscape) 6.dp else 8.dp),
               modifier =
                 Modifier.align(Alignment.BottomCenter)
                   .padding(bottom = if (promptText != null) 42.dp else 10.dp),
-            )
+            ) {
+              val helpScale = controlScale * hudConfig.effectiveScale(HudElementId.HELP_UP)
+              FreeFireGlyphTapCircle(
+                glyph = FreeFireHudGlyph.HELP_UP_HEART,
+                contentDesc = if (hud.nearbyFriendCandidateId != null) "Help Up Ally" else "Alok Heal",
+                onClick = {
+                  haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                  if (hud.nearbyFriendCandidateId != null) {
+                    sim.befriendNearbyNpc()
+                  } else {
+                    sim.activateSkillAlok()
+                  }
+                  onHudForceRefresh()
+                },
+                diameter = (38f * helpScale).coerceIn(32f, 60f).dp,
+                isActive = hud.nearbyFriendCandidateId != null || hud.skillAlokActiveSec > 0f,
+                activeAccent = GoldenHour,
+                modifier = Modifier.hudElementOffset(HudElementId.HELP_UP, hudConfig, containerWidthPx, containerHeightPx),
+                testTagName = "hud_help_up_button",
+              )
+              EquipGunOverlayButton(
+                isGunEquipped = hud.equippedWeapon != WeaponType.FISTS,
+                weaponLabel = hud.equippedWeapon.shortTag,
+                onClick = {
+                  haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                  sim.triggerEquipGunOverlay()
+                  onHudForceRefresh()
+                  onSyncLobbyState()
+                },
+              )
+              val pingScale = controlScale * hudConfig.effectiveScale(HudElementId.PING_MARK)
+              FreeFireGlyphTapCircle(
+                glyph = FreeFireHudGlyph.PING_FINGER,
+                contentDesc = "Mark Location",
+                onClick = {
+                  haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                  sim.triggerTacticalPing()
+                  onHudForceRefresh()
+                },
+                diameter = (38f * pingScale).coerceIn(32f, 58f).dp,
+                modifier = Modifier.hudElementOffset(HudElementId.PING_MARK, hudConfig, containerWidthPx, containerHeightPx),
+                testTagName = "hud_ping_mark_button",
+              )
+              val presetScale = controlScale * hudConfig.effectiveScale(HudElementId.PRESET_SLOT)
+              Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                modifier =
+                  Modifier.hudElementOffset(HudElementId.PRESET_SLOT, hudConfig, containerWidthPx, containerHeightPx)
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(ViceSurfaceSolid.copy(alpha = 0.85f))
+                    .border(1.dp, GoldenHour.copy(alpha = 0.65f), RoundedCornerShape(6.dp))
+                    .clickable {
+                      val nextSlot = if (settingsData.selectedHudSlot >= 4) 1 else settingsData.selectedHudSlot + 1
+                      val nextData = settingsData.copy(selectedHudSlot = nextSlot)
+                      settingsData = nextData
+                      FreeFireSettingsStore.save(hudPrefs, nextData)
+                      val nextCfg = HudLayoutStore.loadSlot(hudPrefs, nextSlot)
+                      HudLayoutStore.saveSelectedSlot(hudPrefs, nextSlot)
+                      HudLayoutStore.save(hudPrefs, nextCfg)
+                      hudConfig = nextCfg
+                      haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                      onHudForceRefresh()
+                    }
+                    .padding(horizontal = (7f * presetScale).dp, vertical = (5f * presetScale).dp)
+                    .testTag("hud_preset_slot_button"),
+              ) {
+                Text(
+                  text = "HUD ${settingsData.selectedHudSlot}",
+                  style = MaterialTheme.typography.labelSmall.copy(fontSize = (9f * presetScale).coerceIn(7f, 13f).sp, fontWeight = FontWeight.ExtraBold),
+                  color = GoldenHour,
+                )
+              }
+            }
             val sprintScale = controlScale * hudConfig.effectiveScale(HudElementId.SPRINT)
             if (settingsData.runMode != "Drag") {
               FreeFireCircleTapButton(
@@ -1535,28 +1713,65 @@ fun ViceHorizonScreen(
                 testTagName = "sprint_button",
               )
             }
+            // Bottom-Left Quick Medkit & Backpack Circular Icons (Free Fire layout)
+            val medkitScale = controlScale * hudConfig.effectiveScale(HudElementId.MEDKIT)
+            FreeFireGlyphTapCircle(
+              glyph = FreeFireHudGlyph.MEDKIT_PLUS,
+              contentDesc = "Quick Medkit",
+              onClick = {
+                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                if (hud.medkitCount > 0) sim.useQuickMedkit() else sim.toggleBag()
+                onHudForceRefresh()
+              },
+              diameter = (44f * medkitScale).coerceIn(34f, 64f).dp,
+              badgeText = "${hud.medkitCount}",
+              isActive = hud.medkitCount > 0 && hud.playerHealth < 70,
+              activeAccent = PalmMint,
+              modifier =
+                Modifier.align(Alignment.BottomStart)
+                  .padding(start = joystickSize + 6.dp, bottom = joystickSize * 0.62f)
+                  .hudElementOffset(HudElementId.MEDKIT, hudConfig, containerWidthPx, containerHeightPx),
+              testTagName = "quick_medkit_circle_button",
+            )
+            val backpackScale = controlScale * hudConfig.effectiveScale(HudElementId.BACKPACK)
+            FreeFireGlyphTapCircle(
+              glyph = FreeFireHudGlyph.BACKPACK_PACK,
+              contentDesc = "Backpack",
+              onClick = {
+                sim.toggleBag()
+                onHudForceRefresh()
+              },
+              diameter = (46f * backpackScale).coerceIn(36f, 68f).dp,
+              badgeText = "${hud.bagItems.size}",
+              isActive = hud.isBagOpen,
+              activeAccent = ElectricCyan,
+              modifier =
+                Modifier.align(Alignment.BottomStart)
+                  .padding(start = joystickSize + 6.dp, bottom = 8.dp)
+                  .hudElementOffset(HudElementId.BACKPACK, hudConfig, containerWidthPx, containerHeightPx),
+              testTagName = "backpack_circle_button",
+            )
             val showLeftFire =
               hud.equippedWeapon != WeaponType.FISTS &&
                 (settingsData.leftFireButton == "Always" ||
                   (settingsData.leftFireButton == "Show when scoped" && hud.isScoped))
             if (showLeftFire) {
-              HoldControlButton(
-                label = "FIRE",
-                icon = Icons.Filled.GpsFixed,
-                accentColor = SunsetCoral,
+              val leftFireScale = controlScale * hudConfig.effectiveScale(HudElementId.LEFT_FIRE)
+              FreeFireFireHoldCircle(
                 onPressChange = { held ->
                   sim.input.fireHeld = held
                   if (held) sim.input.fireQueued = true
                 },
-                width = (56f * controlScale).dp,
-                height = (48f * controlScale).dp,
+                diameter = (52f * leftFireScale).coerceIn(38f, 76f).dp,
                 testTagName = "left_fire_button",
                 modifier =
                   Modifier.align(Alignment.BottomStart)
-                    .padding(start = joystickSize + 8.dp, bottom = joystickSize * 0.56f),
+                    .padding(start = joystickSize + 54.dp, bottom = joystickSize * 0.56f)
+                    .hudElementOffset(HudElementId.LEFT_FIRE, hudConfig, containerWidthPx, containerHeightPx),
               )
             }
             if (settingsData.freeCameraButton) {
+              val eyeScale = controlScale * hudConfig.effectiveScale(HudElementId.FREE_LOOK)
               FreeCameraEyeButton(
                 onDragStart = { sim.input.freeLookActive = true },
                 onDragDelta = { dx, dy ->
@@ -1564,10 +1779,11 @@ fun ViceHorizonScreen(
                   sim.input.addFreeLookDelta(dx * freeScale, dy * freeScale)
                 },
                 onDragEnd = { sim.input.freeLookActive = false },
-                diameter = (44f * controlScale).dp,
+                diameter = (44f * eyeScale).coerceIn(34f, 64f).dp,
                 modifier =
                   Modifier.align(Alignment.CenterEnd)
-                    .padding(end = 10.dp, bottom = 54.dp),
+                    .padding(end = 10.dp, bottom = 54.dp)
+                    .hudElementOffset(HudElementId.FREE_LOOK, hudConfig, containerWidthPx, containerHeightPx),
               )
             }
             VirtualJoystick(
@@ -1584,6 +1800,7 @@ fun ViceHorizonScreen(
               runMode = settingsData.runMode,
               isSprintingActive = hud.isAutoSprinting || hud.isSprinting,
               onDragSprintChange = { sprinting -> sim.input.sprintHeld = sprinting },
+              onTouchDown = { if (sim.cancelAutoSprint()) onHudForceRefresh() },
             )
             OnFootActionPad(
               nearbyVehicleName = hud.nearbyVehicleName,
@@ -1955,10 +2172,10 @@ fun ViceHorizonScreen(
           val nextData = settingsData.copy(selectedHudSlot = slot)
           settingsData = nextData
           FreeFireSettingsStore.save(hudPrefs, nextData)
+          val slotCfg = HudLayoutStore.loadSlot(hudPrefs, slot)
           HudLayoutStore.saveSelectedSlot(hudPrefs, slot)
-          val presetCfg = HudLayoutConfig.presetForSlot(slot)
-          hudConfig = presetCfg
-          HudLayoutStore.save(hudPrefs, presetCfg)
+          HudLayoutStore.save(hudPrefs, slotCfg)
+          hudConfig = slotCfg
           onHudForceRefresh()
         },
         onOpenCustomHud = {
@@ -2058,10 +2275,20 @@ fun ViceHorizonScreen(
     ) {
       HudCustomizeOverlay(
         initialConfig = hudConfig,
-        onSave = { updated ->
+        selectedSlot = settingsData.selectedHudSlot,
+        onSelectSlot = { slot -> HudLayoutStore.loadSlot(hudPrefs, slot) },
+        onCloudUpload = { slot, cfg ->
+          HudLayoutStore.saveSlot(hudPrefs, slot, cfg)
+          HudLayoutStore.uploadSlotBackup(hudPrefs, slot, cfg)
+        },
+        onSave = { slot, updated ->
+          val nextData = settingsData.copy(selectedHudSlot = slot)
+          settingsData = nextData
+          FreeFireSettingsStore.save(hudPrefs, nextData)
           hudConfig = updated
-          HudLayoutStore.save(hudPrefs, updated)
+          HudLayoutStore.saveSlot(hudPrefs, slot, updated)
           isHudCustomizeOpen = false
+          onHudForceRefresh()
         },
         onCancel = {
           isHudCustomizeOpen = false

@@ -161,8 +161,8 @@ internal class CartoonCharacterRenderer(
         hitTorsoYaw
 
     val idleTorsoLean = 0.8f + breath * 0.6f + 9f * softLandCurve
-    val targetRunLean = (if (isSprinting) 16.0f else 12.5f) + cos(walkCycle * 2f) * 1.8f + 7f * softLandCurve
-    val jumpTorsoLean = 8.5f - jumpVelYNorm.coerceIn(-1f, 1f) * 2.5f + descentPrepare * 5.0f
+    val targetRunLean = (if (isSprinting) 16.2f else 12.5f) + cos(walkCycle * 2f) * 1.6f + 7f * softLandCurve
+    val jumpTorsoLean = 7.0f - jumpVelYNorm.coerceIn(-1f, 1f) * 2.0f + descentPrepare * 4.5f
     val baseGroundLean =
       when {
         isSprinting || clampedSpeed > 0.05f ->
@@ -313,17 +313,17 @@ internal class CartoonCharacterRenderer(
         else -> {
           val runThigh = (-5.0f - sin(phase) * 35.0f) * runAmp
           val swingLift = ((cos(phase) + 0.35f) / 1.35f).coerceIn(0f, 1f)
-          val backKick = max(0f, sin(phase)) * 18.0f
+          val backKick = max(0f, sin(phase)) * 34.0f
           val stanceFlex = max(0f, -cos(phase)) * 12.0f
-          val runKnee = 4.0f + (10.0f + swingLift * 54.0f + backKick + stanceFlex) * runAmp + 26f * softLandCurve
+          val runKnee = 4.0f + (10.0f + swingLift * 58.0f + backKick + stanceFlex) * runAmp + 26f * softLandCurve
           if (jumpP > 0.02f) {
             val isLeadLeg = legSign * jumpLegLeadSign > 0f
             val jumpThigh =
-              if (isLeadLeg) -54f + descentPrepare * 18f
+              if (isLeadLeg) -58f + descentPrepare * 18f
               else 28f - descentPrepare * 16f
             val jumpKnee =
-              if (isLeadLeg) 76f - descentPrepare * 26f
-              else 64f - descentPrepare * 24f
+              if (isLeadLeg) 82f - descentPrepare * 26f
+              else 70f - descentPrepare * 24f
             baseThighPitch = runThigh * (1f - jumpP) + jumpThigh * jumpP
             baseKneeBend = runKnee * (1f - jumpP) + jumpKnee * jumpP
           } else {
@@ -572,11 +572,11 @@ internal class CartoonCharacterRenderer(
           val walkYaw = -armSign * (9.0f + fwdSwing * 8.0f) * runAmp
           val walkForeYaw = -armSign * (9.0f + fwdSwing * 11.0f) * runAmp
           if (jumpP > 0.02f) {
-            val jumpPitch = -24f + jumpVelYNorm.coerceIn(-1f, 1f) * 6f + descentPrepare * 10f
-            val jumpOut = 60f - descentPrepare * 18f
-            val jumpYaw = -armSign * 10f
-            val jumpElbow = -36f
-            val jumpForeYaw = -armSign * 6f
+            val jumpPitch = -14f + jumpVelYNorm.coerceIn(-1f, 1f) * 5f + descentPrepare * 8f
+            val jumpOut = 60f - descentPrepare * 16f
+            val jumpYaw = -armSign * 12f
+            val jumpElbow = -22f
+            val jumpForeYaw = -armSign * 4f
             shoulderPitch = walkPitch * (1f - jumpP) + jumpPitch * jumpP
             elbowBend = walkElbow * (1f - jumpP) + jumpElbow * jumpP
             armOutDeg = walkOut * (1f - jumpP) + jumpOut * jumpP

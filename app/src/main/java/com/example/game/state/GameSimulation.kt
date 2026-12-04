@@ -1416,6 +1416,14 @@ class GameSimulation(var world: WorldData) {
   }
 
   @Synchronized
+  fun cancelAutoSprint(): Boolean {
+    val wasActive = input.autoSprint || mapAutoSprintTarget != null
+    input.autoSprint = false
+    mapAutoSprintTarget = null
+    return wasActive
+  }
+
+  @Synchronized
   fun toggleScope(): Boolean {
     if (!canActOnFootCombat() || equippedWeapon == WeaponType.FISTS) {
       isScoped = false
@@ -2370,6 +2378,39 @@ class GameSimulation(var world: WorldData) {
     if (input.characterVoicesEnabled) {
       onCombatSfx?.invoke(CombatSfxEvent.CHARACTER_VOICE)
     }
+  }
+
+  @Synchronized
+  fun triggerEmote(): Boolean {
+    onCombatSfx?.invoke(CombatSfxEvent.EMOTE_LOCAL)
+    if (!isPlaying) {
+      isSitting = !isSitting
+    }
+    showBanner("EMOTE · VICTORY WAVE!")
+    return true
+  }
+
+  @Synchronized
+  fun triggerTacticalPing() {
+    onCombatSfx?.invoke(CombatSfxEvent.FRIEND)
+    showBanner("MARKED · ${currentGridCellLabel()}")
+  }
+
+  @Synchronized
+  fun triggerPetScan(): Int {
+    val nearestEnemyDist =
+      pedestrians
+        .asSequence()
+        .filter { !it.isFriend && it.reactionState != NpcReactionState.KNOCKED_DOWN }
+        .minOfOrNull { CollisionSolver.distXZ(playerX, playerZ, it.x, it.z) }
+    onCombatSfx?.invoke(CombatSfxEvent.CASH)
+    if (nearestEnemyDist != null && nearestEnemyDist < 120f) {
+      val meters = nearestEnemyDist.toInt()
+      showBanner("PET SCAN · HOSTILE ${meters}M")
+      return meters
+    }
+    showBanner("PET SCAN · AREA CLEAR")
+    return -1
   }
 
   private fun canActOnFootCombat(): Boolean =
@@ -3806,6 +3847,7 @@ class GameSimulation(var world: WorldData) {
     val rawMag = hypot(rawMx, rawMy).coerceAtMost(1f)
     if (rawMag >= 0.14f) {
       mapAutoSprintTarget = null
+      input.autoSprint = false
     }
     val activeMapTarget = mapAutoSprintTarget
     val autoSprintActive = input.autoSprint && !isSitting && !isScoped && activeAttackMove == null
@@ -4028,8 +4070,8 @@ class GameSimulation(var world: WorldData) {
         when {
           !isGrounded -> 0f
           isCrawlingProne -> 4.4f
-          sprinting -> 16.4f * max(0.75f, playerSpeedNorm.coerceIn(0f, 1f))
-          else -> 13.6f * mag.coerceIn(0.65f, 1f)
+          sprinting -> 17.4f * max(0.78f, playerSpeedNorm.coerceIn(0f, 1f))
+          else -> 13.8f * mag.coerceIn(0.65f, 1f)
         }
       playerWalkCycle += dt * strideRate
     } else {
@@ -4088,18 +4130,18 @@ class GameSimulation(var world: WorldData) {
         startParkour(jumpParkour)
         return
       } else if (isGrounded && !inWater && !isStaggered) {
-        playerVelY = 7.9f
+        playerVelY = 7.65f
         isGrounded = false
         airPeakY = playerY
         airStartY = playerY
         activeLandingReaction = null
         landingReactionTimerSec = 0f
         jumpLegLeadSign = if (sin(playerWalkCycle) >= 0f) -1f else 1f
-        jumpAnimNorm = 0.28f
+        jumpAnimNorm = 0.36f
         jumpVelYNorm = 1f
         if (mag > 0.14f) {
-          airborneLaunchVx = sin(playerYawRad) * 1.4f
-          airborneLaunchVz = cos(playerYawRad) * 1.4f
+          airborneLaunchVx = sin(playerYawRad) * 1.45f
+          airborneLaunchVz = cos(playerYawRad) * 1.45f
         }
       }
     }
@@ -4174,7 +4216,7 @@ class GameSimulation(var world: WorldData) {
           airPeakY = playerY
           airStartY = playerY
         }
-        playerVelY -= 20.5f * dt
+        playerVelY -= 22.0f * dt
         playerY += playerVelY * dt
         airPeakY = max(airPeakY, playerY)
 
@@ -4193,9 +4235,9 @@ class GameSimulation(var world: WorldData) {
               0f
             }
           val targetJumpNorm = (1f - airborneFallNorm).coerceIn(0f, 1f)
-          val jumpRate = if (targetJumpNorm > jumpAnimNorm) 24f else 14f
+          val jumpRate = if (targetJumpNorm > jumpAnimNorm) 28f else 16f
           jumpAnimNorm += (targetJumpNorm - jumpAnimNorm) * (1f - exp(-jumpRate * dt))
-          jumpVelYNorm = (playerVelY / 7.9f).coerceIn(-1f, 1f)
+          jumpVelYNorm = (playerVelY / 7.65f).coerceIn(-1f, 1f)
         }
       }
     }

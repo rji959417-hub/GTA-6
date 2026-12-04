@@ -50,6 +50,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -57,9 +58,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -84,10 +87,13 @@ internal fun Modifier.hudElementOffset(
   containerWidthPx: Float,
   containerHeightPx: Float,
 ): Modifier {
-  if (containerWidthPx <= 1f || containerHeightPx <= 1f) return this
+  val alphaVal = hudConfig.opacityOf(id)
+  val withAlpha =
+    if (alphaVal < 0.995f) this.graphicsLayer { alpha = alphaVal } else this
+  if (containerWidthPx <= 1f || containerHeightPx <= 1f) return withAlpha
   val off = hudConfig.offsetOf(id)
-  if (kotlin.math.abs(off.normX) < 0.001f && kotlin.math.abs(off.normY) < 0.001f) return this
-  return this.offset {
+  if (kotlin.math.abs(off.normX) < 0.001f && kotlin.math.abs(off.normY) < 0.001f) return withAlpha
+  return withAlpha.offset {
     IntOffset(
       x = (off.normX * containerWidthPx).roundToInt(),
       y = (off.normY * containerHeightPx).roundToInt(),
@@ -104,11 +110,15 @@ fun VirtualJoystick(
   runMode: String = "Mixed",
   isSprintingActive: Boolean = false,
   onDragSprintChange: (Boolean) -> Unit = {},
+  onTouchDown: () -> Unit = {},
 ) {
   var originOffset by remember { mutableStateOf(Offset.Zero) }
   var knobOffset by remember { mutableStateOf(Offset.Zero) }
   var isActive by remember { mutableStateOf(false) }
   var dragSprintTriggered by remember { mutableStateOf(false) }
+  val latestOnMove by rememberUpdatedState(onMove)
+  val latestOnDragSprintChange by rememberUpdatedState(onDragSprintChange)
+  val latestOnTouchDown by rememberUpdatedState(onTouchDown)
 
   Box(
     modifier =
@@ -134,6 +144,7 @@ fun VirtualJoystick(
             val down = awaitFirstDown(requireUnconsumed = false)
             down.consume()
             isActive = true
+            latestOnTouchDown()
 
             val origin =
               if (isDynamicWheel) {
@@ -159,16 +170,16 @@ fun VirtualJoystick(
               val nx = if (dist > 1e-3f) (dx / dist) * (clampedDist / maxRadius) else 0f
               val ny = if (dist > 1e-3f) (dy / dist) * (clampedDist / maxRadius) else 0f
               knobOffset = Offset(nx * maxRadius, ny * maxRadius)
-              onMove(nx, ny)
+              latestOnMove(nx, ny)
               if (runMode == "Drag" || runMode == "Mixed") {
-                val shouldSprint = ny < -0.76f && kotlin.math.abs(nx) < 0.62f
+                val shouldSprint = ny < -0.56f && kotlin.math.abs(nx) < 0.72f
                 if (shouldSprint != dragSprintTriggered) {
                   dragSprintTriggered = shouldSprint
-                  onDragSprintChange(shouldSprint)
+                  latestOnDragSprintChange(shouldSprint)
                 }
               } else if (dragSprintTriggered) {
                 dragSprintTriggered = false
-                onDragSprintChange(false)
+                latestOnDragSprintChange(false)
               }
             }
 
@@ -189,9 +200,9 @@ fun VirtualJoystick(
             knobOffset = Offset.Zero
             if (dragSprintTriggered) {
               dragSprintTriggered = false
-              onDragSprintChange(false)
+              latestOnDragSprintChange(false)
             }
-            onMove(0f, 0f)
+            latestOnMove(0f, 0f)
           }
         },
     contentAlignment = Alignment.Center,
@@ -206,8 +217,8 @@ fun VirtualJoystick(
       )
       if ((runMode == "Drag" || runMode == "Mixed") && isActive) {
         drawCircle(
-          color = if (dragSprintTriggered) GoldenHour else Color.White.copy(alpha = 0.35f),
-          radius = dim * 0.075f,
+          color = if (dragSprintTriggered) GoldenHour else Color.White.copy(alpha = 0.48f),
+          radius = dim * if (dragSprintTriggered) 0.092f else 0.072f,
           center = Offset(c.x, (c.y - dim * 0.36f).coerceAtLeast(dim * 0.10f)),
         )
       }
@@ -400,7 +411,7 @@ fun OnFootActionPad(
   containerWidthPx: Float = 0f,
   containerHeightPx: Float = 0f,
 ) {
-  val gap = (8f * compactScale).dp
+  val gap = (7f * compactScale).dp
   val ctxScale = compactScale * hudConfig.effectiveScale(HudElementId.CONTEXT_ACTION)
   val glooScale = compactScale * hudConfig.effectiveScale(HudElementId.GLOO_WALL)
   val sitScale = compactScale * hudConfig.effectiveScale(HudElementId.SIT)
@@ -410,6 +421,8 @@ fun OnFootActionPad(
   val scopeScale = compactScale * hudConfig.effectiveScale(HudElementId.SCOPE)
   val shootScale = compactScale * hudConfig.effectiveScale(HudElementId.SHOOT)
   val jumpScale = compactScale * hudConfig.effectiveScale(HudElementId.JUMP)
+  val swapScale = compactScale * hudConfig.effectiveScale(HudElementId.QUICK_SWAP)
+  val reloadScale = compactScale * hudConfig.effectiveScale(HudElementId.RELOAD)
 
   Column(
     horizontalAlignment = Alignment.End,
@@ -433,9 +446,9 @@ fun OnFootActionPad(
       }
       if (nearbyFriendCandidate) {
         TapControlButton(
-          label = "FRIEND",
+          label = "HELP-UP",
           icon = Icons.Filled.PersonAdd,
-          accentColor = PalmMint,
+          accentColor = GoldenHour,
           onClick = onBefriendTap,
           width = (88f * ctxScale).dp,
           height = (50f * ctxScale).dp,
@@ -490,40 +503,40 @@ fun OnFootActionPad(
       }
     }
 
-    // Upper Combat & Jump Row: QUICK SWAP · QUICK RELOAD · THROWABLES · KICK · PUNCH · JUMP
+    // Upper Combat & Jump Row: QUICK SWAP · THROWABLES · KICK · PUNCH · JUMP
     Row(horizontalArrangement = Arrangement.spacedBy(gap), verticalAlignment = Alignment.CenterVertically) {
       if (quickWeaponSwitchVisible) {
-        TapControlButton(
-          label = "SWAP",
-          icon = Icons.Filled.SwapHoriz,
-          accentColor = GoldenHour,
+        FreeFireGlyphTapCircle(
+          glyph = FreeFireHudGlyph.SWAP_ARROWS,
+          contentDesc = "Quick Weapon Switch",
           onClick = onQuickWeaponSwitchTap,
-          width = (56f * compactScale).dp,
-          height = (48f * compactScale).dp,
+          diameter = (44f * swapScale).dp,
+          modifier = Modifier.hudElementOffset(HudElementId.QUICK_SWAP, hudConfig, containerWidthPx, containerHeightPx),
           testTagName = "quick_weapon_switch_button",
         )
       }
       if (quickReloadVisible && equippedWeapon != WeaponType.FISTS && magazineMax > 0) {
-        TapControlButton(
-          label = if (isReloading) "RLD..." else "$magazineAmmo/$magazineMax",
-          icon = Icons.Filled.Refresh,
-          accentColor = if (magazineAmmo == 0) SunsetCoral else ElectricCyan,
+        FreeFireGlyphTapCircle(
+          glyph = FreeFireHudGlyph.RELOAD_MAG,
+          contentDesc = "Reload",
           onClick = onQuickReloadTap,
-          isActive = isReloading,
-          width = (62f * compactScale).dp,
-          height = (48f * compactScale).dp,
+          diameter = (48f * reloadScale).dp,
+          badgeText = if (isReloading) "..." else "$magazineAmmo",
+          isActive = isReloading || magazineAmmo == 0,
+          activeAccent = if (magazineAmmo == 0) SunsetCoral else GoldenHour,
+          modifier = Modifier.hudElementOffset(HudElementId.RELOAD, hudConfig, containerWidthPx, containerHeightPx),
           testTagName = "quick_reload_button",
         )
       }
       if (throwableSlotMode == "Double Slot") {
         if (fragGrenadeCount > 0) {
-          TapControlButton(
-            label = "FRAG×$fragGrenadeCount",
-            icon = Icons.Filled.Whatshot,
-            accentColor = SunsetCoral,
+          FreeFireGlyphTapCircle(
+            glyph = FreeFireHudGlyph.GRENADE_PINEAPPLE,
+            contentDesc = "Frag Grenade",
             onClick = onThrowFragTap,
-            width = (68f * glooScale).dp,
-            height = (50f * glooScale).dp,
+            diameter = (48f * glooScale).dp,
+            badgeText = "$fragGrenadeCount",
+            modifier = Modifier.hudElementOffset(HudElementId.GLOO_WALL, hudConfig, containerWidthPx, containerHeightPx),
             testTagName = "frag_grenade_button",
           )
         }
@@ -534,8 +547,8 @@ fun OnFootActionPad(
             accentColor = ElectricCyan,
             onClick = onDeployGlooWallTap,
             modifier = Modifier.hudElementOffset(HudElementId.GLOO_WALL, hudConfig, containerWidthPx, containerHeightPx),
-            width = (68f * glooScale).dp,
-            height = (50f * glooScale).dp,
+            width = (62f * glooScale).dp,
+            height = (48f * glooScale).dp,
             testTagName = "gloo_wall_button",
           )
         }
@@ -546,20 +559,31 @@ fun OnFootActionPad(
           modifier = Modifier.hudElementOffset(HudElementId.GLOO_WALL, hudConfig, containerWidthPx, containerHeightPx),
         ) {
           val activeFrag = (selectedSingleThrowableIsFrag && fragGrenadeCount > 0) || glooWallCount <= 0
-          TapControlButton(
-            label = if (activeFrag) "FRAG×$fragGrenadeCount" else "GLOO×$glooWallCount",
-            icon = if (activeFrag) Icons.Filled.Whatshot else Icons.Filled.Shield,
-            accentColor = if (activeFrag) SunsetCoral else ElectricCyan,
-            onClick = if (activeFrag) onThrowFragTap else onDeployGlooWallTap,
-            width = (68f * glooScale).dp,
-            height = (50f * glooScale).dp,
-            testTagName = if (activeFrag) "frag_grenade_button" else "gloo_wall_button",
-          )
+          if (activeFrag) {
+            FreeFireGlyphTapCircle(
+              glyph = FreeFireHudGlyph.GRENADE_PINEAPPLE,
+              contentDesc = "Frag Grenade",
+              onClick = onThrowFragTap,
+              diameter = (48f * glooScale).dp,
+              badgeText = "$fragGrenadeCount",
+              testTagName = "frag_grenade_button",
+            )
+          } else {
+            TapControlButton(
+              label = "GLOO×$glooWallCount",
+              icon = Icons.Filled.Shield,
+              accentColor = ElectricCyan,
+              onClick = onDeployGlooWallTap,
+              width = (62f * glooScale).dp,
+              height = (48f * glooScale).dp,
+              testTagName = "gloo_wall_button",
+            )
+          }
           if (glooWallCount > 0 && fragGrenadeCount > 0) {
             Box(
               contentAlignment = Alignment.Center,
               modifier =
-                Modifier.size((26f * glooScale).dp)
+                Modifier.size((24f * glooScale).dp)
                   .clip(CircleShape)
                   .background(ViceSurface.copy(alpha = 0.85f))
                   .border(1.dp, GoldenHour.copy(alpha = 0.7f), CircleShape)
@@ -570,32 +594,34 @@ fun OnFootActionPad(
                 imageVector = Icons.Filled.SwapHoriz,
                 contentDescription = "Switch Throwable",
                 tint = GoldenHour,
-                modifier = Modifier.size((15f * glooScale).dp),
+                modifier = Modifier.size((14f * glooScale).dp),
               )
             }
           }
         }
       }
-      TapControlButton(
-        label = "KICK",
-        icon = Icons.Filled.Bolt,
-        accentColor = GoldenHour,
-        onClick = onKickTap,
-        modifier = Modifier.hudElementOffset(HudElementId.KICK, hudConfig, containerWidthPx, containerHeightPx),
-        width = (60f * kickScale).dp,
-        height = (52f * kickScale).dp,
-        testTagName = "kick_button",
-      )
-      TapControlButton(
-        label = "PUNCH",
-        icon = Icons.Filled.SportsMma,
-        accentColor = NeonPink,
-        onClick = onPunchTap,
-        modifier = Modifier.hudElementOffset(HudElementId.PUNCH, hudConfig, containerWidthPx, containerHeightPx),
-        width = (66f * punchScale).dp,
-        height = (52f * punchScale).dp,
-        testTagName = "punch_button",
-      )
+      if (equippedWeapon == WeaponType.FISTS) {
+        TapControlButton(
+          label = "KICK",
+          icon = Icons.Filled.Bolt,
+          accentColor = GoldenHour,
+          onClick = onKickTap,
+          modifier = Modifier.hudElementOffset(HudElementId.KICK, hudConfig, containerWidthPx, containerHeightPx),
+          width = (56f * kickScale).dp,
+          height = (48f * kickScale).dp,
+          testTagName = "kick_button",
+        )
+        TapControlButton(
+          label = "PUNCH",
+          icon = Icons.Filled.SportsMma,
+          accentColor = NeonPink,
+          onClick = onPunchTap,
+          modifier = Modifier.hudElementOffset(HudElementId.PUNCH, hudConfig, containerWidthPx, containerHeightPx),
+          width = (60f * punchScale).dp,
+          height = (48f * punchScale).dp,
+          testTagName = "punch_button",
+        )
+      }
       FreeFireCircleTapButton(
         kind = FreeFirePostureKind.JUMP,
         onClick = onJumpTap,
@@ -605,27 +631,23 @@ fun OnFootActionPad(
       )
     }
 
-    // Lower Action & Posture Row: SCOPE + SHOOT (when gun equipped) · SLEEP · SIT (Free Fire style)
+    // Lower Action & Posture Row: SCOPE + FIRE BLAST (when gun equipped) · SLEEP · SIT (Free Fire style)
     Row(horizontalArrangement = Arrangement.spacedBy(gap), verticalAlignment = Alignment.CenterVertically) {
       if (equippedWeapon != WeaponType.FISTS) {
-        TapControlButton(
-          label = if (isScoped) "UNSCOPE" else "SCOPE",
-          icon = Icons.Filled.CenterFocusStrong,
-          accentColor = if (isScoped) GoldenHour else ElectricCyan,
+        FreeFireGlyphTapCircle(
+          glyph = FreeFireHudGlyph.SCOPE_RETICLE,
+          contentDesc = if (isScoped) "Unscope" else "Scope",
           onClick = onScopeToggleTap,
+          diameter = (52f * scopeScale).dp,
+          isActive = isScoped,
+          activeAccent = GoldenHour,
           modifier = Modifier.hudElementOffset(HudElementId.SCOPE, hudConfig, containerWidthPx, containerHeightPx),
-          width = (64f * scopeScale).dp,
-          height = (58f * scopeScale).dp,
           testTagName = "scope_button",
         )
-        HoldControlButton(
-          label = "SHOOT",
-          icon = Icons.Filled.GpsFixed,
-          accentColor = SunsetCoral,
+        FreeFireFireHoldCircle(
           onPressChange = onFireChange,
+          diameter = (74f * shootScale).dp,
           modifier = Modifier.hudElementOffset(HudElementId.SHOOT, hudConfig, containerWidthPx, containerHeightPx),
-          width = (72f * shootScale).dp,
-          height = (58f * shootScale).dp,
           testTagName = "fire_button",
         )
       }
@@ -633,7 +655,7 @@ fun OnFootActionPad(
         kind = FreeFirePostureKind.SLEEP,
         onClick = onProneToggleTap,
         modifier = Modifier.hudElementOffset(HudElementId.SLEEP, hudConfig, containerWidthPx, containerHeightPx),
-        diameter = (54f * sleepScale).dp,
+        diameter = (52f * sleepScale).dp,
         isActive = isProne,
         activeAccent = ElectricCyan,
         testTagName = "sleep_button",
@@ -646,6 +668,136 @@ fun OnFootActionPad(
         isActive = isSitting,
         activeAccent = PalmMint,
         testTagName = "sit_button",
+      )
+    }
+  }
+}
+
+@Composable
+fun FreeFireGlyphTapCircle(
+  glyph: FreeFireHudGlyph,
+  contentDesc: String,
+  onClick: () -> Unit,
+  modifier: Modifier = Modifier,
+  diameter: Dp = 46.dp,
+  badgeText: String? = null,
+  isActive: Boolean = false,
+  activeAccent: Color = GoldenHour,
+  testTagName: String = "",
+) {
+  var pressed by remember { mutableStateOf(false) }
+  val lit = pressed || isActive
+  Box(
+    contentAlignment = Alignment.Center,
+    modifier =
+      modifier
+        .size(diameter)
+        .clip(CircleShape)
+        .background(
+          if (isActive) activeAccent.copy(alpha = 0.28f)
+          else if (pressed) Color.White.copy(alpha = 0.24f)
+          else Color(0xFF141820).copy(alpha = 0.62f)
+        )
+        .border(
+          width = if (lit) 1.7.dp else 1.1.dp,
+          color = if (isActive) activeAccent else Color.White.copy(alpha = 0.42f),
+          shape = CircleShape,
+        )
+        .then(if (testTagName.isNotEmpty()) Modifier.testTag(testTagName) else Modifier)
+        .pointerInput(onClick) {
+          awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false)
+            down.consume()
+            pressed = true
+            var fired = false
+            while (true) {
+              val event = awaitPointerEvent()
+              val change = event.changes.firstOrNull { it.id == down.id }
+              if (change == null || !change.pressed) {
+                fired = true
+                break
+              }
+              change.consume()
+            }
+            pressed = false
+            if (fired) onClick()
+          }
+        },
+  ) {
+    FreeFireHudGlyphIcon(
+      glyph = glyph,
+      tint = Color.White,
+      modifier = Modifier.size(diameter * 0.62f),
+    )
+    if (!badgeText.isNullOrEmpty()) {
+      Text(
+        text = badgeText,
+        style = MaterialTheme.typography.labelSmall.copy(
+          fontSize = (diameter.value * 0.20f).coerceIn(7.5f, 12f).sp,
+          fontWeight = FontWeight.ExtraBold,
+        ),
+        color = Color.White,
+        modifier =
+          Modifier.align(Alignment.BottomEnd)
+            .padding(end = 3.dp, bottom = 2.dp),
+      )
+    }
+  }
+}
+
+@Composable
+fun FreeFireFireHoldCircle(
+  onPressChange: (Boolean) -> Unit,
+  modifier: Modifier = Modifier,
+  diameter: Dp = 74.dp,
+  testTagName: String = "fire_button",
+) {
+  var pressed by remember { mutableStateOf(false) }
+  Box(
+    contentAlignment = Alignment.Center,
+    modifier =
+      modifier
+        .size(diameter)
+        .clip(CircleShape)
+        .background(
+          if (pressed) Color(0xFFFFA52C).copy(alpha = 0.36f)
+          else Color(0xFF141820).copy(alpha = 0.58f)
+        )
+        .border(
+          width = if (pressed) 2.2.dp else 1.4.dp,
+          color = if (pressed) Color(0xFFFFB400) else Color.White.copy(alpha = 0.46f),
+          shape = CircleShape,
+        )
+        .then(if (testTagName.isNotEmpty()) Modifier.testTag(testTagName) else Modifier)
+        .pointerInput(Unit) {
+          awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false)
+            down.consume()
+            pressed = true
+            onPressChange(true)
+            while (true) {
+              val event = awaitPointerEvent()
+              val change = event.changes.firstOrNull { it.id == down.id }
+              if (change == null || !change.pressed) break
+              change.consume()
+            }
+            pressed = false
+            onPressChange(false)
+          }
+        },
+  ) {
+    Box(
+      contentAlignment = Alignment.Center,
+      modifier =
+        Modifier.size(diameter * 0.74f)
+          .clip(CircleShape)
+          .background(Color(0xFF1C212A).copy(alpha = 0.70f))
+          .border(1.dp, Color.White.copy(alpha = 0.25f), CircleShape),
+    ) {
+      FreeFireHudGlyphIcon(
+        glyph = FreeFireHudGlyph.FIRE_BLAST,
+        tint = Color.White,
+        modifier = Modifier.size(diameter * 0.46f),
       )
     }
   }

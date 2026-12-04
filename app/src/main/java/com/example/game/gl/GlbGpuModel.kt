@@ -179,7 +179,7 @@ class CharacterAnimationMixer(
 
     // Smoothly blend out to procedural straight basePose during Lobby standing and special overrides
     val useBaseOverride = hasSpecialOverride || (inLobby && !isMovingOnFoot && !isShooting)
-    val overrideStep = (safeDt / if (useBaseOverride) 0.09f else 0.15f).coerceIn(0f, 1f)
+    val overrideStep = (safeDt / if (useBaseOverride) 0.045f else 0.12f).coerceIn(0f, 1f)
     overrideFadeWeight =
       if (useBaseOverride) (overrideFadeWeight + overrideStep).coerceIn(0f, 1f)
       else (overrideFadeWeight - overrideStep).coerceIn(0f, 1f)
@@ -969,8 +969,8 @@ class GlbGpuModel private constructor(
           aimTorsoYaw
 
       val idleTorsoLean = 0.5f + breath * 0.4f + 9f * softLandCurve
-      val targetRunLean = (if (isSprinting) 16.0f else 12.5f) + cos(walkCycle * 2f) * 1.8f + 7f * softLandCurve
-      val jumpTorsoLean = 8.5f - jumpVelYNorm.coerceIn(-1f, 1f) * 2.5f + descentPrepare * 5.0f
+      val targetRunLean = (if (isSprinting) 16.2f else 12.5f) + cos(walkCycle * 2f) * 1.6f + 7f * softLandCurve
+      val jumpTorsoLean = 7.0f - jumpVelYNorm.coerceIn(-1f, 1f) * 2.0f + descentPrepare * 4.5f
       val baseGroundLean =
         if (isSprinting || clampedSpeed > 0.05f) {
           idleTorsoLean * (1f - runLeanWeight) + targetRunLean * runLeanWeight + (if (aimNorm > 0.05f) 2f * aimNorm else 0f)
@@ -1075,21 +1075,21 @@ class GlbGpuModel private constructor(
             kneeBend = max(6f, 38f * (1f - strikeCurve * 0.85f))
           }
           else -> {
-            // Athletic Free Fire sprint stride: crisp knee drive forward + back-heel kick recovery
+            // Athletic Free Fire sprint stride: crisp knee drive forward + high back-heel kick recovery
             val runThigh = (-5.0f - sin(phase) * 35.0f) * runAmp
             val swingLift = ((cos(phase) + 0.35f) / 1.35f).coerceIn(0f, 1f)
-            val backKick = max(0f, sin(phase)) * 18.0f
+            val backKick = max(0f, sin(phase)) * 34.0f
             val stanceFlex = max(0f, -cos(phase)) * 12.0f
-            val runKnee = 4.0f + (10.0f + swingLift * 54.0f + backKick + stanceFlex) * runAmp + 26f * softLandCurve
+            val runKnee = 4.0f + (10.0f + swingLift * 58.0f + backKick + stanceFlex) * runAmp + 26f * softLandCurve
             if (jumpP > 0.02f) {
               val legSideSign = if (isRight) 1f else -1f
               val isLeadLeg = legSideSign * jumpLegLeadSign > 0f
               val jumpThigh =
-                if (isLeadLeg) -54f + descentPrepare * 18f
+                if (isLeadLeg) -58f + descentPrepare * 18f
                 else 28f - descentPrepare * 16f
               val jumpKnee =
-                if (isLeadLeg) 76f - descentPrepare * 26f
-                else 64f - descentPrepare * 24f
+                if (isLeadLeg) 82f - descentPrepare * 26f
+                else 70f - descentPrepare * 24f
               thighPitch = runThigh * (1f - jumpP) + jumpThigh * jumpP
               kneeBend = runKnee * (1f - jumpP) + jumpKnee * jumpP
             } else {
@@ -1183,12 +1183,12 @@ class GlbGpuModel private constructor(
             val runForearmBend = -10.0f - 38.0f * runAmp - forwardArmSwing * 42.0f * runAmp
             val runForearmYaw = sideSign * (9.0f + forwardArmSwing * 11.0f) * runAmp
             if (jumpP > 0.02f) {
-              // Signature Free Fire jump pose: both arms flared wide outward symmetrically for air balance!
-              val jumpPitch = -24f + jumpVelYNorm.coerceIn(-1f, 1f) * 6f + descentPrepare * 10f
-              val jumpOut = 60f - descentPrepare * 18f
-              val jumpArmYaw = sideSign * 10f
-              val jumpForearmBend = -36f
-              val jumpForearmYaw = sideSign * 6f
+              // Signature Free Fire jump pose (00:03): wide wing-like outward-downward arm flare for air balance
+              val jumpPitch = -14f + jumpVelYNorm.coerceIn(-1f, 1f) * 5f + descentPrepare * 8f
+              val jumpOut = 60f - descentPrepare * 16f
+              val jumpArmYaw = sideSign * 12f
+              val jumpForearmBend = -22f
+              val jumpForearmYaw = sideSign * 4f
               armPitch = runPitch * (1f - jumpP) + jumpPitch * jumpP
               armOut = runOut * (1f - jumpP) + jumpOut * jumpP
               armYaw = runYaw * (1f - jumpP) + jumpArmYaw * jumpP

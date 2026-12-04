@@ -6,26 +6,43 @@ enum class HudElementId(
   val displayName: String,
   val shortTag: String,
   val categoryLabel: String,
+  val buttonPromptName: String = displayName.lowercase(),
 ) {
-  JOYSTICK("Movement Joystick", "JOYSTICK", "CONTROLS"),
-  SHOOT("Shoot / Fire Button", "SHOOT", "COMBAT"),
-  SCOPE("ADS Scope Button", "SCOPE", "COMBAT"),
-  JUMP("Jump / Parachute", "JUMP", "MOVEMENT"),
-  SPRINT("Sprint Button", "SPRINT", "MOVEMENT"),
-  GLOO_WALL("Gloo Wall Shield", "GLOO", "COMBAT"),
-  PUNCH("Punch Button", "PUNCH", "COMBAT"),
-  KICK("Kick Button", "KICK", "COMBAT"),
-  SIT("Sit / Crouch Button", "SIT", "MOVEMENT"),
-  SLEEP("Sleep / Prone Button", "SLEEP", "MOVEMENT"),
-  CONTEXT_ACTION("Climb / Drive / Buy", "ACTION", "CONTROLS"),
-  DRIVING_PAD("Steer Left / Right", "STEER", "VEHICLE"),
-  DRIVING_PEDALS("Gas, Brake & Drift", "PEDALS", "VEHICLE"),
-  MINIMAP("Minimap Radar", "RADAR", "TOP HUD"),
-  STATUS_BAR("HP, Cash & Zone", "HP / CASH", "TOP HUD"),
-  VOICE_HUD("Mic & Speaker Bar", "VOICE", "TOP HUD"),
-  TOP_UTILITIES("Time / Cam / Map", "TOP BAR", "TOP HUD"),
-  ACTION_PILLS("Gun / Bag / Med / Shop", "BAG / GUN", "TOP HUD"),
-  LOBBY_UI("Lobby Panels & Icons", "LOBBY", "LOBBY"),
+  JOYSTICK("Movement Joystick", "JOYSTICK", "CONTROLS", "joystick"),
+  SHOOT("Shoot / Fire Button", "SHOOT", "COMBAT", "fire"),
+  SCOPE("ADS Scope Button", "SCOPE", "COMBAT", "scope"),
+  JUMP("Jump / Parachute", "JUMP", "MOVEMENT", "jump"),
+  SPRINT("Sprint Button", "SPRINT", "MOVEMENT", "sprint"),
+  GLOO_WALL("Throwable / Gloo", "GRENADE", "COMBAT", "throwable"),
+  PUNCH("Punch Button", "PUNCH", "COMBAT", "punch"),
+  KICK("Kick Button", "KICK", "COMBAT", "kick"),
+  SIT("Sit / Crouch Button", "SIT", "MOVEMENT", "crouch"),
+  SLEEP("Sleep / Prone Button", "SLEEP", "MOVEMENT", "prone"),
+  CONTEXT_ACTION("Climb / Drive / Buy", "ACTION", "CONTROLS", "interact"),
+  DRIVING_PAD("Steer Left / Right", "STEER", "VEHICLE", "steering"),
+  DRIVING_PEDALS("Gas, Brake & Drift", "PEDALS", "VEHICLE", "pedals"),
+  MINIMAP("Minimap Radar", "RADAR", "TOP HUD", "minimap"),
+  STATUS_BAR("EP / HP Status Bar", "EP / HP", "TOP HUD", "HP bar"),
+  VOICE_HUD("Mic & Speaker Bar", "VOICE", "TOP HUD", "voice"),
+  TOP_UTILITIES("Alive / Kills / Settings", "TOP BAR", "TOP HUD", "top bar"),
+  ACTION_PILLS("Weapon Slots & Loot", "WEAPONS", "COMBAT", "weapon panel"),
+  LOBBY_UI("Lobby Panels & Icons", "LOBBY", "LOBBY", "lobby UI"),
+  EMOTE("Emote Circle", "EMOTE", "SOCIAL", "emote"),
+  QUICK_CHAT("Quick Chat Message", "CHAT", "SOCIAL", "chat"),
+  PET_ACTION("Pet Action", "PET", "SOCIAL", "pet"),
+  CAMERA_MODE("Camera Angle", "CAM", "TOP HUD", "camera"),
+  MEDKIT("Medkit Button", "MEDKIT", "SURVIVAL", "medkit"),
+  BACKPACK("Backpack Button", "BAG", "SURVIVAL", "backpack"),
+  LEFT_FIRE("Left Fire Button", "L-FIRE", "COMBAT", "left fire"),
+  HELP_UP("Help-Up Button", "HELP-UP", "SUPPORT", "help-up"),
+  QUICK_SWAP("Quick Swap", "SWAP", "COMBAT", "quick weapon switch"),
+  PING_MARK("Mark Location", "MARK", "SOCIAL", "pin"),
+  RELOAD("Reload Button", "RELOAD", "COMBAT", "reload"),
+  FREE_LOOK("Free Look Eye", "EYE", "CAMERA", "free look"),
+  SMART_MSG("Smart Message", "SMART", "SOCIAL", "smart message"),
+  SKILL_BAR("Skill Cooldowns", "SKILLS", "TOP HUD", "skill"),
+  KILL_FEED("Elimination Feed", "FEED", "TOP HUD", "kill feed"),
+  PRESET_SLOT("Preset Switch", "PRESET", "COMBAT", "preset"),
 }
 
 data class HudOffset(
@@ -37,6 +54,7 @@ data class HudLayoutConfig(
   val masterScale: Float = 1.0f,
   val elementScales: Map<HudElementId, Float> = emptyMap(),
   val elementOffsets: Map<HudElementId, HudOffset> = emptyMap(),
+  val elementOpacities: Map<HudElementId, Float> = emptyMap(),
 ) {
   fun rawScale(id: HudElementId): Float =
     (elementScales[id] ?: 1.0f).coerceIn(MIN_ELEMENT_SCALE, MAX_ELEMENT_SCALE)
@@ -46,6 +64,15 @@ data class HudLayoutConfig(
 
   fun offsetOf(id: HudElementId): HudOffset =
     elementOffsets[id] ?: HudOffset(0f, 0f)
+
+  fun opacityOf(id: HudElementId): Float =
+    (elementOpacities[id] ?: 1.0f).coerceIn(MIN_OPACITY, MAX_OPACITY)
+
+  fun opacityPercentOf(id: HudElementId): Int =
+    kotlin.math.round(opacityOf(id) * 100f).toInt().coerceIn(10, 100)
+
+  fun sizePercentOf(id: HudElementId): Int =
+    scaleToUiPercent(rawScale(id))
 
   fun withMasterScale(scale: Float): HudLayoutConfig =
     copy(masterScale = snapScale(scale).coerceIn(MIN_MASTER_SCALE, MAX_MASTER_SCALE))
@@ -59,6 +86,20 @@ data class HudLayoutConfig(
       next[id] = snapped
     }
     return copy(elementScales = next)
+  }
+
+  fun withElementSizePercent(id: HudElementId, percent: Int): HudLayoutConfig =
+    withElementScale(id, uiPercentToScale(percent))
+
+  fun withElementOpacity(id: HudElementId, alpha: Float): HudLayoutConfig {
+    val clamped = snapScale(alpha.coerceIn(MIN_OPACITY, MAX_OPACITY))
+    val next = elementOpacities.toMutableMap()
+    if (clamped >= 0.99f) {
+      next.remove(id)
+    } else {
+      next[id] = clamped
+    }
+    return copy(elementOpacities = next)
   }
 
   fun withElementOffset(id: HudElementId, normX: Float, normY: Float): HudLayoutConfig {
@@ -88,7 +129,12 @@ data class HudLayoutConfig(
   fun resetElement(id: HudElementId): HudLayoutConfig {
     val nextScales = elementScales.toMutableMap().apply { remove(id) }
     val nextOffsets = elementOffsets.toMutableMap().apply { remove(id) }
-    return copy(elementScales = nextScales, elementOffsets = nextOffsets)
+    val nextOpacities = elementOpacities.toMutableMap().apply { remove(id) }
+    return copy(
+      elementScales = nextScales,
+      elementOffsets = nextOffsets,
+      elementOpacities = nextOpacities,
+    )
   }
 
   fun resetAll(): HudLayoutConfig = DEFAULT
@@ -104,6 +150,10 @@ data class HudLayoutConfig(
       if (off != null) {
         parts += "OFF_${id.name}=${formatOffset(off.normX)},${formatOffset(off.normY)}"
       }
+      val op = elementOpacities[id]
+      if (op != null) {
+        parts += "OP_${id.name}=${formatScale(op)}"
+      }
     }
     return parts.joinToString(";")
   }
@@ -117,8 +167,20 @@ data class HudLayoutConfig(
     const val MAX_EFFECTIVE_SCALE = 1.75f
     const val MIN_OFFSET = -0.88f
     const val MAX_OFFSET = 0.88f
+    const val MIN_OPACITY = 0.10f
+    const val MAX_OPACITY = 1.00f
 
     val DEFAULT = HudLayoutConfig()
+
+    fun scaleToUiPercent(scale: Float): Int {
+      val t = ((scale - MIN_ELEMENT_SCALE) / (MAX_ELEMENT_SCALE - MIN_ELEMENT_SCALE)).coerceIn(0f, 1f)
+      return kotlin.math.round(10f + t * 90f).toInt().coerceIn(10, 100)
+    }
+
+    fun uiPercentToScale(percent: Int): Float {
+      val t = ((percent.coerceIn(10, 100) - 10) / 90f).coerceIn(0f, 1f)
+      return snapScale(MIN_ELEMENT_SCALE + t * (MAX_ELEMENT_SCALE - MIN_ELEMENT_SCALE))
+    }
 
     private fun snapScale(value: Float): Float =
       kotlin.math.round(value * 20f) / 20f
@@ -137,6 +199,7 @@ data class HudLayoutConfig(
       var master = 1.0f
       val scales = mutableMapOf<HudElementId, Float>()
       val offsets = mutableMapOf<HudElementId, HudOffset>()
+      val opacities = mutableMapOf<HudElementId, Float>()
       for (token in raw.split(";")) {
         val eq = token.indexOf('=')
         if (eq <= 0 || eq >= token.length - 1) continue
@@ -158,6 +221,14 @@ data class HudLayoutConfig(
           if (kotlin.math.abs(cx) >= 0.002f || kotlin.math.abs(cy) >= 0.002f) {
             offsets[id] = HudOffset(cx, cy)
           }
+        } else if (key.startsWith("OP_")) {
+          val id = HudElementId.entries.firstOrNull { it.name == key.removePrefix("OP_") } ?: continue
+          val parsed = valRaw.toFloatOrNull() ?: continue
+          if (!parsed.isFinite()) continue
+          val clamped = snapScale(parsed.coerceIn(MIN_OPACITY, MAX_OPACITY))
+          if (clamped < 0.99f) {
+            opacities[id] = clamped
+          }
         } else {
           val parsed = valRaw.toFloatOrNull() ?: continue
           if (!parsed.isFinite()) continue
@@ -168,7 +239,12 @@ data class HudLayoutConfig(
           }
         }
       }
-      return HudLayoutConfig(masterScale = master, elementScales = scales, elementOffsets = offsets)
+      return HudLayoutConfig(
+        masterScale = master,
+        elementScales = scales,
+        elementOffsets = offsets,
+        elementOpacities = opacities,
+      )
     }
 
     fun presetForSlot(slot: Int): HudLayoutConfig =
@@ -197,6 +273,8 @@ data class HudLayoutConfig(
 object HudLayoutStore {
   private const val KEY_HUD_LAYOUT_V1 = "hud_layout_config_v1"
   private const val KEY_HUD_SLOT_V1 = "hud_selected_slot_v1"
+  private const val KEY_HUD_SLOT_PREFIX = "hud_layout_slot_"
+  private const val KEY_HUD_CLOUD_PREFIX = "hud_cloud_slot_"
 
   fun load(prefs: SharedPreferences?): HudLayoutConfig {
     if (prefs == null) return HudLayoutConfig.DEFAULT
@@ -205,6 +283,33 @@ object HudLayoutStore {
 
   fun save(prefs: SharedPreferences?, config: HudLayoutConfig) {
     prefs?.edit()?.putString(KEY_HUD_LAYOUT_V1, config.serialize())?.apply()
+  }
+
+  fun loadSlot(prefs: SharedPreferences?, slot: Int): HudLayoutConfig {
+    val safeSlot = slot.coerceIn(1, 4)
+    val raw = prefs?.getString("$KEY_HUD_SLOT_PREFIX$safeSlot", null)
+    return if (!raw.isNullOrBlank()) {
+      HudLayoutConfig.deserialize(raw)
+    } else if (safeSlot == loadSelectedSlot(prefs)) {
+      load(prefs)
+    } else {
+      HudLayoutConfig.presetForSlot(safeSlot)
+    }
+  }
+
+  fun saveSlot(prefs: SharedPreferences?, slot: Int, config: HudLayoutConfig) {
+    val safeSlot = slot.coerceIn(1, 4)
+    prefs?.edit()?.apply {
+      putInt(KEY_HUD_SLOT_V1, safeSlot)
+      putString("$KEY_HUD_SLOT_PREFIX$safeSlot", config.serialize())
+      putString(KEY_HUD_LAYOUT_V1, config.serialize())
+      apply()
+    }
+  }
+
+  fun uploadSlotBackup(prefs: SharedPreferences?, slot: Int, config: HudLayoutConfig) {
+    val safeSlot = slot.coerceIn(1, 4)
+    prefs?.edit()?.putString("$KEY_HUD_CLOUD_PREFIX$safeSlot", config.serialize())?.apply()
   }
 
   fun loadSelectedSlot(prefs: SharedPreferences?): Int =

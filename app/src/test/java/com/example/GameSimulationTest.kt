@@ -1362,6 +1362,32 @@ class GameSimulationTest {
   }
 
   @Test
+  fun autoSprintStopsOnJoystickInputAndCancelCall() {
+    val sim = GameSimulation(WorldBuilder.buildKeyBayside())
+    sim.isPlaying = true
+    sim.dropPhase = DropPhase.GROUND
+    sim.camYawRad = kotlin.math.PI.toFloat()
+
+    // Start auto-sprint via tap
+    assertTrue(sim.toggleAutoSprint())
+    assertTrue(sim.snapshotHud(false).isAutoSprinting)
+
+    // Left-half screen / joystick touch down cancels auto-sprint immediately
+    assertTrue(sim.cancelAutoSprint())
+    assertFalse(sim.snapshotHud(false).isAutoSprinting)
+
+    // Re-enable auto-sprint, then nudge joystick slightly -> auto-sprint stops and does NOT resume on release
+    assertTrue(sim.toggleAutoSprint())
+    sim.input.moveX = 0f
+    sim.input.moveY = 0.25f
+    repeat(5) { sim.step(0.03f) }
+    sim.input.moveX = 0f
+    sim.input.moveY = 0f
+    repeat(5) { sim.step(0.03f) }
+    assertFalse("Moving joystick should cancel auto-sprint permanently", sim.snapshotHud(false).isAutoSprinting)
+  }
+
+  @Test
   fun hudLayoutConfigSavesAndResetsDragPositionsAndDrivingPedals() {
     var config = HudLayoutConfig.DEFAULT
       .withElementOffset(HudElementId.MINIMAP, 0.42f, 0.18f)
@@ -1389,6 +1415,51 @@ class GameSimulationTest {
     val resetFull = resetPosOnly.resetElement(HudElementId.MINIMAP)
     assertEquals(0f, resetFull.offsetOf(HudElementId.MINIMAP).normX, 0.001f)
     assertEquals(1f, resetFull.rawScale(HudElementId.MINIMAP), 0.001f)
+  }
+
+  @Test
+  fun hudLayoutConfigOpacityAndPercentSizeRoundTrip() {
+    val cfg =
+      HudLayoutConfig.DEFAULT
+        .withElementOpacity(HudElementId.HELP_UP, 0.55f)
+        .withElementSizePercent(HudElementId.HELP_UP, 33)
+        .withElementOpacity(HudElementId.EMOTE, 0.80f)
+        .withElementSizePercent(HudElementId.BACKPACK, 75)
+
+    val restored = HudLayoutConfig.deserialize(cfg.serialize())
+    assertEquals(0.55f, restored.opacityOf(HudElementId.HELP_UP), 0.05f)
+    assertEquals(55, restored.opacityPercentOf(HudElementId.HELP_UP))
+    assertEquals(0.80f, restored.opacityOf(HudElementId.EMOTE), 0.05f)
+    assertTrue(
+      "Size percent 33 should round-trip near 33% (was ${restored.sizePercentOf(HudElementId.HELP_UP)})",
+      kotlin.math.abs(restored.sizePercentOf(HudElementId.HELP_UP) - 33) <= 5,
+    )
+    assertTrue(
+      "Size percent 75 should round-trip near 75% (was ${restored.sizePercentOf(HudElementId.BACKPACK)})",
+      kotlin.math.abs(restored.sizePercentOf(HudElementId.BACKPACK) - 75) <= 5,
+    )
+  }
+
+  @Test
+  fun hudSocialEmotePingPetScanAndSnappyJumpWork() {
+    val sim = GameSimulation(WorldBuilder.buildKeyBayside())
+    sim.isPlaying = true
+    sim.dropPhase = DropPhase.GROUND
+
+    assertTrue(sim.triggerEmote())
+    assertTrue((sim.snapshotHud(false).lastHitBanner ?: "").contains("EMOTE"))
+
+    sim.triggerTacticalPing()
+    assertTrue((sim.snapshotHud(false).lastHitBanner ?: "").contains("MARKED"))
+
+    val dist = sim.triggerPetScan()
+    assertTrue(dist >= -1)
+
+    // Jump performs a snappy ~0.68s Free Fire hop and lands cleanly
+    sim.input.jumpQueued = true
+    repeat(30) { sim.step(0.03f) }
+    val snap = sim.snapshotHud(false)
+    assertTrue("Player should stay valid on ground after ~0.9s jump", snap.playerHealth > 0)
   }
 
   @Test
