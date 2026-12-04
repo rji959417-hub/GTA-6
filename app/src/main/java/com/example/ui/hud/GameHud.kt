@@ -1925,43 +1925,22 @@ fun ViceHorizonScreen(
       )
     }
 
-    // 5A. Lobby Side Style & Skins Store (Clothes, Hair Style, Pants, Gun Paint, Car Skins)
+    // 5A. Free Fire Vault Screen (Clean customizable Fashion/Emote/Posture/Collection/Vehicle/Profile/Others shell)
     AnimatedVisibility(
-      visible = !hud.isPlaying && hud.isStyleShopOpen,
+      visible = !hud.isPlaying && hud.isStyleShopOpen && !isProfileOpen,
       enter = fadeIn(),
       exit = fadeOut(),
     ) {
-      StyleShopModal(
+      FreeFireVaultScreen(
         hud = hud,
-        onSelectCloth = { cloth ->
-          haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-          sim.buyOrEquipCloth(cloth)
+        accountDisplayName = accountDisplayName,
+        notchScreenEnabled = settingsData.notchScreenEnabled,
+        onRotateHero = { deltaX -> sim.input.addOrbitDelta(deltaX, 0f) },
+        onOpenProfile = {
+          sim.closeStyleShop()
+          isProfileOpen = true
+          sim.isProfileScreenOpen = true
           onHudForceRefresh()
-          onSyncLobbyState()
-        },
-        onSelectHair = { hair ->
-          haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-          sim.buyOrEquipHair(hair)
-          onHudForceRefresh()
-          onSyncLobbyState()
-        },
-        onSelectPants = { pants ->
-          haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-          sim.buyOrEquipPants(pants)
-          onHudForceRefresh()
-          onSyncLobbyState()
-        },
-        onSelectGunSkin = { skin ->
-          haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-          sim.buyOrEquipGunSkin(skin)
-          onHudForceRefresh()
-          onSyncLobbyState()
-        },
-        onSelectCarSkin = { skin ->
-          haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-          sim.buyOrEquipCarSkin(skin)
-          onHudForceRefresh()
-          onSyncLobbyState()
         },
         onClose = {
           sim.closeStyleShop()
