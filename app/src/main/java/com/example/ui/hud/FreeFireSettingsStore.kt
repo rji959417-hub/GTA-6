@@ -770,7 +770,7 @@ object FreeFireSettingsStore {
           .filter { it.isNotEmpty() }
           .joinToString("||"),
       )
-      apply()
+      commit()
     }
   }
 

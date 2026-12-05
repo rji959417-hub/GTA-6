@@ -130,6 +130,9 @@ class ViceGameViewModel(
     }
     soundEngine.start()
     loadLocalProgressIfPresent()
+    if (localPrefs != null && !localPrefs.contains("player_cash")) {
+      saveLocalProgress(simulation.snapshotHud(isMuted = soundEngine.isMuted))
+    }
     initializeCloudSession()
   }
 
@@ -215,6 +218,11 @@ class ViceGameViewModel(
     if (savedMap != simulation.activeMapId) {
       simulation.switchMap(savedMap)
     }
+    val savedAccSec = prefs.getFloat("playtime_coin_acc_sec", 0f)
+    if (savedAccSec.isFinite()) {
+      simulation.playtimeCoinAccumulatorSec =
+        savedAccSec.coerceIn(0f, GameSimulation.PLAYTIME_COIN_INTERVAL_SEC - 0.01f)
+    }
     lastSavedCash = cash.coerceAtLeast(0)
     lastSavedKo = koCount.coerceAtLeast(0)
     _hudState.value = simulation.snapshotHud(isMuted = soundEngine.isMuted)
@@ -229,6 +237,7 @@ class ViceGameViewModel(
       .putStringSet("owned_weapons", snap.ownedWeapons.map { it.name }.toSet())
       .putInt("player_cash", snap.playerCash)
       .putInt("ko_count", snap.npcDefeatedCount)
+      .putFloat("playtime_coin_acc_sec", simulation.playtimeCoinAccumulatorSec)
       .putString("equipped_cloth", snap.equippedCloth.name)
       .putStringSet("owned_cloths", snap.ownedCloths.map { it.name }.toSet())
       .putString("equipped_hair", snap.equippedHair.name)
@@ -239,7 +248,7 @@ class ViceGameViewModel(
       .putStringSet("owned_gun_skins", snap.ownedGunSkins.map { it.name }.toSet())
       .putString("equipped_car_skin", snap.equippedCarSkin.name)
       .putStringSet("owned_car_skins", snap.ownedCarSkins.map { it.name }.toSet())
-      .apply()
+      .commit()
   }
 
   private fun initializeCloudSession() {
@@ -251,13 +260,15 @@ class ViceGameViewModel(
       repo.ensureOrLoadAccount(user).onSuccess { loaded ->
         _cloudAccount.value = loaded
         _permanentPlayerCode.value = loaded.playerCode
-        simulation.applyCloudAccountDefaults(
-          heroIndex = loaded.heroIndex.toInt(),
-          equipped = loaded.safeWeapon(),
-          owned = loaded.safeOwnedWeapons(),
-          cash = loaded.playerCash.toInt(),
-          koCount = loaded.koCount.toInt(),
-        )
+        if (localPrefs?.contains("player_cash") != true) {
+          simulation.applyCloudAccountDefaults(
+            heroIndex = loaded.heroIndex.toInt(),
+            equipped = loaded.safeWeapon(),
+            owned = loaded.safeOwnedWeapons(),
+            cash = loaded.playerCash.toInt(),
+            koCount = loaded.koCount.toInt(),
+          )
+        }
         refreshHudFromGlThread()
         val livePeerId = voiceChatManager.uiState.value.myPeerId
         if (livePeerId.isNotBlank()) {
@@ -793,6 +804,9 @@ class ViceGameViewModel(
 
   fun setAppInBackground(inBackground: Boolean) {
     soundEngine.appInBackground = inBackground
+    if (inBackground) {
+      saveLocalProgress(simulation.snapshotHud(isMuted = soundEngine.isMuted))
+    }
   }
 
   override fun onCleared() {

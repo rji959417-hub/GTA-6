@@ -2401,8 +2401,14 @@ fun ViceHorizonScreen(
         selectedSlot = settingsData.selectedHudSlot,
         onSelectSlot = { slot -> HudLayoutStore.loadSlot(hudPrefs, slot) },
         onCloudUpload = { slot, cfg ->
+          val nextData = settingsData.copy(selectedHudSlot = slot)
+          settingsData = nextData
+          FreeFireSettingsStore.save(hudPrefs, nextData)
+          hudConfig = cfg
           HudLayoutStore.saveSlot(hudPrefs, slot, cfg)
           HudLayoutStore.uploadSlotBackup(hudPrefs, slot, cfg)
+          sim.showBanner("HUD $slot SAVED & UPLOADED")
+          onHudForceRefresh()
         },
         onSave = { slot, updated ->
           val nextData = settingsData.copy(selectedHudSlot = slot)
@@ -2411,6 +2417,7 @@ fun ViceHorizonScreen(
           hudConfig = updated
           HudLayoutStore.saveSlot(hudPrefs, slot, updated)
           isHudCustomizeOpen = false
+          sim.showBanner("HUD $slot SAVED PERMANENTLY")
           onHudForceRefresh()
         },
         onCancel = {

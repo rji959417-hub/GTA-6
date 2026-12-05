@@ -149,6 +149,7 @@ class GameSimulation(var world: WorldData) {
   private var lastAttackerWeapon: WeaponType = WeaponType.FISTS
   private var lastAttackerTimerSec: Float = 0f
   private var matchElapsedSec: Float = 0f
+  var playtimeCoinAccumulatorSec: Float = 0f
   private var matchStartKoCount: Int = 0
   private var lastMatchCoinsEarned: Int = 0
   private var matchCoinsAwarded: Boolean = false
@@ -633,6 +634,18 @@ class GameSimulation(var world: WorldData) {
     }
 
     matchElapsedSec += dt
+    val playtimeDt = rawDt.coerceIn(0.001f, 1.0f)
+    playtimeCoinAccumulatorSec += playtimeDt
+    if (playtimeCoinAccumulatorSec >= PLAYTIME_COIN_INTERVAL_SEC) {
+      val completedMinutes = (playtimeCoinAccumulatorSec / PLAYTIME_COIN_INTERVAL_SEC).toInt()
+      playtimeCoinAccumulatorSec -= completedMinutes * PLAYTIME_COIN_INTERVAL_SEC
+      val earned = completedMinutes * PLAYTIME_COINS_PER_MINUTE
+      playerCash += earned
+      lastMatchCoinsEarned += earned
+      onCombatSfx?.invoke(CombatSfxEvent.CASH)
+      showBanner("+$earned COINS (${completedMinutes} MIN) · TOTAL $playerCash")
+      onEconomyChanged?.invoke()
+    }
     if (lastAttackerTimerSec > 0f) {
       lastAttackerTimerSec = max(0f, lastAttackerTimerSec - dt)
       if (lastAttackerTimerSec <= 0f) {
@@ -2928,6 +2941,7 @@ class GameSimulation(var world: WorldData) {
       onCombatSfx?.invoke(CombatSfxEvent.CASH)
       onCombatSfx?.invoke(CombatSfxEvent.ELIMINATION_STREAK)
       showBanner(if (hitZone == HitZone.HEAD) "HEADSHOT KO! +$45" else "KNOCKOUT! +$45")
+      onEconomyChanged?.invoke()
     } else {
       npc.isFleeing = true
       showBanner(if (hitZone == HitZone.HEAD) "HEAD HIT!" else "BODY HIT!")
@@ -5533,6 +5547,7 @@ class GameSimulation(var world: WorldData) {
     val item = stall.kind.itemNames.firstOrNull() ?: "Produce"
     onCombatSfx?.invoke(CombatSfxEvent.CASH)
     showBanner("BOUGHT $item · +35 HP")
+    onEconomyChanged?.invoke()
     return true
   }
 
@@ -5898,6 +5913,7 @@ class GameSimulation(var world: WorldData) {
               "+$${item.kind.coinValue} COIN PICKED UP"
             }
           showBanner(msg)
+          onEconomyChanged?.invoke()
           picked = true
         }
         LootCategory.AMMO -> {
@@ -7175,6 +7191,8 @@ class GameSimulation(var world: WorldData) {
 
   companion object {
     const val MAX_BAG_SLOTS = 8
+    const val PLAYTIME_COIN_INTERVAL_SEC = 60f
+    const val PLAYTIME_COINS_PER_MINUTE = 50
 
     val HERO_PRESETS: List<Pair<String, com.example.game.world.CharacterAppearance>> =
       listOf(

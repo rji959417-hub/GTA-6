@@ -183,7 +183,7 @@ data class HudLayoutConfig(
     }
 
     private fun snapScale(value: Float): Float =
-      kotlin.math.round(value * 20f) / 20f
+      kotlin.math.round(value * 100f) / 100f
 
     private fun snapOffset(value: Float): Float =
       kotlin.math.round(value * 1000f) / 1000f
@@ -282,7 +282,7 @@ object HudLayoutStore {
   }
 
   fun save(prefs: SharedPreferences?, config: HudLayoutConfig) {
-    prefs?.edit()?.putString(KEY_HUD_LAYOUT_V1, config.serialize())?.apply()
+    prefs?.edit()?.putString(KEY_HUD_LAYOUT_V1, config.serialize())?.commit()
   }
 
   fun loadSlot(prefs: SharedPreferences?, slot: Int): HudLayoutConfig {
@@ -299,23 +299,24 @@ object HudLayoutStore {
 
   fun saveSlot(prefs: SharedPreferences?, slot: Int, config: HudLayoutConfig) {
     val safeSlot = slot.coerceIn(1, 4)
+    val serialized = config.serialize()
     prefs?.edit()?.apply {
       putInt(KEY_HUD_SLOT_V1, safeSlot)
-      putString("$KEY_HUD_SLOT_PREFIX$safeSlot", config.serialize())
-      putString(KEY_HUD_LAYOUT_V1, config.serialize())
-      apply()
+      putString("$KEY_HUD_SLOT_PREFIX$safeSlot", serialized)
+      putString(KEY_HUD_LAYOUT_V1, serialized)
+      commit()
     }
   }
 
   fun uploadSlotBackup(prefs: SharedPreferences?, slot: Int, config: HudLayoutConfig) {
     val safeSlot = slot.coerceIn(1, 4)
-    prefs?.edit()?.putString("$KEY_HUD_CLOUD_PREFIX$safeSlot", config.serialize())?.apply()
+    prefs?.edit()?.putString("$KEY_HUD_CLOUD_PREFIX$safeSlot", config.serialize())?.commit()
   }
 
   fun loadSelectedSlot(prefs: SharedPreferences?): Int =
     (prefs?.getInt(KEY_HUD_SLOT_V1, 4) ?: 4).coerceIn(1, 4)
 
   fun saveSelectedSlot(prefs: SharedPreferences?, slot: Int) {
-    prefs?.edit()?.putInt(KEY_HUD_SLOT_V1, slot.coerceIn(1, 4))?.apply()
+    prefs?.edit()?.putInt(KEY_HUD_SLOT_V1, slot.coerceIn(1, 4))?.commit()
   }
 }

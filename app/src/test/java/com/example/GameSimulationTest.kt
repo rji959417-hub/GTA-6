@@ -3036,4 +3036,115 @@ class GameSimulationTest {
     assertEquals(1.0f, restored.effectiveScale(HudElementId.JUMP), 0.0001f)
     assertEquals(0f, restored.offsetOf(HudElementId.SIT).normX, 0.0001f)
   }
+
+  @Test
+  fun playtimeEarns50CoinsPerMinuteWhilePlayingAndPausesWhenPaused() {
+    val sim = GameSimulation(WorldBuilder.buildKeyBayside())
+    var economyNotifications = 0
+    sim.onEconomyChanged = { economyNotifications++ }
+
+    // Lobby time must NOT farm match playtime coins
+    val startCash = sim.playerCash
+    repeat(1300) { sim.step(0.05f) }
+    assertEquals(startCash, sim.playerCash)
+
+    sim.isPlaying = true
+    sim.dropPhase = DropPhase.GROUND
+    sim.teleportOnFootTo(-240f, 240f, 20f)
+
+    // 59 seconds played -> not yet 1 minute, 0 playtime coins awarded
+    repeat(1180) { sim.step(0.05f) }
+    assertEquals(startCash, sim.playerCash)
+
+    // Cross 60 seconds (1 minute) -> +50 coins awarded & economy saved
+    repeat(21) { sim.step(0.05f) }
+    assertEquals(startCash + 50, sim.playerCash)
+    assertTrue("onEconomyChanged should fire on 1-min coin grant", economyNotifications >= 1)
+
+    // Pausing stops playtime coin earning
+    sim.isPaused = true
+    repeat(1300) { sim.step(0.05f) }
+    assertEquals(startCash + 50, sim.playerCash)
+
+    // Resume and play 2 more minutes -> +100 more coins (150 total from 3 played minutes)
+    sim.isPaused = false
+    repeat(2400) { sim.step(0.05f) }
+    assertEquals(startCash + 150, sim.playerCash)
+
+    // Returning to lobby preserves all earned coins (plus match bonus) and never resets them
+    val cashBeforeLobby = sim.playerCash
+    sim.returnToLobby()
+    assertTrue("Returning to lobby must keep/add earned coins", sim.playerCash >= cashBeforeLobby)
+  }
+
+  @Test
+  fun hudLayoutStoreAndSettingsStorePersistCustomIconsWithoutDrift() {
+    val backingMap = mutableMapOf<String, Any?>()
+    val fakePrefs =
+      object : android.content.SharedPreferences {
+        override fun getAll(): MutableMap<String, *> = backingMap
+        override fun getString(key: String?, defValue: String?): String? =
+          (backingMap[key] as? String) ?: defValue
+        override fun getStringSet(key: String?, defValues: MutableSet<String>?): MutableSet<String>? =
+          @Suppress("UNCHECKED_CAST") ((backingMap[key] as? Set<String>)?.toMutableSet() ?: defValues)
+        override fun getInt(key: String?, defValue: Int): Int =
+          (backingMap[key] as? Int) ?: defValue
+        override fun getLong(key: String?, defValue: Long): Long =
+          (backingMap[key] as? Long) ?: defValue
+        override fun getFloat(key: String?, defValue: Float): Float =
+          (backingMap[key] as? Float) ?: defValue
+        override fun getBoolean(key: String?, defValue: Boolean): Boolean =
+          (backingMap[key] as? Boolean) ?: defValue
+        override fun contains(key: String?): Boolean = backingMap.containsKey(key)
+        override fun registerOnSharedPreferenceChangeListener(listener: android.content.SharedPreferences.OnSharedPreferenceChangeListener?) {}
+        override fun unregisterOnSharedPreferenceChangeListener(listener: android.content.SharedPreferences.OnSharedPreferenceChangeListener?) {}
+        override fun edit(): android.content.SharedPreferences.Editor =
+          object : android.content.SharedPreferences.Editor {
+            private val pending = mutableMapOf<String, Any?>()
+            private var clearAll = false
+            override fun putString(key: String?, value: String?) = apply { if (key != null) pending[key] = value }
+            override fun putStringSet(key: String?, values: MutableSet<String>?) = apply { if (key != null) pending[key] = values?.toSet() }
+            override fun putInt(key: String?, value: Int) = apply { if (key != null) pending[key] = value }
+            override fun putLong(key: String?, value: Long) = apply { if (key != null) pending[key] = value }
+            override fun putFloat(key: String?, value: Float) = apply { if (key != null) pending[key] = value }
+            override fun putBoolean(key: String?, value: Boolean) = apply { if (key != null) pending[key] = value }
+            override fun remove(key: String?) = apply { if (key != null) pending[key] = null }
+            override fun clear() = apply { clearAll = true }
+            override fun commit(): Boolean {
+              if (clearAll) backingMap.clear()
+              for ((k, v) in pending) {
+                if (v == null) backingMap.remove(k) else backingMap[k] = v
+              }
+              return true
+            }
+            override fun apply() {
+              commit()
+            }
+          }
+      }
+
+    val custom =
+      HudLayoutConfig.DEFAULT
+        .withElementSizePercent(HudElementId.SHOOT, 33)
+        .withElementOffset(HudElementId.SHOOT, -0.145f, 0.082f)
+        .withElementOpacity(HudElementId.SHOOT, 0.72f)
+        .withElementSizePercent(HudElementId.JUMP, 77)
+        .withElementOffset(HudElementId.JUMP, 0.055f, -0.123f)
+
+    com.example.game.state.HudLayoutStore.saveSlot(fakePrefs, 2, custom)
+    val savedSettings = com.example.ui.hud.FreeFireSettingsStore.load(fakePrefs).copy(selectedHudSlot = 2)
+    com.example.ui.hud.FreeFireSettingsStore.save(fakePrefs, savedSettings)
+
+    // Reload cleanly from SharedPreferences as on next app launch
+    val reloadedSettings = com.example.ui.hud.FreeFireSettingsStore.load(fakePrefs)
+    assertEquals(2, reloadedSettings.selectedHudSlot)
+    val restored = com.example.game.state.HudLayoutStore.loadSlot(fakePrefs, reloadedSettings.selectedHudSlot)
+    assertEquals(custom.sizePercentOf(HudElementId.SHOOT), restored.sizePercentOf(HudElementId.SHOOT))
+    assertEquals(custom.sizePercentOf(HudElementId.JUMP), restored.sizePercentOf(HudElementId.JUMP))
+    assertEquals(custom.offsetOf(HudElementId.SHOOT).normX, restored.offsetOf(HudElementId.SHOOT).normX, 0.001f)
+    assertEquals(custom.offsetOf(HudElementId.SHOOT).normY, restored.offsetOf(HudElementId.SHOOT).normY, 0.001f)
+    assertEquals(custom.offsetOf(HudElementId.JUMP).normX, restored.offsetOf(HudElementId.JUMP).normX, 0.001f)
+    assertEquals(custom.offsetOf(HudElementId.JUMP).normY, restored.offsetOf(HudElementId.JUMP).normY, 0.001f)
+    assertEquals(custom.opacityPercentOf(HudElementId.SHOOT), restored.opacityPercentOf(HudElementId.SHOOT))
+  }
 }
