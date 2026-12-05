@@ -107,9 +107,11 @@ class BattleRoyaleBotController(private val sim: GameSimulation) {
         ped.sitProgress = 0f
         ped.healTimerSec = 0f
         ped.downedTimerSec += dt
-        ped.respawnTimerSec -= dt
-        if (ped.respawnTimerSec <= 0f) {
-          respawnBot(ped)
+        if (sim.revivingFriendId != ped.id) {
+          ped.respawnTimerSec -= dt
+          if (ped.respawnTimerSec <= 0f) {
+            respawnBot(ped)
+          }
         }
         continue
       }
@@ -395,13 +397,13 @@ class BattleRoyaleBotController(private val sim: GameSimulation) {
       }
     }
 
-    // Candidate B: Other AI Battle Royale Bots (Bot vs Bot firefights across islands!)
+    // Candidate B: Other AI Battle Royale Bots & Player Squad Friends (Bot vs Bot firefights across islands!)
     val botCombatReady = sim.isPlaying || sim.worldTimeSec > 2.5f
     if (botCombatReady) {
       for (other in sim.pedestrians) {
-        if (other.id == ped.id || other.isFriend || other.reactionState == NpcReactionState.KNOCKED_DOWN) continue
+        if (other.id == ped.id || other.reactionState == NpcReactionState.KNOCKED_DOWN) continue
         if (other.drivingVehicleId != null) continue
-        val otherIsArmedOrRival = other.isRivalFighter || other.weapon != WeaponType.FISTS || other.id == ped.targetEnemyBotId
+        val otherIsArmedOrRival = other.isFriend || other.isRivalFighter || other.weapon != WeaponType.FISTS || other.id == ped.targetEnemyBotId
         if (!otherIsArmedOrRival) continue
         val d = CollisionSolver.distXZ(ped.x, ped.z, other.x, other.z)
         if (d > 26f || abs(ped.y - other.y) > 5.0f) continue

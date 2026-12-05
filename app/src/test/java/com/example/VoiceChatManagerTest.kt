@@ -282,4 +282,73 @@ class VoiceChatManagerTest {
     manager.disconnectSocketSignaling()
     assertTrue(executedScripts.last().contains("leaveSocketRoom()"))
   }
+
+  @Test
+  fun playerStateSerializesKnockdownAndReviveAllyDispatchesCallback() {
+    val executedScripts = mutableListOf<String>()
+    val receivedPoses = mutableListOf<com.example.game.state.RemotePlayerPose>()
+    val revivedByPeers = mutableListOf<String>()
+    val manager = VoiceChatManager().apply {
+      setJsExecutorForTest { executedScripts.add(it) }
+      onRemotePoseReceived = { pose -> receivedPoses.add(pose) }
+      onRemoteReviveReceived = { fromPeer -> revivedByPeers.add(fromPeer) }
+    }
+
+    manager.handlePeerOpen("vh-100001")
+    manager.handleSquadMessage(
+      "vh-200002",
+      """{"type":"SQUAD_JOIN_REQ","peerId":"vh-200002","name":"ALLY","heroIdx":"1","weapon":"ASSAULT_RIFLE","ready":"true"}""",
+    )
+    manager.acceptIncomingInvite("VICE HERO", 0, com.example.game.state.WeaponType.SMG_MICRO)
+    executedScripts.clear()
+
+    // 1. Outgoing knocked state includes knk=true & hp=0
+    manager.sendInGamePoseIfReady(
+      nowMs = 5000L,
+      x = 12f,
+      y = 0f,
+      z = -4f,
+      yawRad = 0.5f,
+      speedNorm = 0.2f,
+      isSprinting = false,
+      isSitting = false,
+      dropPhase = com.example.game.state.DropPhase.GROUND,
+      weapon = com.example.game.state.WeaponType.ASSAULT_RIFLE,
+      heroIndex = 0,
+      isKnocked = true,
+      hp = 0,
+    )
+    val stateJs = executedScripts.last()
+    assertTrue(stateJs.contains("PLAYER_STATE"))
+    assertTrue(stateJs.contains("\\\"knk\\\":\\\"true\\\""))
+    assertTrue(stateJs.contains("\\\"hp\\\":\\\"0\\\""))
+
+    // 2. Incoming knocked pose parses isKnocked=true and hp
+    manager.handleSquadMessage(
+      "vh-200002",
+      """{"type":"PLAYER_STATE","peerId":"vh-200002","x":"13.0","y":"0.0","z":"-4.5","yaw":"0.2","spd":"0.1","spr":"false","sit":"false","knk":"true","hp":"15","drop":"GROUND","wpn":"ASSAULT_RIFLE","hero":"1"}""",
+    )
+    assertEquals(1, receivedPoses.size)
+    assertTrue(receivedPoses.last().isKnocked)
+    assertEquals(15, receivedPoses.last().hp)
+
+    // 3. sendReviveAlly broadcasts REVIVE_ALLY with targetPeerId
+    executedScripts.clear()
+    manager.sendReviveAlly("vh-200002")
+    assertTrue(executedScripts.last().contains("REVIVE_ALLY"))
+    assertTrue(executedScripts.last().contains("vh-200002"))
+
+    // 4. Incoming REVIVE_ALLY invokes callback only when target matches local peerId
+    manager.handleSquadMessage(
+      "vh-200002",
+      """{"type":"REVIVE_ALLY","fromPeerId":"vh-200002","targetPeerId":"vh-other"}""",
+    )
+    assertTrue(revivedByPeers.isEmpty())
+
+    manager.handleSquadMessage(
+      "vh-200002",
+      """{"type":"REVIVE_ALLY","fromPeerId":"vh-200002","targetPeerId":"vh-100001"}""",
+    )
+    assertEquals(listOf("vh-200002"), revivedByPeers)
+  }
 }

@@ -111,6 +111,7 @@ class VoiceChatManager {
   var onSquadNotice: ((String) -> Unit)? = null
   var onPeerIdOpened: ((String) -> Unit)? = null
   var onSendWebRtcSignal: ((recipientUid: String, type: String, payload: String) -> Unit)? = null
+  var onRemoteReviveReceived: ((fromPeerId: String) -> Unit)? = null
 
   private val uidToPeerId = LinkedHashMap<String, String>()
   private var knownFriendPeerIds: Set<String> =
@@ -754,6 +755,8 @@ class VoiceChatManager {
     dropPhase: DropPhase,
     weapon: WeaponType,
     heroIndex: Int,
+    isKnocked: Boolean = false,
+    hp: Int = 100,
   ) {
     val state = _uiState.value
     if (state.remoteSquadPeers.isEmpty()) return
@@ -774,6 +777,20 @@ class VoiceChatManager {
         "drop" to dropPhase.name,
         "wpn" to weapon.name,
         "hero" to heroIndex.toString(),
+        "knk" to isKnocked.toString(),
+        "hp" to hp.coerceIn(0, 100).toString(),
+      )
+    evalJs("window.viceVoice && window.viceVoice.broadcastSquad(${quoteJsString(payload)});")
+  }
+
+  fun sendReviveAlly(targetPeerId: String) {
+    val state = _uiState.value
+    if (state.remoteSquadPeers.isEmpty() && targetPeerId.isBlank()) return
+    val payload =
+      buildJsonMap(
+        "type" to "REVIVE_ALLY",
+        "peerId" to state.myPeerId,
+        "targetPeerId" to targetPeerId,
       )
     evalJs("window.viceVoice && window.viceVoice.broadcastSquad(${quoteJsString(payload)});")
   }
@@ -919,8 +936,17 @@ class VoiceChatManager {
             dropPhase = map["drop"]?.let { d -> DropPhase.entries.firstOrNull { it.name == d } } ?: DropPhase.GROUND,
             weapon = map["wpn"]?.let { w -> WeaponType.entries.firstOrNull { it.name == w } } ?: WeaponType.FISTS,
             heroIndex = map["hero"]?.toIntOrNull() ?: (existingMember?.heroIndex ?: 2),
+            isKnocked = map["knk"] == "true",
+            hp = map["hp"]?.toIntOrNull() ?: 100,
           )
         onRemotePoseReceived?.invoke(pose)
+      }
+      "REVIVE_ALLY" -> {
+        val targetPeerId = map["targetPeerId"].orEmpty()
+        val myPeerId = _uiState.value.myPeerId
+        if (targetPeerId.isBlank() || targetPeerId == myPeerId) {
+          onRemoteReviveReceived?.invoke(senderPeer)
+        }
       }
     }
   }

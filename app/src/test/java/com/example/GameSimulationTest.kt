@@ -2777,4 +2777,184 @@ class GameSimulationTest {
     sim.step(0.016f)
     assertTrue("Scope On mode must rotate camera & aim when scoped", kotlin.math.abs(sim.camYawRad - unScopedYaw) > 0.1f)
   }
+
+  @Test
+  fun knockedFriendShowsContextualHeartReviveWith5SecCountdownAndStandsBackUp() {
+    val sim = GameSimulation(WorldBuilder.buildKeyBayside())
+    sim.isPlaying = true
+    sim.dropPhase = DropPhase.GROUND
+
+    val baseX = sim.world.playerSpawnX
+    val baseZ = sim.world.playerSpawnZ
+    sim.teleportOnFootTo(baseX + 1.4f, baseZ, 0f)
+
+    val friend = sim.pedestrians.first { !it.isBraveDefender && !it.isRivalFighter }
+    val enemy = sim.pedestrians.first { it.id != friend.id && !it.isFriend }
+    friend.isFriend = true
+    friend.friendSlot = 0
+    friend.reactionState = NpcReactionState.COMPANION
+    friend.vestLevel = 0
+    friend.helmetLevel = 0
+    friend.x = baseX
+    friend.z = baseZ
+    friend.y = sim.playerY
+
+    // Healthy state: no Heart revive prompt anywhere
+    sim.step(0.02f)
+    assertNull("Healthy friend must not trigger Heart revive option", sim.snapshotHud(false).nearbyKnockedFriendId)
+
+    // Enemy knocks down the squad friend -> enters KNOCKED_DOWN state and stays knocked
+    sim.applyDamageToPedestrian(
+      ped = friend,
+      damage = 250f,
+      knockbackSpeed = 2.0f,
+      dirX = 1f,
+      dirZ = 0f,
+      hitZone = HitZone.TORSO,
+      fromGunfire = true,
+      fromPlayer = false,
+      attackerBot = enemy,
+    )
+    assertEquals(NpcReactionState.KNOCKED_DOWN, friend.reactionState)
+    assertEquals(0f, friend.hp, 0.01f)
+    assertTrue("Knocked friend should have generous bleedout timer", friend.respawnTimerSec >= 30f)
+
+    // Far away (> 3.8m) -> Heart revive option hidden
+    sim.teleportOnFootTo(friend.x - 12f, friend.z, 0f)
+    sim.step(0.05f)
+    assertEquals("Knocked friend must stay knocked and not auto-heal", NpcReactionState.KNOCKED_DOWN, friend.reactionState)
+    assertNull("Far away player must not see Heart revive option", sim.snapshotHud(false).nearbyKnockedFriendId)
+
+    // Move close to knocked friend -> Heart revive option appears!
+    sim.teleportOnFootTo(friend.x + 1.8f, friend.z, 0f)
+    sim.step(0.05f)
+    assertEquals(friend.id, sim.snapshotHud(false).nearbyKnockedFriendId)
+
+    // Tap Heart revive -> starts 5-second countdown
+    assertTrue(sim.startReviveNearbyFriend())
+    val midStart = sim.snapshotHud(false)
+    assertTrue(midStart.isRevivingFriend)
+    assertEquals(5, midStart.reviveRemainingSec)
+
+    // Advance 2.5 seconds -> countdown shows ~3s left and progress ~0.5
+    repeat(50) { sim.step(0.05f) }
+    val halfHud = sim.snapshotHud(false)
+    assertTrue(halfHud.isRevivingFriend)
+    assertEquals(3, halfHud.reviveRemainingSec)
+    assertTrue(halfHud.reviveProgress in 0.45f..0.55f)
+    assertEquals(NpcReactionState.KNOCKED_DOWN, friend.reactionState)
+
+    // Advance remaining 2.6 seconds -> 5s finishes, friend revives & stands up!
+    repeat(52) { sim.step(0.05f) }
+    val doneHud = sim.snapshotHud(false)
+    assertFalse(doneHud.isRevivingFriend)
+    assertNull(doneHud.nearbyKnockedFriendId)
+    assertEquals(NpcReactionState.COMPANION, friend.reactionState)
+    assertTrue("Revived friend HP should restore to >= 75", friend.hp >= 75f)
+    assertEquals("Revived friend must stand up (fallProgress = 0)", 0f, friend.fallProgress, 0.01f)
+
+    // Moving far away cancels an active revive
+    sim.applyDamageToPedestrian(
+      ped = friend,
+      damage = 250f,
+      knockbackSpeed = 0f,
+      dirX = 1f,
+      dirZ = 0f,
+      hitZone = HitZone.TORSO,
+      fromGunfire = true,
+      fromPlayer = false,
+      attackerBot = enemy,
+    )
+    sim.step(0.02f)
+    assertTrue(sim.startReviveNearbyFriend())
+    sim.teleportOnFootTo(friend.x - 12f, friend.z, 0f)
+    sim.step(0.05f)
+    assertFalse("Moving far away should cancel revive", sim.snapshotHud(false).isRevivingFriend)
+    assertEquals(NpcReactionState.KNOCKED_DOWN, friend.reactionState)
+  }
+
+  @Test
+  fun knockedLocalPlayerIsRevivedByAliveBuddyIn5SecondsWhileSoloIsEliminated() {
+    // 1. Solo player at 0 HP is eliminated immediately
+    val soloSim = GameSimulation(WorldBuilder.buildKeyBayside())
+    soloSim.isPlaying = true
+    soloSim.dropPhase = DropPhase.GROUND
+    soloSim.playerHealth = 0f
+    soloSim.step(0.02f)
+    assertTrue("Solo player at 0 HP must be eliminated", soloSim.isPlayerEliminated)
+    assertFalse(soloSim.isPlayerKnockedDown)
+
+    // 2. Player with alive squad friend enters knocked-down state & is revived by buddy in 5s
+    val squadSim = GameSimulation(WorldBuilder.buildKeyBayside())
+    squadSim.isPlaying = true
+    squadSim.dropPhase = DropPhase.GROUND
+    val baseX = squadSim.world.playerSpawnX
+    val baseZ = squadSim.world.playerSpawnZ
+    squadSim.teleportOnFootTo(baseX + 1.6f, baseZ, 0f)
+    val buddy = squadSim.pedestrians.first { !it.isBraveDefender && !it.isRivalFighter }
+    buddy.isFriend = true
+    buddy.friendSlot = 0
+    buddy.reactionState = NpcReactionState.COMPANION
+    buddy.x = baseX
+    buddy.z = baseZ
+    buddy.y = squadSim.playerY
+    squadSim.playerHealth = 0f
+    squadSim.step(0.05f)
+
+    assertTrue("Squad player at 0 HP should be knocked down, not eliminated", squadSim.isPlayerKnockedDown)
+    assertFalse(squadSim.isPlayerEliminated)
+
+    // Step simulation so alive buddy rushes to player and completes 5s revive
+    var sawAllyReviving = false
+    repeat(140) {
+      squadSim.step(0.05f)
+      if (squadSim.snapshotHud(false).playerBeingRevivedByName != null) {
+        sawAllyReviving = true
+      }
+    }
+    assertTrue("Alive squad buddy should revive knocked local player", sawAllyReviving)
+    assertFalse("Player should stand back up after 5s buddy revive", squadSim.isPlayerKnockedDown)
+    assertFalse(squadSim.isPlayerEliminated)
+    assertTrue("Revived player should regain health >= 75", squadSim.playerHealth >= 75f)
+    assertEquals("Revived player fallProgress must reset to 0", 0f, squadSim.playerFallProgress, 0.01f)
+  }
+
+  @Test
+  fun remoteP2PKnockedTeammateCanBeRevivedIn5Seconds() {
+    val sim = GameSimulation(WorldBuilder.buildKeyBayside())
+    sim.isPlaying = true
+    sim.dropPhase = DropPhase.GROUND
+    val baseX = sim.world.playerSpawnX
+    val baseZ = sim.world.playerSpawnZ
+    sim.teleportOnFootTo(baseX, baseZ, 0f)
+
+    val revivedPeers = mutableListOf<String>()
+    sim.onReviveRemotePeer = { peerId -> revivedPeers.add(peerId) }
+
+    sim.updateRemotePlayerPose(
+      com.example.game.state.RemotePlayerPose(
+        peerId = "vh-999",
+        name = "P2P BUDDY",
+        x = baseX + 1.5f,
+        y = sim.playerY,
+        z = baseZ,
+        yawRad = 0f,
+        dropPhase = DropPhase.GROUND,
+        isKnocked = true,
+        hp = 0,
+      ),
+    )
+    sim.step(0.02f)
+
+    assertEquals("peer:vh-999", sim.snapshotHud(false).nearbyKnockedFriendId)
+    assertTrue(sim.startReviveNearbyFriend())
+
+    repeat(105) { sim.step(0.05f) }
+
+    assertEquals(listOf("vh-999"), revivedPeers)
+    val updatedRemote = sim.remotePosesSnapshot().first { it.peerId == "vh-999" }
+    assertFalse("Remote peer knocked state should clear locally", updatedRemote.isKnocked)
+    assertTrue("Remote peer HP should restore", updatedRemote.hp >= 75)
+    assertNull(sim.snapshotHud(false).nearbyKnockedFriendId)
+  }
 }

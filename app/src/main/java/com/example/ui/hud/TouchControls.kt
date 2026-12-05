@@ -446,7 +446,7 @@ fun OnFootActionPad(
       }
       if (nearbyFriendCandidate) {
         TapControlButton(
-          label = "HELP-UP",
+          label = "ADD BUDDY",
           icon = Icons.Filled.PersonAdd,
           accentColor = GoldenHour,
           onClick = onBefriendTap,

@@ -126,10 +126,21 @@ class GameSimulation(var world: WorldData) {
   var freeLookOffsetYawRad: Float = 0f
   var freeLookOffsetPitchRad: Float = 0f
 
-  // Elimination, Killer Spectate & Match Coin Rewards
+  // Elimination, Knock-Down, 5s Squad Revive & Killer Spectate
+  var onReviveRemotePeer: ((String) -> Unit)? = null
+  @Volatile var isPlayerKnockedDown: Boolean = false
   @Volatile var isPlayerEliminated: Boolean = false
   @Volatile var isSpectatingKiller: Boolean = false
   var playerFallProgress: Float = 0f
+  var playerKnockBleedoutSec: Float = 0f
+  var allyRevivingPlayerId: String? = null
+  var allyRevivingPlayerName: String? = null
+  var allyReviveElapsedSec: Float = 0f
+  var nearbyKnockedFriendId: String? = null
+  var nearbyKnockedFriendName: String? = null
+  var revivingFriendId: String? = null
+  var reviveElapsedSec: Float = 0f
+  val reviveDurationSec: Float = 5.0f
   private var spectatedKillerPedId: String? = null
   private var eliminatedByName: String? = null
   private var eliminatedByWeapon: WeaponType = WeaponType.FISTS
@@ -688,7 +699,7 @@ class GameSimulation(var world: WorldData) {
     }
     if (regenCooldownSec > 0f) {
       regenCooldownSec = max(0f, regenCooldownSec - dt)
-    } else if (playerHealth < 100f) {
+    } else if (!isPlayerKnockedDown && playerHealth > 0f && playerHealth < 100f) {
       val rate = if (isSitting) 5.0f else 2.0f
       playerHealth = min(100f, playerHealth + rate * dt)
     }
@@ -738,21 +749,21 @@ class GameSimulation(var world: WorldData) {
       nearbyLootLabel = null
     }
 
-    if (isPlaying && !isPlayerEliminated && dropPhase == DropPhase.GROUND && safeZoneRadius < 239f) {
+    if (isPlaying && !isPlayerEliminated && !isPlayerKnockedDown && dropPhase == DropPhase.GROUND && safeZoneRadius < 239f) {
       val distFromZoneCenter = hypot(playerX - safeZoneCenterX, playerZ - safeZoneCenterZ)
       if (distFromZoneCenter > safeZoneRadius) {
         playerHealth = max(0f, playerHealth - 2.0f * dt)
       }
     }
 
-    if (playerHealth <= 0f) {
-      triggerPlayerElimination()
-    }
+    handleZeroPlayerHealthAndKnockdown(dt)
+    stepReviveProgress(dt)
 
     updateHouseDetection()
     updateGunShopProximity()
     updateMarketProximity()
     updateFriendCandidate()
+    updateKnockedFriendProximity()
     updateCamera(dt)
   }
 
@@ -764,9 +775,18 @@ class GameSimulation(var world: WorldData) {
     isGunShopOpen = false
     isStyleShopOpen = false
     isBagOpen = false
+    isPlayerKnockedDown = false
     isPlayerEliminated = false
     isSpectatingKiller = false
     playerFallProgress = 0f
+    playerKnockBleedoutSec = 0f
+    allyRevivingPlayerId = null
+    allyRevivingPlayerName = null
+    allyReviveElapsedSec = 0f
+    nearbyKnockedFriendId = null
+    nearbyKnockedFriendName = null
+    revivingFriendId = null
+    reviveElapsedSec = 0f
     spectatedKillerPedId = null
     eliminatedByName = null
     eliminatedByWeapon = WeaponType.FISTS
@@ -1019,6 +1039,17 @@ class GameSimulation(var world: WorldData) {
       smoothedCamGroundY = playerY
       dropPhase = DropPhase.GROUND
       camPitchRad = 0.16f
+      for (friend in pedestrians) {
+        if (friend.isFriend && friend.reactionState != NpcReactionState.KNOCKED_DOWN) {
+          val offsetA = playerYawRad + (if (friend.friendSlot == 0) -2.2f else if (friend.friendSlot == 1) 2.2f else 3.14f)
+          val fx = playerX + sin(offsetA) * 2.2f
+          val fz = playerZ + cos(offsetA) * 2.2f
+          val clampedF = CollisionSolver.clampCarToIsland(fx, fz, margin = 2.0f)
+          friend.x = clampedF.first
+          friend.z = clampedF.second
+          friend.y = computeGroundHeight(friend.x, friend.z, groundH)
+        }
+      }
       onCombatSfx?.invoke(CombatSfxEvent.LAND_ROLL)
       showBanner("TOUCHDOWN! WELCOME TO VICE HORIZON")
     } else if (deepWater && playerY <= 0.1f) {
@@ -1209,8 +1240,10 @@ class GameSimulation(var world: WorldData) {
           }
         }
 
+        val attackerIsFriend = b.attackerId != null && pedestrians.firstOrNull { it.id == b.attackerId }?.isFriend == true
         for (ped in pedestrians) {
-          if (ped.reactionState == NpcReactionState.KNOCKED_DOWN || ped.id == b.attackerId || ped.isFriend) continue
+          if (ped.reactionState == NpcReactionState.KNOCKED_DOWN || ped.id == b.attackerId) continue
+          if (attackerIsFriend && ped.isFriend) continue
           val tHit = intersectSegmentCircleXZ(b.prevX, b.prevZ, b.x, b.z, ped.x, ped.z, 0.54f)
           if (tHit != null) {
             val distAlong = tHit * segLenXZ
@@ -1829,9 +1862,18 @@ class GameSimulation(var world: WorldData) {
     isGunShopOpen = false
     isStyleShopOpen = false
     isBagOpen = false
+    isPlayerKnockedDown = false
     isPlayerEliminated = false
     isSpectatingKiller = false
     playerFallProgress = 0f
+    playerKnockBleedoutSec = 0f
+    allyRevivingPlayerId = null
+    allyRevivingPlayerName = null
+    allyReviveElapsedSec = 0f
+    nearbyKnockedFriendId = null
+    nearbyKnockedFriendName = null
+    revivingFriendId = null
+    reviveElapsedSec = 0f
     spectatedKillerPedId = null
     playerHealth = 100f
     wantedLevel = 0
@@ -2202,8 +2244,12 @@ class GameSimulation(var world: WorldData) {
       ped.hp = ped.maxHp
       ped.fallProgress = 0f
       ped.panicTimerSec = 0f
+      ped.weapon = if (member.weapon != WeaponType.FISTS) member.weapon else WeaponType.ASSAULT_RIFLE
+      ped.vestLevel = 2
+      ped.vestDurability = 90f
       ped.x = world.playerSpawnX + (slotIdx - 1) * 1.8f
       ped.z = world.playerSpawnZ + 2.2f
+      ped.y = computeGroundHeight(ped.x, ped.z, 0f)
     }
   }
 
@@ -2433,6 +2479,7 @@ class GameSimulation(var world: WorldData) {
       !isGunShopOpen &&
       !isStyleShopOpen &&
       !isBagOpen &&
+      !isPlayerKnockedDown &&
       !isPlayerEliminated &&
       dropPhase == DropPhase.GROUND &&
       activeVehicle == null &&
@@ -2789,12 +2836,17 @@ class GameSimulation(var world: WorldData) {
       }
       ped.reactionState = NpcReactionState.KNOCKED_DOWN
       ped.downedTimerSec = 0f
-      ped.respawnTimerSec = if (ped.isRivalFighter) 18.0f else 10.0f
+      ped.respawnTimerSec =
+        when {
+          ped.isFriend -> 35.0f
+          ped.isRivalFighter -> 18.0f
+          else -> 10.0f
+        }
       ped.attackMove = null
       ped.isHostileTarget = false
       ped.targetEnemyBotId = null
       ped.targetPlayer = false
-      if (ped.isRivalFighter || ped.weapon != WeaponType.FISTS || ped.botMedkits > 0) {
+      if (!ped.isFriend && (ped.isRivalFighter || ped.weapon != WeaponType.FISTS || ped.botMedkits > 0)) {
         dropRivalLoot(ped)
       }
       if (fromPlayer) {
@@ -2810,6 +2862,13 @@ class GameSimulation(var world: WorldData) {
         wantedDecaySec = 28f
         onCombatSfx?.invoke(CombatSfxEvent.CASH)
         onCombatSfx?.invoke(CombatSfxEvent.ELIMINATION_STREAK)
+      } else if (ped.isFriend) {
+        val kName = attackerBot?.let { rivalDisplayName(it) } ?: "ENEMY"
+        val fName = friendDisplayName(ped)
+        lastKillFeedText = "$kName KNOCKED $fName"
+        lastKillFeedTimerSec = 3.6f
+        lastKillWasHeadshot = (hitZone == HitZone.HEAD)
+        showBanner("$fName KNOCKED DOWN! GO HELP UP!")
       } else if (attackerBot != null) {
         val kName = rivalDisplayName(attackerBot)
         val vName = rivalDisplayName(ped)
@@ -3281,10 +3340,47 @@ class GameSimulation(var world: WorldData) {
   }
 
   internal fun stepCompanion(friend: PedestrianRuntimeState, dt: Float) {
+    if (friend.reactionState == NpcReactionState.KNOCKED_DOWN) return
     friend.reactionState = NpcReactionState.COMPANION
     friend.armsUpNorm = 0f
     friend.fallProgress = 0f
     friend.hp = min(friend.maxHp, friend.hp + 4.0f * dt)
+
+    // Priority 0: If local player is knocked down, rush to help them up (5s revive)!
+    if (isPlayerKnockedDown && !isPlayerEliminated && activeVehicle == null && activeBoat == null) {
+      val dx = playerX - friend.x
+      val dz = playerZ - friend.z
+      val distToPlayer = hypot(dx, dz)
+      if (distToPlayer > 0.1f) {
+        friend.yawRad = lerpAngleRad(friend.yawRad, angleBetweenXZ(dx, dz), (dt * 12f).coerceAtMost(1f))
+      }
+      if (distToPlayer > 2.4f) {
+        friend.sitProgress = max(0f, friend.sitProgress - 6f * dt)
+        val stepMove = min(distToPlayer, 7.2f * dt)
+        val nx = dx / distToPlayer.coerceAtLeast(0.05f)
+        val nz = dz / distToPlayer.coerceAtLeast(0.05f)
+        val (rx, rz, _) =
+          CollisionSolver.resolveAll(
+            friend.x + nx * stepMove,
+            friend.z + nz * stepMove,
+            0.38f,
+            world.aabbColliders,
+            world.circleColliders,
+            entityMinY = friend.y,
+            entityMaxY = friend.y + 1.75f,
+            orientedBoxes = world.orientedBoxColliders,
+          )
+        val clamped = CollisionSolver.clampCarToIsland(rx, rz, margin = 1.9f)
+        friend.x = clamped.first
+        friend.z = clamped.second
+        friend.walkCycle += dt * 14f
+      } else {
+        friend.sitProgress = min(0.65f, friend.sitProgress + 4.5f * dt)
+        friend.attackMove = null
+        advanceAllyRevivingPlayer(friend, dt)
+      }
+      return
+    }
 
     // While player drives/sails, companion rides smoothly alongside in passenger seat
     if (activeVehicle != null || activeBoat != null) {
@@ -3300,7 +3396,7 @@ class GameSimulation(var world: WorldData) {
 
     // 1. Check for nearby hostile NPCs attacking player or engaged by player!
     var targetEnemy: PedestrianRuntimeState? = null
-    var bestEnemyDist = 20f
+    var bestEnemyDist = 22f
     for (other in pedestrians) {
       if (other.id == friend.id || other.isFriend || other.reactionState == NpcReactionState.KNOCKED_DOWN) {
         continue
@@ -3323,6 +3419,44 @@ class GameSimulation(var world: WorldData) {
       val nz = dz / dist
       friend.yawRad = lerpAngleRad(friend.yawRad, angleBetweenXZ(nx, nz), (dt * 12f).coerceAtMost(1f))
 
+      if (friend.weapon != WeaponType.FISTS && dist in 4.2f..22f && hasLineOfSight(friend.x, friend.y + 1.35f, friend.z, targetEnemy.x, targetEnemy.y + 1.25f, targetEnemy.z)) {
+        friend.attackMove = null
+        if (friend.attackCooldownSec <= 0f) {
+          val muzzleX = friend.x + sin(friend.yawRad) * 0.65f
+          val muzzleY = friend.y + 1.24f
+          val muzzleZ = friend.z + cos(friend.yawRad) * 0.65f
+          val bdx = targetEnemy.x - muzzleX
+          val bdy = (targetEnemy.y + 1.15f) - muzzleY
+          val bdz = targetEnemy.z - muzzleZ
+          val bDist = hypot(hypot(bdx, bdz), bdy).coerceAtLeast(1e-4f)
+          val speed = min(56f, friend.weapon.bulletSpeed * 0.74f)
+          hitSparks += HitSparkState(muzzleX, muzzleY, muzzleZ, floatArrayOf(1.0f, 0.68f, 0.25f), durationSec = 0.08f)
+          bulletProjectiles +=
+            BulletProjectileState(
+              x = muzzleX,
+              y = muzzleY,
+              z = muzzleZ,
+              prevX = muzzleX,
+              prevY = muzzleY,
+              prevZ = muzzleZ,
+              vx = (bdx / bDist) * speed,
+              vy = (bdy / bDist) * speed,
+              vz = (bdz / bDist) * speed,
+              damage = (friend.weapon.damage * 0.30f).coerceIn(8f, 18f),
+              knockback = 1.5f,
+              remainingDist = 30f,
+              fromEnemy = true,
+              fromPlayer = false,
+              attackerId = friend.id,
+              attackerName = friendDisplayName(friend),
+              attackerWeapon = friend.weapon,
+            )
+          friend.attackCooldownSec = max(0.50f, friend.weapon.fireIntervalSec * 2.2f)
+          onCombatSfx?.invoke(CombatSfxEvent.GUN_LIGHT)
+        }
+        return
+      }
+
       if (friend.attackMove != null) {
         friend.attackProgress += dt / friend.attackMove!!.durationSec
         if (friend.attackProgress >= 0.42f && friend.attackCooldownSec <= 0f && dist < 2.2f) {
@@ -3336,6 +3470,7 @@ class GameSimulation(var world: WorldData) {
             hitZone = move.targetHitZone,
             fromGunfire = false,
             fromPlayer = false,
+            attackerBot = friend,
           )
           friend.attackCooldownSec = 0.65f
           onCombatSfx?.invoke(CombatSfxEvent.HIT)
@@ -3988,12 +4123,30 @@ class GameSimulation(var world: WorldData) {
       }
     }
 
+    if (isPlayerKnockedDown) {
+      isSitting = false
+      isProne = false
+      sitProgress = 0f
+      proneProgress = 0f
+      isScoped = false
+      input.autoSprint = false
+      input.sprintHeld = false
+      input.jumpQueued = false
+      input.climbQueued = false
+      input.punchQueued = false
+      input.kickQueued = false
+      input.fireHeld = false
+      input.fireQueued = false
+      playerFallProgress = min(0.85f, playerFallProgress + dt * 4.5f)
+    }
+
     val isRolling = activeLandingReaction == LandingReactionType.COMBAT_ROLL && landingReactionTimerSec > 0.08f
     val isStaggered = activeLandingReaction == LandingReactionType.HARD_STAGGER && landingReactionTimerSec > 0.30f
     val isCrawlingProne = isProne || proneProgress > 0.3f
-    val sprinting = (input.sprintHeld || input.autoSprint || hasMapSteerDir) && mag > 0.2f && !isSitting && !isCrawlingProne && !isScoped && activeAttackMove == null && !isStaggered
+    val sprinting = !isPlayerKnockedDown && (input.sprintHeld || input.autoSprint || hasMapSteerDir) && mag > 0.2f && !isSitting && !isCrawlingProne && !isScoped && activeAttackMove == null && !isStaggered
     val targetSpeed =
       when {
+        isPlayerKnockedDown -> 1.45f
         isSitting || sitProgress > 0.4f -> 0f
         isCrawlingProne -> 1.65f
         isStaggered -> 1.1f
@@ -4638,6 +4791,222 @@ class GameSimulation(var world: WorldData) {
       }
     }
     nearbyFriendCandidate = closest
+  }
+
+  private fun friendDisplayName(ped: PedestrianRuntimeState): String {
+    val aiMembers = lobbySquadMembers.filter { !it.isRemoteP2P }
+    return aiMembers.getOrNull(ped.friendSlot)?.name ?: "FRIEND ${ped.friendSlot + 1}"
+  }
+
+  private fun hasAliveSquadmateForRevive(): Boolean =
+    activePoliceCapture == null &&
+      (pedestrians.any { it.isFriend && it.reactionState != NpcReactionState.KNOCKED_DOWN } ||
+        remotePlayerPoses.values.any { !it.isKnocked })
+
+  private fun triggerPlayerKnockDown() {
+    if (isPlayerKnockedDown || isPlayerEliminated) return
+    isPlayerKnockedDown = true
+    playerHealth = 0f
+    playerKnockBleedoutSec = 30.0f
+    allyRevivingPlayerId = null
+    allyRevivingPlayerName = null
+    allyReviveElapsedSec = 0f
+    revivingFriendId = null
+    reviveElapsedSec = 0f
+    playerFallProgress = 0.25f
+    isScoped = false
+    isSitting = false
+    isProne = false
+    sitProgress = 0f
+    proneProgress = 0f
+    input.autoSprint = false
+    input.sprintHeld = false
+    activeAttackMove = null
+    activeCarjack = null
+    activeParkour = null
+    activeVehicle = null
+    activeBoat = null
+    onCombatSfx?.invoke(CombatSfxEvent.KICK)
+    showBanner("YOU WERE KNOCKED! SQUAD CAN REVIVE YOU!")
+  }
+
+  private fun advanceAllyRevivingPlayer(friend: PedestrianRuntimeState, dt: Float) {
+    if (!isPlayerKnockedDown || isPlayerEliminated) return
+    allyRevivingPlayerId = friend.id
+    allyRevivingPlayerName = friendDisplayName(friend)
+    allyReviveElapsedSec += dt
+    if (allyReviveElapsedSec >= reviveDurationSec) {
+      reviveLocalPlayerFromTeammate(friendDisplayName(friend))
+    }
+  }
+
+  @Synchronized
+  fun reviveLocalPlayerFromTeammate(reviverName: String = "TEAMMATE"): Boolean {
+    if (!isPlaying || isPlayerEliminated) return false
+    if (!isPlayerKnockedDown && playerHealth > 0f) return false
+    isPlayerKnockedDown = false
+    isPlayerEliminated = false
+    isSpectatingKiller = false
+    playerHealth = 75f
+    playerFallProgress = 0f
+    playerKnockBleedoutSec = 0f
+    allyRevivingPlayerId = null
+    allyRevivingPlayerName = null
+    allyReviveElapsedSec = 0f
+    isSitting = false
+    isProne = false
+    sitProgress = 0f
+    proneProgress = 0f
+    regenCooldownSec = 2.0f
+    hitSparks += HitSparkState(playerX, playerY + 1.15f, playerZ, floatArrayOf(0.22f, 0.96f, 0.62f), durationSec = 0.55f)
+    onCombatSfx?.invoke(CombatSfxEvent.FRIEND)
+    showBanner("REVIVED BY $reviverName · STAND UP!")
+    return true
+  }
+
+  private fun handleZeroPlayerHealthAndKnockdown(dt: Float) {
+    if (isPlayerEliminated) return
+    if (isPlayerKnockedDown) {
+      playerKnockBleedoutSec -= dt
+      if (playerKnockBleedoutSec <= 0f || !hasAliveSquadmateForRevive()) {
+        triggerPlayerElimination()
+      }
+      return
+    }
+    if (playerHealth <= 0f) {
+      if (hasAliveSquadmateForRevive()) {
+        triggerPlayerKnockDown()
+      } else {
+        triggerPlayerElimination()
+      }
+    }
+  }
+
+  private fun updateKnockedFriendProximity() {
+    if (!canActOnFootCombat()) {
+      nearbyKnockedFriendId = null
+      nearbyKnockedFriendName = null
+      return
+    }
+    var bestId: String? = null
+    var bestName: String? = null
+    var bestDist = 3.8f
+
+    for (ped in pedestrians) {
+      if (!ped.isFriend || ped.reactionState != NpcReactionState.KNOCKED_DOWN) continue
+      if (abs(ped.y - playerY) > 1.8f) continue
+      val d = CollisionSolver.distXZ(playerX, playerZ, ped.x, ped.z)
+      if (d < bestDist) {
+        bestDist = d
+        bestId = ped.id
+        bestName = friendDisplayName(ped)
+      }
+    }
+
+    for (remote in remotePlayerPoses.values) {
+      if (!remote.isKnocked || remote.dropPhase != DropPhase.GROUND) continue
+      if (abs(remote.y - playerY) > 1.8f) continue
+      val d = CollisionSolver.distXZ(playerX, playerZ, remote.x, remote.z)
+      if (d < bestDist) {
+        bestDist = d
+        bestId = "peer:${remote.peerId}"
+        bestName = remote.name
+      }
+    }
+
+    nearbyKnockedFriendId = bestId
+    nearbyKnockedFriendName = bestName
+  }
+
+  @Synchronized
+  fun startReviveNearbyFriend(): Boolean {
+    if (!canActOnFootCombat()) return false
+    updateKnockedFriendProximity()
+    val targetId = nearbyKnockedFriendId ?: return false
+    if (revivingFriendId == targetId) return true
+    revivingFriendId = targetId
+    reviveElapsedSec = 0f
+    isScoped = false
+    input.autoSprint = false
+    isProne = false
+    onCombatSfx?.invoke(CombatSfxEvent.FRIEND)
+    showBanner("HELPING UP ${nearbyKnockedFriendName ?: "FRIEND"}... 5s")
+    return true
+  }
+
+  @Synchronized
+  fun cancelReviveNearbyFriend() {
+    if (revivingFriendId != null) {
+      revivingFriendId = null
+      reviveElapsedSec = 0f
+      isSitting = false
+      sitProgress = 0f
+    }
+  }
+
+  private fun stepReviveProgress(dt: Float) {
+    val targetId = revivingFriendId ?: return
+    if (!canActOnFootCombat()) {
+      cancelReviveNearbyFriend()
+      return
+    }
+    if (targetId.startsWith("peer:")) {
+      val peerId = targetId.removePrefix("peer:")
+      val remote = remotePlayerPoses[peerId]
+      if (remote == null || !remote.isKnocked || CollisionSolver.distXZ(playerX, playerZ, remote.x, remote.z) > 4.6f) {
+        cancelReviveNearbyFriend()
+        return
+      }
+      val dx = remote.x - playerX
+      val dz = remote.z - playerZ
+      if (hypot(dx, dz) > 0.1f) {
+        playerYawRad = lerpAngleRad(playerYawRad, angleBetweenXZ(dx, dz), (dt * 10f).coerceAtMost(1f))
+      }
+      sitProgress = min(0.60f, sitProgress + 4.5f * dt)
+      reviveElapsedSec += dt
+      if (reviveElapsedSec >= reviveDurationSec) {
+        revivingFriendId = null
+        reviveElapsedSec = 0f
+        isSitting = false
+        sitProgress = 0f
+        playerFallProgress = 0f
+        remotePlayerPoses[peerId] = remote.copy(isKnocked = false, hp = 75)
+        hitSparks += HitSparkState(remote.x, remote.y + 1.1f, remote.z, floatArrayOf(0.22f, 0.96f, 0.62f), durationSec = 0.55f)
+        onCombatSfx?.invoke(CombatSfxEvent.FRIEND)
+        onReviveRemotePeer?.invoke(peerId)
+        showBanner("${remote.name} REVIVED! STAND UP!")
+      }
+    } else {
+      val friend = pedestrians.firstOrNull { it.id == targetId && it.isFriend && it.reactionState == NpcReactionState.KNOCKED_DOWN }
+      if (friend == null || CollisionSolver.distXZ(playerX, playerZ, friend.x, friend.z) > 4.6f) {
+        cancelReviveNearbyFriend()
+        return
+      }
+      val dx = friend.x - playerX
+      val dz = friend.z - playerZ
+      if (hypot(dx, dz) > 0.1f) {
+        playerYawRad = lerpAngleRad(playerYawRad, angleBetweenXZ(dx, dz), (dt * 10f).coerceAtMost(1f))
+      }
+      sitProgress = min(0.60f, sitProgress + 4.5f * dt)
+      reviveElapsedSec += dt
+      if (reviveElapsedSec >= reviveDurationSec) {
+        friend.reactionState = NpcReactionState.COMPANION
+        friend.hp = max(75f, friend.maxHp * 0.75f)
+        friend.fallProgress = 0f
+        friend.sitProgress = 0f
+        friend.downedTimerSec = 0f
+        friend.respawnTimerSec = 0f
+        friend.armsUpNorm = 0f
+        revivingFriendId = null
+        reviveElapsedSec = 0f
+        isSitting = false
+        sitProgress = 0f
+        playerFallProgress = 0f
+        hitSparks += HitSparkState(friend.x, friend.y + 1.15f, friend.z, floatArrayOf(0.22f, 0.96f, 0.62f), durationSec = 0.55f)
+        onCombatSfx?.invoke(CombatSfxEvent.FRIEND)
+        showBanner("${friendDisplayName(friend)} REVIVED! BACK IN FIGHT!")
+      }
+    }
   }
 
   private fun updateCamera(dt: Float) {
@@ -5697,8 +6066,14 @@ class GameSimulation(var world: WorldData) {
 
   private fun triggerPlayerElimination() {
     if (isPlayerEliminated) return
+    isPlayerKnockedDown = false
     playerHealth = 0f
     isPlayerEliminated = true
+    revivingFriendId = null
+    reviveElapsedSec = 0f
+    allyRevivingPlayerId = null
+    allyRevivingPlayerName = null
+    allyReviveElapsedSec = 0f
     isSpectatingKiller = false
     isScoped = false
     input.autoSprint = false
@@ -6115,6 +6490,23 @@ class GameSimulation(var world: WorldData) {
       gunshotAlertsMapPos = gunshotAlertMarkers.map { Pair(it.x, it.z) },
       scoreboardRows = buildScoreboardRows(),
       smartQuickMessageHint = computeSmartQuickMessageHint(),
+      nearbyKnockedFriendId = nearbyKnockedFriendId,
+      nearbyKnockedFriendName = nearbyKnockedFriendName,
+      isRevivingFriend = revivingFriendId != null,
+      revivingFriendName = nearbyKnockedFriendName ?: lobbySquadMembers.firstOrNull()?.name,
+      reviveProgress = if (revivingFriendId != null) (reviveElapsedSec / reviveDurationSec).coerceIn(0f, 1f) else 0f,
+      reviveRemainingSec =
+        if (revivingFriendId != null) kotlin.math.ceil((reviveDurationSec - reviveElapsedSec).coerceAtLeast(0f).toDouble()).toInt()
+        else 0,
+      isPlayerKnockedDown = isPlayerKnockedDown,
+      playerKnockBleedoutSec = kotlin.math.ceil(playerKnockBleedoutSec.coerceAtLeast(0f).toDouble()).toInt(),
+      playerBeingRevivedByName = allyRevivingPlayerName,
+      playerBeingRevivedRemainingSec =
+        if (allyRevivingPlayerId != null) kotlin.math.ceil((reviveDurationSec - allyReviveElapsedSec).coerceAtLeast(0f).toDouble()).toInt()
+        else 0,
+      playerBeingRevivedProgress =
+        if (allyRevivingPlayerId != null) (allyReviveElapsedSec / reviveDurationSec).coerceIn(0f, 1f)
+        else 0f,
     )
   }
 
@@ -6128,9 +6520,12 @@ class GameSimulation(var world: WorldData) {
         isSquad = true,
         kills = npcDefeatedCount,
         damage = playerDamageDealt,
-        isAlive = !isPlayerEliminated,
+        isAlive = !isPlayerEliminated && !isPlayerKnockedDown,
       )
-    lobbySquadMembers.take(3).forEach { mate ->
+    lobbySquadMembers.take(3).forEachIndexed { idx, mate ->
+      val mateKnocked =
+        if (mate.isRemoteP2P) remotePlayerPoses[mate.id]?.isKnocked == true
+        else pedestrians.firstOrNull { it.isFriend && it.friendSlot == idx }?.reactionState == NpcReactionState.KNOCKED_DOWN
       rows +=
         ScoreboardRow(
           name = mate.name,
@@ -6138,7 +6533,7 @@ class GameSimulation(var world: WorldData) {
           isSquad = true,
           kills = 0,
           damage = 0,
-          isAlive = true,
+          isAlive = !mateKnocked,
         )
     }
     pedestrians

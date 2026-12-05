@@ -468,83 +468,38 @@ fun HudCustomizeOverlay(
     }
 
     // =========================================================================
-    // CENTER-BOTTOM: Help-Up (Default Selected!), Quick Swap, Ping, Kill Feed, Preset, Event, EP/HP
+    // CENTER-BOTTOM: Help-Up (Default Selected! Conditional when near knocked friend), Kill Feed, EP/HP
     // =========================================================================
     Column(
       horizontalAlignment = Alignment.CenterHorizontally,
       verticalArrangement = Arrangement.spacedBy(4.dp),
       modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 4.dp),
     ) {
-      Row(
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-      ) {
-        val swapS = scaleUnit * draft.effectiveScale(HudElementId.QUICK_SWAP)
-        HudPreviewSelectable(isSel(HudElementId.QUICK_SWAP), "hud_preview_quick_swap", dragMod(HudElementId.QUICK_SWAP)) {
-          FreeFireHudCircleGlyph(FreeFireHudGlyph.SWAP_ARROWS, diameter = (38f * swapS).dp)
-        }
-
-        val helpS = scaleUnit * draft.effectiveScale(HudElementId.HELP_UP)
-        HudPreviewSelectable(isSel(HudElementId.HELP_UP), "hud_preview_help_up", dragMod(HudElementId.HELP_UP)) {
-          FreeFireHudCircleGlyph(
-            glyph = FreeFireHudGlyph.HELP_UP_HEART,
-            diameter = (44f * helpS).dp,
-            borderColor = if (isSel(HudElementId.HELP_UP)) FfSelectRing else Color.White.copy(alpha = 0.55f),
-            borderWidth = if (isSel(HudElementId.HELP_UP)) 2.dp else 1.2.dp,
-          )
-        }
-
-        val pingS = scaleUnit * draft.effectiveScale(HudElementId.PING_MARK)
-        HudPreviewSelectable(isSel(HudElementId.PING_MARK), "hud_preview_ping", dragMod(HudElementId.PING_MARK)) {
-          FreeFireHudCircleGlyph(FreeFireHudGlyph.PING_FINGER, diameter = (38f * pingS).dp)
-        }
+      val helpS = scaleUnit * draft.effectiveScale(HudElementId.HELP_UP)
+      HudPreviewSelectable(isSel(HudElementId.HELP_UP), "hud_preview_help_up", dragMod(HudElementId.HELP_UP)) {
+        FreeFireHudCircleGlyph(
+          glyph = FreeFireHudGlyph.HELP_UP_HEART,
+          diameter = (44f * helpS).dp,
+          borderColor = if (isSel(HudElementId.HELP_UP)) FfSelectRing else Color.White.copy(alpha = 0.55f),
+          borderWidth = if (isSel(HudElementId.HELP_UP)) 2.dp else 1.2.dp,
+        )
       }
 
-      // Kill Feed + Preset Bar
-      Row(
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-      ) {
-        val feedS = scaleUnit * draft.effectiveScale(HudElementId.KILL_FEED)
-        HudPreviewSelectable(isSel(HudElementId.KILL_FEED), "hud_preview_kill_feed", dragMod(HudElementId.KILL_FEED)) {
-          Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(
-              text = "PlayerA Eliminated PlayerB",
-              fontSize = (8.5f * feedS).sp,
-              color = Color(0xFFFF8A65),
-              fontWeight = FontWeight.SemiBold,
-            )
-            Text(
-              text = "PlayerA Eliminated PlayerB",
-              fontSize = (8.5f * feedS).sp,
-              color = Color.White.copy(alpha = 0.85f),
-            )
-          }
-        }
-
-        val presetS = scaleUnit * draft.effectiveScale(HudElementId.PRESET_SLOT)
-        HudPreviewSelectable(isSel(HudElementId.PRESET_SLOT), "hud_preview_preset", dragMod(HudElementId.PRESET_SLOT)) {
-          Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(5.dp),
-            modifier =
-              Modifier.clip(RoundedCornerShape(4.dp))
-                .background(Color(0xCC12161E))
-                .border(0.9.dp, Color.White.copy(alpha = 0.45f), RoundedCornerShape(4.dp))
-                .padding(horizontal = 8.dp, vertical = 3.dp),
-          ) {
-            Text("PRESET", fontSize = (9f * presetS).sp, fontWeight = FontWeight.Bold, color = Color.White)
-            Box(
-              contentAlignment = Alignment.Center,
-              modifier =
-                Modifier.size((18f * presetS).dp)
-                  .clip(RoundedCornerShape(3.dp))
-                  .background(FfSaveGold),
-            ) {
-              Text("$activeSlot", fontSize = (9f * presetS).sp, fontWeight = FontWeight.ExtraBold, color = Color.Black)
-            }
-            FreeFireHudGlyphIcon(FreeFireHudGlyph.SWAP_ARROWS, tint = Color.White, modifier = Modifier.size((14f * presetS).dp))
-          }
+      // Kill Feed
+      val feedS = scaleUnit * draft.effectiveScale(HudElementId.KILL_FEED)
+      HudPreviewSelectable(isSel(HudElementId.KILL_FEED), "hud_preview_kill_feed", dragMod(HudElementId.KILL_FEED)) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+          Text(
+            text = "PlayerA Eliminated PlayerB",
+            fontSize = (8.5f * feedS).sp,
+            color = Color(0xFFFF8A65),
+            fontWeight = FontWeight.SemiBold,
+          )
+          Text(
+            text = "PlayerA Eliminated PlayerB",
+            fontSize = (8.5f * feedS).sp,
+            color = Color.White.copy(alpha = 0.85f),
+          )
         }
       }
 

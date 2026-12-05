@@ -458,6 +458,8 @@ data class RemotePlayerPose(
   val weapon: WeaponType = WeaponType.FISTS,
   val heroIndex: Int = 2,
   val walkCycle: Float = 0f,
+  val isKnocked: Boolean = false,
+  val hp: Int = 100,
 )
 
 data class GunshotAlertMarker(
@@ -627,6 +629,17 @@ data class HudSnapshot(
   val gunshotAlertsMapPos: List<Pair<Float, Float>> = emptyList(),
   val scoreboardRows: List<ScoreboardRow> = emptyList(),
   val smartQuickMessageHint: String = "Enemy spotted!",
+  val nearbyKnockedFriendId: String? = null,
+  val nearbyKnockedFriendName: String? = null,
+  val isRevivingFriend: Boolean = false,
+  val revivingFriendName: String? = null,
+  val reviveProgress: Float = 0f,
+  val reviveRemainingSec: Int = 0,
+  val isPlayerKnockedDown: Boolean = false,
+  val playerKnockBleedoutSec: Int = 0,
+  val playerBeingRevivedByName: String? = null,
+  val playerBeingRevivedRemainingSec: Int = 0,
+  val playerBeingRevivedProgress: Float = 0f,
 )
 
 class InputState {

@@ -1143,7 +1143,16 @@ class ViceGlRenderer(
           NpcReactionState.STROLLING -> 0.55f
         }
 
-      if (ped.isFriend && ped.reactionState != NpcReactionState.KNOCKED_DOWN) {
+      if (ped.isFriend && ped.reactionState == NpcReactionState.KNOCKED_DOWN) {
+        val sosPulse = 1.05f + 0.20f * kotlin.math.sin(sim.worldTimeSec * 7f)
+        GLES20.glUniform1i(uMaterialType, MaterialSurface.EMISSIVE.id)
+        GLES20.glUniform1f(uEmissive, 1.35f)
+        GLES20.glUniform3fv(uBaseColor, 1, floatArrayOf(1.0f, 0.25f, 0.22f), 0)
+        setBoxModel(ped.x, ped.y + 0.07f, ped.z, 1.28f * sosPulse, 0.035f, 1.28f * sosPulse, sim.worldTimeSec * 80f)
+        GLES20.glUniformMatrix4fv(uModel, 1, false, modelMat, 0)
+        cylinderMesh.draw()
+        GLES20.glUniform1f(uEmissive, 0f)
+      } else if (ped.isFriend && ped.reactionState != NpcReactionState.KNOCKED_DOWN) {
         GLES20.glUniform1i(uMaterialType, MaterialSurface.EMISSIVE.id)
         GLES20.glUniform1f(uEmissive, 0.85f)
         GLES20.glUniform3fv(uBaseColor, 1, companionRingColor, 0)
@@ -1413,7 +1422,7 @@ class ViceGlRenderer(
           isSprinting = (sim.input.sprintHeld || sim.input.autoSprint) && sim.playerSpeedNorm > 0.5f,
           isSwimming = sim.isSwimming,
           armReachNorm = sim.playerArmReachNorm,
-          fallProgress = if (sim.isPlayerEliminated) sim.playerFallProgress else 0f,
+          fallProgress = if (sim.isPlayerEliminated || sim.isPlayerKnockedDown) sim.playerFallProgress else 0f,
           worldTimeSec = sim.worldTimeSec,
           appearance = heroAppearance,
           uModel = uModel,
@@ -1451,10 +1460,12 @@ class ViceGlRenderer(
       for (remote in sim.remotePosesSnapshot()) {
         if (remote.dropPhase == DropPhase.AIRPLANE) continue
         val remoteApp = GameSimulation.HERO_PRESETS.getOrElse(remote.heroIndex) { "P2P" to CartoonPresets.LEAN_BUDDY_BLUE }.second
+        val remoteSosRing = if (remote.isKnocked) floatArrayOf(1.0f, 0.25f, 0.22f) else lobbyRingCyan
+        val ringScale = if (remote.isKnocked) 1.25f + 0.18f * kotlin.math.sin(sim.worldTimeSec * 7f) else 1.05f
         GLES20.glUniform1i(uMaterialType, MaterialSurface.EMISSIVE.id)
-        GLES20.glUniform1f(uEmissive, 0.85f)
-        GLES20.glUniform3fv(uBaseColor, 1, lobbyRingCyan, 0)
-        setBoxModel(remote.x, remote.y + 0.06f, remote.z, 1.05f, 0.03f, 1.05f, sim.worldTimeSec * 45f)
+        GLES20.glUniform1f(uEmissive, if (remote.isKnocked) 1.35f else 0.85f)
+        GLES20.glUniform3fv(uBaseColor, 1, remoteSosRing, 0)
+        setBoxModel(remote.x, remote.y + 0.06f, remote.z, ringScale, 0.03f, ringScale, sim.worldTimeSec * 45f)
         GLES20.glUniformMatrix4fv(uModel, 1, false, modelMat, 0)
         cylinderMesh.draw()
         GLES20.glUniform1f(uEmissive, 0f)
@@ -1464,12 +1475,12 @@ class ViceGlRenderer(
           y = remote.y,
           z = remote.z,
           yawRad = remote.yawRad,
-          walkCycle = remote.walkCycle,
-          speedNorm = remote.speedNorm,
-          isSprinting = remote.isSprinting,
+          walkCycle = if (remote.isKnocked) 0f else remote.walkCycle,
+          speedNorm = if (remote.isKnocked) 0f else remote.speedNorm,
+          isSprinting = !remote.isKnocked && remote.isSprinting,
           isSwimming = false,
           armReachNorm = 0f,
-          fallProgress = 0f,
+          fallProgress = if (remote.isKnocked) 0.85f else 0f,
           worldTimeSec = sim.worldTimeSec,
           appearance = remoteApp,
           uModel = uModel,
@@ -2856,7 +2867,7 @@ class ViceGlRenderer(
       return
     }
     val isSprinting = (sim.input.sprintHeld || sim.input.autoSprint) && sim.playerSpeedNorm > 0.5f
-    val fallProgress = if (sim.isPlayerEliminated) sim.playerFallProgress else 0f
+    val fallProgress = if (sim.isPlayerEliminated || sim.isPlayerKnockedDown) sim.playerFallProgress else 0f
     glbHero.updateAnimation(
       walkCycle = sim.playerWalkCycle,
       speedNorm = sim.playerSpeedNorm,

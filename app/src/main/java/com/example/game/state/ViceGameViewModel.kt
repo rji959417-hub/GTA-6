@@ -78,6 +78,14 @@ class ViceGameViewModel(
       simulation.syncRemoteP2PSquad(peers)
       refreshHudFromGlThread()
     }
+    simulation.onReviveRemotePeer = { targetPeerId ->
+      voiceChatManager.sendReviveAlly(targetPeerId)
+    }
+    voiceChatManager.onRemoteReviveReceived = { fromPeerId ->
+      val peerName = voiceChatManager.uiState.value.remoteSquadPeers.firstOrNull { it.id == fromPeerId }?.name ?: "FRIEND"
+      simulation.reviveLocalPlayerFromTeammate(peerName)
+      refreshHudFromGlThread()
+    }
     voiceChatManager.onRemotePoseReceived = { pose ->
       simulation.updateRemotePlayerPose(pose)
     }
@@ -488,6 +496,8 @@ class ViceGameViewModel(
         dropPhase = snap.dropPhase,
         weapon = snap.equippedWeapon,
         heroIndex = snap.heroPresetIndex,
+        isKnocked = snap.isPlayerKnockedDown,
+        hp = snap.playerHealth,
       )
     }
     if (snap.playerCash != lastSavedCash || snap.npcDefeatedCount != lastSavedKo) {
@@ -795,8 +805,10 @@ class ViceGameViewModel(
     voiceSignalsJob?.cancel()
     simulation.onCombatSfx = null
     simulation.onEconomyChanged = null
+    simulation.onReviveRemotePeer = null
     voiceChatManager.onRemoteSquadChanged = null
     voiceChatManager.onRemotePoseReceived = null
+    voiceChatManager.onRemoteReviveReceived = null
     voiceChatManager.onRemoteStartMatch = null
     voiceChatManager.onSquadNotice = null
     voiceChatManager.onPeerIdOpened = null
