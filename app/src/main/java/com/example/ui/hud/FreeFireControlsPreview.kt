@@ -52,6 +52,7 @@ internal enum class ControlsSettingKey {
   AIM_PRECISION,
   LEFT_FIRE_BUTTON,
   HOLD_FIRE_TO_SCOPE,
+  DRAG_HEADSHOT,
   QUICK_WEAPON_SWITCH,
   QUICK_RELOAD,
   RELOAD_PROGRESS_CROSSHAIR,
@@ -406,6 +407,26 @@ private fun DrawScope.drawContextualControlOverlay(
       // Bullet icon inside circle
       drawLine(Color.White, Offset(c.x - 5f, c.y + 4f), Offset(c.x + 5f, c.y - 4f), strokeWidth = 3.2f, cap = StrokeCap.Round)
     }
+    ControlsSettingKey.DRAG_HEADSHOT -> {
+      val fireC = Offset(w * 0.855f, h * 0.715f)
+      val fireR = h * 0.095f
+      drawCircle(Color(0x88161B23), radius = fireR, center = fireC)
+      drawCircle(
+        if (data.dragHeadshotEnabled) Color(0xFFFF3B30) else Color.White.copy(alpha = 0.65f),
+        radius = fireR * 1.18f,
+        center = fireC,
+        style = Stroke(2.2f),
+      )
+      // Upward drag arrow above fire button + target head indicator
+      if (data.dragHeadshotEnabled) {
+        val arrowStart = Offset(fireC.x, fireC.y - fireR * 1.35f)
+        val arrowEnd = Offset(fireC.x, fireC.y - fireR * 3.10f)
+        drawLine(SettingsHudYellow, arrowStart, arrowEnd, strokeWidth = 2.6f, cap = StrokeCap.Round)
+        drawLine(SettingsHudYellow, arrowEnd, Offset(arrowEnd.x - 7f, arrowEnd.y + 8f), strokeWidth = 2.4f, cap = StrokeCap.Round)
+        drawLine(SettingsHudYellow, arrowEnd, Offset(arrowEnd.x + 7f, arrowEnd.y + 8f), strokeWidth = 2.4f, cap = StrokeCap.Round)
+        drawCircle(Color(0xFFFF3B30), radius = h * 0.042f, center = Offset(w * 0.62f, h * 0.36f), style = Stroke(2.2f))
+      }
+    }
     ControlsSettingKey.RELOAD_PROGRESS_CROSSHAIR -> {
       val tc = Offset(w * 0.54f, h * 0.48f)
       val r = h * 0.065f
@@ -517,6 +538,17 @@ private fun previewCaptionFor(key: ControlsSettingKey, data: FreeFireSettingsDat
           append("Snipe Mode changed to: ")
           withStyle(gold) { append("TAP") }
           append(" the Fire button to shoot")
+        }
+      }
+      ControlsSettingKey.DRAG_HEADSHOT -> {
+        if (data.dragHeadshotEnabled) {
+          append("Drag Headshot ")
+          withStyle(gold) { append("ON") }
+          append(": Hold & drag Fire button upward to snap chest aim onto enemy HEAD")
+        } else {
+          append("Drag Headshot ")
+          withStyle(gold) { append("OFF") }
+          append(": Fire button drag moves aim manually without head-snap lift")
         }
       }
       ControlsSettingKey.RELOAD_PROGRESS_CROSSHAIR -> {

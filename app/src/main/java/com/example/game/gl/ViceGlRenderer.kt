@@ -92,6 +92,7 @@ class ViceGlRenderer(
   private var viewWidth = 1280
   private var viewHeight = 720
   private var lastFrameNs = System.nanoTime()
+  private var nextFrameDeadlineNs = System.nanoTime()
   private var hudAccumSec = 0f
 
   private val viewMat = FloatArray(16)
@@ -459,13 +460,16 @@ class ViceGlRenderer(
     }
 
     val now = System.nanoTime()
-    val dt = ((now - lastFrameNs) / 1_000_000_000f).coerceIn(0.001f, 0.05f)
+    val dt = ((now - lastFrameNs) / 1_000_000_000f).coerceIn(0.001f, 0.04f)
     lastFrameNs = now
 
     sim.step(dt)
     startTerrainReloadIfNeeded()
     hudAccumSec += dt
-    if (hudAccumSec >= 0.045f) {
+    val hudIntervalSec =
+      if (sim.isScoped || sim.hitmarkerFlashSec > 0f || sim.input.highFpsLevel >= 2) 0.036f
+      else 0.055f
+    if (hudAccumSec >= hudIntervalSec) {
       hudAccumSec = 0f
       onHudTick()
     }
@@ -569,18 +573,30 @@ class ViceGlRenderer(
       drawWater()
       drawGlassWindowsAndWindshields()
 
-      val targetFrameMs =
+      val targetFrameNs =
         when (sim.input.highFpsLevel) {
-          0 -> 33L
-          1 -> 22L
+          0 -> 33_333_333L
+          1 -> 20_000_000L
           else -> 0L
         }
-      if (targetFrameMs > 0L) {
-        val elapsedMs = (System.nanoTime() - now) / 1_000_000L
-        val sleepMs = targetFrameMs - elapsedMs
-        if (sleepMs in 1L..32L) {
-          runCatching { Thread.sleep(sleepMs) }
+      if (targetFrameNs > 0L) {
+        val afterDrawNs = System.nanoTime()
+        if (nextFrameDeadlineNs <= now) {
+          nextFrameDeadlineNs = now + targetFrameNs
+        } else {
+          nextFrameDeadlineNs += targetFrameNs
+          if (nextFrameDeadlineNs < afterDrawNs) {
+            nextFrameDeadlineNs = afterDrawNs
+          }
         }
+        val remainingNs = nextFrameDeadlineNs - afterDrawNs
+        if (remainingNs > 1_500_000L) {
+          val sleepMs = (remainingNs / 1_000_000L).coerceAtMost(32L)
+          val extraNs = (remainingNs % 1_000_000L).toInt().coerceIn(0, 999_999)
+          runCatching { Thread.sleep(sleepMs, extraNs) }
+        }
+      } else {
+        nextFrameDeadlineNs = System.nanoTime()
       }
     } catch (t: Throwable) {
       Log.e("ViceGL", "Render frame error", t)

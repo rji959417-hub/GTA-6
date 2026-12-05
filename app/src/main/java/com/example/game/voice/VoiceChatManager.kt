@@ -743,6 +743,8 @@ class VoiceChatManager {
     evalJs("window.viceVoice && window.viceVoice.broadcastSquad(${quoteJsString(payload)});")
   }
 
+  private var lastBroadcastPoseKey: String = ""
+
   fun sendInGamePoseIfReady(
     nowMs: Long,
     x: Float,
@@ -760,25 +762,35 @@ class VoiceChatManager {
   ) {
     val state = _uiState.value
     if (state.remoteSquadPeers.isEmpty()) return
-    val minIntervalMs = if (state.networkOptimization) 35L else 65L
-    if (abs(nowMs - lastStateBroadcastMs) < minIntervalMs) return
+    val qx = ((x * 100f).toInt() / 100f).toString()
+    val qy = ((y * 100f).toInt() / 100f).toString()
+    val qz = ((z * 100f).toInt() / 100f).toString()
+    val qYaw = ((yawRad * 100f).toInt() / 100f).toString()
+    val qSpd = ((speedNorm * 100f).toInt() / 100f).toString()
+    val clampedHp = hp.coerceIn(0, 100).toString()
+    val poseKey = "$qx|$qy|$qz|$qYaw|$qSpd|$isSprinting|$isSitting|${dropPhase.name}|${weapon.name}|$heroIndex|$isKnocked|$clampedHp"
+    val elapsed = abs(nowMs - lastStateBroadcastMs)
+    val minIntervalMs = if (state.networkOptimization) 33L else 60L
+    if (poseKey == lastBroadcastPoseKey && elapsed < 350L) return
+    if (elapsed < minIntervalMs) return
     lastStateBroadcastMs = nowMs
+    lastBroadcastPoseKey = poseKey
     val payload =
       buildJsonMap(
         "type" to "PLAYER_STATE",
         "peerId" to _uiState.value.myPeerId,
-        "x" to ((x * 100f).toInt() / 100f).toString(),
-        "y" to ((y * 100f).toInt() / 100f).toString(),
-        "z" to ((z * 100f).toInt() / 100f).toString(),
-        "yaw" to ((yawRad * 100f).toInt() / 100f).toString(),
-        "spd" to ((speedNorm * 100f).toInt() / 100f).toString(),
+        "x" to qx,
+        "y" to qy,
+        "z" to qz,
+        "yaw" to qYaw,
+        "spd" to qSpd,
         "spr" to isSprinting.toString(),
         "sit" to isSitting.toString(),
         "drop" to dropPhase.name,
         "wpn" to weapon.name,
         "hero" to heroIndex.toString(),
         "knk" to isKnocked.toString(),
-        "hp" to hp.coerceIn(0, 100).toString(),
+        "hp" to clampedHp,
       )
     evalJs("window.viceVoice && window.viceVoice.broadcastSquad(${quoteJsString(payload)});")
   }

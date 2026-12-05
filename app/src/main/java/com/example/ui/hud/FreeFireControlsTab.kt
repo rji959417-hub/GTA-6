@@ -109,6 +109,16 @@ internal fun FreeFireControlsTab(
           },
           testTagName = "ctrl_hold_fire_scope",
         )
+        ControlsToggleRow(
+          title = "Drag Headshot (Fire Drag Up)",
+          enabled = data.dragHeadshotEnabled,
+          highlighted = selectedKey == ControlsSettingKey.DRAG_HEADSHOT,
+          onToggle = {
+            selectedKey = ControlsSettingKey.DRAG_HEADSHOT
+            onUpdate(data.copy(dragHeadshotEnabled = it))
+          },
+          testTagName = "ctrl_drag_headshot",
+        )
 
         Spacer(modifier = Modifier.height(2.dp))
         ControlsSectionHeader("ASSISTANCE")

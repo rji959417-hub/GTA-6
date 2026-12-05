@@ -396,6 +396,7 @@ fun OnFootActionPad(
   onBefriendTap: () -> Unit,
   onScopeToggleTap: () -> Unit,
   onFireChange: (Boolean) -> Unit,
+  onFireDragDelta: (Float, Float) -> Unit = { _, _ -> },
   onQuickWeaponSwitchTap: () -> Unit = {},
   onQuickReloadTap: () -> Unit = {},
   onOpenGunShopTap: () -> Unit,
@@ -659,6 +660,7 @@ fun OnFootActionPad(
     val shootD = (74f * shootScale).dp
     FreeFireFireHoldCircle(
       onPressChange = onFireChange,
+      onDragDelta = onFireDragDelta,
       diameter = shootD,
       isFistMode = (equippedWeapon == WeaponType.FISTS),
       modifier =
@@ -848,9 +850,13 @@ fun FreeFireFireHoldCircle(
   modifier: Modifier = Modifier,
   diameter: Dp = 74.dp,
   isFistMode: Boolean = false,
+  onDragDelta: (Float, Float) -> Unit = { _, _ -> },
   testTagName: String = "fire_button",
 ) {
   var pressed by remember { mutableStateOf(false) }
+  val latestOnPressChange by rememberUpdatedState(onPressChange)
+  val latestOnDragDelta by rememberUpdatedState(onDragDelta)
+  val latestIsFist by rememberUpdatedState(isFistMode)
   Box(
     contentAlignment = Alignment.Center,
     modifier =
@@ -872,15 +878,21 @@ fun FreeFireFireHoldCircle(
             val down = awaitFirstDown(requireUnconsumed = false)
             down.consume()
             pressed = true
-            onPressChange(true)
+            latestOnPressChange(true)
+            var lastPos = down.position
             while (true) {
               val event = awaitPointerEvent()
               val change = event.changes.firstOrNull { it.id == down.id }
               if (change == null || !change.pressed) break
+              val delta = change.position - lastPos
+              if (!latestIsFist && delta != Offset.Zero) {
+                latestOnDragDelta(delta.x, delta.y)
+              }
+              lastPos = change.position
               change.consume()
             }
             pressed = false
-            onPressChange(false)
+            latestOnPressChange(false)
           }
         },
   ) {

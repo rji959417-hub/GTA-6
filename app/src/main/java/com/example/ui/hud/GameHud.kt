@@ -189,8 +189,13 @@ fun ViceHorizonScreen(
 
   LaunchedEffect(settingsData) {
     sim.input.sensitivityMultiplier = settingsData.effectiveCameraMultiplier()
+    sim.input.redDotSensMultiplier = settingsData.effectiveRedDotMultiplier()
+    sim.input.scope2xSensMultiplier = settingsData.effectiveScope2xMultiplier()
+    sim.input.scope4xSensMultiplier = settingsData.effectiveScope4xMultiplier()
+    sim.input.sniperSensMultiplier = settingsData.effectiveSniperMultiplier()
     sim.input.aimPrecisionMode = settingsData.aimPrecision
     sim.input.holdFireToScopeSniper = settingsData.holdFireToScopeSniper
+    sim.input.dragHeadshotEnabled = settingsData.dragHeadshotEnabled
     sim.input.autoSwitchGun = settingsData.autoSwitchGun
     sim.input.enemyOutlineEnabled = settingsData.enemyOutline
     sim.input.graphicsQualityLevel =
@@ -632,6 +637,8 @@ fun ViceHorizonScreen(
           reloadProgress = hud.reloadProgress,
           magazineAmmo = hud.magazineAmmo,
           magazineMax = hud.magazineMax,
+          crosshairOnTarget = hud.crosshairOnTarget,
+          crosshairOnHead = hud.crosshairOnHead,
         )
         if (hud.lastHitmarkerTimerSec > 0f) {
           CombatHitmarkerAndDamageOverlay(
@@ -657,6 +664,8 @@ fun ViceHorizonScreen(
           lastHitDamage = hud.lastHitDamage,
           lastHitZone = hud.lastHitZone,
           lastHitArmorAbsorbed = hud.lastHitArmorAbsorbed,
+          crosshairOnTarget = hud.crosshairOnTarget,
+          crosshairOnHead = hud.crosshairOnHead,
         )
       }
     }
@@ -1904,6 +1913,7 @@ fun ViceHorizonScreen(
                     sim.input.fireHeld = held
                     if (held) sim.input.fireQueued = true
                   },
+                  onDragDelta = { dx, dy -> sim.input.addFireDragDelta(dx, dy) },
                   diameter = leftFireD,
                   isFistMode = (hud.equippedWeapon == WeaponType.FISTS),
                   testTagName = "left_fire_button",
@@ -2012,6 +2022,7 @@ fun ViceHorizonScreen(
                 sim.input.fireHeld = held
                 if (held) sim.input.fireQueued = true
               },
+              onFireDragDelta = { dx, dy -> sim.input.addFireDragDelta(dx, dy) },
               onQuickWeaponSwitchTap = {
                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                 sim.quickSwapFirearm()
@@ -2516,6 +2527,8 @@ private fun TacticalScopeOverlay(
   reloadProgress: Float = 0f,
   magazineAmmo: Int = 0,
   magazineMax: Int = 0,
+  crosshairOnTarget: Boolean = false,
+  crosshairOnHead: Boolean = false,
 ) {
   Box(modifier = Modifier.fillMaxSize().testTag("scope_reticle_overlay")) {
     Canvas(modifier = Modifier.fillMaxSize()) {
@@ -2539,7 +2552,7 @@ private fun TacticalScopeOverlay(
 
       // Outer tactical reticle ring
       drawCircle(
-        color = ElectricCyan.copy(alpha = 0.72f),
+        color = if (crosshairOnHead) Color(0xFFFF3B30).copy(alpha = 0.88f) else ElectricCyan.copy(alpha = 0.72f),
         radius = ringRadius,
         center = Offset(cx, cy),
         style = Stroke(width = 2.2.dp.toPx()),
@@ -2547,7 +2560,7 @@ private fun TacticalScopeOverlay(
 
       // Crisp horizontal & vertical crosshair hairs with central clear gap
       val gap = 14.dp.toPx()
-      val hairColor = Color.White.copy(alpha = 0.82f)
+      val hairColor = if (crosshairOnTarget) Color(0xFFFF5A4F).copy(alpha = 0.90f) else Color.White.copy(alpha = 0.82f)
       val hairStroke = if (isSniper) 1.4.dp.toPx() else 1.8.dp.toPx()
       drawLine(hairColor, Offset(cx - ringRadius, cy), Offset(cx - gap, cy), strokeWidth = hairStroke)
       drawLine(hairColor, Offset(cx + gap, cy), Offset(cx + ringRadius, cy), strokeWidth = hairStroke)
@@ -2584,9 +2597,10 @@ private fun TacticalScopeOverlay(
           style = Stroke(width = 3.2.dp.toPx(), cap = StrokeCap.Round),
         )
       } else {
-        // Precision red/gold center aim dot
-        drawCircle(color = SunsetCoral, radius = 4.2.dp.toPx(), center = Offset(cx, cy))
-        drawCircle(color = GoldenHour, radius = 2.0.dp.toPx(), center = Offset(cx, cy))
+        // Precision red/gold center aim dot (highlights bright red on enemy head/body)
+        val dotRadius = if (crosshairOnHead) 5.2.dp.toPx() else 4.2.dp.toPx()
+        drawCircle(color = if (crosshairOnTarget) Color(0xFFFF2E2E) else SunsetCoral, radius = dotRadius, center = Offset(cx, cy))
+        drawCircle(color = if (crosshairOnHead) Color.White else GoldenHour, radius = 2.0.dp.toPx(), center = Offset(cx, cy))
       }
     }
 
@@ -2698,19 +2712,28 @@ private fun CenterCrosshairAndReloadOverlay(
   lastHitDamage: Int,
   lastHitZone: HitZone,
   lastHitArmorAbsorbed: Boolean,
+  crosshairOnTarget: Boolean = false,
+  crosshairOnHead: Boolean = false,
 ) {
   Box(modifier = Modifier.fillMaxSize().testTag("center_crosshair_overlay")) {
     Canvas(modifier = Modifier.fillMaxSize()) {
       val cx = size.width * 0.5f
       val cy = size.height * 0.5f
-      val hair = Color.White.copy(alpha = 0.80f)
+      val hair = if (crosshairOnTarget) Color(0xFFFF4D43).copy(alpha = 0.92f) else Color.White.copy(alpha = 0.80f)
+      val dotColor =
+        when {
+          crosshairOnHead -> Color(0xFFFF2424)
+          crosshairOnTarget -> Color(0xFFFF5238)
+          else -> Color.White.copy(alpha = 0.92f)
+        }
+      val dotRadius = if (crosshairOnHead) 2.8.dp.toPx() else if (crosshairOnTarget) 2.3.dp.toPx() else 1.8.dp.toPx()
 
       if (crosshairType == "New") {
         when (weapon) {
           WeaponType.PISTOL_9MM -> {
             val gap = 4.dp.toPx()
             val arm = 9.dp.toPx()
-            drawCircle(color = GoldenHour, radius = 1.8.dp.toPx(), center = Offset(cx, cy))
+            drawCircle(color = if (crosshairOnTarget) dotColor else GoldenHour, radius = dotRadius, center = Offset(cx, cy))
             drawLine(hair, Offset(cx - arm, cy), Offset(cx - gap, cy), strokeWidth = 1.4.dp.toPx())
             drawLine(hair, Offset(cx + gap, cy), Offset(cx + arm, cy), strokeWidth = 1.4.dp.toPx())
             drawLine(hair, Offset(cx, cy - arm), Offset(cx, cy - gap), strokeWidth = 1.4.dp.toPx())
@@ -2719,29 +2742,29 @@ private fun CenterCrosshairAndReloadOverlay(
           WeaponType.SHOTGUN -> {
             val r = 18.dp.toPx()
             drawCircle(
-              color = Color(0xFFFF8833).copy(alpha = 0.85f),
+              color = if (crosshairOnTarget) Color(0xFFFF3B30).copy(alpha = 0.90f) else Color(0xFFFF8833).copy(alpha = 0.85f),
               radius = r,
               center = Offset(cx, cy),
               style = Stroke(width = 1.8.dp.toPx()),
             )
-            drawCircle(color = Color.White, radius = 2.dp.toPx(), center = Offset(cx, cy))
+            drawCircle(color = dotColor, radius = dotRadius.coerceAtLeast(2.0.dp.toPx()), center = Offset(cx, cy))
           }
           WeaponType.SNIPER_RIFLE -> {
             val r = 19.dp.toPx()
-            val cyanCol = ElectricCyan.copy(alpha = 0.85f)
+            val cyanCol = if (crosshairOnTarget) Color(0xFFFF3B30).copy(alpha = 0.90f) else ElectricCyan.copy(alpha = 0.85f)
             drawArc(cyanCol, -35f, 70f, false, Offset(cx - r, cy - r), Size(r * 2f, r * 2f), style = Stroke(2.dp.toPx()))
             drawArc(cyanCol, 145f, 70f, false, Offset(cx - r, cy - r), Size(r * 2f, r * 2f), style = Stroke(2.dp.toPx()))
             drawLine(GoldenHour, Offset(cx - 10.dp.toPx(), cy), Offset(cx - 4.dp.toPx(), cy), strokeWidth = 1.6.dp.toPx())
             drawLine(GoldenHour, Offset(cx + 4.dp.toPx(), cy), Offset(cx + 10.dp.toPx(), cy), strokeWidth = 1.6.dp.toPx())
-            drawCircle(color = Color.White, radius = 1.6.dp.toPx(), center = Offset(cx, cy))
+            drawCircle(color = dotColor, radius = dotRadius, center = Offset(cx, cy))
           }
           else -> {
             // SMG & Assault Rifle curved orange-white tactical brackets
             val r = 13.dp.toPx()
-            val arcCol = Color(0xFFFFB240).copy(alpha = 0.85f)
+            val arcCol = if (crosshairOnTarget) Color(0xFFFF3B30).copy(alpha = 0.92f) else Color(0xFFFFB240).copy(alpha = 0.85f)
             drawArc(arcCol, -42f, 84f, false, Offset(cx - r, cy - r), Size(r * 2f, r * 2f), style = Stroke(1.8.dp.toPx()))
             drawArc(arcCol, 138f, 84f, false, Offset(cx - r, cy - r), Size(r * 2f, r * 2f), style = Stroke(1.8.dp.toPx()))
-            drawCircle(color = Color.White.copy(alpha = 0.92f), radius = 1.8.dp.toPx(), center = Offset(cx, cy))
+            drawCircle(color = dotColor, radius = dotRadius, center = Offset(cx, cy))
           }
         }
       } else {
@@ -2752,7 +2775,7 @@ private fun CenterCrosshairAndReloadOverlay(
         drawLine(hair, Offset(cx + gap, cy), Offset(cx + arm, cy), strokeWidth = 1.6.dp.toPx())
         drawLine(hair, Offset(cx, cy - arm), Offset(cx, cy - gap), strokeWidth = 1.6.dp.toPx())
         drawLine(hair, Offset(cx, cy + gap), Offset(cx, cy + arm), strokeWidth = 1.6.dp.toPx())
-        drawCircle(color = Color.White.copy(alpha = 0.9f), radius = 1.8.dp.toPx(), center = Offset(cx, cy))
+        drawCircle(color = dotColor, radius = dotRadius, center = Offset(cx, cy))
       }
 
       if (showReloadRing) {

@@ -640,6 +640,8 @@ data class HudSnapshot(
   val playerBeingRevivedByName: String? = null,
   val playerBeingRevivedRemainingSec: Int = 0,
   val playerBeingRevivedProgress: Float = 0f,
+  val crosshairOnTarget: Boolean = false,
+  val crosshairOnHead: Boolean = false,
 )
 
 class InputState {
@@ -661,8 +663,13 @@ class InputState {
   @Volatile var handbrakeHeld: Boolean = false
 
   @Volatile var sensitivityMultiplier: Float = 1.0f
+  @Volatile var redDotSensMultiplier: Float = 1.02f
+  @Volatile var scope2xSensMultiplier: Float = 0.97f
+  @Volatile var scope4xSensMultiplier: Float = 0.92f
+  @Volatile var sniperSensMultiplier: Float = 0.84f
   @Volatile var aimPrecisionMode: String = "Default"
   @Volatile var holdFireToScopeSniper: Boolean = true
+  @Volatile var dragHeadshotEnabled: Boolean = true
   @Volatile var autoSwitchGun: Boolean = true
   @Volatile var freeLookActive: Boolean = false
   @Volatile var enemyOutlineEnabled: Boolean = false
@@ -715,6 +722,22 @@ class InputState {
   private var pendingGyroPitch: Float = 0f
   private var pendingFreeLookYaw: Float = 0f
   private var pendingFreeLookPitch: Float = 0f
+  private var pendingFireDragX: Float = 0f
+  private var pendingFireDragY: Float = 0f
+
+  fun effectiveSensitivityFor(isScoped: Boolean, weapon: WeaponType, attachmentTier: Int = 0): Float {
+    val raw =
+      if (!isScoped) {
+        sensitivityMultiplier
+      } else {
+        when (weapon) {
+          WeaponType.SNIPER_RIFLE -> sniperSensMultiplier
+          WeaponType.ASSAULT_RIFLE -> if (attachmentTier >= 2) scope4xSensMultiplier else scope2xSensMultiplier
+          else -> redDotSensMultiplier
+        }
+      }
+    return raw.coerceIn(0.30f, 2.2f)
+  }
 
   @Synchronized
   fun addOrbitDelta(dYaw: Float, dPitch: Float) {
@@ -728,6 +751,20 @@ class InputState {
     val out = Pair(pendingOrbitYaw, pendingOrbitPitch)
     pendingOrbitYaw = 0f
     pendingOrbitPitch = 0f
+    return out
+  }
+
+  @Synchronized
+  fun addFireDragDelta(dX: Float, dY: Float) {
+    pendingFireDragX += dX
+    pendingFireDragY += dY
+  }
+
+  @Synchronized
+  fun consumeFireDragDelta(): Pair<Float, Float> {
+    val out = Pair(pendingFireDragX, pendingFireDragY)
+    pendingFireDragX = 0f
+    pendingFireDragY = 0f
     return out
   }
 

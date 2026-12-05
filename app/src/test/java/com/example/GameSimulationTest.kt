@@ -3147,4 +3147,198 @@ class GameSimulationTest {
     assertEquals(custom.offsetOf(HudElementId.JUMP).normY, restored.offsetOf(HudElementId.JUMP).normY, 0.001f)
     assertEquals(custom.opacityPercentOf(HudElementId.SHOOT), restored.opacityPercentOf(HudElementId.SHOOT))
   }
+
+  @Test
+  fun cameraLooksSteepUpwardAndFiresAtElevatedTargets() {
+    val world = WorldBuilder.buildKeyBayside()
+    val sim = GameSimulation(world)
+    sim.isPlaying = true
+    sim.dropPhase = DropPhase.GROUND
+    sim.teleportOnFootTo(0f, 0f, 0f)
+    sim.playerCash = 5000
+    assertTrue(sim.buyOrEquipWeapon(WeaponType.ASSAULT_RIFLE))
+
+    // Tilt steeply upward (negative camPitchRad looks skyward)
+    sim.input.addOrbitDelta(0f, -280f)
+    repeat(12) { sim.step(0.02f) }
+
+    assertTrue("Unscoped pitch should allow steep upward look (${sim.camPitchRad})", sim.camPitchRad <= -0.95f)
+    assertTrue(
+      "Camera look target must project steeply upward above camera (${sim.camLookAt.y} vs ${sim.camPos.y})",
+      sim.camLookAt.y > sim.camPos.y + 8f,
+    )
+
+    // Toggling scope preserves steep upward angle instead of resetting down to horizon
+    sim.toggleScope()
+    repeat(10) { sim.step(0.02f) }
+    assertTrue("Scoped camera must preserve steep upward pitch (${sim.camPitchRad})", sim.camPitchRad <= -0.85f)
+    assertTrue("Scoped lookAt must aim high above camera (${sim.camLookAt.y} vs ${sim.camPos.y})", sim.camLookAt.y > sim.camPos.y + 8f)
+
+    // Exit scope and verify hip-fire shoots steeply upward along crosshair sky elevation
+    sim.toggleScope()
+    repeat(14) { sim.step(0.02f) }
+    sim.bulletProjectiles.clear()
+    sim.input.fireQueued = true
+    sim.step(0.01f)
+    val skyBullet = sim.bulletProjectiles.firstOrNull()
+    assertNotNull("Firing while looking upward should spawn a projectile", skyBullet)
+    val horizSpeed = kotlin.math.hypot(skyBullet!!.vx, skyBullet.vz)
+    assertTrue("Bullet should climb steeply upward (vy=${skyBullet.vy}, horiz=$horizSpeed)", skyBullet.vy > horizSpeed * 0.70f)
+
+    // Place an enemy on an elevated rooftop / watchtower floor and verify upward gunfire hits them
+    val elevatedFloor = world.walkableFloors.firstOrNull { floor ->
+      val fx = (floor.minX + floor.maxX) * 0.5f
+      val fz = (floor.minZ + floor.maxZ) * 0.5f
+      floor.elevationAt(fx, fz) >= 3.2f
+    }
+    if (elevatedFloor != null) {
+      val fx = (elevatedFloor.minX + elevatedFloor.maxX) * 0.5f
+      val fz = elevatedFloor.maxZ - 0.35f
+      val fy = elevatedFloor.elevationAt(fx, fz)
+      val shooterX = fx
+      val shooterZ = fz + 8.5f
+      sim.teleportOnFootTo(shooterX, shooterZ, 0f)
+      val enemy = sim.pedestrians.first { !it.isFriend && it.reactionState != NpcReactionState.KNOCKED_DOWN }
+      enemy.x = fx
+      enemy.z = fz
+      enemy.y = fy
+      enemy.hp = 120f
+      enemy.helmetLevel = 0
+      enemy.vestLevel = 0
+      sim.playerYawRad = kotlin.math.atan2(enemy.x - sim.playerX, enemy.z - sim.playerZ)
+      sim.camYawRad = sim.playerYawRad - kotlin.math.PI.toFloat()
+      val pitchToEnemy = -kotlin.math.atan2((enemy.y + 1.1f) - (sim.playerY + 1.15f), 8.5f)
+      sim.camPitchRad = pitchToEnemy
+      repeat(14) { sim.step(0.02f) }
+      // Re-position enemy in case idle AI wandered slightly during cooldown ticks
+      enemy.x = fx
+      enemy.z = fz
+      enemy.y = fy
+      enemy.hp = 120f
+      sim.bulletProjectiles.clear()
+      sim.lastHitDamage = 0
+      sim.input.fireQueued = true
+      repeat(18) { sim.step(0.016f) }
+      assertTrue("Upward shot at elevated enemy must deal damage (hp=${enemy.hp})", enemy.hp < 120f)
+    }
+  }
+
+  @Test
+  fun fireButtonDragUpwardTriggersDragHeadshotAndSensitivityCalibration() {
+    // 1. Verify FreeFireSettingsStore dragHeadshotEnabled persistence & reset
+    val backingMap = mutableMapOf<String, Any?>()
+    val fakePrefs =
+      object : android.content.SharedPreferences {
+        override fun getAll(): MutableMap<String, *> = backingMap
+        override fun getString(key: String?, defValue: String?): String? = (backingMap[key] as? String) ?: defValue
+        override fun getStringSet(key: String?, defValues: MutableSet<String>?): MutableSet<String>? =
+          @Suppress("UNCHECKED_CAST") ((backingMap[key] as? Set<String>)?.toMutableSet() ?: defValues)
+        override fun getInt(key: String?, defValue: Int): Int = (backingMap[key] as? Int) ?: defValue
+        override fun getLong(key: String?, defValue: Long): Long = (backingMap[key] as? Long) ?: defValue
+        override fun getFloat(key: String?, defValue: Float): Float = (backingMap[key] as? Float) ?: defValue
+        override fun getBoolean(key: String?, defValue: Boolean): Boolean = (backingMap[key] as? Boolean) ?: defValue
+        override fun contains(key: String?): Boolean = backingMap.containsKey(key)
+        override fun registerOnSharedPreferenceChangeListener(listener: android.content.SharedPreferences.OnSharedPreferenceChangeListener?) {}
+        override fun unregisterOnSharedPreferenceChangeListener(listener: android.content.SharedPreferences.OnSharedPreferenceChangeListener?) {}
+        override fun edit(): android.content.SharedPreferences.Editor =
+          object : android.content.SharedPreferences.Editor {
+            private val pending = mutableMapOf<String, Any?>()
+            private var clearAll = false
+            override fun putString(key: String?, value: String?) = apply { if (key != null) pending[key] = value }
+            override fun putStringSet(key: String?, values: MutableSet<String>?) = apply { if (key != null) pending[key] = values?.toSet() }
+            override fun putInt(key: String?, value: Int) = apply { if (key != null) pending[key] = value }
+            override fun putLong(key: String?, value: Long) = apply { if (key != null) pending[key] = value }
+            override fun putFloat(key: String?, value: Float) = apply { if (key != null) pending[key] = value }
+            override fun putBoolean(key: String?, value: Boolean) = apply { if (key != null) pending[key] = value }
+            override fun remove(key: String?) = apply { if (key != null) pending[key] = null }
+            override fun clear() = apply { clearAll = true }
+            override fun commit(): Boolean {
+              if (clearAll) backingMap.clear()
+              for ((k, v) in pending) {
+                if (v == null) backingMap.remove(k) else backingMap[k] = v
+              }
+              return true
+            }
+            override fun apply() { commit() }
+          }
+      }
+
+    val defaultSettings = com.example.ui.hud.FreeFireSettingsStore.load(fakePrefs)
+    assertTrue("Drag Headshot should default to enabled", defaultSettings.dragHeadshotEnabled)
+    com.example.ui.hud.FreeFireSettingsStore.save(fakePrefs, defaultSettings.copy(dragHeadshotEnabled = false))
+    assertFalse(com.example.ui.hud.FreeFireSettingsStore.load(fakePrefs).dragHeadshotEnabled)
+    val resetSettings = defaultSettings.copy(dragHeadshotEnabled = false).resetControlsToDefaults()
+    assertTrue("Resetting controls should restore dragHeadshotEnabled", resetSettings.dragHeadshotEnabled)
+
+    // 2. Verify sensitivity scaling across unscoped, Red Dot (tier 0-1), 2x, 4x, and Sniper
+    val input = com.example.game.state.InputState()
+    input.sensitivityMultiplier = 1.25f
+    input.redDotSensMultiplier = 1.15f
+    input.scope2xSensMultiplier = 0.90f
+    input.scope4xSensMultiplier = 0.65f
+    input.sniperSensMultiplier = 0.45f
+    assertEquals(1.25f, input.effectiveSensitivityFor(false, WeaponType.ASSAULT_RIFLE, 0), 0.001f)
+    assertEquals(1.15f, input.effectiveSensitivityFor(true, WeaponType.PISTOL_9MM, 1), 0.001f)
+    assertEquals(0.90f, input.effectiveSensitivityFor(true, WeaponType.ASSAULT_RIFLE, 1), 0.001f)
+    assertEquals(0.65f, input.effectiveSensitivityFor(true, WeaponType.ASSAULT_RIFLE, 2), 0.001f)
+    assertEquals(0.45f, input.effectiveSensitivityFor(true, WeaponType.SNIPER_RIFLE, 2), 0.001f)
+
+    // 3. Verify level fire hits torso, while Fire-button drag upward lifts aim to HEADSHOT
+    val sim = GameSimulation(WorldBuilder.buildKeyBayside())
+    sim.isPlaying = true
+    sim.dropPhase = DropPhase.GROUND
+    sim.teleportOnFootTo(-42f, -10f, 0f)
+    sim.playerCash = 5000
+    assertTrue(sim.buyOrEquipWeapon(WeaponType.ASSAULT_RIFLE))
+
+    // Move non-target bots away so they cannot interfere with aim lock
+    val target = sim.pedestrians.first { !it.isFriend && it.reactionState != NpcReactionState.KNOCKED_DOWN }
+    sim.pedestrians.forEach { ped ->
+      if (ped.id != target.id && !ped.isFriend) {
+        ped.x = 200f
+        ped.z = 200f
+      }
+    }
+    target.x = sim.playerX
+    target.z = sim.playerZ + 11.5f
+    target.y = sim.computeGroundHeight(target.x, target.z, 0f)
+    target.hp = 250f
+    target.helmetLevel = 0
+    target.vestLevel = 0
+
+    // Face target level at torso height
+    sim.playerYawRad = 0f
+    sim.camYawRad = -kotlin.math.PI.toFloat()
+    sim.camPitchRad = 0.14f
+    sim.input.aimPrecisionMode = "Default"
+    sim.input.dragHeadshotEnabled = true
+    sim.step(0.016f)
+    target.x = sim.playerX
+    target.z = sim.playerZ + 11.5f
+    target.y = sim.computeGroundHeight(target.x, target.z, 0f)
+    sim.input.fireQueued = true
+    repeat(14) { sim.step(0.016f) }
+    assertEquals("Level shot without Fire drag should land on torso", HitZone.TORSO, sim.lastHitZone)
+
+    // Now drag Fire button upward while firing -> Drag Headshot engages & hits HEAD
+    repeat(14) { sim.step(0.02f) } // let fire cooldown elapse cleanly
+    target.x = sim.playerX
+    target.z = sim.playerZ + 11.5f
+    target.y = sim.computeGroundHeight(target.x, target.z, 0f)
+    target.hp = 250f
+    sim.playerYawRad = 0f
+    sim.camYawRad = -kotlin.math.PI.toFloat()
+    sim.camPitchRad = 0.14f
+    sim.lastHitZone = HitZone.NONE
+    sim.lastHitDamage = 0
+    sim.input.fireHeld = true
+    sim.input.addFireDragDelta(0f, -26f)
+    sim.input.fireQueued = true
+    repeat(16) { sim.step(0.016f) }
+    assertEquals("Upward drag on Fire button must trigger Drag Headshot", HitZone.HEAD, sim.lastHitZone)
+    assertTrue(
+      "Headshot must apply critical damage multiplier (${sim.lastHitDamage} vs base ${WeaponType.ASSAULT_RIFLE.damage})",
+      sim.lastHitDamage > WeaponType.ASSAULT_RIFLE.damage.toInt(),
+    )
+  }
 }

@@ -26,6 +26,7 @@ data class FreeFireSettingsData(
   val aimPrecision: String = "Default",
   val leftFireButton: String = "Always",
   val holdFireToScopeSniper: Boolean = true,
+  val dragHeadshotEnabled: Boolean = true,
   // ASSISTANCE
   val quickWeaponSwitchButton: Boolean = true,
   val quickReloadButton: Boolean = true,
@@ -154,6 +155,18 @@ data class FreeFireSettingsData(
   fun effectiveCameraMultiplier(): Float =
     (0.45f + (generalSens.coerceIn(10, 200) / 100f) * 0.65f).coerceIn(0.45f, 1.95f)
 
+  fun effectiveRedDotMultiplier(): Float =
+    (0.42f + (redDotSens.coerceIn(10, 200) / 100f) * 0.68f).coerceIn(0.42f, 1.95f)
+
+  fun effectiveScope2xMultiplier(): Float =
+    (0.38f + (scope2xSens.coerceIn(10, 200) / 100f) * 0.68f).coerceIn(0.38f, 1.85f)
+
+  fun effectiveScope4xMultiplier(): Float =
+    (0.34f + (scope4xSens.coerceIn(10, 200) / 100f) * 0.66f).coerceIn(0.34f, 1.75f)
+
+  fun effectiveSniperMultiplier(): Float =
+    (0.30f + (sniperSens.coerceIn(10, 200) / 100f) * 0.65f).coerceIn(0.30f, 1.65f)
+
   fun effectiveGyroMultiplier(): Float =
     (gyroscopeSens.coerceIn(0, 200) / 100f).coerceIn(0f, 2.2f)
 
@@ -189,6 +202,7 @@ data class FreeFireSettingsData(
       aimPrecision = "Default",
       leftFireButton = "Always",
       holdFireToScopeSniper = true,
+      dragHeadshotEnabled = true,
       quickWeaponSwitchButton = true,
       quickReloadButton = true,
       reloadProgressCrosshair = true,
@@ -371,6 +385,7 @@ object FreeFireSettingsStore {
   private const val K_AIM_PRECISION = "ff_set_aim_precision"
   private const val K_LEFT_FIRE = "ff_set_left_fire"
   private const val K_HOLD_FIRE_SNIPER = "ff_set_hold_fire_sniper"
+  private const val K_DRAG_HEADSHOT = "ff_set_drag_headshot"
   private const val K_QUICK_SWAP_BTN = "ff_set_quick_swap_btn"
   private const val K_QUICK_RELOAD_BTN = "ff_set_quick_reload_btn"
   private const val K_RELOAD_CROSSHAIR = "ff_set_reload_crosshair"
@@ -513,6 +528,7 @@ object FreeFireSettingsStore {
       aimPrecision = prefs.getString(K_AIM_PRECISION, "Default") ?: "Default",
       leftFireButton = normalizedLeftFire,
       holdFireToScopeSniper = prefs.getBoolean(K_HOLD_FIRE_SNIPER, true),
+      dragHeadshotEnabled = prefs.getBoolean(K_DRAG_HEADSHOT, true),
       quickWeaponSwitchButton = prefs.getBoolean(K_QUICK_SWAP_BTN, true),
       quickReloadButton = prefs.getBoolean(K_QUICK_RELOAD_BTN, true),
       reloadProgressCrosshair = prefs.getBoolean(K_RELOAD_CROSSHAIR, true),
@@ -657,6 +673,7 @@ object FreeFireSettingsStore {
       putString(K_AIM_PRECISION, data.aimPrecision)
       putString(K_LEFT_FIRE, data.leftFireButton)
       putBoolean(K_HOLD_FIRE_SNIPER, data.holdFireToScopeSniper)
+      putBoolean(K_DRAG_HEADSHOT, data.dragHeadshotEnabled)
       putBoolean(K_QUICK_SWAP_BTN, data.quickWeaponSwitchButton)
       putBoolean(K_QUICK_RELOAD_BTN, data.quickReloadButton)
       putBoolean(K_RELOAD_CROSSHAIR, data.reloadProgressCrosshair)
