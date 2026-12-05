@@ -2957,4 +2957,83 @@ class GameSimulationTest {
     assertTrue("Remote peer HP should restore", updatedRemote.hp >= 75)
     assertNull(sim.snapshotHud(false).nearbyKnockedFriendId)
   }
+
+  @Test
+  fun fireButtonPunchesWhenFistsEquippedAndShootsWithGun() {
+    val sim = GameSimulation(WorldBuilder.buildKeyBayside())
+    sim.isPlaying = true
+    sim.dropPhase = DropPhase.GROUND
+
+    val baseX = sim.world.playerSpawnX
+    val baseZ = sim.world.playerSpawnZ
+    sim.teleportOnFootTo(baseX, baseZ, 0f)
+
+    // Equip fists (no gun in hand) and place an enemy directly ahead
+    assertEquals(WeaponType.FISTS, sim.equippedWeapon)
+    val target = sim.pedestrians.first { !it.isFriend }
+    target.vestLevel = 0
+    target.helmetLevel = 0
+    target.hp = 100f
+    target.x = baseX
+    target.z = baseZ - 1.25f
+    target.y = sim.playerY
+    val startTargetHp = target.hp
+
+    // Pressing Fire button with FISTS executes Punch combo and damages nearby enemy
+    sim.input.fireQueued = true
+    sim.step(0.02f)
+    assertEquals("Fire button must trigger PUNCH_JAB when holding Fists", CombatMoveType.PUNCH_JAB, sim.activeAttackMove)
+
+    repeat(20) { sim.step(0.02f) }
+    assertTrue("Punch from Fire button should deal melee damage", target.hp < startTargetHp)
+
+    // Holding Fire button chains into PUNCH_HOOK then PUNCH_UPPERCUT
+    sim.input.fireHeld = true
+    repeat(3) { sim.step(0.02f) }
+    assertEquals("Held Fire button on Fists should chain PUNCH_HOOK", CombatMoveType.PUNCH_HOOK, sim.activeAttackMove)
+    repeat(12) { sim.step(0.02f) }
+    assertEquals("Continuing to hold Fire on Fists should chain PUNCH_UPPERCUT", CombatMoveType.PUNCH_UPPERCUT, sim.activeAttackMove)
+    sim.input.fireHeld = false
+
+    // Equip a gun -> Fire button shoots ammo instead of punching
+    sim.playerCash = 2000
+    assertTrue(sim.buyOrEquipWeapon(WeaponType.ASSAULT_RIFLE))
+    sim.activeAttackMove = null
+    val ammoBefore = sim.snapshotHud(false).magazineAmmo
+    sim.input.fireQueued = true
+    sim.step(0.02f)
+    assertNull("Firearm shot must not trigger melee punch move", sim.activeAttackMove)
+    assertTrue("Firearm shot via Fire button must consume ammo", sim.snapshotHud(false).magazineAmmo < ammoBefore)
+  }
+
+  @Test
+  fun hudCustomizeResizingAndMovingOneIconLeavesAllOthersUnchanged() {
+    val base = HudLayoutConfig.DEFAULT
+    val modified =
+      base
+        .withElementSizePercent(HudElementId.SHOOT, 100)
+        .withElementOpacity(HudElementId.SHOOT, 0.65f)
+        .nudgeElementOffset(HudElementId.SHOOT, -0.05f, -0.04f)
+
+    assertEquals(100, modified.sizePercentOf(HudElementId.SHOOT))
+    assertEquals(65, modified.opacityPercentOf(HudElementId.SHOOT))
+    assertEquals(-0.05f, modified.offsetOf(HudElementId.SHOOT).normX, 0.001f)
+    assertEquals(-0.04f, modified.offsetOf(HudElementId.SHOOT).normY, 0.001f)
+
+    // Verify all other HUD elements keep their exact scale, opacity, and offset untouched
+    for (other in HudElementId.entries) {
+      if (other == HudElementId.SHOOT) continue
+      assertEquals("Scale of ${other.name} must stay untouched", base.effectiveScale(other), modified.effectiveScale(other), 0.0001f)
+      assertEquals("Opacity of ${other.name} must stay untouched", base.opacityOf(other), modified.opacityOf(other), 0.0001f)
+      assertEquals("Offset X of ${other.name} must stay untouched", base.offsetOf(other).normX, modified.offsetOf(other).normX, 0.0001f)
+      assertEquals("Offset Y of ${other.name} must stay untouched", base.offsetOf(other).normY, modified.offsetOf(other).normY, 0.0001f)
+    }
+
+    // Round-trip serialization preserves per-icon isolation
+    val restored = HudLayoutConfig.deserialize(modified.serialize())
+    assertEquals(modified.effectiveScale(HudElementId.SHOOT), restored.effectiveScale(HudElementId.SHOOT), 0.01f)
+    assertEquals(1.0f, restored.effectiveScale(HudElementId.SIT), 0.0001f)
+    assertEquals(1.0f, restored.effectiveScale(HudElementId.JUMP), 0.0001f)
+    assertEquals(0f, restored.offsetOf(HudElementId.SIT).normX, 0.0001f)
+  }
 }

@@ -221,144 +221,143 @@ fun HudCustomizeOverlay(
       )
 
     // =========================================================================
-    // TOP-LEFT: Square Minimap, Voice/Mic/Wifi/Squad/Spectate, Emote/Chat/Pet/Cam
+    // TOP-LEFT: Independent Minimap, Voice/Mic/Wifi/Eye, Emote, Quick Chat, Pet, Cam
     // =========================================================================
-    Column(
-      verticalArrangement = Arrangement.spacedBy(4.dp),
-      modifier = Modifier.align(Alignment.TopStart),
+    val baseRadarDp = (if (compact) 70f else 94f).dp
+    val radarDp = ((if (compact) 70f else 94f) * draft.effectiveScale(HudElementId.MINIMAP)).dp
+    HudPreviewSelectable(
+      selected = isSel(HudElementId.MINIMAP),
+      tag = "hud_preview_minimap",
+      modifier = Modifier.align(Alignment.TopStart).then(dragMod(HudElementId.MINIMAP)),
+    ) {
+      Box(
+        modifier =
+          Modifier.size(radarDp)
+            .clip(RoundedCornerShape(3.dp))
+            .background(Color(0xCC2C3A33))
+            .border(1.2.dp, Color.White.copy(alpha = 0.65f), RoundedCornerShape(3.dp)),
+      ) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+          drawRect(Color(0xFF4F7A8A), size = androidx.compose.ui.geometry.Size(size.width * 0.42f, size.height))
+          drawLine(Color(0xFF9FB5A2), Offset(0f, size.height * 0.45f), Offset(size.width, size.height * 0.60f), 2f)
+          drawLine(Color(0xFF9FB5A2), Offset(size.width * 0.62f, 0f), Offset(size.width * 0.48f, size.height), 2f)
+          drawCircle(Color.White.copy(alpha = 0.35f), size.minDimension * 0.38f, style = androidx.compose.ui.graphics.drawscope.Stroke(1.3f))
+        }
+      }
+    }
+
+    val voiceS = scaleUnit * draft.effectiveScale(HudElementId.VOICE_HUD)
+    HudPreviewSelectable(
+      selected = isSel(HudElementId.VOICE_HUD),
+      tag = "hud_preview_voice",
+      modifier =
+        Modifier.align(Alignment.TopStart)
+          .offset(x = baseRadarDp + 10.dp)
+          .then(dragMod(HudElementId.VOICE_HUD)),
     ) {
       Row(
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-        verticalAlignment = Alignment.Top,
-      ) {
-        val radarDp = ((if (compact) 70f else 94f) * draft.effectiveScale(HudElementId.MINIMAP)).dp
-        HudPreviewSelectable(
-          selected = isSel(HudElementId.MINIMAP),
-          tag = "hud_preview_minimap",
-          modifier = dragMod(HudElementId.MINIMAP),
-        ) {
-          Box(
-            modifier =
-              Modifier.size(radarDp)
-                .clip(RoundedCornerShape(3.dp))
-                .background(Color(0xCC2C3A33))
-                .border(1.2.dp, Color.White.copy(alpha = 0.65f), RoundedCornerShape(3.dp)),
-          ) {
-            Canvas(modifier = Modifier.fillMaxSize()) {
-              drawRect(Color(0xFF4F7A8A), size = androidx.compose.ui.geometry.Size(size.width * 0.42f, size.height))
-              drawLine(Color(0xFF9FB5A2), Offset(0f, size.height * 0.45f), Offset(size.width, size.height * 0.60f), 2f)
-              drawLine(Color(0xFF9FB5A2), Offset(size.width * 0.62f, 0f), Offset(size.width * 0.48f, size.height), 2f)
-              drawCircle(Color.White.copy(alpha = 0.35f), size.minDimension * 0.38f, style = androidx.compose.ui.graphics.drawscope.Stroke(1.3f))
-            }
-          }
-        }
-
-        val voiceS = scaleUnit * draft.effectiveScale(HudElementId.VOICE_HUD)
-        HudPreviewSelectable(
-          selected = isSel(HudElementId.VOICE_HUD),
-          tag = "hud_preview_voice",
-          modifier = dragMod(HudElementId.VOICE_HUD),
-        ) {
-          Column(verticalArrangement = Arrangement.spacedBy((4f * voiceS).dp)) {
-            Row(
-              verticalAlignment = Alignment.CenterVertically,
-              horizontalArrangement = Arrangement.spacedBy((5f * voiceS).dp),
-            ) {
-              Column(verticalArrangement = Arrangement.spacedBy((4f * voiceS).dp)) {
-                FreeFireHudCircleGlyph(
-                  glyph = FreeFireHudGlyph.SPEAKER_ON,
-                  diameter = (28f * voiceS).dp,
-                )
-                FreeFireHudCircleGlyph(
-                  glyph = FreeFireHudGlyph.MIC_ON,
-                  diameter = (28f * voiceS).dp,
-                )
-              }
-              Icon(Icons.Filled.Wifi, contentDescription = null, tint = Color.White, modifier = Modifier.size((15f * voiceS).dp))
-              Box(contentAlignment = Alignment.Center) {
-                FreeFireHudCircleGlyph(
-                  glyph = FreeFireHudGlyph.SQUAD_INVITE,
-                  diameter = (30f * voiceS).dp,
-                )
-                Box(
-                  contentAlignment = Alignment.Center,
-                  modifier =
-                    Modifier.align(Alignment.TopEnd)
-                      .size((13f * voiceS).dp)
-                      .clip(CircleShape)
-                      .background(Color(0xFF7C4DFF)),
-                ) {
-                  Text("4", fontSize = (7.5f * voiceS).sp, fontWeight = FontWeight.ExtraBold, color = Color.White)
-                }
-              }
-              Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                FreeFireHudGlyphIcon(FreeFireHudGlyph.FREE_LOOK_EYE, modifier = Modifier.size((15f * voiceS).dp))
-                Text("1", fontSize = (10f * voiceS).sp, fontWeight = FontWeight.Bold, color = Color.White)
-              }
-            }
-          }
-        }
-      }
-
-      // Social cluster below minimap / beside squad list: Emote, Quick Chat, Pet, Camera
-      Row(
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy((5f * voiceS).dp),
       ) {
-        val emoteS = scaleUnit * draft.effectiveScale(HudElementId.EMOTE)
-        HudPreviewSelectable(isSel(HudElementId.EMOTE), "hud_preview_emote", dragMod(HudElementId.EMOTE)) {
-          FreeFireHudCircleGlyph(FreeFireHudGlyph.EMOTE_SMILE, diameter = (40f * emoteS).dp)
+        Column(verticalArrangement = Arrangement.spacedBy((4f * voiceS).dp)) {
+          FreeFireHudCircleGlyph(
+            glyph = FreeFireHudGlyph.SPEAKER_ON,
+            diameter = (28f * voiceS).dp,
+          )
+          FreeFireHudCircleGlyph(
+            glyph = FreeFireHudGlyph.MIC_ON,
+            diameter = (28f * voiceS).dp,
+          )
         }
-        val chatS = scaleUnit * draft.effectiveScale(HudElementId.QUICK_CHAT)
-        HudPreviewSelectable(isSel(HudElementId.QUICK_CHAT), "hud_preview_quick_chat", dragMod(HudElementId.QUICK_CHAT)) {
-          FreeFireHudCircleGlyph(FreeFireHudGlyph.QUICK_CHAT_BUBBLE, diameter = (34f * chatS).dp)
-        }
-        val petS = scaleUnit * draft.effectiveScale(HudElementId.PET_ACTION)
-        HudPreviewSelectable(isSel(HudElementId.PET_ACTION), "hud_preview_pet", dragMod(HudElementId.PET_ACTION)) {
-          FreeFireHudCircleGlyph(FreeFireHudGlyph.PET_PAW, diameter = (32f * petS).dp)
-        }
-        val camS = scaleUnit * draft.effectiveScale(HudElementId.CAMERA_MODE)
-        HudPreviewSelectable(isSel(HudElementId.CAMERA_MODE), "hud_preview_camera", dragMod(HudElementId.CAMERA_MODE)) {
-          FreeFireHudCircleGlyph(FreeFireHudGlyph.CAMERA_SNAP, diameter = (32f * camS).dp)
+        Icon(Icons.Filled.Wifi, contentDescription = null, tint = Color.White, modifier = Modifier.size((15f * voiceS).dp))
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+          FreeFireHudGlyphIcon(FreeFireHudGlyph.FREE_LOOK_EYE, modifier = Modifier.size((15f * voiceS).dp))
+          Text("1", fontSize = (10f * voiceS).sp, fontWeight = FontWeight.Bold, color = Color.White)
         }
       }
+    }
 
-      // Squad list preview + Quick chat messages preview
-      Text(
-        text = "1 PLAYER1  2 PLAYER2\n3 PLAYER3  4 PLAYER4",
-        fontSize = if (compact) 7.5.sp else 9.sp,
-        lineHeight = if (compact) 10.sp else 12.sp,
-        color = Color.White.copy(alpha = 0.80f),
-        fontWeight = FontWeight.SemiBold,
-      )
-      Text(
-        text = "2 MESSAGE\n2 MESSAGE",
-        fontSize = if (compact) 7.5.sp else 8.5.sp,
-        lineHeight = if (compact) 9.5.sp else 11.sp,
-        color = Color.White.copy(alpha = 0.72f),
-      )
+    val previewSocialY = (if (compact) 68f else 82f).dp
+    val previewSocialStart = baseRadarDp + 10.dp
+    val previewSocialStep = (if (compact) 32f else 42f).dp
+
+    val emoteS = scaleUnit * draft.effectiveScale(HudElementId.EMOTE)
+    val emoteD = (40f * emoteS).dp
+    HudPreviewSelectable(
+      selected = isSel(HudElementId.EMOTE),
+      tag = "hud_preview_emote",
+      modifier =
+        Modifier.align(Alignment.TopStart)
+          .offset(x = previewSocialStart + 16.dp - (emoteD + 6.dp) * 0.5f, y = previewSocialY - (emoteD + 6.dp) * 0.5f)
+          .then(dragMod(HudElementId.EMOTE)),
+    ) {
+      FreeFireHudCircleGlyph(FreeFireHudGlyph.EMOTE_SMILE, diameter = emoteD)
+    }
+
+    val chatS = scaleUnit * draft.effectiveScale(HudElementId.QUICK_CHAT)
+    val chatD = (34f * chatS).dp
+    HudPreviewSelectable(
+      selected = isSel(HudElementId.QUICK_CHAT),
+      tag = "hud_preview_quick_chat",
+      modifier =
+        Modifier.align(Alignment.TopStart)
+          .offset(x = previewSocialStart + 16.dp + previewSocialStep - (chatD + 6.dp) * 0.5f, y = previewSocialY - (chatD + 6.dp) * 0.5f)
+          .then(dragMod(HudElementId.QUICK_CHAT)),
+    ) {
+      FreeFireHudCircleGlyph(FreeFireHudGlyph.QUICK_CHAT_BUBBLE, diameter = chatD)
+    }
+
+    val petS = scaleUnit * draft.effectiveScale(HudElementId.PET_ACTION)
+    val petD = (32f * petS).dp
+    HudPreviewSelectable(
+      selected = isSel(HudElementId.PET_ACTION),
+      tag = "hud_preview_pet",
+      modifier =
+        Modifier.align(Alignment.TopStart)
+          .offset(x = previewSocialStart + 16.dp + previewSocialStep * 2f - (petD + 6.dp) * 0.5f, y = previewSocialY - (petD + 6.dp) * 0.5f)
+          .then(dragMod(HudElementId.PET_ACTION)),
+    ) {
+      FreeFireHudCircleGlyph(FreeFireHudGlyph.PET_PAW, diameter = petD)
+    }
+
+    val camS = scaleUnit * draft.effectiveScale(HudElementId.CAMERA_MODE)
+    val camD = (32f * camS).dp
+    HudPreviewSelectable(
+      selected = isSel(HudElementId.CAMERA_MODE),
+      tag = "hud_preview_camera",
+      modifier =
+        Modifier.align(Alignment.TopStart)
+          .offset(x = previewSocialStart + 16.dp + previewSocialStep * 3f - (camD + 6.dp) * 0.5f, y = previewSocialY - (camD + 6.dp) * 0.5f)
+          .then(dragMod(HudElementId.CAMERA_MODE)),
+    ) {
+      FreeFireHudCircleGlyph(FreeFireHudGlyph.CAMERA_SNAP, diameter = camD)
     }
 
     // =========================================================================
-    // LEFT & BOTTOM-LEFT: Left Fire, Throwable, Sprint, Medkit, Bag, Joystick
+    // LEFT & BOTTOM-LEFT: Independent Sprint, Left Fire, Throwable, Medkit, Bag, Joystick
     // =========================================================================
     if (!previewDriving) {
+      val baseJoyDp = (if (compact) 84f else 108f).dp
       val joyDp = ((if (compact) 84f else 108f) * draft.effectiveScale(HudElementId.JOYSTICK)).dp
 
-      // Sprint Circle (Large run with gun)
+      // Sprint Circle (center-anchored independently)
       val sprintS = scaleUnit * draft.effectiveScale(HudElementId.SPRINT)
+      val sprintD = (66f * sprintS).dp
       HudPreviewSelectable(
         selected = isSel(HudElementId.SPRINT),
         tag = "hud_preview_sprint",
         modifier =
-          Modifier.align(Alignment.CenterStart)
-            .padding(start = 10.dp, top = if (compact) 28.dp else 44.dp)
+          Modifier.align(Alignment.BottomStart)
+            .offset(
+              x = baseJoyDp * 0.50f - (sprintD + 6.dp) * 0.5f,
+              y = -(baseJoyDp + (if (compact) 46f else 56f).dp - (sprintD + 6.dp) * 0.5f),
+            )
             .then(dragMod(HudElementId.SPRINT)),
       ) {
         Box(
           contentAlignment = Alignment.Center,
           modifier =
-            Modifier.size((66f * sprintS).dp)
+            Modifier.size(sprintD)
               .clip(CircleShape)
               .background(Color(0x9E262B34))
               .border(1.4.dp, Color.White.copy(alpha = 0.45f), CircleShape),
@@ -367,78 +366,93 @@ fun HudCustomizeOverlay(
         }
       }
 
-      // Left Fire + Grenade near mid-left
-      Row(
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically,
+      // Left Fire (independent center anchor)
+      val leftFireS = scaleUnit * draft.effectiveScale(HudElementId.LEFT_FIRE)
+      val leftFireD = (48f * leftFireS).dp
+      HudPreviewSelectable(
+        selected = isSel(HudElementId.LEFT_FIRE),
+        tag = "hud_preview_left_fire",
         modifier =
-          Modifier.align(Alignment.CenterStart)
-            .padding(start = if (compact) 92.dp else 124.dp, bottom = 20.dp),
+          Modifier.align(Alignment.BottomStart)
+            .offset(
+              x = baseJoyDp + (if (compact) 62f else 78f).dp - (leftFireD + 6.dp) * 0.5f,
+              y = -(baseJoyDp * 0.72f + 16.dp - (leftFireD + 6.dp) * 0.5f),
+            )
+            .then(dragMod(HudElementId.LEFT_FIRE)),
       ) {
-        val leftFireS = scaleUnit * draft.effectiveScale(HudElementId.LEFT_FIRE)
-        HudPreviewSelectable(isSel(HudElementId.LEFT_FIRE), "hud_preview_left_fire", dragMod(HudElementId.LEFT_FIRE)) {
-          FreeFireHudCircleGlyph(FreeFireHudGlyph.FIRE_BLAST, diameter = (48f * leftFireS).dp)
-        }
-        val grenadeS = scaleUnit * draft.effectiveScale(HudElementId.GLOO_WALL)
-        HudPreviewSelectable(isSel(HudElementId.GLOO_WALL), "hud_preview_gloo", dragMod(HudElementId.GLOO_WALL)) {
-          FreeFireHudCircleGlyph(FreeFireHudGlyph.GRENADE_PINEAPPLE, diameter = (54f * grenadeS).dp)
+        FreeFireHudCircleGlyph(FreeFireHudGlyph.FIRE_BLAST, diameter = leftFireD)
+      }
+
+      // Medkit (independent center anchor)
+      val medS = scaleUnit * draft.effectiveScale(HudElementId.MEDKIT)
+      val medD = (46f * medS).dp
+      HudPreviewSelectable(
+        selected = isSel(HudElementId.MEDKIT),
+        tag = "hud_preview_medkit",
+        modifier =
+          Modifier.align(Alignment.BottomStart)
+            .offset(
+              x = baseJoyDp + 24.dp - (medD + 6.dp) * 0.5f,
+              y = -(baseJoyDp * 0.68f + 16.dp - (medD + 6.dp) * 0.5f),
+            )
+            .then(dragMod(HudElementId.MEDKIT)),
+      ) {
+        Box {
+          FreeFireHudCircleGlyph(FreeFireHudGlyph.MEDKIT_PLUS, diameter = medD)
+          Text(
+            text = "2",
+            fontSize = (9f * medS).sp,
+            fontWeight = FontWeight.ExtraBold,
+            color = Color.White,
+            modifier = Modifier.align(Alignment.BottomEnd).padding(end = 5.dp, bottom = 2.dp),
+          )
         }
       }
 
-      // Bottom-left: Medkit + Backpack + Joystick
-      Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        modifier = Modifier.align(Alignment.BottomStart).padding(start = 6.dp, bottom = 6.dp),
+      // Backpack (independent center anchor)
+      val bagS = scaleUnit * draft.effectiveScale(HudElementId.BACKPACK)
+      val bagD = (56f * bagS).dp
+      HudPreviewSelectable(
+        selected = isSel(HudElementId.BACKPACK),
+        tag = "hud_preview_backpack",
+        modifier =
+          Modifier.align(Alignment.BottomStart)
+            .offset(
+              x = baseJoyDp + 24.dp - (bagD + 6.dp) * 0.5f,
+              y = -(30.dp - (bagD + 6.dp) * 0.5f),
+            )
+            .then(dragMod(HudElementId.BACKPACK)),
       ) {
-        Column(
-          horizontalAlignment = Alignment.CenterHorizontally,
-          verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-          val medS = scaleUnit * draft.effectiveScale(HudElementId.MEDKIT)
-          HudPreviewSelectable(isSel(HudElementId.MEDKIT), "hud_preview_medkit", dragMod(HudElementId.MEDKIT)) {
-            Box {
-              FreeFireHudCircleGlyph(FreeFireHudGlyph.MEDKIT_PLUS, diameter = (46f * medS).dp)
-              Text(
-                text = "2",
-                fontSize = (9f * medS).sp,
-                fontWeight = FontWeight.ExtraBold,
-                color = Color.White,
-                modifier = Modifier.align(Alignment.BottomEnd).padding(end = 5.dp, bottom = 2.dp),
-              )
-            }
-          }
-          HudPreviewSelectable(
-            selected = isSel(HudElementId.JOYSTICK),
-            tag = "hud_preview_joystick",
-            modifier = dragMod(HudElementId.JOYSTICK),
-          ) {
-            Box(
-              contentAlignment = Alignment.Center,
-              modifier =
-                Modifier.size(joyDp)
-                  .clip(CircleShape)
-                  .background(Color(0x5512161E))
-                  .border(1.4.dp, Color.White.copy(alpha = 0.45f), CircleShape),
-            ) {
-              Box(
-                modifier =
-                  Modifier.size(joyDp * 0.36f)
-                    .clip(CircleShape)
-                    .background(Color.White.copy(alpha = 0.70f))
-                    .border(1.dp, Color.White, CircleShape)
-              )
-            }
-          }
-        }
+        FreeFireHudCircleGlyph(FreeFireHudGlyph.BACKPACK_PACK, diameter = bagD)
+      }
 
-        val bagS = scaleUnit * draft.effectiveScale(HudElementId.BACKPACK)
-        HudPreviewSelectable(
-          selected = isSel(HudElementId.BACKPACK),
-          tag = "hud_preview_backpack",
-          modifier = Modifier.padding(bottom = (if (compact) 74f else 98f).dp).then(dragMod(HudElementId.BACKPACK)),
+      // Joystick (independent center anchor)
+      HudPreviewSelectable(
+        selected = isSel(HudElementId.JOYSTICK),
+        tag = "hud_preview_joystick",
+        modifier =
+          Modifier.align(Alignment.BottomStart)
+            .offset(
+              x = baseJoyDp * 0.5f - (joyDp + 6.dp) * 0.5f,
+              y = -(baseJoyDp * 0.5f + 4.dp - (joyDp + 6.dp) * 0.5f),
+            )
+            .then(dragMod(HudElementId.JOYSTICK)),
+      ) {
+        Box(
+          contentAlignment = Alignment.Center,
+          modifier =
+            Modifier.size(joyDp)
+              .clip(CircleShape)
+              .background(Color(0x5512161E))
+              .border(1.4.dp, Color.White.copy(alpha = 0.45f), CircleShape),
         ) {
-          FreeFireHudCircleGlyph(FreeFireHudGlyph.BACKPACK_PACK, diameter = (62f * bagS).dp)
+          Box(
+            modifier =
+              Modifier.size(joyDp * 0.36f)
+                .clip(CircleShape)
+                .background(Color.White.copy(alpha = 0.70f))
+                .border(1.dp, Color.White, CircleShape)
+          )
         }
       }
     } else {
@@ -468,262 +482,383 @@ fun HudCustomizeOverlay(
     }
 
     // =========================================================================
-    // CENTER-BOTTOM: Help-Up (Default Selected! Conditional when near knocked friend), Kill Feed, EP/HP
+    // CENTER-BOTTOM & CENTER-TOP: Independent Help-Up, Kill Feed, Skill Bar, EP/HP
     // =========================================================================
-    Column(
-      horizontalAlignment = Alignment.CenterHorizontally,
-      verticalArrangement = Arrangement.spacedBy(4.dp),
-      modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 4.dp),
+    val statusS = scaleUnit * draft.effectiveScale(HudElementId.STATUS_BAR)
+    HudPreviewSelectable(
+      selected = isSel(HudElementId.STATUS_BAR),
+      tag = "hud_preview_status",
+      modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 4.dp).then(dragMod(HudElementId.STATUS_BAR)),
     ) {
-      val helpS = scaleUnit * draft.effectiveScale(HudElementId.HELP_UP)
-      HudPreviewSelectable(isSel(HudElementId.HELP_UP), "hud_preview_help_up", dragMod(HudElementId.HELP_UP)) {
-        FreeFireHudCircleGlyph(
-          glyph = FreeFireHudGlyph.HELP_UP_HEART,
-          diameter = (44f * helpS).dp,
-          borderColor = if (isSel(HudElementId.HELP_UP)) FfSelectRing else Color.White.copy(alpha = 0.55f),
-          borderWidth = if (isSel(HudElementId.HELP_UP)) 2.dp else 1.2.dp,
+      Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+      ) {
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+          Text("EP 250/250", fontSize = (8f * statusS).sp, fontWeight = FontWeight.Bold, color = Color(0xFFFFCA28))
+          Text("HP 100/100", fontSize = (8f * statusS).sp, fontWeight = FontWeight.Bold, color = Color.White)
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+          Box(modifier = Modifier.width((126f * statusS).dp).height((4f * statusS).dp).background(Color(0xFFFFB300)))
+          Box(modifier = Modifier.width((126f * statusS).dp).height((5f * statusS).dp).background(Color.White))
+        }
+      }
+    }
+
+    val helpS = scaleUnit * draft.effectiveScale(HudElementId.HELP_UP)
+    val helpD = (44f * helpS).dp
+    HudPreviewSelectable(
+      selected = isSel(HudElementId.HELP_UP),
+      tag = "hud_preview_help_up",
+      modifier =
+        Modifier.align(Alignment.BottomCenter)
+          .offset(y = -(64.dp - (helpD + 6.dp) * 0.5f))
+          .then(dragMod(HudElementId.HELP_UP)),
+    ) {
+      FreeFireHudCircleGlyph(
+        glyph = FreeFireHudGlyph.HELP_UP_HEART,
+        diameter = helpD,
+        borderColor = if (isSel(HudElementId.HELP_UP)) FfSelectRing else Color.White.copy(alpha = 0.55f),
+        borderWidth = if (isSel(HudElementId.HELP_UP)) 2.dp else 1.2.dp,
+      )
+    }
+
+    val feedS = scaleUnit * draft.effectiveScale(HudElementId.KILL_FEED)
+    HudPreviewSelectable(
+      selected = isSel(HudElementId.KILL_FEED),
+      tag = "hud_preview_kill_feed",
+      modifier =
+        Modifier.align(Alignment.BottomCenter)
+          .offset(y = -(108.dp))
+          .then(dragMod(HudElementId.KILL_FEED)),
+    ) {
+      Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(
+          text = "PlayerA Eliminated PlayerB",
+          fontSize = (8.5f * feedS).sp,
+          color = Color(0xFFFF8A65),
+          fontWeight = FontWeight.SemiBold,
+        )
+        Text(
+          text = "PlayerA Eliminated PlayerB",
+          fontSize = (8.5f * feedS).sp,
+          color = Color.White.copy(alpha = 0.85f),
         )
       }
-
-      // Kill Feed
-      val feedS = scaleUnit * draft.effectiveScale(HudElementId.KILL_FEED)
-      HudPreviewSelectable(isSel(HudElementId.KILL_FEED), "hud_preview_kill_feed", dragMod(HudElementId.KILL_FEED)) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-          Text(
-            text = "PlayerA Eliminated PlayerB",
-            fontSize = (8.5f * feedS).sp,
-            color = Color(0xFFFF8A65),
-            fontWeight = FontWeight.SemiBold,
-          )
-          Text(
-            text = "PlayerA Eliminated PlayerB",
-            fontSize = (8.5f * feedS).sp,
-            color = Color.White.copy(alpha = 0.85f),
-          )
-        }
-      }
-
-      // Skill strip + EP/HP Bar
-      val skillS = scaleUnit * draft.effectiveScale(HudElementId.SKILL_BAR)
-      HudPreviewSelectable(isSel(HudElementId.SKILL_BAR), "hud_preview_skills", dragMod(HudElementId.SKILL_BAR)) {
-        Row(
-          horizontalArrangement = Arrangement.spacedBy(4.dp),
-          verticalAlignment = Alignment.CenterVertically,
-        ) {
-          Icon(Icons.Filled.Star, contentDescription = null, tint = Color.White, modifier = Modifier.size((16f * skillS).dp))
-          listOf(Color(0xFFFF8A3D), Color(0xFF29B6F6), Color(0xFF90CAF9)).forEach { col ->
-            Box(
-              modifier =
-                Modifier.size((16f * skillS).dp)
-                  .clip(RoundedCornerShape(3.dp))
-                  .background(col.copy(alpha = 0.85f))
-            )
-          }
-        }
-      }
-
-      val statusS = scaleUnit * draft.effectiveScale(HudElementId.STATUS_BAR)
-      HudPreviewSelectable(isSel(HudElementId.STATUS_BAR), "hud_preview_status", dragMod(HudElementId.STATUS_BAR)) {
-        Row(
-          verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-          Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text("EP 250/250", fontSize = (8f * statusS).sp, fontWeight = FontWeight.Bold, color = Color(0xFFFFCA28))
-            Text("HP 100/100", fontSize = (8f * statusS).sp, fontWeight = FontWeight.Bold, color = Color.White)
-          }
-          Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Box(modifier = Modifier.width((126f * statusS).dp).height((4f * statusS).dp).background(Color(0xFFFFB300)))
-            Box(modifier = Modifier.width((126f * statusS).dp).height((5f * statusS).dp).background(Color.White))
-          }
-        }
-      }
     }
 
-    // =========================================================================
-    // TOP-RIGHT & RIGHT: Alive/Kills/Coins/Auto/Gear, Smart Message + Exit, Weapons, Scope/Jump/Sit/Sleep/Fire
-    // =========================================================================
-    Column(
-      horizontalAlignment = Alignment.End,
-      verticalArrangement = Arrangement.spacedBy(5.dp),
-      modifier = Modifier.align(Alignment.TopEnd),
+    val skillS = scaleUnit * draft.effectiveScale(HudElementId.SKILL_BAR)
+    HudPreviewSelectable(
+      selected = isSel(HudElementId.SKILL_BAR),
+      tag = "hud_preview_skills",
+      modifier =
+        Modifier.align(Alignment.TopStart)
+          .padding(top = baseRadarDp + (if (compact) 46.dp else 54.dp))
+          .then(dragMod(HudElementId.SKILL_BAR)),
     ) {
-      val topS = scaleUnit * draft.effectiveScale(HudElementId.TOP_UTILITIES)
-      HudPreviewSelectable(isSel(HudElementId.TOP_UTILITIES), "hud_preview_top_utilities", dragMod(HudElementId.TOP_UTILITIES)) {
-        Row(
-          verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.spacedBy((8f * topS).dp),
-          modifier =
-            Modifier.clip(RoundedCornerShape(4.dp))
-              .background(Color(0x9912161E))
-              .padding(horizontal = 6.dp, vertical = 2.dp),
-        ) {
-          Icon(Icons.Filled.Favorite, contentDescription = null, tint = FfSaveGold, modifier = Modifier.size((13f * topS).dp))
-          Text("$500", fontSize = (10f * topS).sp, fontWeight = FontWeight.ExtraBold, color = FfSaveGold)
+      Row(
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        Icon(Icons.Filled.Star, contentDescription = null, tint = Color.White, modifier = Modifier.size((16f * skillS).dp))
+        listOf(Color(0xFFFF8A3D), Color(0xFF29B6F6), Color(0xFF90CAF9)).forEach { col ->
           Box(
             modifier =
-              Modifier.clip(RoundedCornerShape(3.dp))
-                .background(Color(0xAA263238))
-                .padding(horizontal = 5.dp, vertical = 1.dp),
-          ) {
-            Text("AUTO", fontSize = (8.5f * topS).sp, fontWeight = FontWeight.Bold, color = Color.White)
-          }
-          Text("ALIVE 0", fontSize = (9.5f * topS).sp, fontWeight = FontWeight.Bold, color = ElectricCyan)
-          Text("KILL 0", fontSize = (9.5f * topS).sp, fontWeight = FontWeight.Bold, color = SunsetCoral)
-          Icon(Icons.Filled.Settings, contentDescription = null, tint = Color.White, modifier = Modifier.size((15f * topS).dp))
-        }
-      }
-
-      val smartS = scaleUnit * draft.effectiveScale(HudElementId.SMART_MSG)
-      HudPreviewSelectable(isSel(HudElementId.SMART_MSG), "hud_preview_smart_msg", dragMod(HudElementId.SMART_MSG)) {
-        Row(
-          verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.spacedBy(4.dp),
-          modifier =
-            Modifier.clip(RoundedCornerShape(14.dp))
-              .background(Color(0xB8181D26))
-              .border(0.9.dp, FfSaveGold.copy(alpha = 0.75f), RoundedCornerShape(14.dp))
-              .padding(horizontal = 7.dp, vertical = 3.dp),
-        ) {
-          Icon(Icons.Filled.ThumbUp, contentDescription = null, tint = FfSaveGold, modifier = Modifier.size((11f * smartS).dp))
-          Text("Smart Message", fontSize = (8.5f * smartS).sp, fontWeight = FontWeight.Bold, color = Color.White)
-          FreeFireHudGlyphIcon(FreeFireHudGlyph.EXIT_DOOR, tint = Color.White, modifier = Modifier.size((12f * smartS).dp))
-        }
-      }
-
-      // Weapon panel preview (20/100 primary + 80 / 50 / ∞ + 4 item slots)
-      val wpnS = scaleUnit * draft.effectiveScale(HudElementId.ACTION_PILLS)
-      HudPreviewSelectable(isSel(HudElementId.ACTION_PILLS), "hud_preview_action_pills", dragMod(HudElementId.ACTION_PILLS)) {
-        Column(
-          horizontalAlignment = Alignment.End,
-          verticalArrangement = Arrangement.spacedBy(2.dp),
-        ) {
-          Box(
-            modifier =
-              Modifier.width((158f * wpnS).dp)
-                .height((34f * wpnS).dp)
+              Modifier.size((16f * skillS).dp)
                 .clip(RoundedCornerShape(3.dp))
-                .background(Color(0x9E262B34))
-                .border(1.dp, Color.White.copy(alpha = 0.35f), RoundedCornerShape(3.dp))
-                .padding(horizontal = 6.dp, vertical = 2.dp),
-          ) {
-            Text("20/100", fontSize = (10.5f * wpnS).sp, fontWeight = FontWeight.ExtraBold, color = Color.White, modifier = Modifier.align(Alignment.TopStart))
-            Text("AK47", fontSize = (8f * wpnS).sp, fontWeight = FontWeight.Bold, color = FfSaveGold, modifier = Modifier.align(Alignment.BottomEnd))
-          }
-          Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-            listOf("80", "50", "∞").forEach { ammo ->
-              Box(
-                contentAlignment = Alignment.BottomStart,
-                modifier =
-                  Modifier.width((51f * wpnS).dp)
-                    .height((22f * wpnS).dp)
-                    .clip(RoundedCornerShape(2.dp))
-                    .background(Color(0x9E262B34))
-                    .padding(horizontal = 4.dp, vertical = 1.dp),
-              ) {
-                Text(ammo, fontSize = (8.5f * wpnS).sp, fontWeight = FontWeight.Bold, color = Color.White)
-              }
-            }
-          }
-          Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-            repeat(4) {
-              Box(
-                contentAlignment = Alignment.BottomCenter,
-                modifier =
-                  Modifier.size((32f * wpnS).dp)
-                    .clip(RoundedCornerShape(2.dp))
-                    .background(Color(0x88181D26))
-                    .border(0.7.dp, Color.White.copy(alpha = 0.30f), RoundedCornerShape(2.dp)),
-              ) {
-                Text("Item", fontSize = (6.5f * wpnS).sp, color = Color.White.copy(alpha = 0.78f))
-              }
-            }
-          }
+                .background(col.copy(alpha = 0.85f))
+          )
         }
       }
     }
 
     // =========================================================================
-    // BOTTOM-RIGHT ON-FOOT COMBAT CLUSTER (Scope, Climb/Context, Eye, Jump, Fire, Sit, Sleep, Reload)
+    // TOP-RIGHT: Independent Alive/Kills/Settings, Smart Message, Weapon Slots
     // =========================================================================
-    if (!previewDriving) {
+    val topS = scaleUnit * draft.effectiveScale(HudElementId.TOP_UTILITIES)
+    HudPreviewSelectable(
+      selected = isSel(HudElementId.TOP_UTILITIES),
+      tag = "hud_preview_top_utilities",
+      modifier = Modifier.align(Alignment.TopEnd).then(dragMod(HudElementId.TOP_UTILITIES)),
+    ) {
+      Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy((8f * topS).dp),
+        modifier =
+          Modifier.clip(RoundedCornerShape(4.dp))
+            .background(Color(0x9912161E))
+            .padding(horizontal = 6.dp, vertical = 2.dp),
+      ) {
+        Box(
+          modifier =
+            Modifier.clip(RoundedCornerShape(3.dp))
+              .background(Color(0xAA263238))
+              .padding(horizontal = 5.dp, vertical = 1.dp),
+        ) {
+          Text("AUTO", fontSize = (8.5f * topS).sp, fontWeight = FontWeight.Bold, color = Color.White)
+        }
+        Text("ALIVE 0", fontSize = (9.5f * topS).sp, fontWeight = FontWeight.Bold, color = ElectricCyan)
+        Text("KILL 0", fontSize = (9.5f * topS).sp, fontWeight = FontWeight.Bold, color = SunsetCoral)
+        Icon(Icons.Filled.Settings, contentDescription = null, tint = Color.White, modifier = Modifier.size((15f * topS).dp))
+      }
+    }
+
+    val smartS = scaleUnit * draft.effectiveScale(HudElementId.SMART_MSG)
+    HudPreviewSelectable(
+      selected = isSel(HudElementId.SMART_MSG),
+      tag = "hud_preview_smart_msg",
+      modifier =
+        Modifier.align(Alignment.TopEnd)
+          .padding(top = (if (compact) 32f else 38f).dp)
+          .then(dragMod(HudElementId.SMART_MSG)),
+    ) {
+      Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        modifier =
+          Modifier.clip(RoundedCornerShape(14.dp))
+            .background(Color(0xB8181D26))
+            .border(0.9.dp, FfSaveGold.copy(alpha = 0.75f), RoundedCornerShape(14.dp))
+            .padding(horizontal = 7.dp, vertical = 3.dp),
+      ) {
+        Icon(Icons.Filled.ThumbUp, contentDescription = null, tint = FfSaveGold, modifier = Modifier.size((11f * smartS).dp))
+        Text("Smart Message", fontSize = (8.5f * smartS).sp, fontWeight = FontWeight.Bold, color = Color.White)
+        FreeFireHudGlyphIcon(FreeFireHudGlyph.EXIT_DOOR, tint = Color.White, modifier = Modifier.size((12f * smartS).dp))
+      }
+    }
+
+    // Weapon panel preview (independent anchor)
+    val wpnS = scaleUnit * draft.effectiveScale(HudElementId.ACTION_PILLS)
+    HudPreviewSelectable(
+      selected = isSel(HudElementId.ACTION_PILLS),
+      tag = "hud_preview_action_pills",
+      modifier =
+        Modifier.align(Alignment.TopEnd)
+          .padding(top = (if (compact) 58f else 66f).dp)
+          .then(dragMod(HudElementId.ACTION_PILLS)),
+    ) {
       Column(
         horizontalAlignment = Alignment.End,
-        verticalArrangement = Arrangement.spacedBy(6.dp),
-        modifier = Modifier.align(Alignment.BottomEnd).padding(end = 6.dp, bottom = 6.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
       ) {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-          val scopeS = scaleUnit * draft.effectiveScale(HudElementId.SCOPE)
-          HudPreviewSelectable(isSel(HudElementId.SCOPE), "hud_preview_scope", dragMod(HudElementId.SCOPE)) {
-            FreeFireHudCircleGlyph(FreeFireHudGlyph.SCOPE_RETICLE, diameter = (48f * scopeS).dp)
-          }
-          val ctxS = scaleUnit * draft.effectiveScale(HudElementId.CONTEXT_ACTION)
-          HudPreviewSelectable(isSel(HudElementId.CONTEXT_ACTION), "hud_preview_context", dragMod(HudElementId.CONTEXT_ACTION)) {
+        Box(
+          modifier =
+            Modifier.width((158f * wpnS).dp)
+              .height((34f * wpnS).dp)
+              .clip(RoundedCornerShape(3.dp))
+              .background(Color(0x9E262B34))
+              .border(1.dp, Color.White.copy(alpha = 0.35f), RoundedCornerShape(3.dp))
+              .padding(horizontal = 6.dp, vertical = 2.dp),
+        ) {
+          Text("20/100", fontSize = (10.5f * wpnS).sp, fontWeight = FontWeight.ExtraBold, color = Color.White, modifier = Modifier.align(Alignment.TopStart))
+          Text("AK47", fontSize = (8f * wpnS).sp, fontWeight = FontWeight.Bold, color = FfSaveGold, modifier = Modifier.align(Alignment.BottomEnd))
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+          listOf("80", "50", "∞").forEach { ammo ->
             Box(
-              contentAlignment = Alignment.Center,
+              contentAlignment = Alignment.BottomStart,
               modifier =
-                Modifier.size((34f * ctxS).dp)
-                  .clip(RoundedCornerShape(4.dp))
-                  .background(Color(0xCC2C2612))
-                  .border(1.2.dp, FfSaveGold, RoundedCornerShape(4.dp)),
+                Modifier.width((51f * wpnS).dp)
+                  .height((22f * wpnS).dp)
+                  .clip(RoundedCornerShape(2.dp))
+                  .background(Color(0x9E262B34))
+                  .padding(horizontal = 4.dp, vertical = 1.dp),
             ) {
-              Icon(Icons.Filled.ArrowUpward, contentDescription = null, tint = FfSaveGold, modifier = Modifier.size((20f * ctxS).dp))
-            }
-          }
-          val eyeS = scaleUnit * draft.effectiveScale(HudElementId.FREE_LOOK)
-          HudPreviewSelectable(isSel(HudElementId.FREE_LOOK), "hud_preview_free_look", dragMod(HudElementId.FREE_LOOK)) {
-            FreeFireHudCircleGlyph(FreeFireHudGlyph.FREE_LOOK_EYE, diameter = (36f * eyeS).dp)
-          }
-          val jumpS = scaleUnit * draft.effectiveScale(HudElementId.JUMP)
-          HudPreviewSelectable(isSel(HudElementId.JUMP), "hud_preview_jump", dragMod(HudElementId.JUMP)) {
-            Box(
-              contentAlignment = Alignment.Center,
-              modifier =
-                Modifier.size((52f * jumpS).dp)
-                  .clip(CircleShape)
-                  .background(Color(0x9E141820))
-                  .border(1.2.dp, Color.White.copy(alpha = 0.45f), CircleShape),
-            ) {
-              FreeFirePostureVectorIcon(FreeFirePostureKind.JUMP, tint = Color.White, modifier = Modifier.size((36f * jumpS).dp))
+              Text(ammo, fontSize = (8.5f * wpnS).sp, fontWeight = FontWeight.Bold, color = Color.White)
             }
           }
         }
+        Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+          repeat(4) {
+            Box(
+              contentAlignment = Alignment.BottomCenter,
+              modifier =
+                Modifier.size((32f * wpnS).dp)
+                  .clip(RoundedCornerShape(2.dp))
+                  .background(Color(0x88181D26))
+                  .border(0.7.dp, Color.White.copy(alpha = 0.30f), RoundedCornerShape(2.dp)),
+            ) {
+              Text("Item", fontSize = (6.5f * wpnS).sp, color = Color.White.copy(alpha = 0.78f))
+            }
+          }
+        }
+      }
+    }
 
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Bottom) {
-          val reloadS = scaleUnit * draft.effectiveScale(HudElementId.RELOAD)
-          HudPreviewSelectable(isSel(HudElementId.RELOAD), "hud_preview_reload", dragMod(HudElementId.RELOAD)) {
-            FreeFireHudCircleGlyph(FreeFireHudGlyph.RELOAD_MAG, diameter = (42f * reloadS).dp)
-          }
-          val sleepS = scaleUnit * draft.effectiveScale(HudElementId.SLEEP)
-          HudPreviewSelectable(isSel(HudElementId.SLEEP), "hud_preview_sleep", dragMod(HudElementId.SLEEP)) {
-            Box(
-              contentAlignment = Alignment.Center,
-              modifier =
-                Modifier.size((46f * sleepS).dp)
-                  .clip(CircleShape)
-                  .background(Color(0x9E141820))
-                  .border(1.2.dp, Color.White.copy(alpha = 0.45f), CircleShape),
-            ) {
-              FreeFirePostureVectorIcon(FreeFirePostureKind.SLEEP, tint = Color.White, modifier = Modifier.size((32f * sleepS).dp))
-            }
-          }
-          val shootS = scaleUnit * draft.effectiveScale(HudElementId.SHOOT)
-          HudPreviewSelectable(isSel(HudElementId.SHOOT), "hud_preview_shoot", dragMod(HudElementId.SHOOT)) {
-            FreeFireHudCircleGlyph(FreeFireHudGlyph.FIRE_BLAST, diameter = (72f * shootS).dp)
-          }
-          val sitS = scaleUnit * draft.effectiveScale(HudElementId.SIT)
-          HudPreviewSelectable(isSel(HudElementId.SIT), "hud_preview_sit", dragMod(HudElementId.SIT)) {
-            Box(
-              contentAlignment = Alignment.Center,
-              modifier =
-                Modifier.size((50f * sitS).dp)
-                  .clip(CircleShape)
-                  .background(Color(0x9E141820))
-                  .border(1.2.dp, Color.White.copy(alpha = 0.45f), CircleShape),
-            ) {
-              FreeFirePostureVectorIcon(FreeFirePostureKind.SIT, tint = Color.White, modifier = Modifier.size((34f * sitS).dp))
-            }
-          }
+    // =========================================================================
+    // BOTTOM-RIGHT ON-FOOT COMBAT CLUSTER (Every icon independently center-anchored!)
+    // =========================================================================
+    if (!previewDriving) {
+      val ctxS = scaleUnit * draft.effectiveScale(HudElementId.CONTEXT_ACTION)
+      HudPreviewSelectable(
+        selected = isSel(HudElementId.CONTEXT_ACTION),
+        tag = "hud_preview_context",
+        modifier =
+          Modifier.align(Alignment.BottomEnd)
+            .offset(x = -(8f * scaleUnit).dp, y = -(136f * scaleUnit).dp)
+            .then(dragMod(HudElementId.CONTEXT_ACTION)),
+      ) {
+        Box(
+          contentAlignment = Alignment.Center,
+          modifier =
+            Modifier.size((34f * ctxS).dp)
+              .clip(RoundedCornerShape(4.dp))
+              .background(Color(0xCC2C2612))
+              .border(1.2.dp, FfSaveGold, RoundedCornerShape(4.dp)),
+        ) {
+          Icon(Icons.Filled.ArrowUpward, contentDescription = null, tint = FfSaveGold, modifier = Modifier.size((20f * ctxS).dp))
+        }
+      }
+
+      val eyeS = scaleUnit * draft.effectiveScale(HudElementId.FREE_LOOK)
+      val eyeD = (40f * eyeS).dp
+      HudPreviewSelectable(
+        selected = isSel(HudElementId.FREE_LOOK),
+        tag = "hud_preview_free_look",
+        modifier =
+          Modifier.align(Alignment.CenterEnd)
+            .padding(end = 10.dp, bottom = 54.dp)
+            .then(dragMod(HudElementId.FREE_LOOK)),
+      ) {
+        FreeFireHudCircleGlyph(FreeFireHudGlyph.FREE_LOOK_EYE, diameter = eyeD)
+      }
+
+      val grenadeS = scaleUnit * draft.effectiveScale(HudElementId.GLOO_WALL)
+      val grenadeD = (48f * grenadeS).dp
+      HudPreviewSelectable(
+        selected = isSel(HudElementId.GLOO_WALL),
+        tag = "hud_preview_gloo",
+        modifier =
+          Modifier.align(Alignment.BottomEnd)
+            .offset(
+              x = -((98f * scaleUnit).dp - (grenadeD + 6.dp) * 0.5f),
+              y = -((104f * scaleUnit).dp - (grenadeD + 6.dp) * 0.5f),
+            )
+            .then(dragMod(HudElementId.GLOO_WALL)),
+      ) {
+        FreeFireHudCircleGlyph(FreeFireHudGlyph.GRENADE_PINEAPPLE, diameter = grenadeD)
+      }
+
+      val reloadS = scaleUnit * draft.effectiveScale(HudElementId.RELOAD)
+      val reloadD = (48f * reloadS).dp
+      HudPreviewSelectable(
+        selected = isSel(HudElementId.RELOAD),
+        tag = "hud_preview_reload",
+        modifier =
+          Modifier.align(Alignment.BottomEnd)
+            .offset(
+              x = -((168f * scaleUnit).dp - (reloadD + 6.dp) * 0.5f),
+              y = -((92f * scaleUnit).dp - (reloadD + 6.dp) * 0.5f),
+            )
+            .then(dragMod(HudElementId.RELOAD)),
+      ) {
+        FreeFireHudCircleGlyph(FreeFireHudGlyph.RELOAD_MAG, diameter = reloadD)
+      }
+
+      val jumpS = scaleUnit * draft.effectiveScale(HudElementId.JUMP)
+      val jumpD = (54f * jumpS).dp
+      HudPreviewSelectable(
+        selected = isSel(HudElementId.JUMP),
+        tag = "hud_preview_jump",
+        modifier =
+          Modifier.align(Alignment.BottomEnd)
+            .offset(
+              x = -((28f * scaleUnit).dp - (jumpD + 6.dp) * 0.5f),
+              y = -((92f * scaleUnit).dp - (jumpD + 6.dp) * 0.5f),
+            )
+            .then(dragMod(HudElementId.JUMP)),
+      ) {
+        Box(
+          contentAlignment = Alignment.Center,
+          modifier =
+            Modifier.size(jumpD)
+              .clip(CircleShape)
+              .background(Color(0x9E141820))
+              .border(1.2.dp, Color.White.copy(alpha = 0.45f), CircleShape),
+        ) {
+          FreeFirePostureVectorIcon(FreeFirePostureKind.JUMP, tint = Color.White, modifier = Modifier.size((36f * jumpS).dp))
+        }
+      }
+
+      val scopeS = scaleUnit * draft.effectiveScale(HudElementId.SCOPE)
+      val scopeD = (52f * scopeS).dp
+      HudPreviewSelectable(
+        selected = isSel(HudElementId.SCOPE),
+        tag = "hud_preview_scope",
+        modifier =
+          Modifier.align(Alignment.BottomEnd)
+            .offset(
+              x = -((226f * scaleUnit).dp - (scopeD + 6.dp) * 0.5f),
+              y = -((30f * scaleUnit).dp - (scopeD + 6.dp) * 0.5f),
+            )
+            .then(dragMod(HudElementId.SCOPE)),
+      ) {
+        FreeFireHudCircleGlyph(FreeFireHudGlyph.SCOPE_RETICLE, diameter = scopeD)
+      }
+
+      val sleepS = scaleUnit * draft.effectiveScale(HudElementId.SLEEP)
+      val sleepD = (52f * sleepS).dp
+      HudPreviewSelectable(
+        selected = isSel(HudElementId.SLEEP),
+        tag = "hud_preview_sleep",
+        modifier =
+          Modifier.align(Alignment.BottomEnd)
+            .offset(
+              x = -((168f * scaleUnit).dp - (sleepD + 6.dp) * 0.5f),
+              y = -((30f * scaleUnit).dp - (sleepD + 6.dp) * 0.5f),
+            )
+            .then(dragMod(HudElementId.SLEEP)),
+      ) {
+        Box(
+          contentAlignment = Alignment.Center,
+          modifier =
+            Modifier.size(sleepD)
+              .clip(CircleShape)
+              .background(Color(0x9E141820))
+              .border(1.2.dp, Color.White.copy(alpha = 0.45f), CircleShape),
+        ) {
+          FreeFirePostureVectorIcon(FreeFirePostureKind.SLEEP, tint = Color.White, modifier = Modifier.size((32f * sleepS).dp))
+        }
+      }
+
+      val shootS = scaleUnit * draft.effectiveScale(HudElementId.SHOOT)
+      val shootD = (74f * shootS).dp
+      HudPreviewSelectable(
+        selected = isSel(HudElementId.SHOOT),
+        tag = "hud_preview_shoot",
+        modifier =
+          Modifier.align(Alignment.BottomEnd)
+            .offset(
+              x = -((98f * scaleUnit).dp - (shootD + 6.dp) * 0.5f),
+              y = -((38f * scaleUnit).dp - (shootD + 6.dp) * 0.5f),
+            )
+            .then(dragMod(HudElementId.SHOOT)),
+      ) {
+        FreeFireHudCircleGlyph(FreeFireHudGlyph.FIRE_BLAST, diameter = shootD)
+      }
+
+      val sitS = scaleUnit * draft.effectiveScale(HudElementId.SIT)
+      val sitD = (54f * sitS).dp
+      HudPreviewSelectable(
+        selected = isSel(HudElementId.SIT),
+        tag = "hud_preview_sit",
+        modifier =
+          Modifier.align(Alignment.BottomEnd)
+            .offset(
+              x = -((28f * scaleUnit).dp - (sitD + 6.dp) * 0.5f),
+              y = -((30f * scaleUnit).dp - (sitD + 6.dp) * 0.5f),
+            )
+            .then(dragMod(HudElementId.SIT)),
+      ) {
+        Box(
+          contentAlignment = Alignment.Center,
+          modifier =
+            Modifier.size(sitD)
+              .clip(CircleShape)
+              .background(Color(0x9E141820))
+              .border(1.2.dp, Color.White.copy(alpha = 0.45f), CircleShape),
+        ) {
+          FreeFirePostureVectorIcon(FreeFirePostureKind.SIT, tint = Color.White, modifier = Modifier.size((34f * sitS).dp))
         }
       }
     }
@@ -1121,14 +1256,8 @@ private fun HudPreviewSelectable(
   Box(
     modifier =
       modifier
-        .then(
-          if (selected) {
-            Modifier.border(1.8.dp, FfSelectRing, CircleShape)
-              .padding(3.dp)
-          } else {
-            Modifier
-          }
-        )
+        .border(1.8.dp, if (selected) FfSelectRing else Color.Transparent, CircleShape)
+        .padding(3.dp)
         .then(if (tag.isNotEmpty()) Modifier.testTag(tag) else Modifier),
   ) {
     content()

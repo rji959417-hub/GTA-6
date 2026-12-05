@@ -4080,7 +4080,17 @@ class GameSimulation(var world: WorldData) {
       }
     }
 
-    if (input.holdFireToScopeSniper && equippedWeapon == WeaponType.SNIPER_RIFLE && !inWater) {
+    if (equippedWeapon == WeaponType.FISTS) {
+      sniperHoldScoping = false
+      if (input.fireQueued || input.fireHeld) {
+        input.fireQueued = false
+        if (!inWater) {
+          isSitting = false
+          isProne = false
+          startMeleeMove(isKick = false)
+        }
+      }
+    } else if (input.holdFireToScopeSniper && equippedWeapon == WeaponType.SNIPER_RIFLE && !inWater) {
       if (input.fireHeld) {
         if (!sniperHoldScoping) {
           sniperHoldScoping = true
