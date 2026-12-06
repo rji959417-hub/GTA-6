@@ -356,6 +356,13 @@ data class PedestrianRuntimeState(
   var assignedPoliceCarId: String? = null,
   var policeHasGunDrawn: Boolean = false,
   var armReachNorm: Float = 0f,
+  var burstShotsRemaining: Int = 0,
+  var dodgeCooldownSec: Float = 0f,
+  var crouchPeekTimerSec: Float = 0f,
+  var flankSideSign: Float = if ((id.hashCode() and 2) == 0) 1f else -1f,
+  var lastKnownThreatX: Float = spawnX,
+  var lastKnownThreatZ: Float = spawnZ,
+  var threatMemorySec: Float = 0f,
 )
 
 data class EjectedNpcState(
@@ -595,6 +602,9 @@ data class HudSnapshot(
   val policeCarsMapPos: List<Pair<Float, Float>> = emptyList(),
   val policeOfficersMapPos: List<Pair<Float, Float>> = emptyList(),
   val isBeingArrestedByPolice: Boolean = false,
+  val wantedDispatchPending: Boolean = false,
+  val wantedDispatchRemainingSec: Int = 0,
+  val wantedStarsBlinking: Boolean = false,
   val speedMps: Float = 0f,
   val maxSprintSpeedMps: Float = 6.2f,
   val distanceRunMeters: Int = 0,

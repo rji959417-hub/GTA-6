@@ -24,6 +24,12 @@ class SoundEngineTest {
 
     val doubleExtNamed = arrayOf("bagraund music mp3.mp3", "other.mp3")
     assertEquals("bagraund music mp3.mp3", SoundEngine.resolveBackgroundMusicAssetName(doubleExtNamed))
+
+    val mpegNamed = arrayOf("11_314766d8.mp4", "Gunplay.fbx", "bagraund music mp3.mpeg")
+    assertEquals("bagraund music mp3.mpeg", SoundEngine.resolveBackgroundMusicAssetName(mpegNamed))
+
+    val mpegHashed = arrayOf("11_314766d8.mp4", "bagraund_music_mp3_e099e810.mpeg")
+    assertEquals("bagraund_music_mp3_e099e810.mpeg", SoundEngine.resolveBackgroundMusicAssetName(mpegHashed))
   }
 
   @Test

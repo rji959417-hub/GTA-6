@@ -583,7 +583,14 @@ void main() {
   float fragAlpha = uAlpha;
   if (uUseBaseTex > 0.5) {
     vec4 texel = texture2D(uBaseTex, vUv);
-    albedoSrgb = texel.rgb * uBaseColor;
+    if (uUseBaseTex > 1.5) {
+      float texLum = dot(texel.rgb, vec3(0.299, 0.587, 0.114));
+      float detail = clamp(texLum * 1.15 + 0.30, 0.28, 1.32);
+      vec3 recolored = clamp(uBaseColor * detail, 0.0, 1.0);
+      albedoSrgb = mix(texel.rgb * uBaseColor, recolored, 0.84);
+    } else {
+      albedoSrgb = texel.rgb * uBaseColor;
+    }
     fragAlpha *= texel.a;
     if (fragAlpha < 0.08) {
       discard;

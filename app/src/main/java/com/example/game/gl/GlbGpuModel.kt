@@ -11,6 +11,7 @@ import com.example.game.state.CombatMoveType
 import com.example.game.state.LandingReactionType
 import com.example.game.state.ParkourActionType
 import com.example.game.state.WeaponType
+import com.example.game.world.CharacterAppearance
 import com.example.game.world.MaterialSurface
 import java.io.File
 import java.net.HttpURLConnection
@@ -292,6 +293,7 @@ class GlbGpuModel private constructor(
   val stats: ParsedGlbModel,
   private val fbxClips: ConcurrentHashMap<FbxAnimKey, FbxAnimationClip> = ConcurrentHashMap(),
   val isPrimaryHeroAsset: Boolean = false,
+  private val ownsTextures: Boolean = true,
 ) {
   data class PreloadedGlbData(
     val sourceLabel: String,
@@ -639,13 +641,112 @@ class GlbGpuModel private constructor(
     GLES20.glUniform1f(uAlpha, 1f)
   }
 
+  fun drawLitWithAppearance(
+    baseMatrix: FloatArray,
+    appearance: CharacterAppearance,
+    uModel: Int,
+    uBaseColor: Int,
+    uMaterialType: Int,
+    uEmissive: Int,
+    uMetallic: Int,
+    uRoughness: Int,
+    uAlpha: Int,
+    uUseBaseTex: Int,
+    uBaseTex: Int,
+  ) {
+    System.arraycopy(baseMatrix, 0, modelMat, 0, 16)
+    GLES20.glUniformMatrix4fv(uModel, 1, false, modelMat, 0)
+
+    val skinTint =
+      floatArrayOf(
+        (0.74f + appearance.skinColor[0] * 0.26f).coerceIn(0f, 1.05f),
+        (0.74f + appearance.skinColor[1] * 0.26f).coerceIn(0f, 1.05f),
+        (0.74f + appearance.skinColor[2] * 0.26f).coerceIn(0f, 1.05f),
+      )
+
+    for (idx in gpuParts.indices) {
+      val part = gpuParts[idx]
+      val mat = part.material
+      if (mat.doubleSided) {
+        GLES20.glDisable(GLES20.GL_CULL_FACE)
+      }
+
+      val (partColor, texMode, surfaceType) =
+        when (idx) {
+          0 -> Triple(appearance.shoeColor, 2f, MaterialSurface.CLOTH.id)
+          1 -> Triple(appearance.tunicColor, 2f, MaterialSurface.CLOTH.id)
+          2 -> Triple(appearance.pantsColor, 2f, MaterialSurface.CLOTH.id)
+          3 -> Triple(appearance.vestColor ?: appearance.tunicColor, 2f, MaterialSurface.CLOTH.id)
+          4 -> Triple(appearance.headgearColor, 2f, MaterialSurface.CLOTH.id)
+          5 -> Triple(skinTint, 1f, MaterialSurface.SKIN.id)
+          else -> Triple(appearance.tunicColor, 2f, MaterialSurface.CLOTH.id)
+        }
+
+      GLES20.glUniform3fv(uBaseColor, 1, partColor, 0)
+      GLES20.glUniform1i(uMaterialType, surfaceType)
+      GLES20.glUniform1f(uEmissive, mat.emissive)
+      GLES20.glUniform1f(uMetallic, mat.metallic)
+      GLES20.glUniform1f(uRoughness, mat.roughness)
+      GLES20.glUniform1f(uAlpha, mat.baseColor.getOrElse(3) { 1f })
+
+      if (part.textureId != 0 && uUseBaseTex >= 0 && uBaseTex >= 0) {
+        GLES20.glActiveTexture(GLES20.GL_TEXTURE1)
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, part.textureId)
+        GLES20.glUniform1i(uBaseTex, 1)
+        GLES20.glUniform1f(uUseBaseTex, texMode)
+      } else if (uUseBaseTex >= 0) {
+        GLES20.glUniform1f(uUseBaseTex, 0f)
+      }
+
+      part.mesh.draw()
+
+      if (mat.doubleSided) {
+        GLES20.glEnable(GLES20.GL_CULL_FACE)
+      }
+    }
+
+    if (uUseBaseTex >= 0) {
+      GLES20.glUniform1f(uUseBaseTex, 0f)
+      GLES20.glActiveTexture(GLES20.GL_TEXTURE1)
+      GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, 0)
+      GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
+    }
+    GLES20.glUniform1f(uEmissive, 0f)
+    GLES20.glUniform1f(uAlpha, 1f)
+  }
+
+  fun createSharedOutfitClone(): GlbGpuModel {
+    val isDynamic =
+      stats.rig.hasLocomotionRig ||
+        stats.animations.any { it.hasDynamicMotion && it.durationSec >= 0.15f }
+    val clonedParts =
+      stats.parts.mapIndexed { idx, parsedPart ->
+        val sharedTexId = gpuParts.getOrNull(idx)?.textureId ?: textureIds.getOrElse(parsedPart.material.baseColorImageIndex) { 0 }
+        GpuPart(
+          mesh = Mesh(parsedPart.vertices, parsedPart.indices, isDynamic = isDynamic),
+          material = parsedPart.material,
+          textureId = sharedTexId,
+        )
+      }
+    return GlbGpuModel(
+      gpuParts = clonedParts,
+      textureIds = textureIds,
+      stats = stats,
+      fbxClips = fbxClips,
+      isPrimaryHeroAsset = isPrimaryHeroAsset,
+      ownsTextures = false,
+    )
+  }
+
   fun release() {
     for (part in gpuParts) {
       part.mesh.release()
     }
-    val nonZero = textureIds.filter { it != 0 }.toIntArray()
-    if (nonZero.isNotEmpty()) {
-      GLES20.glDeleteTextures(nonZero.size, nonZero, 0)
+    if (ownsTextures) {
+      val nonZero = textureIds.filter { it != 0 }.toIntArray()
+      if (nonZero.isNotEmpty()) {
+        GLES20.glDeleteTextures(nonZero.size, nonZero, 0)
+      }
     }
   }
 

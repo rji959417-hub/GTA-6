@@ -181,10 +181,10 @@ class SoundEngine(
   fun start() {
     if (running) return
     running = true
-    ensureExternalBgmPrepared()
-    refreshBgmPlayback()
     audioThread =
       thread(start = true, isDaemon = true, name = "ViceAudioSynth") {
+        ensureExternalBgmPrepared()
+        refreshBgmPlayback()
         val sampleRate = 22050
         val dt = 1.0 / sampleRate
         val bufferSamples = 512
@@ -539,7 +539,7 @@ class SoundEngine(
   private fun ensureExternalBgmPrepared() {
     val ctx = hostContext ?: return
     synchronized(bgmLock) {
-      if (bgmPlayer != null) return
+      if (!running || bgmPlayer != null) return
       val assets = ctx.assets
       val candidateDirs = listOf("", "aistudio", "music", "audio")
       var assetMatch: String? = null
@@ -643,7 +643,7 @@ class SoundEngine(
   }
 
   companion object {
-    private val AUDIO_EXTENSIONS = setOf("mp3", "ogg", "m4a", "wav", "aac")
+    private val AUDIO_EXTENSIONS = setOf("mp3", "mpeg", "ogg", "m4a", "wav", "aac")
 
     fun resolveBackgroundMusicAssetName(assetNames: Array<String>): String? {
       val audioFiles =
@@ -682,7 +682,7 @@ class SoundEngine(
       if (isMuted || pausedInBg) return 0f
       val norm = (musicVolume.coerceIn(0, 100) / 100f)
       if (norm <= 0f) return 0f
-      return norm.toDouble().pow(1.35).toFloat().coerceIn(0f, 1f)
+      return norm.toDouble().pow(1.1).toFloat().coerceIn(0f, 1f)
     }
   }
 }

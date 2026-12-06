@@ -6,9 +6,11 @@ import android.opengl.GLSurfaceView
 import android.opengl.Matrix
 import android.util.Log
 import com.example.game.state.BoatRuntimeState
+import com.example.game.state.CombatMoveType
 import com.example.game.state.DropPhase
 import com.example.game.state.GameMapId
 import com.example.game.state.GameSimulation
+import com.example.game.state.GunSkin
 import com.example.game.state.LootCategory
 import com.example.game.state.NpcReactionState
 import com.example.game.state.PedestrianRuntimeState
@@ -17,6 +19,7 @@ import com.example.game.state.VehicleRuntimeState
 import com.example.game.state.WeaponType
 import com.example.game.state.WorldLootItem
 import com.example.game.world.CartoonPresets
+import com.example.game.world.CharacterAppearance
 import com.example.game.world.MaterialSurface
 import com.example.game.world.TerrainHeightfield
 import com.example.game.world.TreeKind
@@ -63,6 +66,32 @@ class ViceGlRenderer(
   private val glbPlayerMat = FloatArray(16)
   private val glbGunLocalMat = FloatArray(16)
   private val glbGunWorldMat = FloatArray(16)
+  private val botGlbMat = FloatArray(16)
+  private val botGunLocalMat = FloatArray(16)
+  private val botGunWorldMat = FloatArray(16)
+  private var frameCounter = 0
+  private var lastFrameDtSec = 0.016f
+
+  private data class BotGlbEntry(
+    val model: GlbGpuModel,
+    var lastUpdateFrame: Int = -1,
+  )
+
+  private val botGlbPool =
+    object : LinkedHashMap<String, BotGlbEntry>(32, 0.75f, true) {
+      override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, BotGlbEntry>?): Boolean {
+        if (size > 28) {
+          eldest?.value?.model?.release()
+          return true
+        }
+        return false
+      }
+    }
+
+  private fun clearBotGlbPool() {
+    botGlbPool.values.forEach { it.model.release() }
+    botGlbPool.clear()
+  }
 
   private var shadowFbo = 0
   private var shadowDepthTex = 0
@@ -125,6 +154,7 @@ class ViceGlRenderer(
     hasShadowMap = false
     worldInitStage = 0
     stagedTerrainChunks.clear()
+    clearBotGlbPool()
     heroGlbModel = null
     startBackgroundPreloadIfNeeded()
     try {
@@ -447,6 +477,7 @@ class ViceGlRenderer(
       val readyGlb = preloadedGlb
       if (readyGlb != null) {
         preloadedGlb = null
+        clearBotGlbPool()
         heroGlbModel = GlbGpuModel.uploadPreloaded(readyGlb, context = appContext)
       }
     }
@@ -462,6 +493,8 @@ class ViceGlRenderer(
     val now = System.nanoTime()
     val dt = ((now - lastFrameNs) / 1_000_000_000f).coerceIn(0.001f, 0.04f)
     lastFrameNs = now
+    lastFrameDtSec = dt
+    frameCounter++
 
     sim.step(dt)
     startTerrainReloadIfNeeded()
@@ -1201,49 +1234,86 @@ class ViceGlRenderer(
         GLES20.glUniform1f(uEmissive, 0f)
       }
 
-      characterRenderer.drawWalkingCharacter(
-        x = ped.x,
-        y = ped.y + 0.04f,
-        z = ped.z,
-        yawRad = ped.yawRad,
-        walkCycle = ped.walkCycle,
-        speedNorm = pedSpeedNorm,
-        isSprinting = pedFleeing,
-        isSwimming = false,
-        armReachNorm = 0f,
-        fallProgress = ped.fallProgress,
-        worldTimeSec = sim.worldTimeSec,
-        appearance = ped.appearance,
-        uModel = uModel,
-        uBaseColor = uBaseColor,
-        uMaterialType = uMaterialType,
-        uEmissive = uEmissive,
-        uMetallic = uMetallic,
-        uRoughness = uRoughness,
-        sitProgress = ped.sitProgress,
-        armsUpNorm = ped.armsUpNorm,
-        attackMove = if (pedFighting) ped.attackMove else null,
-        attackProgress = ped.attackProgress,
-        equippedWeapon = ped.weapon,
-        aimNorm =
-          if (
-            (ped.isRivalFighter || ped.weapon != WeaponType.FISTS) &&
-              ped.reactionState == NpcReactionState.FIGHTING_BACK &&
-              ped.weapon != WeaponType.FISTS
-          ) {
-            1f
-          } else {
-            0f
-          },
-        hitReactZone = ped.hitReactZone,
-        hitReactProgress = (ped.hitReactTimerSec / 0.72f).coerceIn(0f, 1f),
-        hitReactDirSign = ped.hitReactDirSign,
-        vestLevel = ped.vestLevel,
-        helmetLevel = ped.helmetLevel,
-      )
+      val pedCrouchSit =
+        if (ped.reactionState == NpcReactionState.FIGHTING_BACK && ped.crouchPeekTimerSec > 0.05f) {
+          maxOf(ped.sitProgress, 0.68f)
+        } else {
+          ped.sitProgress
+        }
+      val pedAimNorm =
+        if (
+          (ped.isRivalFighter || ped.weapon != WeaponType.FISTS) &&
+            ped.reactionState == NpcReactionState.FIGHTING_BACK &&
+            ped.weapon != WeaponType.FISTS
+        ) {
+          1f
+        } else {
+          0f
+        }
+      val renderedPedGlb =
+        drawGlbNpc(
+          poolKey = "ped:${ped.id}",
+          x = ped.x,
+          y = ped.y + 0.04f,
+          z = ped.z,
+          yawRad = ped.yawRad,
+          walkCycle = ped.walkCycle,
+          speedNorm = pedSpeedNorm,
+          isSprinting = pedFleeing,
+          isSwimming = false,
+          fallProgress = ped.fallProgress,
+          worldTimeSec = sim.worldTimeSec,
+          appearance = ped.appearance,
+          uModel = uModel,
+          uBaseColor = uBaseColor,
+          uMaterialType = uMaterialType,
+          uEmissive = uEmissive,
+          uMetallic = uMetallic,
+          uRoughness = uRoughness,
+          uAlpha = uAlpha,
+          sitProgress = pedCrouchSit,
+          attackMove = if (pedFighting) ped.attackMove else null,
+          attackProgress = ped.attackProgress,
+          equippedWeapon = ped.weapon,
+          aimNorm = pedAimNorm,
+          muzzleFlash = if (ped.attackCooldownSec > 0.25f && pedAimNorm > 0.5f) 0.5f else 0f,
+        )
+      if (!renderedPedGlb) {
+        characterRenderer.drawWalkingCharacter(
+          x = ped.x,
+          y = ped.y + 0.04f,
+          z = ped.z,
+          yawRad = ped.yawRad,
+          walkCycle = ped.walkCycle,
+          speedNorm = pedSpeedNorm,
+          isSprinting = pedFleeing,
+          isSwimming = false,
+          armReachNorm = 0f,
+          fallProgress = ped.fallProgress,
+          worldTimeSec = sim.worldTimeSec,
+          appearance = ped.appearance,
+          uModel = uModel,
+          uBaseColor = uBaseColor,
+          uMaterialType = uMaterialType,
+          uEmissive = uEmissive,
+          uMetallic = uMetallic,
+          uRoughness = uRoughness,
+          sitProgress = pedCrouchSit,
+          armsUpNorm = ped.armsUpNorm,
+          attackMove = if (pedFighting) ped.attackMove else null,
+          attackProgress = ped.attackProgress,
+          equippedWeapon = ped.weapon,
+          aimNorm = pedAimNorm,
+          hitReactZone = ped.hitReactZone,
+          hitReactProgress = (ped.hitReactTimerSec / 0.72f).coerceIn(0f, 1f),
+          hitReactDirSign = ped.hitReactDirSign,
+          vestLevel = ped.vestLevel,
+          helmetLevel = ped.helmetLevel,
+        )
+      }
     }
 
-    // 6B. Pursuing Vice PD Police Officers (Hands Out to Catch -> Draws Pistol on Arrest)
+    // 6B. Pursuing Vice PD Police Officers (Player Model in Vice PD Uniform, Hands Out / Pistol)
     val policeOfficerSnapshot = synchronized(sim) { sim.policeOfficers.toList() }
     for (officer in policeOfficerSnapshot) {
       val knocked = officer.reactionState == NpcReactionState.KNOCKED_DOWN || officer.hp <= 0f
@@ -1258,62 +1328,118 @@ class ViceGlRenderer(
         cylinderMesh.draw()
         GLES20.glUniform1f(uEmissive, 0f)
       }
-      characterRenderer.drawWalkingCharacter(
-        x = officer.x,
-        y = officer.y + 0.04f,
-        z = officer.z,
-        yawRad = officer.yawRad,
-        walkCycle = officer.walkCycle,
-        speedNorm = if (knocked) 0f else if (sim.activePoliceCapture?.officerId == officer.id) 0f else 1.05f,
-        isSprinting = !knocked && sim.activePoliceCapture == null,
-        isSwimming = false,
-        armReachNorm = if (knocked) 0f else officer.armReachNorm,
-        fallProgress = officer.fallProgress,
-        worldTimeSec = sim.worldTimeSec,
-        appearance = officer.appearance,
-        uModel = uModel,
-        uBaseColor = uBaseColor,
-        uMaterialType = uMaterialType,
-        uEmissive = uEmissive,
-        uMetallic = uMetallic,
-        uRoughness = uRoughness,
-        equippedWeapon = if (officer.policeHasGunDrawn) WeaponType.PISTOL_9MM else WeaponType.FISTS,
-        aimNorm = if (officer.policeHasGunDrawn) 1f else 0f,
-        hitReactZone = officer.hitReactZone,
-        hitReactProgress = (officer.hitReactTimerSec / 0.72f).coerceIn(0f, 1f),
-        hitReactDirSign = officer.hitReactDirSign,
-        vestLevel = officer.vestLevel,
-        helmetLevel = officer.helmetLevel,
-      )
+      val copSpeed = if (knocked) 0f else if (sim.activePoliceCapture?.officerId == officer.id) 0f else 1.05f
+      val copSprinting = !knocked && sim.activePoliceCapture == null
+      val copWeapon = if (officer.policeHasGunDrawn) WeaponType.PISTOL_9MM else WeaponType.FISTS
+      val copAim = if (officer.policeHasGunDrawn) 1f else if (!knocked) officer.armReachNorm * 0.45f else 0f
+      val renderedCopGlb =
+        drawGlbNpc(
+          poolKey = "police:${officer.id}",
+          x = officer.x,
+          y = officer.y + 0.04f,
+          z = officer.z,
+          yawRad = officer.yawRad,
+          walkCycle = officer.walkCycle,
+          speedNorm = copSpeed,
+          isSprinting = copSprinting,
+          isSwimming = false,
+          fallProgress = officer.fallProgress,
+          worldTimeSec = sim.worldTimeSec,
+          appearance = officer.appearance,
+          uModel = uModel,
+          uBaseColor = uBaseColor,
+          uMaterialType = uMaterialType,
+          uEmissive = uEmissive,
+          uMetallic = uMetallic,
+          uRoughness = uRoughness,
+          uAlpha = uAlpha,
+          equippedWeapon = copWeapon,
+          aimNorm = copAim,
+          muzzleFlash = if (officer.policeHasGunDrawn && officer.attackCooldownSec > 0.7f) 0.5f else 0f,
+        )
+      if (!renderedCopGlb) {
+        characterRenderer.drawWalkingCharacter(
+          x = officer.x,
+          y = officer.y + 0.04f,
+          z = officer.z,
+          yawRad = officer.yawRad,
+          walkCycle = officer.walkCycle,
+          speedNorm = copSpeed,
+          isSprinting = copSprinting,
+          isSwimming = false,
+          armReachNorm = if (knocked) 0f else officer.armReachNorm,
+          fallProgress = officer.fallProgress,
+          worldTimeSec = sim.worldTimeSec,
+          appearance = officer.appearance,
+          uModel = uModel,
+          uBaseColor = uBaseColor,
+          uMaterialType = uMaterialType,
+          uEmissive = uEmissive,
+          uMetallic = uMetallic,
+          uRoughness = uRoughness,
+          equippedWeapon = copWeapon,
+          aimNorm = if (officer.policeHasGunDrawn) 1f else 0f,
+          hitReactZone = officer.hitReactZone,
+          hitReactProgress = (officer.hitReactTimerSec / 0.72f).coerceIn(0f, 1f),
+          hitReactDirSign = officer.hitReactDirSign,
+          vestLevel = officer.vestLevel,
+          helmetLevel = officer.helmetLevel,
+        )
+      }
     }
 
     // 7. Ejected / Carjacked NPCs
     val ejectedSnapshot = synchronized(sim) { sim.ejectedNpcs.toList() }
     for (npc in ejectedSnapshot) {
-      characterRenderer.drawWalkingCharacter(
-        x = npc.x,
-        y = npc.y,
-        z = npc.z,
-        yawRad = npc.yawRad,
-        walkCycle = npc.walkCycle,
-        speedNorm = if (npc.fallProgress > 0.1f) 0.15f else if (npc.isFleeing) 1.15f else 0.55f,
-        isSprinting = npc.isFleeing,
-        isSwimming = npc.inWater,
-        armReachNorm = 0f,
-        fallProgress = npc.fallProgress,
-        worldTimeSec = sim.worldTimeSec,
-        appearance = npc.appearance,
-        uModel = uModel,
-        uBaseColor = uBaseColor,
-        uMaterialType = uMaterialType,
-        uEmissive = uEmissive,
-        uMetallic = uMetallic,
-        uRoughness = uRoughness,
-        armsUpNorm = if (npc.isFleeing && npc.fallProgress < 0.2f) 0.7f else 0f,
-        hitReactZone = npc.hitReactZone,
-        hitReactProgress = (npc.hitReactTimerSec / 0.70f).coerceIn(0f, 1f),
-        hitReactDirSign = npc.hitReactDirSign,
-      )
+      val ejectedSpeed = if (npc.fallProgress > 0.1f) 0.15f else if (npc.isFleeing) 1.15f else 0.55f
+      val renderedEjectedGlb =
+        drawGlbNpc(
+          poolKey = "eject:${npc.id}",
+          x = npc.x,
+          y = npc.y,
+          z = npc.z,
+          yawRad = npc.yawRad,
+          walkCycle = npc.walkCycle,
+          speedNorm = ejectedSpeed,
+          isSprinting = npc.isFleeing,
+          isSwimming = npc.inWater,
+          fallProgress = npc.fallProgress,
+          worldTimeSec = sim.worldTimeSec,
+          appearance = npc.appearance,
+          uModel = uModel,
+          uBaseColor = uBaseColor,
+          uMaterialType = uMaterialType,
+          uEmissive = uEmissive,
+          uMetallic = uMetallic,
+          uRoughness = uRoughness,
+          uAlpha = uAlpha,
+        )
+      if (!renderedEjectedGlb) {
+        characterRenderer.drawWalkingCharacter(
+          x = npc.x,
+          y = npc.y,
+          z = npc.z,
+          yawRad = npc.yawRad,
+          walkCycle = npc.walkCycle,
+          speedNorm = ejectedSpeed,
+          isSprinting = npc.isFleeing,
+          isSwimming = npc.inWater,
+          armReachNorm = 0f,
+          fallProgress = npc.fallProgress,
+          worldTimeSec = sim.worldTimeSec,
+          appearance = npc.appearance,
+          uModel = uModel,
+          uBaseColor = uBaseColor,
+          uMaterialType = uMaterialType,
+          uEmissive = uEmissive,
+          uMetallic = uMetallic,
+          uRoughness = uRoughness,
+          armsUpNorm = if (npc.isFleeing && npc.fallProgress < 0.2f) 0.7f else 0f,
+          hitReactZone = npc.hitReactZone,
+          hitReactProgress = (npc.hitReactTimerSec / 0.70f).coerceIn(0f, 1f),
+          hitReactDirSign = npc.hitReactDirSign,
+        )
+      }
     }
 
     // 8. Playable Hero Character (3D Lobby Showcase, On Foot, Skydiving, or Parachute Glide)
@@ -1360,27 +1486,53 @@ class ViceGlRenderer(
         cylinderMesh.draw()
         GLES20.glUniform1f(uEmissive, 0f)
 
-        characterRenderer.drawWalkingCharacter(
-          x = mx,
-          y = my,
-          z = mz,
-          yawRad = lobbyYaws[idx],
-          walkCycle = 0f,
-          speedNorm = 0f,
-          isSprinting = false,
-          isSwimming = false,
-          armReachNorm = 0f,
-          fallProgress = 0f,
-          worldTimeSec = sim.worldTimeSec + idx * 1.3f,
-          appearance = memberApp,
-          uModel = uModel,
-          uBaseColor = uBaseColor,
-          uMaterialType = uMaterialType,
-          uEmissive = uEmissive,
-          uMetallic = uMetallic,
-          uRoughness = uRoughness,
-          equippedWeapon = member.weapon,
-        )
+        val renderedLobbyGlb =
+          drawGlbNpc(
+            poolKey = "lobby:$idx",
+            x = mx,
+            y = my,
+            z = mz,
+            yawRad = lobbyYaws[idx],
+            walkCycle = 0f,
+            speedNorm = 0f,
+            isSprinting = false,
+            isSwimming = false,
+            fallProgress = 0f,
+            worldTimeSec = sim.worldTimeSec + idx * 1.3f,
+            appearance = memberApp,
+            uModel = uModel,
+            uBaseColor = uBaseColor,
+            uMaterialType = uMaterialType,
+            uEmissive = uEmissive,
+            uMetallic = uMetallic,
+            uRoughness = uRoughness,
+            uAlpha = uAlpha,
+            equippedWeapon = member.weapon,
+            inLobby = true,
+          )
+        if (!renderedLobbyGlb) {
+          characterRenderer.drawWalkingCharacter(
+            x = mx,
+            y = my,
+            z = mz,
+            yawRad = lobbyYaws[idx],
+            walkCycle = 0f,
+            speedNorm = 0f,
+            isSprinting = false,
+            isSwimming = false,
+            armReachNorm = 0f,
+            fallProgress = 0f,
+            worldTimeSec = sim.worldTimeSec + idx * 1.3f,
+            appearance = memberApp,
+            uModel = uModel,
+            uBaseColor = uBaseColor,
+            uMaterialType = uMaterialType,
+            uEmissive = uEmissive,
+            uMetallic = uMetallic,
+            uRoughness = uRoughness,
+            equippedWeapon = member.weapon,
+          )
+        }
       }
     }
 
@@ -1486,30 +1638,58 @@ class ViceGlRenderer(
         cylinderMesh.draw()
         GLES20.glUniform1f(uEmissive, 0f)
 
-        characterRenderer.drawWalkingCharacter(
-          x = remote.x,
-          y = remote.y,
-          z = remote.z,
-          yawRad = remote.yawRad,
-          walkCycle = if (remote.isKnocked) 0f else remote.walkCycle,
-          speedNorm = if (remote.isKnocked) 0f else remote.speedNorm,
-          isSprinting = !remote.isKnocked && remote.isSprinting,
-          isSwimming = false,
-          armReachNorm = 0f,
-          fallProgress = if (remote.isKnocked) 0.85f else 0f,
-          worldTimeSec = sim.worldTimeSec,
-          appearance = remoteApp,
-          uModel = uModel,
-          uBaseColor = uBaseColor,
-          uMaterialType = uMaterialType,
-          uEmissive = uEmissive,
-          uMetallic = uMetallic,
-          uRoughness = uRoughness,
-          sitProgress = if (remote.isSitting) 1f else 0f,
-          equippedWeapon = remote.weapon,
-          isSkydiving = remote.dropPhase == DropPhase.FREEFALL,
-          isParachuting = remote.dropPhase == DropPhase.PARACHUTE,
-        )
+        val renderedRemoteGlb =
+          drawGlbNpc(
+            poolKey = "remote:${remote.peerId}",
+            x = remote.x,
+            y = remote.y,
+            z = remote.z,
+            yawRad = remote.yawRad,
+            walkCycle = if (remote.isKnocked) 0f else remote.walkCycle,
+            speedNorm = if (remote.isKnocked) 0f else remote.speedNorm,
+            isSprinting = !remote.isKnocked && remote.isSprinting,
+            isSwimming = false,
+            fallProgress = if (remote.isKnocked) 0.85f else 0f,
+            worldTimeSec = sim.worldTimeSec,
+            appearance = remoteApp,
+            uModel = uModel,
+            uBaseColor = uBaseColor,
+            uMaterialType = uMaterialType,
+            uEmissive = uEmissive,
+            uMetallic = uMetallic,
+            uRoughness = uRoughness,
+            uAlpha = uAlpha,
+            sitProgress = if (remote.isSitting) 1f else 0f,
+            equippedWeapon = remote.weapon,
+            isSkydiving = remote.dropPhase == DropPhase.FREEFALL,
+            isParachuting = remote.dropPhase == DropPhase.PARACHUTE,
+          )
+        if (!renderedRemoteGlb) {
+          characterRenderer.drawWalkingCharacter(
+            x = remote.x,
+            y = remote.y,
+            z = remote.z,
+            yawRad = remote.yawRad,
+            walkCycle = if (remote.isKnocked) 0f else remote.walkCycle,
+            speedNorm = if (remote.isKnocked) 0f else remote.speedNorm,
+            isSprinting = !remote.isKnocked && remote.isSprinting,
+            isSwimming = false,
+            armReachNorm = 0f,
+            fallProgress = if (remote.isKnocked) 0.85f else 0f,
+            worldTimeSec = sim.worldTimeSec,
+            appearance = remoteApp,
+            uModel = uModel,
+            uBaseColor = uBaseColor,
+            uMaterialType = uMaterialType,
+            uEmissive = uEmissive,
+            uMetallic = uMetallic,
+            uRoughness = uRoughness,
+            sitProgress = if (remote.isSitting) 1f else 0f,
+            equippedWeapon = remote.weapon,
+            isSkydiving = remote.dropPhase == DropPhase.FREEFALL,
+            isParachuting = remote.dropPhase == DropPhase.PARACHUTE,
+          )
+        }
         if (remote.dropPhase == DropPhase.PARACHUTE) {
           drawParachuteCanopy(
             px = remote.x,
@@ -2929,6 +3109,131 @@ class ViceGlRenderer(
       isSprinting = isSprinting,
       isGrounded = sim.isGrounded && !sim.isSwimming && sim.dropPhase == DropPhase.GROUND,
     )
+  }
+
+  private fun drawGlbNpc(
+    poolKey: String,
+    x: Float,
+    y: Float,
+    z: Float,
+    yawRad: Float,
+    walkCycle: Float,
+    speedNorm: Float,
+    isSprinting: Boolean,
+    isSwimming: Boolean,
+    fallProgress: Float,
+    worldTimeSec: Float,
+    appearance: CharacterAppearance,
+    uModel: Int,
+    uBaseColor: Int,
+    uMaterialType: Int,
+    uEmissive: Int,
+    uMetallic: Int,
+    uRoughness: Int,
+    uAlpha: Int,
+    sitProgress: Float = 0f,
+    attackMove: CombatMoveType? = null,
+    attackProgress: Float = 0f,
+    equippedWeapon: WeaponType = WeaponType.FISTS,
+    aimNorm: Float = 0f,
+    muzzleFlash: Float = 0f,
+    isSkydiving: Boolean = false,
+    isParachuting: Boolean = false,
+    inLobby: Boolean = false,
+  ): Boolean {
+    val baseHero = heroGlbModel ?: return false
+    val dx = x - sim.camPos.x
+    val dz = z - sim.camPos.z
+    val distSq = dx * dx + dz * dz
+    if (distSq > 6724f) return false
+
+    val entry =
+      botGlbPool.getOrPut(poolKey) {
+        BotGlbEntry(model = baseHero.createSharedOutfitClone(), lastUpdateFrame = -1)
+      }
+    val farLod = distSq > 1024f
+    val shouldUpdate = entry.lastUpdateFrame < 0 || !farLod || ((frameCounter + poolKey.hashCode()) and 1) == 0
+    if (shouldUpdate) {
+      entry.lastUpdateFrame = frameCounter
+      val effDt = if (farLod) (lastFrameDtSec * 2f).coerceAtMost(0.08f) else lastFrameDtSec
+      entry.model.updateAnimation(
+        walkCycle = walkCycle,
+        speedNorm = speedNorm,
+        isSprinting = isSprinting,
+        isSwimming = isSwimming,
+        fallProgress = fallProgress,
+        worldTimeSec = worldTimeSec,
+        dtSec = effDt,
+        sitProgress = sitProgress,
+        attackMove = attackMove,
+        attackProgress = attackProgress,
+        equippedWeapon = equippedWeapon,
+        aimNorm = aimNorm,
+        muzzleFlash = muzzleFlash,
+        isSkydiving = isSkydiving,
+        isParachuting = isParachuting,
+        inLobby = inLobby,
+      )
+    }
+
+    GlbGpuModel.computePlayerTransform(
+      outMatrix = botGlbMat,
+      x = x,
+      y = y,
+      z = z,
+      yawRad = yawRad,
+      fallProgress = fallProgress,
+      sitProgress = sitProgress,
+      hasSkeletalRig = entry.model.stats.rig.hasLocomotionRig,
+      walkCycle = walkCycle,
+      speedNorm = speedNorm,
+      isSprinting = isSprinting,
+      isGrounded = !isSwimming && !isSkydiving && !isParachuting,
+    )
+
+    entry.model.drawLitWithAppearance(
+      baseMatrix = botGlbMat,
+      appearance = appearance,
+      uModel = uModel,
+      uBaseColor = uBaseColor,
+      uMaterialType = uMaterialType,
+      uEmissive = uEmissive,
+      uMetallic = uMetallic,
+      uRoughness = uRoughness,
+      uAlpha = uAlpha,
+      uUseBaseTex = worldShader.loc("uUseBaseTex"),
+      uBaseTex = worldShader.loc("uBaseTex"),
+    )
+
+    if (
+      equippedWeapon != WeaponType.FISTS &&
+        fallProgress < 0.35f &&
+        !isSkydiving &&
+        !isParachuting
+    ) {
+      GlbGpuModel.computeDualHandGunSocket(
+        outLocalMatrix = botGunLocalMat,
+        rightHandPos = entry.model.rightHandLocalPos,
+        leftHandPos = entry.model.leftHandLocalPos,
+        weapon = equippedWeapon,
+        aimNorm = aimNorm,
+        recoilNorm = muzzleFlash,
+      )
+      Matrix.multiplyMM(botGunWorldMat, 0, botGlbMat, 0, botGunLocalMat, 0)
+      characterRenderer.drawWeaponModelAtMatrix(
+        gunMat = botGunWorldMat,
+        weapon = equippedWeapon,
+        muzzleFlash = muzzleFlash,
+        gunSkin = GunSkin.STANDARD_STEEL,
+        uModel = uModel,
+        uBaseColor = uBaseColor,
+        uMaterialType = uMaterialType,
+        uEmissive = uEmissive,
+        uMetallic = uMetallic,
+        uRoughness = uRoughness,
+      )
+    }
+    return true
   }
 
   private fun drawGroundGrassTufts(

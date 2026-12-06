@@ -260,6 +260,11 @@ class GameSimulation(var world: WorldData) {
   var policeNearestDistMeters: Int = 0
   var activePoliceCapture: PoliceCaptureSequenceState? = null
   private var policeUnitSeq: Int = 0
+  var policeDispatchDelaySec: Float = 0f
+  var isPoliceDispatchPending: Boolean = false
+  var policeSearchBlinkSec: Float = 0f
+  private var policeAlertStarCooldownSec: Float = 0f
+  private var policeBackupSpawnTimerSec: Float = 0f
 
   // Free Fire Exact Speed, Skills, 8x8 Grid, Safe Zone & Map Auto-Sprint
   var skillKellyEnabled: Boolean = false
@@ -1962,6 +1967,11 @@ class GameSimulation(var world: WorldData) {
     spectatedKillerPedId = null
     playerHealth = 100f
     wantedLevel = 0
+    policeDispatchDelaySec = 0f
+    isPoliceDispatchPending = false
+    policeSearchBlinkSec = 0f
+    policeAlertStarCooldownSec = 0f
+    policeBackupSpawnTimerSec = 0f
     dropPhase = DropPhase.GROUND
     activeVehicle = null
     activeBoat = null
@@ -2941,7 +2951,9 @@ class GameSimulation(var world: WorldData) {
       lastHitZone = hitZone
       lastHitArmorAbsorbed = armorAbsorbed
       playerDamageDealt += dealtInt
-      triggerPoliceDispatch(ped.x, ped.z, if (fromGunfire) "SHOOTING" else "ASSAULT")
+      if (!ped.isPoliceOfficer || policeAlertStarCooldownSec <= 0f) {
+        triggerPoliceDispatch(ped.x, ped.z, if (fromGunfire) "SHOOTING" else "ASSAULT")
+      }
       showBanner(
         when {
           ped.hp <= 0f && hitZone == HitZone.HEAD -> "HEADSHOT KO! +$45"
@@ -2977,7 +2989,7 @@ class GameSimulation(var world: WorldData) {
       }
       if (fromPlayer) {
         npcDefeatedCount++
-        playerCash += 65
+        playerCash += if (ped.isPoliceOfficer) 75 else 65
         val targetName = if (ped.isPoliceOfficer) "VICE PD" else rivalDisplayName(ped)
         val hsPrefix = if (hitZone == HitZone.HEAD) "HEADSHOT " else ""
         lastKillFeedText = "${hsPrefix}YOU [${equippedWeapon.shortTag}] ✕ $targetName"
@@ -2986,6 +2998,11 @@ class GameSimulation(var world: WorldData) {
         onEconomyChanged?.invoke()
         wantedLevel = min(5, max(1, wantedLevel + 1))
         wantedDecaySec = 28f
+        policeSearchBlinkSec = 9.0f
+        policeAlertStarCooldownSec = 3.2f
+        if (activePoliceCapture?.officerId == ped.id) {
+          activePoliceCapture = null
+        }
         onCombatSfx?.invoke(CombatSfxEvent.CASH)
         onCombatSfx?.invoke(CombatSfxEvent.ELIMINATION_STREAK)
       } else if (ped.isFriend) {
@@ -6301,6 +6318,10 @@ class GameSimulation(var world: WorldData) {
     activePoliceCapture = null
     policeChaseActive = false
     policeNearestDistMeters = 0
+    policeDispatchDelaySec = 0f
+    isPoliceDispatchPending = false
+    policeSearchBlinkSec = 0f
+    policeBackupSpawnTimerSec = 0f
     playerFallProgress = 0.08f
     wantedLevel = 0
 
@@ -6670,6 +6691,11 @@ class GameSimulation(var world: WorldData) {
           .filter { it.hp > 0f && it.reactionState != NpcReactionState.KNOCKED_DOWN }
           .map { Pair(it.x, it.z) },
       isBeingArrestedByPolice = activePoliceCapture != null,
+      wantedDispatchPending = isPoliceDispatchPending && wantedLevel > 0,
+      wantedDispatchRemainingSec = kotlin.math.ceil(policeDispatchDelaySec.toDouble()).toInt().coerceAtLeast(0),
+      wantedStarsBlinking =
+        wantedLevel > 0 &&
+          (isPoliceDispatchPending || policeSearchBlinkSec > 0f || policeChaseActive),
       speedMps = speedMs,
       maxSprintSpeedMps = currentBaseSprintSpeedMps(),
       distanceRunMeters = distanceRunMeters,
@@ -6797,6 +6823,11 @@ class GameSimulation(var world: WorldData) {
   internal fun resetPoliceSystem() {
     policeChaseActive = false
     policeNearestDistMeters = 0
+    policeDispatchDelaySec = 0f
+    isPoliceDispatchPending = false
+    policeSearchBlinkSec = 0f
+    policeAlertStarCooldownSec = 0f
+    policeBackupSpawnTimerSec = 0f
     activePoliceCapture = null
     policeOfficers.clear()
     policeCars.clear()
@@ -6839,68 +6870,118 @@ class GameSimulation(var world: WorldData) {
       )
   }
 
+  private fun positionCruiserOnFrontInterceptPerimeter(
+    unit: VehicleRuntimeState,
+    crimeX: Float,
+    crimeZ: Float,
+    flankOffsetAngleRad: Float = 0f,
+  ) {
+    // Stage cruiser 34-42m out, preferring the front arc ahead of player so police intercept from the front!
+    val baseAng = playerYawRad + flankOffsetAngleRad
+    val candidateAngles = floatArrayOf(0f, 0.55f, -0.55f, 1.1f, -1.1f, 1.8f, -1.8f, 3.14f)
+    var bestX = unit.x
+    var bestZ = unit.z
+    var foundSpot = false
+    for (offset in candidateAngles) {
+      val ang = baseAng + offset
+      val distRadius = 38f
+      val candX = crimeX + sin(ang) * distRadius
+      val candZ = crimeZ + cos(ang) * distRadius
+      val clamped = CollisionSolver.clampCarToIsland(candX, candZ, margin = 3.5f)
+      if (CollisionSolver.isInDeepWater(clamped.first, clamped.second)) continue
+      val (rx, rz, hit) =
+        CollisionSolver.resolveAll(
+          clamped.first,
+          clamped.second,
+          1.55f,
+          world.aabbColliders,
+          world.circleColliders,
+          orientedBoxes = world.orientedBoxColliders,
+        )
+      val dToCrime = CollisionSolver.distXZ(rx, rz, crimeX, crimeZ)
+      if (!hit && dToCrime in 24f..45f) {
+        bestX = rx
+        bestZ = rz
+        foundSpot = true
+        break
+      }
+    }
+    if (foundSpot) {
+      unit.x = bestX
+      unit.z = bestZ
+      unit.y = computeGroundHeight(bestX, bestZ, 0f)
+    }
+    unit.yawRad = angleBetweenXZ(playerX - unit.x, playerZ - unit.z)
+    unit.forwardSpeed = if (isPoliceDispatchPending) 3.8f else 11.5f
+    unit.officerDisembarked = false
+    unit.isPoliceDispatched = true
+    unit.isBraking = false
+  }
+
   internal fun triggerPoliceDispatch(crimeX: Float, crimeZ: Float, reason: String) {
     if (!isPlaying || isPlayerEliminated || dropPhase != DropPhase.GROUND) return
-    wantedLevel = min(5, max(1, wantedLevel + 1))
+    val wasFreshHeat = !policeChaseActive && wantedLevel == 0
+    if (wasFreshHeat || policeAlertStarCooldownSec <= 0f) {
+      wantedLevel = min(5, max(1, wantedLevel + 1))
+      policeAlertStarCooldownSec = 3.5f
+    }
     wantedDecaySec = 28f
+    policeSearchBlinkSec = 10f
     policeChaseActive = true
 
-    val unit =
+    if (wasFreshHeat) {
+      // GTA 6 style: wanted stars blink while dispatch prepares before cruisers roll in hard
+      policeDispatchDelaySec = 3.2f
+      isPoliceDispatchPending = true
+    } else if (isPoliceDispatchPending && wantedLevel >= 3) {
+      policeDispatchDelaySec = min(policeDispatchDelaySec, 1.8f)
+    }
+
+    val alreadyHasLiveUnits =
+      policeOfficers.any { it.hp > 0f && it.reactionState != NpcReactionState.KNOCKED_DOWN } ||
+        policeCars.any { it.isPoliceDispatched && !it.officerDisembarked && it != activeVehicle }
+
+    val primaryUnit =
       policeCars.firstOrNull {
         it != activeVehicle && (!it.isPoliceDispatched || CollisionSolver.distXZ(it.x, it.z, playerX, playerZ) >= 48f)
       } ?: policeCars.firstOrNull { it != activeVehicle }
 
-    if (unit != null) {
-      val currentDist = CollisionSolver.distXZ(unit.x, unit.z, playerX, playerZ)
-      if (!unit.isPoliceDispatched && (currentDist > 42f || unit.officerDisembarked)) {
-        // Place responding cruiser on dry, obstacle-free road/ground 26-30m away (<50m!) facing the crime scene
-        var bestX = unit.x
-        var bestZ = unit.z
-        var foundSpot = false
-        for (step in 0 until 8) {
-          val ang = (step * (PI * 0.25)).toFloat()
-          val candX = crimeX + cos(ang) * 28f
-          val candZ = crimeZ + sin(ang) * 28f
-          val clamped = CollisionSolver.clampCarToIsland(candX, candZ, margin = 3.5f)
-          if (CollisionSolver.isInDeepWater(clamped.first, clamped.second)) continue
-          val (rx, rz, hit) =
-            CollisionSolver.resolveAll(
-              clamped.first,
-              clamped.second,
-              1.55f,
-              world.aabbColliders,
-              world.circleColliders,
-              orientedBoxes = world.orientedBoxColliders,
-            )
-          val dToCrime = CollisionSolver.distXZ(rx, rz, crimeX, crimeZ)
-          if (!hit && dToCrime in 18f..42f) {
-            bestX = rx
-            bestZ = rz
-            foundSpot = true
-            break
-          }
-        }
-        if (foundSpot) {
-          unit.x = bestX
-          unit.z = bestZ
-          unit.y = computeGroundHeight(bestX, bestZ, 0f)
-        }
-        unit.yawRad = angleBetweenXZ(playerX - unit.x, playerZ - unit.z)
-        unit.forwardSpeed = 10.5f
-        unit.officerDisembarked = false
+    if (primaryUnit != null) {
+      val currentDist = CollisionSolver.distXZ(primaryUnit.x, primaryUnit.z, playerX, playerZ)
+      if (!primaryUnit.isPoliceDispatched && (currentDist > 42f || primaryUnit.officerDisembarked)) {
+        positionCruiserOnFrontInterceptPerimeter(primaryUnit, crimeX, crimeZ, flankOffsetAngleRad = 0.25f)
+      } else {
+        primaryUnit.isPoliceDispatched = true
+        primaryUnit.isBraking = false
       }
-      unit.isPoliceDispatched = true
-      unit.isBraking = false
+    }
+
+    // At 3+ stars, dispatch a second cruiser from the opposite front flank
+    if (wantedLevel >= 3) {
+      val backupUnit = policeCars.firstOrNull { it != activeVehicle && it != primaryUnit && (!it.isPoliceDispatched || it.officerDisembarked) }
+      if (backupUnit != null && !alreadyHasLiveUnits) {
+        positionCruiserOnFrontInterceptPerimeter(backupUnit, crimeX, crimeZ, flankOffsetAngleRad = -0.65f)
+      }
     }
 
     val minDist = computeNearestPoliceDistance()
-    policeNearestDistMeters = if (minDist < Float.MAX_VALUE) minDist.toInt() else 28
-    showBanner("POLICE ALERT ($reason)! RUN >50m TO ESCAPE!")
+    policeNearestDistMeters = if (minDist < Float.MAX_VALUE) minDist.toInt() else 38
+    if (isPoliceDispatchPending) {
+      val secs = kotlin.math.ceil(policeDispatchDelaySec.toDouble()).toInt().coerceAtLeast(1)
+      showBanner("WANTED ★$wantedLevel · POLICE DISPATCH IN ${secs}s!")
+    } else {
+      showBanner("POLICE INTERCEPTING ($reason)! RUN >50m TO ESCAPE!")
+    }
   }
 
   private fun clearPoliceChase(escaped: Boolean) {
     policeChaseActive = false
     policeNearestDistMeters = 0
+    policeDispatchDelaySec = 0f
+    isPoliceDispatchPending = false
+    policeSearchBlinkSec = 0f
+    policeAlertStarCooldownSec = 0f
+    policeBackupSpawnTimerSec = 0f
     activePoliceCapture = null
     wantedLevel = 0
     wantedDecaySec = 0f
@@ -6939,10 +7020,24 @@ class GameSimulation(var world: WorldData) {
         nearest = min(nearest, CollisionSolver.distXZ(playerX, playerZ, officer.x, officer.z))
       }
     }
+    if (nearest == Float.MAX_VALUE) {
+      for (car in policeCars) {
+        if (car.isPoliceDispatched && car != activeVehicle) {
+          nearest = min(nearest, CollisionSolver.distXZ(playerX, playerZ, car.x, car.z))
+        }
+      }
+    }
     return nearest
   }
 
   private fun stepPoliceSystem(dt: Float) {
+    if (policeAlertStarCooldownSec > 0f) {
+      policeAlertStarCooldownSec = max(0f, policeAlertStarCooldownSec - dt)
+    }
+    if (policeSearchBlinkSec > 0f) {
+      policeSearchBlinkSec = max(0f, policeSearchBlinkSec - dt)
+    }
+
     val capture = activePoliceCapture
     if (capture != null) {
       stepPoliceCaptureSequence(capture, dt)
@@ -6958,21 +7053,39 @@ class GameSimulation(var world: WorldData) {
 
     if (!policeChaseActive || dropPhase != DropPhase.GROUND) return
 
-    // 1. Pursue player by police patrol car until close enough to dismount
+    // 0. GTA 6 Dispatch Delay Countdown: stars blink while police cruise perimeter before closing in
+    if (isPoliceDispatchPending) {
+      policeDispatchDelaySec = max(0f, policeDispatchDelaySec - dt)
+      if (policeDispatchDelaySec <= 0f) {
+        isPoliceDispatchPending = false
+        policeSearchBlinkSec = max(policeSearchBlinkSec, 8.0f)
+        showBanner("VICE PD UNITS CLOSING IN FROM AHEAD!")
+      }
+    }
+
+    // 1. Pursue player by police patrol car toward front-intercept point until close enough to dismount
+    val pFwdX = sin(playerYawRad)
+    val pFwdZ = cos(playerYawRad)
+    val carInterceptX = playerX + pFwdX * (if (playerSpeedNorm > 0.25f) 8.5f else 4.0f)
+    val carInterceptZ = playerZ + pFwdZ * (if (playerSpeedNorm > 0.25f) 8.5f else 4.0f)
+
     for (car in policeCars) {
       if (!car.isPoliceDispatched || car == activeVehicle || car.officerDisembarked) continue
-      val dx = playerX - car.x
-      val dz = playerZ - car.z
-      val dist = hypot(dx, dz).coerceAtLeast(0.05f)
+      val targetX = if (isPoliceDispatchPending) carInterceptX else carInterceptX
+      val targetZ = if (isPoliceDispatchPending) carInterceptZ else carInterceptZ
+      val dx = targetX - car.x
+      val dz = targetZ - car.z
+      val distToPlayer = CollisionSolver.distXZ(playerX, playerZ, car.x, car.z)
       val desiredYaw = angleBetweenXZ(dx, dz)
-      car.yawRad = lerpAngleRad(car.yawRad, desiredYaw, (dt * 4.5f).coerceAtMost(1f))
+      car.yawRad = lerpAngleRad(car.yawRad, desiredYaw, (dt * 4.8f).coerceAtMost(1f))
       val targetSpeed =
         when {
-          dist < 13f -> 7.0f
-          activeVehicle != null -> 18.5f
-          else -> 15.5f
+          isPoliceDispatchPending -> if (distToPlayer > 24f) 3.4f else 0.6f
+          distToPlayer < 13f -> 7.5f
+          activeVehicle != null -> 20.5f
+          else -> 17.2f
         }
-      car.forwardSpeed += (targetSpeed - car.forwardSpeed) * (dt * 5.5f).coerceAtMost(1f)
+      car.forwardSpeed += (targetSpeed - car.forwardSpeed) * (dt * 5.8f).coerceAtMost(1f)
 
       val fwdX = sin(car.yawRad)
       val fwdZ = cos(car.yawRad)
@@ -7004,45 +7117,51 @@ class GameSimulation(var world: WorldData) {
 
       val distAfter = CollisionSolver.distXZ(playerX, playerZ, car.x, car.z)
       val playerInFastCar = activeVehicle != null && abs(activeVehicle!!.forwardSpeed) >= 6.5f
-      if ((!playerInFastCar && distAfter <= 11.5f) || distAfter <= 7.5f) {
+      if (!isPoliceDispatchPending && ((!playerInFastCar && distAfter <= 11.5f) || distAfter <= 7.5f)) {
         car.forwardSpeed = 0f
         car.isBraking = true
         car.officerDisembarked = true
         val leftX = -cos(car.yawRad)
         val leftZ = sin(car.yawRad)
-        val ox = car.x + leftX * 1.45f
-        val oz = car.z + leftZ * 1.45f
-        policeOfficers +=
-          PedestrianRuntimeState(
-            id = "police_officer_${++policeUnitSeq}",
-            waypoints = listOf(ox to oz, playerX to playerZ),
-            shirtColor = com.example.game.world.CartoonPresets.POLICE_OFFICER.tunicColor,
-            pantsColor = com.example.game.world.CartoonPresets.POLICE_OFFICER.pantsColor,
-            speed = 6.4f,
-            x = ox,
-            z = oz,
-            y = computeGroundHeight(ox, oz, car.y),
-            yawRad = angleBetweenXZ(playerX - ox, playerZ - oz),
-            appearance = com.example.game.world.CartoonPresets.POLICE_OFFICER,
-            hp = 160f,
-            maxHp = 160f,
-            reactionState = NpcReactionState.FIGHTING_BACK,
-            weapon = WeaponType.FISTS,
-            vestLevel = 3,
-            vestDurability = 100f,
-            helmetLevel = 3,
-            helmetDurability = 85f,
-            isBrBot = false,
-            isPoliceOfficer = true,
-            assignedPoliceCarId = car.id,
-            armReachNorm = 0.85f,
-          )
+        val officersToSpawn = if (wantedLevel >= 3) 2 else 1
+        for (oIdx in 0 until officersToSpawn) {
+          val side = if (oIdx == 0) 1.45f else -1.55f
+          val ox = car.x + leftX * side
+          val oz = car.z + leftZ * side
+          policeOfficers +=
+            PedestrianRuntimeState(
+              id = "police_officer_${++policeUnitSeq}",
+              waypoints = listOf(ox to oz, playerX to playerZ),
+              shirtColor = com.example.game.world.CartoonPresets.POLICE_OFFICER.tunicColor,
+              pantsColor = com.example.game.world.CartoonPresets.POLICE_OFFICER.pantsColor,
+              speed = 6.4f,
+              x = ox,
+              z = oz,
+              y = computeGroundHeight(ox, oz, car.y),
+              yawRad = angleBetweenXZ(playerX - ox, playerZ - oz),
+              appearance = com.example.game.world.CartoonPresets.POLICE_OFFICER,
+              hp = 135f + wantedLevel * 10f,
+              maxHp = 135f + wantedLevel * 10f,
+              reactionState = NpcReactionState.FIGHTING_BACK,
+              weapon = if (wantedLevel >= 2) WeaponType.PISTOL_9MM else WeaponType.FISTS,
+              vestLevel = 3,
+              vestDurability = 90f,
+              helmetLevel = 3,
+              helmetDurability = 75f,
+              isBrBot = false,
+              isPoliceOfficer = true,
+              assignedPoliceCarId = car.id,
+              armReachNorm = 0.85f,
+              flankSideSign = if (oIdx % 2 == 0) 1f else -1f,
+            )
+        }
         onCombatSfx?.invoke(CombatSfxEvent.FRIEND)
-        showBanner("POLICE OUT OF CAR! RUNNING TO CATCH YOU!")
+        showBanner("POLICE INTERCEPTING FROM AHEAD!")
       }
     }
 
-    // 2. Step Police Officers chasing on foot with hands out to catch player
+    // 2. Step Police Officers: maintain tactical flanking distance while running ahead to catch from the front
+    var activeOfficerCount = 0
     val offIter = policeOfficers.iterator()
     while (offIter.hasNext()) {
       val officer = offIter.next()
@@ -7051,23 +7170,75 @@ class GameSimulation(var world: WorldData) {
         officer.fallProgress = min(1f, officer.fallProgress + dt * 4.5f)
         officer.armReachNorm = 0f
         officer.policeHasGunDrawn = false
+        officer.downedTimerSec += dt
+        if (officer.downedTimerSec >= 9.0f) {
+          offIter.remove()
+        }
         continue
       }
+      activeOfficerCount++
       if (officer.hitReactTimerSec > 0f) {
         officer.hitReactTimerSec = max(0f, officer.hitReactTimerSec - dt)
       }
+      if (officer.attackCooldownSec > 0f) {
+        officer.attackCooldownSec = max(0f, officer.attackCooldownSec - dt)
+      }
 
-      val dx = playerX - officer.x
-      val dz = playerZ - officer.z
-      val dist = hypot(dx, dz).coerceAtLeast(0.01f)
-      val dirX = dx / dist
-      val dirZ = dz / dist
+      val toPlayerX = playerX - officer.x
+      val toPlayerZ = playerZ - officer.z
+      val dist = hypot(toPlayerX, toPlayerZ).coerceAtLeast(0.01f)
+      val dirToPlayerX = toPlayerX / dist
+      val dirToPlayerZ = toPlayerZ / dist
 
-      val chaseSpeed = if (dist > 3.5f) 6.45f else 5.85f
+      // Check whether officer is already positioned ahead/beside the player vs trailing behind
+      val offFromPlayerX = (officer.x - playerX) / dist
+      val offFromPlayerZ = (officer.z - playerZ) / dist
+      val aheadDot = offFromPlayerX * pFwdX + offFromPlayerZ * pFwdZ
+
+      // Intercept target: lead ahead of player and flank slightly outward so cops run at spacing & cut off from front
+      val interceptGoalX: Float
+      val interceptGoalZ: Float
+      val holdStandoffShooting = wantedLevel >= 2 && dist in 7.2f..15.5f && aheadDot > 0.1f && !isPlayerKnockedDown
+      when {
+        dist > 5.4f && aheadDot < 0.25f -> {
+          // Officer is behind/flank -> sprint on a wide front-intercept arc ahead of player
+          val leadDist = if (playerSpeedNorm > 0.25f) min(9.5f, dist * 0.65f) else 4.2f
+          val sideX = -pFwdZ * officer.flankSideSign
+          val sideZ = pFwdX * officer.flankSideSign
+          interceptGoalX = playerX + pFwdX * leadDist + sideX * 4.6f
+          interceptGoalZ = playerZ + pFwdZ * leadDist + sideZ * 4.6f
+        }
+        dist > 5.0f -> {
+          // Officer is ahead -> hold wide tactical spacing before closing in from front
+          val sideX = -dirToPlayerZ * officer.flankSideSign
+          val sideZ = dirToPlayerX * officer.flankSideSign
+          interceptGoalX = playerX + pFwdX * 1.4f + sideX * (if (dist > 8.5f) 2.6f else 0.9f)
+          interceptGoalZ = playerZ + pFwdZ * 1.4f + sideZ * (if (dist > 8.5f) 2.6f else 0.9f)
+        }
+        else -> {
+          // Final front-intercept lunge into arrest range
+          interceptGoalX = playerX + pFwdX * 0.65f
+          interceptGoalZ = playerZ + pFwdZ * 0.65f
+        }
+      }
+
+      val gx = interceptGoalX - officer.x
+      val gz = interceptGoalZ - officer.z
+      val gDist = hypot(gx, gz).coerceAtLeast(0.01f)
+      val moveDirX = gx / gDist
+      val moveDirZ = gz / gDist
+
+      val chaseSpeed =
+        when {
+          holdStandoffShooting -> 4.3f
+          dist > 6.5f -> 6.85f
+          dist > 3.2f -> 6.15f
+          else -> 5.75f
+        }
       officer.vx *= max(0f, 1f - dt * 6f)
       officer.vz *= max(0f, 1f - dt * 6f)
-      val candX = officer.x + (dirX * chaseSpeed + officer.vx) * dt
-      val candZ = officer.z + (dirZ * chaseSpeed + officer.vz) * dt
+      val candX = officer.x + (moveDirX * chaseSpeed + officer.vx) * dt
+      val candZ = officer.z + (moveDirZ * chaseSpeed + officer.vz) * dt
       val (rx, rz, _) =
         CollisionSolver.resolveAll(
           candX,
@@ -7084,9 +7255,28 @@ class GameSimulation(var world: WorldData) {
       officer.x = clamped.first
       officer.z = clamped.second
       officer.y = computeGroundHeight(officer.x, officer.z, officer.y + 0.5f)
-      officer.yawRad = lerpAngleRad(officer.yawRad, angleBetweenXZ(dirX, dirZ), (dt * 10f).coerceAtMost(1f))
+      val faceYaw =
+        if (dist < 10f) angleBetweenXZ(dirToPlayerX, dirToPlayerZ)
+        else angleBetweenXZ(moveDirX, moveDirZ)
+      officer.yawRad = lerpAngleRad(officer.yawRad, faceYaw, (dt * 10f).coerceAtMost(1f))
       officer.walkCycle += chaseSpeed * dt * 2.15f
-      officer.armReachNorm = if (dist < 8.5f) 1.0f else 0.45f
+
+      // Draw & fire tactical pistol at medium spacing (2+ stars), then switch to open-hand arrest grab up close
+      if (wantedLevel >= 2 && dist in 6.5f..21.0f && abs(playerY - officer.y) < 3.5f &&
+        hasLineOfSight(officer.x, officer.y + 1.35f, officer.z, playerX, playerY + 1.25f, playerZ)
+      ) {
+        officer.policeHasGunDrawn = true
+        officer.weapon = WeaponType.PISTOL_9MM
+        officer.armReachNorm = 0f
+        if (officer.attackCooldownSec <= 0f && !isPlayerEliminated && activeVehicle == null && activeBoat == null) {
+          firePoliceShotAtPlayer(officer)
+          officer.attackCooldownSec = (1.45f - wantedLevel * 0.14f).coerceIn(0.75f, 1.35f)
+        }
+      } else {
+        officer.policeHasGunDrawn = false
+        officer.weapon = WeaponType.FISTS
+        officer.armReachNorm = if (dist < 6.5f) 1.0f else 0.35f
+      }
 
       // Re-board patrol car if player speeds away in a vehicle while still < 50m
       if (activeVehicle != null && abs(activeVehicle!!.forwardSpeed) > 7.5f && dist in 15f..48f) {
@@ -7100,9 +7290,11 @@ class GameSimulation(var world: WorldData) {
         }
       }
 
-      // Catch player by hand within reach!
+      // Front-intercept arrest catch (prefers catching from ahead/flank when player is not actively swinging or staggering officer)
       val catchDist = CollisionSolver.distXZ(playerX, playerZ, officer.x, officer.z)
-      if (catchDist <= 1.85f && abs(playerY - officer.y) < 1.8f && activeCarjack == null) {
+      val playerFightingBack = activeAttackMove != null || input.punchQueued || input.kickQueued || officer.hitReactTimerSec > 0.05f
+      val canInterceptCatch = aheadDot > -0.25f || playerSpeedNorm < 0.25f || catchDist <= 1.25f
+      if (catchDist <= 1.85f && canInterceptCatch && !playerFightingBack && abs(playerY - officer.y) < 1.8f && activeCarjack == null) {
         if (activeVehicle != null && abs(activeVehicle!!.forwardSpeed) < 6.5f) {
           activeVehicle!!.forwardSpeed = 0f
           activeVehicle = null
@@ -7112,10 +7304,27 @@ class GameSimulation(var world: WorldData) {
           officer.armReachNorm = 1.0f
           officer.policeHasGunDrawn = false
           officer.weapon = WeaponType.FISTS
-          showBanner("POLICE CAUGHT YOU BY HAND!")
+          showBanner("POLICE CAUGHT YOU FROM AHEAD!")
           return
         }
       }
+    }
+
+    // 2B. If player defeated all active officers on scene and stays < 50m, spawn backup cruiser after blinking pause
+    val anyCarApproaching = policeCars.any { it.isPoliceDispatched && it != activeVehicle && !it.officerDisembarked }
+    if (activeOfficerCount == 0 && !anyCarApproaching && !isPoliceDispatchPending) {
+      policeBackupSpawnTimerSec += dt
+      policeSearchBlinkSec = 3.0f
+      if (policeBackupSpawnTimerSec >= 4.2f) {
+        policeBackupSpawnTimerSec = 0f
+        val backupCar = policeCars.firstOrNull { it != activeVehicle }
+        if (backupCar != null) {
+          positionCruiserOnFrontInterceptPerimeter(backupCar, playerX, playerZ, flankOffsetAngleRad = -0.35f)
+          showBanner("BACKUP POLICE UNIT DISPATCHED!")
+        }
+      }
+    } else {
+      policeBackupSpawnTimerSec = 0f
     }
 
     // 3. Check 50-meter Escape Rule
@@ -7128,6 +7337,40 @@ class GameSimulation(var world: WorldData) {
         clearPoliceChase(escaped = true)
       }
     }
+  }
+
+  private fun firePoliceShotAtPlayer(officer: PedestrianRuntimeState) {
+    val muzzleX = officer.x + sin(officer.yawRad) * 0.65f
+    val muzzleY = officer.y + 1.28f
+    val muzzleZ = officer.z + cos(officer.yawRad) * 0.65f
+    val dx = playerX - muzzleX
+    val dy = (playerY + 1.18f) - muzzleY
+    val dz = playerZ - muzzleZ
+    val dist = hypot(hypot(dx, dz), dy).coerceAtLeast(1e-4f)
+    val speed = 46f
+    val dmg = (7f + wantedLevel * 1.4f).coerceIn(7f, 15f)
+    hitSparks += HitSparkState(muzzleX, muzzleY, muzzleZ, floatArrayOf(1.0f, 0.72f, 0.25f), durationSec = 0.08f)
+    bulletProjectiles +=
+      BulletProjectileState(
+        x = muzzleX,
+        y = muzzleY,
+        z = muzzleZ,
+        prevX = muzzleX,
+        prevY = muzzleY,
+        prevZ = muzzleZ,
+        vx = (dx / dist) * speed,
+        vy = (dy / dist) * speed,
+        vz = (dz / dist) * speed,
+        damage = dmg,
+        knockback = 1.4f,
+        remainingDist = 28f,
+        fromEnemy = true,
+        fromPlayer = false,
+        attackerId = officer.id,
+        attackerName = "VICE POLICE OFFICER",
+        attackerWeapon = WeaponType.PISTOL_9MM,
+      )
+    onCombatSfx?.invoke(CombatSfxEvent.GUN_LIGHT)
   }
 
   private fun stepPoliceCaptureSequence(capture: PoliceCaptureSequenceState, dt: Float) {
@@ -7388,10 +7631,12 @@ class GameSimulation(var world: WorldData) {
       listOf(
         "VICE HERO" to com.example.game.world.CartoonPresets.PLAYER_HERO,
         "SAFFRON DON" to com.example.game.world.CartoonPresets.CHUBBY_SAFFRON,
-        "NEON STRIKER" to com.example.game.world.CartoonPresets.LEAN_BUDDY_BLUE,
+        "CYBER SHADOW" to com.example.game.world.CartoonPresets.CYBER_SHADOW,
+        "CRIMSON ASSASSIN" to com.example.game.world.CartoonPresets.CRIMSON_ASSASSIN,
+        "GOLD STRIKER" to com.example.game.world.CartoonPresets.GOLD_STRIKER,
         "SKY CAPTAIN" to com.example.game.world.CartoonPresets.COASTAL_CAPTAIN,
-        "SHERIFF KHAKI" to com.example.game.world.CartoonPresets.INSPECTOR_KHAKI,
-        "ROYAL VIPER" to com.example.game.world.CartoonPresets.CHUBBY_PURPLE,
+        "ARCTIC COMMANDO" to com.example.game.world.CartoonPresets.ARCTIC_COMMANDO,
+        "ROYAL PHANTOM" to com.example.game.world.CartoonPresets.ROYAL_PHANTOM,
       )
   }
 }

@@ -1,4 +1,5 @@
 import com.google.gms.googleservices.GoogleServicesPlugin.MissingGoogleServicesStrategy
+import java.security.MessageDigest
 
 plugins {
   alias(libs.plugins.android.application)
@@ -69,7 +70,7 @@ android {
     includeInBundle = true
   }
   androidResources {
-    noCompress += listOf("mp3", "wav", "ogg", "m4a", "aac")
+    noCompress += listOf("mp3", "mpeg", "wav", "ogg", "m4a", "aac")
   }
 }
 
@@ -91,8 +92,19 @@ abstract class SyncPublicGlbTask : DefaultTask() {
     out.deleteRecursively()
     out.mkdirs()
     val existingNames = mainAssetFiles.files.filter { it.isFile }.mapTo(HashSet()) { it.name }
-    for (file in publicGlbFiles.files) {
-      if (file.isFile && file.name !in existingNames) {
+    val audioExts = setOf("mp3", "mpeg", "wav", "ogg", "m4a", "aac")
+    val seenAudioHashes = HashSet<String>()
+    val sortedFiles = publicGlbFiles.files.filter { it.isFile }.sortedWith(compareBy({ it.name.length }, { it.name }))
+    for (file in sortedFiles) {
+      if (file.name !in existingNames) {
+        val ext = file.extension.lowercase()
+        if (ext in audioExts) {
+          val digest =
+            MessageDigest.getInstance("MD5")
+              .digest(file.readBytes())
+              .joinToString("") { "%02x".format(it) }
+          if (!seenAudioHashes.add("$digest:${file.length()}")) continue
+        }
         file.copyTo(File(out, file.name), overwrite = true)
       }
     }
@@ -103,12 +115,12 @@ val syncPublicGlbAssets =
   tasks.register<SyncPublicGlbTask>("syncPublicGlbAssets") {
     publicGlbFiles.from(
       fileTree("${rootDir}/public") {
-        include("**/*.glb", "**/*.gltf", "**/*.fbx", "**/*.mp3", "**/*.wav", "**/*.ogg", "**/*.m4a", "**/*.aac")
+        include("**/*.glb", "**/*.gltf", "**/*.fbx", "**/*.mp3", "**/*.mpeg", "**/*.wav", "**/*.ogg", "**/*.m4a", "**/*.aac")
       },
     )
     mainAssetFiles.from(
       fileTree("src/main/assets") {
-        include("**/*.glb", "**/*.gltf", "**/*.fbx", "**/*.mp3", "**/*.wav", "**/*.ogg", "**/*.m4a", "**/*.aac")
+        include("**/*.glb", "**/*.gltf", "**/*.fbx", "**/*.mp3", "**/*.mpeg", "**/*.wav", "**/*.ogg", "**/*.m4a", "**/*.aac")
       },
     )
   }

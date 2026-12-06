@@ -1020,20 +1020,38 @@ fun ViceHorizonScreen(
               .padding(top = baseRadarSize + (if (compactLandscape) 4.dp else 6.dp)),
         ) {
           if (hud.wantedLevel > 0) {
+            val blinkPhase = ((System.currentTimeMillis() / 260L) % 2L == 0L)
+            val isBlinking = hud.wantedStarsBlinking
+            val starActiveTint =
+              when {
+                isBlinking && blinkPhase -> SunsetCoral
+                isBlinking -> ElectricCyan
+                else -> GoldenHour
+              }
+            val rowBorderColor =
+              when {
+                isBlinking && blinkPhase -> SunsetCoral.copy(alpha = 0.85f)
+                isBlinking -> ElectricCyan.copy(alpha = 0.85f)
+                else -> GoldenHour.copy(alpha = 0.5f)
+              }
             Row(
               verticalAlignment = Alignment.CenterVertically,
               modifier =
                 Modifier.clip(RoundedCornerShape(6.dp))
                   .background(Color(0xA6141820))
-                  .border(1.dp, GoldenHour.copy(alpha = 0.5f), RoundedCornerShape(6.dp))
+                  .border(1.dp, rowBorderColor, RoundedCornerShape(6.dp))
                   .padding(horizontal = 6.dp, vertical = 2.dp)
                   .testTag("wanted_stars_row"),
             ) {
               repeat(5) { starIdx ->
+                val activeStar = starIdx < hud.wantedLevel
+                val starAlpha = if (activeStar && isBlinking && !blinkPhase) 0.42f else 1.0f
                 Icon(
                   Icons.Filled.Star,
                   contentDescription = null,
-                  tint = if (starIdx < hud.wantedLevel) GoldenHour else Color.White.copy(alpha = 0.18f),
+                  tint =
+                    if (activeStar) starActiveTint.copy(alpha = starAlpha)
+                    else Color.White.copy(alpha = 0.18f),
                   modifier = Modifier.size(12.dp),
                 )
               }
@@ -1063,8 +1081,11 @@ fun ViceHorizonScreen(
               Spacer(modifier = Modifier.width(4.dp))
               Text(
                 text =
-                  if (hud.isBeingArrestedByPolice) "POLICE ARRESTING!"
-                  else "POLICE · ${hud.policeNearestDistMeters}m",
+                  when {
+                    hud.isBeingArrestedByPolice -> "POLICE ARRESTING!"
+                    hud.wantedDispatchPending -> "DISPATCH · ${hud.wantedDispatchRemainingSec}s"
+                    else -> "POLICE · ${hud.policeNearestDistMeters}m"
+                  },
                 style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, fontWeight = FontWeight.ExtraBold),
                 color = if (hud.isBeingArrestedByPolice) SunsetCoral else TextPrimary,
               )

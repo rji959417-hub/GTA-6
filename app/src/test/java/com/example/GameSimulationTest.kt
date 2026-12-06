@@ -3341,4 +3341,115 @@ class GameSimulationTest {
       sim.lastHitDamage > WeaponType.ASSAULT_RIFLE.damage.toInt(),
     )
   }
+
+  @Test
+  fun gta6PoliceDispatchDelaysBlinksInterceptsAheadAndCanBeDefeatedInCombat() {
+    val sim = GameSimulation(WorldBuilder.buildKeyBayside())
+    sim.isPlaying = true
+    sim.dropPhase = DropPhase.GROUND
+    sim.teleportOnFootTo(0f, 0f, 0f)
+    sim.playerCash = 2000
+    assertTrue(sim.buyOrEquipWeapon(WeaponType.ASSAULT_RIFLE))
+
+    // Trigger police chase: GTA 6 delayed dispatch + blinking wanted stars
+    sim.triggerPoliceDispatch(0f, 0f, "CRIME")
+    val dispatchHud = sim.snapshotHud(isMuted = false)
+    assertTrue("Police chase must start", dispatchHud.policeChaseActive)
+    assertTrue("Dispatch countdown must be active initially", dispatchHud.wantedDispatchPending)
+    assertTrue("Dispatch delay should be > 2.0s like GTA 6", dispatchHud.wantedDispatchRemainingSec > 2.0f)
+    assertTrue("Wanted stars should blink during dispatch/search", dispatchHud.wantedStarsBlinking)
+    assertTrue("No foot officers should teleport right at t=0", sim.policeOfficers.isEmpty())
+
+    // Step past dispatch delay until cruiser dismounts police officer
+    repeat(110) { sim.step(0.05f) }
+    assertFalse("Dispatch countdown should finish after delay", sim.snapshotHud(isMuted = false).wantedDispatchPending)
+    assertTrue("Pursuing Vice PD officer should spawn", sim.policeOfficers.isNotEmpty())
+
+    // Move officer directly in front of player and verify player can punch and shoot officer down
+    val officer = sim.policeOfficers.first()
+    val startCash = sim.playerCash
+    officer.x = sim.playerX
+    officer.z = sim.playerZ + 1.15f
+    officer.y = sim.computeGroundHeight(officer.x, officer.z, 0f)
+    officer.hp = 60f
+    sim.playerYawRad = 0f
+    sim.buyOrEquipWeapon(WeaponType.FISTS)
+    sim.triggerPunch()
+    repeat(8) { sim.step(0.03f) }
+    assertTrue("Melee punch should damage police officer (hp=${officer.hp})", officer.hp < 60f)
+
+    // Finish KO with rifle burst (officers wear tactical body armor)
+    assertTrue(sim.buyOrEquipWeapon(WeaponType.ASSAULT_RIFLE))
+    officer.x = sim.playerX
+    officer.z = sim.playerZ + 6.0f
+    officer.y = sim.computeGroundHeight(officer.x, officer.z, 0f)
+    sim.playerYawRad = 0f
+    sim.camYawRad = -kotlin.math.PI.toFloat()
+    sim.camPitchRad = 0.10f
+    sim.step(0.016f)
+    officer.x = sim.playerX
+    officer.z = sim.playerZ + 6.0f
+    officer.y = sim.computeGroundHeight(officer.x, officer.z, 0f)
+    sim.input.fireHeld = true
+    sim.input.fireQueued = true
+    repeat(28) {
+      officer.x = sim.playerX
+      officer.z = sim.playerZ + 6.0f
+      officer.y = sim.computeGroundHeight(officer.x, officer.z, 0f)
+      sim.step(0.02f)
+    }
+    sim.input.fireHeld = false
+    assertEquals("Player gun should knock down police officer", NpcReactionState.KNOCKED_DOWN, officer.reactionState)
+    assertTrue("Player should earn KO reward for defeating officer", sim.playerCash >= startCash + 75)
+    assertNull("KO'd officer cannot keep arresting player", sim.activePoliceCapture)
+    assertTrue("Nearby backup dispatch should blink stars", sim.snapshotHud(isMuted = false).wantedStarsBlinking)
+  }
+
+  @Test
+  fun advancedTacticalBotsUseCombatMemoryDodgeAndVariedOutfits() {
+    val worldFrag = com.example.game.gl.ViceShaders.WORLD_FRAGMENT
+    assertTrue("World shader must support per-part GLB outfit recoloring", worldFrag.contains("uUseBaseTex > 1.5"))
+
+    val nextera = WorldBuilder.buildKeyBayside()
+    val distinctOutfits =
+      nextera.pedestrianSpawns
+        .map { spec ->
+          val a = spec.appearance
+          "${a.tunicColor.contentToString()}|${a.pantsColor.contentToString()}|${a.headgearColor.contentToString()}"
+        }.toSet()
+    assertTrue("Bots must wear varied outfits across map (distinct=${distinctOutfits.size})", distinctOutfits.size >= 8)
+
+    val sim = GameSimulation(nextera)
+    sim.isPlaying = true
+    sim.dropPhase = DropPhase.GROUND
+    sim.teleportOnFootTo(0f, 0f, 0f)
+
+    val rival = sim.pedestrians.first { it.isRivalFighter }
+    rival.x = 12f
+    rival.z = 0f
+    rival.y = sim.computeGroundHeight(12f, 0f, 0f)
+    rival.hp = 150f
+    rival.reactionState = NpcReactionState.STROLLING
+
+    repeat(50) { sim.step(0.04f) }
+    assertEquals("Nearby armed rival should lock into tactical combat", NpcReactionState.FIGHTING_BACK, rival.reactionState)
+    assertTrue("Combat bot should populate threat memory timer", rival.threatMemorySec > 0f)
+
+    // Damage rival to trigger reactive tactical crouch/dodge movement
+    rival.dodgeCooldownSec = 0f
+    sim.buyOrEquipWeapon(WeaponType.PISTOL_9MM)
+    sim.playerYawRad = kotlin.math.PI.toFloat() / 2f
+    rival.x = sim.playerX + 8f
+    rival.z = sim.playerZ
+    rival.y = sim.computeGroundHeight(rival.x, rival.z, 0f)
+    sim.camYawRad = -kotlin.math.PI.toFloat() / 2f
+    sim.camPitchRad = 0.08f
+    sim.step(0.016f)
+    sim.input.fireQueued = true
+    repeat(10) { sim.step(0.02f) }
+    assertTrue(
+      "Damaged rival bot should trigger crouch-dodge cooldown or crouch peek",
+      rival.dodgeCooldownSec > 0f || rival.crouchPeekTimerSec > 0f,
+    )
+  }
 }
