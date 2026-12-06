@@ -217,6 +217,17 @@ data class HitSparkState(
   val durationSec: Float = 0.24f,
 )
 
+data class FloatingDamagePopup(
+  val id: Long,
+  val amount: Int,
+  val isHeadshot: Boolean,
+  val armorAbsorbed: Boolean,
+  val isKillBlow: Boolean,
+  val screenXNorm: Float,
+  val screenYNorm: Float,
+  val progress: Float,
+)
+
 data class FragGrenadeState(
   var x: Float,
   var y: Float,
@@ -636,6 +647,12 @@ data class HudSnapshot(
   val lastKillFeedText: String? = null,
   val lastKillFeedTimerSec: Float = 0f,
   val lastKillWasHeadshot: Boolean = false,
+  val killCrestTimerSec: Float = 0f,
+  val killCrestDurationSec: Float = 1.85f,
+  val killCrestWasHeadshot: Boolean = false,
+  val killCrestSeq: Int = 0,
+  val killCrestTargetName: String? = null,
+  val damagePopups: List<FloatingDamagePopup> = emptyList(),
   val gunshotAlertsMapPos: List<Pair<Float, Float>> = emptyList(),
   val scoreboardRows: List<ScoreboardRow> = emptyList(),
   val smartQuickMessageHint: String = "Enemy spotted!",

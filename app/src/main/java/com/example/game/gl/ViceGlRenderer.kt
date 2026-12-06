@@ -363,6 +363,7 @@ class ViceGlRenderer(
   override fun onSurfaceChanged(gl: GL10?, width: Int, height: Int) {
     viewWidth = width.coerceAtLeast(1)
     viewHeight = height.coerceAtLeast(1)
+    sim.viewportAspect = (viewWidth.toFloat() / viewHeight.toFloat()).coerceIn(0.45f, 3.2f)
     GLES20.glViewport(0, 0, viewWidth, viewHeight)
   }
 

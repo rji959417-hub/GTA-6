@@ -178,10 +178,33 @@ class GameSimulation(var world: WorldData) {
   var lastKillFeedText: String? = null
   var lastKillFeedTimerSec: Float = 0f
   var lastKillWasHeadshot: Boolean = false
+  var killCrestTimerSec: Float = 0f
+  val killCrestDurationSec: Float = 1.85f
+  var killCrestWasHeadshot: Boolean = false
+  var killCrestSeq: Int = 0
+  var killCrestTargetName: String? = null
+  @Volatile var viewportAspect: Float = 16f / 9f
   private var fireDragUpIntensity: Float = 0f
   private var fireDragActiveTimerSec: Float = 0f
   var crosshairOnTarget: Boolean = false
   var crosshairOnHead: Boolean = false
+
+  private data class DamagePopupRuntime(
+    val id: Long,
+    val amount: Int,
+    val isHeadshot: Boolean,
+    val armorAbsorbed: Boolean,
+    val isKillBlow: Boolean,
+    val worldX: Float,
+    val worldY: Float,
+    val worldZ: Float,
+    val jitterX: Float,
+    var ageSec: Float = 0f,
+    val durationSec: Float = 0.88f,
+  )
+
+  private val activeDamagePopups = mutableListOf<DamagePopupRuntime>()
+  private var damagePopupSeq: Long = 0L
 
   val bulletProjectiles = mutableListOf<BulletProjectileState>()
   val hitSparks = mutableListOf<HitSparkState>()
@@ -924,6 +947,10 @@ class GameSimulation(var world: WorldData) {
     lastKillFeedText = null
     lastKillFeedTimerSec = 0f
     lastKillWasHeadshot = false
+    killCrestTimerSec = 0f
+    killCrestWasHeadshot = false
+    killCrestTargetName = null
+    activeDamagePopups.clear()
     gunshotAlertMarkers.clear()
     vehicles.forEach { it.driverBotId = null }
     nearbyLootLabel = null
@@ -1163,6 +1190,18 @@ class GameSimulation(var world: WorldData) {
     if (lastKillFeedTimerSec > 0f) {
       lastKillFeedTimerSec = max(0f, lastKillFeedTimerSec - dt)
       if (lastKillFeedTimerSec <= 0f) lastKillFeedText = null
+    }
+
+    if (killCrestTimerSec > 0f) {
+      killCrestTimerSec = max(0f, killCrestTimerSec - dt)
+      if (killCrestTimerSec <= 0f) killCrestTargetName = null
+    }
+
+    val dmgIter = activeDamagePopups.iterator()
+    while (dmgIter.hasNext()) {
+      val popup = dmgIter.next()
+      popup.ageSec += dt
+      if (popup.ageSec >= popup.durationSec) dmgIter.remove()
     }
 
     val alertIter = gunshotAlertMarkers.iterator()
@@ -1994,6 +2033,9 @@ class GameSimulation(var world: WorldData) {
     hitmarkerFlashSec = 0f
     lastKillFeedTimerSec = 0f
     lastKillFeedText = null
+    killCrestTimerSec = 0f
+    killCrestTargetName = null
+    activeDamagePopups.clear()
     gunshotAlertMarkers.clear()
     resetPoliceSystem()
     onEconomyChanged?.invoke()
@@ -2951,6 +2993,23 @@ class GameSimulation(var world: WorldData) {
       lastHitZone = hitZone
       lastHitArmorAbsorbed = armorAbsorbed
       playerDamageDealt += dealtInt
+      val hitWorldY =
+        ped.y +
+          when (hitZone) {
+            HitZone.HEAD -> 1.78f
+            HitZone.TORSO -> 1.24f
+            HitZone.LEGS -> 0.58f
+            HitZone.NONE -> 1.32f
+          }
+      spawnFloatingDamagePopup(
+        amount = dealtInt,
+        isHeadshot = (hitZone == HitZone.HEAD),
+        armorAbsorbed = armorAbsorbed,
+        isKillBlow = (ped.hp <= 0f),
+        worldX = ped.x,
+        worldY = hitWorldY,
+        worldZ = ped.z,
+      )
       if (!ped.isPoliceOfficer || policeAlertStarCooldownSec <= 0f) {
         triggerPoliceDispatch(ped.x, ped.z, if (fromGunfire) "SHOOTING" else "ASSAULT")
       }
@@ -2995,6 +3054,10 @@ class GameSimulation(var world: WorldData) {
         lastKillFeedText = "${hsPrefix}YOU [${equippedWeapon.shortTag}] ✕ $targetName"
         lastKillFeedTimerSec = 3.2f
         lastKillWasHeadshot = (hitZone == HitZone.HEAD)
+        killCrestTimerSec = killCrestDurationSec
+        killCrestWasHeadshot = (hitZone == HitZone.HEAD)
+        killCrestSeq++
+        killCrestTargetName = targetName
         onEconomyChanged?.invoke()
         wantedLevel = min(5, max(1, wantedLevel + 1))
         wantedDecaySec = 28f
@@ -3060,12 +3123,34 @@ class GameSimulation(var world: WorldData) {
         HitZone.NONE -> npc.y + 1.0f
       }
     hitSparks += HitSparkState(npc.x, sparkY, npc.z, floatArrayOf(1.0f, 0.24f, 0.28f))
+    val dealtInt = damage.toInt().coerceAtLeast(1)
+    hitmarkerFlashSec = 0.72f
+    lastHitDamage = dealtInt
+    lastHitZone = hitZone
+    lastHitArmorAbsorbed = false
+    playerDamageDealt += dealtInt
+    spawnFloatingDamagePopup(
+      amount = dealtInt,
+      isHeadshot = (hitZone == HitZone.HEAD),
+      armorAbsorbed = false,
+      isKillBlow = (npc.hp <= 0f),
+      worldX = npc.x,
+      worldY = sparkY + 0.22f,
+      worldZ = npc.z,
+    )
     triggerPoliceDispatch(npc.x, npc.z, "ASSAULT")
     if (npc.hp <= 0f) {
       npc.isDead = true
       npc.isFleeing = false
       npcDefeatedCount++
       playerCash += 45
+      lastKillFeedText = "${if (hitZone == HitZone.HEAD) "HEADSHOT " else ""}YOU [${equippedWeapon.shortTag}] ✕ CITIZEN"
+      lastKillFeedTimerSec = 3.2f
+      lastKillWasHeadshot = (hitZone == HitZone.HEAD)
+      killCrestTimerSec = killCrestDurationSec
+      killCrestWasHeadshot = (hitZone == HitZone.HEAD)
+      killCrestSeq++
+      killCrestTargetName = "CITIZEN"
       wantedLevel = min(5, max(1, wantedLevel + 1))
       wantedDecaySec = 28f
       onCombatSfx?.invoke(CombatSfxEvent.CASH)
@@ -3076,6 +3161,76 @@ class GameSimulation(var world: WorldData) {
       npc.isFleeing = true
       showBanner(if (hitZone == HitZone.HEAD) "HEAD HIT!" else "BODY HIT!")
     }
+  }
+
+  private fun spawnFloatingDamagePopup(
+    amount: Int,
+    isHeadshot: Boolean,
+    armorAbsorbed: Boolean,
+    isKillBlow: Boolean,
+    worldX: Float,
+    worldY: Float,
+    worldZ: Float,
+  ) {
+    damagePopupSeq++
+    val spreadPattern = floatArrayOf(0f, -0.022f, 0.022f, -0.036f, 0.036f)
+    val jitterX = spreadPattern[(damagePopupSeq % spreadPattern.size).toInt()]
+    activeDamagePopups +=
+      DamagePopupRuntime(
+        id = damagePopupSeq,
+        amount = amount,
+        isHeadshot = isHeadshot,
+        armorAbsorbed = armorAbsorbed,
+        isKillBlow = isKillBlow,
+        worldX = worldX,
+        worldY = worldY,
+        worldZ = worldZ,
+        jitterX = jitterX,
+      )
+    if (activeDamagePopups.size > 10) {
+      activeDamagePopups.removeAt(0)
+    }
+  }
+
+  private fun projectWorldToScreenNorm(wx: Float, wy: Float, wz: Float): Pair<Float, Float> {
+    var fx = camLookAt.x - camPos.x
+    var fy = camLookAt.y - camPos.y
+    var fz = camLookAt.z - camPos.z
+    val fLen = sqrt(fx * fx + fy * fy + fz * fz)
+    if (fLen < 1e-4f) return Pair(0.5f, 0.42f)
+    fx /= fLen; fy /= fLen; fz /= fLen
+
+    // Right = normalize(forward x up(0,1,0)) = (-fz, 0, fx)
+    var rx = -fz
+    var rz = fx
+    val rLen = hypot(rx, rz)
+    if (rLen < 1e-4f) {
+      rx = 1f; rz = 0f
+    } else {
+      rx /= rLen; rz /= rLen
+    }
+
+    // Up = right x forward
+    val ux = -rz * fy
+    val uy = rz * fx - rx * fz
+    val uz = rx * fy
+
+    val dx = wx - camPos.x
+    val dy = wy - camPos.y
+    val dz = wz - camPos.z
+    val zCam = dx * fx + dy * fy + dz * fz
+    if (zCam <= 0.20f) return Pair(0.5f, 0.42f)
+
+    val xCam = dx * rx + dz * rz
+    val yCam = dx * ux + dy * uy + dz * uz
+    val halfFovRad = Math.toRadians(camFovDeg.coerceIn(15f, 110f) * 0.5)
+    val tanHalfFov = tan(halfFovRad).toFloat().coerceAtLeast(0.1f)
+    val aspect = viewportAspect.coerceIn(0.45f, 3.2f)
+    val ndcX = xCam / (zCam * tanHalfFov * aspect)
+    val ndcY = yCam / (zCam * tanHalfFov)
+    val sx = (0.5f + 0.5f * ndcX).coerceIn(0.10f, 0.90f)
+    val sy = (0.5f - 0.5f * ndcY).coerceIn(0.14f, 0.80f)
+    return Pair(sx, sy)
   }
 
   fun alertNearbyPeople(originX: Float, originZ: Float, radius: Float, isGunfire: Boolean) {
@@ -6727,6 +6882,27 @@ class GameSimulation(var world: WorldData) {
       lastKillFeedText = lastKillFeedText,
       lastKillFeedTimerSec = lastKillFeedTimerSec,
       lastKillWasHeadshot = lastKillWasHeadshot,
+      killCrestTimerSec = killCrestTimerSec,
+      killCrestDurationSec = killCrestDurationSec,
+      killCrestWasHeadshot = killCrestWasHeadshot,
+      killCrestSeq = killCrestSeq,
+      killCrestTargetName = killCrestTargetName,
+      damagePopups =
+        activeDamagePopups.map { popup ->
+          val progress = (popup.ageSec / popup.durationSec).coerceIn(0f, 1f)
+          val riseMeters = progress * 0.65f
+          val (sx, sy) = projectWorldToScreenNorm(popup.worldX, popup.worldY + riseMeters, popup.worldZ)
+          FloatingDamagePopup(
+            id = popup.id,
+            amount = popup.amount,
+            isHeadshot = popup.isHeadshot,
+            armorAbsorbed = popup.armorAbsorbed,
+            isKillBlow = popup.isKillBlow,
+            screenXNorm = (sx + popup.jitterX).coerceIn(0.08f, 0.92f),
+            screenYNorm = (sy - progress * 0.045f).coerceIn(0.10f, 0.84f),
+            progress = progress,
+          )
+        },
       gunshotAlertsMapPos = gunshotAlertMarkers.map { Pair(it.x, it.z) },
       scoreboardRows = buildScoreboardRows(),
       smartQuickMessageHint = computeSmartQuickMessageHint(),

@@ -628,8 +628,12 @@ fun ViceHorizonScreen(
       )
     }
 
-    // 2B. Tactical Scope Reticle & Unscoped Crosshair / Hitmarker / Damage Indicator / Reload Ring
+    // 2B. Tactical Scope Reticle, Unscoped Crosshair, Hitmarkers & World-Projected Floating Damage Popups
     if (hud.isPlaying && !hud.isPlayerEliminated && !hud.isPaused && !hud.isGunShopOpen) {
+      FloatingDamagePopupsOverlay(
+        popups = hud.damagePopups,
+        damageIndicator = settingsData.damageIndicator,
+      )
       if (hud.isScoped) {
         TacticalScopeOverlay(
           weapon = hud.equippedWeapon,
@@ -648,6 +652,7 @@ fun ViceHorizonScreen(
             lastHitDamage = hud.lastHitDamage,
             lastHitZone = hud.lastHitZone,
             lastHitArmorAbsorbed = hud.lastHitArmorAbsorbed,
+            showCenterFallbackDamage = hud.damagePopups.isEmpty(),
           )
         }
       } else if (hud.equippedWeapon != WeaponType.FISTS && !hud.isDriving && hud.dropPhase == DropPhase.GROUND) {
@@ -666,6 +671,17 @@ fun ViceHorizonScreen(
           lastHitArmorAbsorbed = hud.lastHitArmorAbsorbed,
           crosshairOnTarget = hud.crosshairOnTarget,
           crosshairOnHead = hud.crosshairOnHead,
+          showCenterFallbackDamage = hud.damagePopups.isEmpty(),
+        )
+      } else if (hud.lastHitmarkerTimerSec > 0f) {
+        CombatHitmarkerAndDamageOverlay(
+          hitmarkerStyle = settingsData.hitmarkerStyle,
+          damageIndicator = settingsData.damageIndicator,
+          hitmarkerTimerSec = hud.lastHitmarkerTimerSec,
+          lastHitDamage = hud.lastHitDamage,
+          lastHitZone = hud.lastHitZone,
+          lastHitArmorAbsorbed = hud.lastHitArmorAbsorbed,
+          showCenterFallbackDamage = hud.damagePopups.isEmpty(),
         )
       }
     }
@@ -1414,6 +1430,16 @@ fun ViceHorizonScreen(
               .padding(top = if (maxWidth < 900.dp) 82.dp else 4.dp)
               .hudElementOffset(HudElementId.KILL_FEED, hudConfig, containerWidthPx, containerHeightPx),
         ) {
+          if (hud.killCrestTimerSec > 0f && hud.npcDefeatedCount > 0) {
+            KillCrestEliminationBanner(
+              killCount = hud.npcDefeatedCount,
+              isHeadshot = hud.killCrestWasHeadshot,
+              targetName = hud.killCrestTargetName,
+              remainingSec = hud.killCrestTimerSec,
+              durationSec = hud.killCrestDurationSec,
+            )
+          }
+
           val killFeed = hud.lastKillFeedText
           if (killFeed != null && hud.lastKillFeedTimerSec > 0f) {
             KillFeedNotificationBanner(
@@ -2651,6 +2677,7 @@ private fun CombatHitmarkerAndDamageOverlay(
   lastHitDamage: Int,
   lastHitZone: HitZone,
   lastHitArmorAbsorbed: Boolean,
+  showCenterFallbackDamage: Boolean = true,
 ) {
   val alpha = (hitmarkerTimerSec / 0.72f).coerceIn(0f, 1f)
   Box(modifier = Modifier.fillMaxSize()) {
@@ -2674,7 +2701,7 @@ private fun CombatHitmarkerAndDamageOverlay(
       }
     }
 
-    if (lastHitDamage > 0) {
+    if (showCenterFallbackDamage && lastHitDamage > 0) {
       val dmgText =
         when {
           lastHitZone == HitZone.HEAD -> "HEAD $lastHitDamage"
@@ -2735,6 +2762,7 @@ private fun CenterCrosshairAndReloadOverlay(
   lastHitArmorAbsorbed: Boolean,
   crosshairOnTarget: Boolean = false,
   crosshairOnHead: Boolean = false,
+  showCenterFallbackDamage: Boolean = true,
 ) {
   Box(modifier = Modifier.fillMaxSize().testTag("center_crosshair_overlay")) {
     Canvas(modifier = Modifier.fillMaxSize()) {
@@ -2827,6 +2855,7 @@ private fun CenterCrosshairAndReloadOverlay(
         lastHitDamage = lastHitDamage,
         lastHitZone = lastHitZone,
         lastHitArmorAbsorbed = lastHitArmorAbsorbed,
+        showCenterFallbackDamage = showCenterFallbackDamage,
       )
     }
 

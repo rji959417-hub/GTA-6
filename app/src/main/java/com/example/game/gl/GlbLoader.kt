@@ -122,6 +122,7 @@ data class GlbCharacterPose(
   val leftAnklePitchDeg: Float = 0f,
   val rightThighPitchDeg: Float = 0f,
   val rightThighOutDeg: Float = 0f,
+  val thighAdductDeg: Float = 0f,
   val rightKneeBendDeg: Float = 0f,
   val rightAnklePitchDeg: Float = 0f,
   val leftArmPitchDeg: Float = 0f,
@@ -911,12 +912,15 @@ object GlbLoader {
           ry = pose.headYawDeg * 0.60f
           rz = pose.headRollDeg * 0.60f
         }
-        rig.leftThigh -> rx = pose.leftThighPitchDeg
+        rig.leftThigh -> {
+          rx = pose.leftThighPitchDeg
+          rz = -pose.thighAdductDeg
+        }
         rig.leftShin -> rx = pose.leftKneeBendDeg
         rig.leftFoot -> rx = pose.leftAnklePitchDeg
         rig.rightThigh -> {
           rx = pose.rightThighPitchDeg
-          rz = -pose.rightThighOutDeg
+          rz = pose.thighAdductDeg - pose.rightThighOutDeg
         }
         rig.rightShin -> rx = pose.rightKneeBendDeg
         rig.rightFoot -> rx = pose.rightAnklePitchDeg

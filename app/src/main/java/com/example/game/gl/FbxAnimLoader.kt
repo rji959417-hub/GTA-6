@@ -367,6 +367,7 @@ data class FbxAnimationClip(
         leftAnklePitchDeg = mix(a.leftAnklePitchDeg, b.leftAnklePitchDeg),
         rightThighPitchDeg = mix(a.rightThighPitchDeg, b.rightThighPitchDeg),
         rightThighOutDeg = mix(a.rightThighOutDeg, b.rightThighOutDeg),
+        thighAdductDeg = mix(a.thighAdductDeg, b.thighAdductDeg),
         rightKneeBendDeg = mix(a.rightKneeBendDeg, b.rightKneeBendDeg),
         rightAnklePitchDeg = mix(a.rightAnklePitchDeg, b.rightAnklePitchDeg),
         leftArmPitchDeg = mix(a.leftArmPitchDeg, b.leftArmPitchDeg),

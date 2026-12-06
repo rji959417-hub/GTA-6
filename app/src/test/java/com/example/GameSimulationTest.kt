@@ -3452,4 +3452,123 @@ class GameSimulationTest {
       rival.dodgeCooldownSec > 0f || rival.crouchPeekTimerSec > 0f,
     )
   }
+
+  @Test
+  fun freeFireRunPoseKeepsLegsCloseForwardAndGunFiringRecoilStance() {
+    val sprintPose =
+      com.example.game.gl.GlbGpuModel.buildHumanoidPose(
+        walkCycle = 1.2f,
+        speedNorm = 1.0f,
+        isSprinting = true,
+        isSwimming = false,
+        fallProgress = 0f,
+        worldTimeSec = 2.0f,
+      )
+    assertTrue("Running thighs must adduct closer together (${sprintPose.thighAdductDeg})", sprintPose.thighAdductDeg > 2.5f)
+    assertTrue(
+      "Running stance must lean cleanly forward (${sprintPose.torsoLeanDeg + sprintPose.rootPitchDeg})",
+      sprintPose.torsoLeanDeg + sprintPose.rootPitchDeg >= 20f,
+    )
+    assertTrue(
+      "Unarmed sprint arms must stay compact beside torso (${sprintPose.leftArmOutDeg}, ${sprintPose.rightArmOutDeg})",
+      sprintPose.leftArmOutDeg <= 4.5f && sprintPose.rightArmOutDeg <= 4.5f,
+    )
+
+    val aimSteady =
+      com.example.game.gl.GlbGpuModel.buildHumanoidPose(
+        walkCycle = 0f,
+        speedNorm = 0f,
+        isSprinting = false,
+        isSwimming = false,
+        fallProgress = 0f,
+        worldTimeSec = 1.0f,
+        equippedWeapon = WeaponType.ASSAULT_RIFLE,
+        aimNorm = 1.0f,
+        muzzleFlash = 0f,
+      )
+    val aimRecoil =
+      com.example.game.gl.GlbGpuModel.buildHumanoidPose(
+        walkCycle = 0f,
+        speedNorm = 0f,
+        isSprinting = false,
+        isSwimming = false,
+        fallProgress = 0f,
+        worldTimeSec = 1.0f,
+        equippedWeapon = WeaponType.ASSAULT_RIFLE,
+        aimNorm = 1.0f,
+        muzzleFlash = 1.0f,
+      )
+    assertTrue("Shoulder aim raises right arm (-55..-68 deg, got ${aimSteady.rightArmPitchDeg})", aimSteady.rightArmPitchDeg < -55f)
+    assertTrue("Shoulder aim extends left support arm (-78..-90 deg, got ${aimSteady.leftArmPitchDeg})", aimSteady.leftArmPitchDeg < -78f)
+    assertTrue(
+      "Firing recoil must kick right trigger arm & torso cleanly",
+      aimRecoil.rightArmPitchDeg > aimSteady.rightArmPitchDeg + 5f && aimRecoil.torsoLeanDeg < aimSteady.torsoLeanDeg - 1.5f,
+    )
+  }
+
+  @Test
+  fun floatingDamagePopupsProjectIn3DAndKillCrestAnimatesOnElimination() {
+    val sim = GameSimulation(WorldBuilder.buildKeyBayside())
+    sim.isPlaying = true
+    sim.dropPhase = DropPhase.GROUND
+    sim.teleportOnFootTo(0f, 0f, 0f)
+    sim.playerCash = 2000
+    assertTrue(sim.buyOrEquipWeapon(WeaponType.ASSAULT_RIFLE))
+
+    val target = sim.pedestrians.first { !it.isFriend }
+    target.x = 0f
+    target.z = 9.0f
+    target.y = sim.computeGroundHeight(target.x, target.z, 0f)
+    target.hp = 120f
+    target.helmetLevel = 0
+    target.vestLevel = 0
+    sim.camPos = com.example.game.math.Vec3(0f, 1.8f, -2.5f)
+    sim.camLookAt = com.example.game.math.Vec3(0f, 1.5f, 9.0f)
+
+    // First body hit -> floating white damage popup projected near center
+    sim.applyDamageToPedestrian(
+      ped = target,
+      damage = 38f,
+      knockbackSpeed = 1f,
+      dirX = 0f,
+      dirZ = 1f,
+      hitZone = HitZone.TORSO,
+      fromGunfire = true,
+      fromPlayer = true,
+    )
+    val midSnap = sim.snapshotHud(isMuted = false)
+    assertEquals(1, midSnap.damagePopups.size)
+    assertFalse(midSnap.damagePopups[0].isHeadshot)
+    assertEquals(38, midSnap.damagePopups[0].amount)
+    assertTrue(midSnap.damagePopups[0].screenXNorm in 0.25f..0.75f)
+    assertTrue(midSnap.damagePopups[0].screenYNorm in 0.20f..0.75f)
+    assertEquals(0f, midSnap.killCrestTimerSec, 0.001f)
+
+    // Fatal headshot -> red headshot damage popup + kill crest animation
+    sim.applyDamageToPedestrian(
+      ped = target,
+      damage = 110f,
+      knockbackSpeed = 2f,
+      dirX = 0f,
+      dirZ = 1f,
+      hitZone = HitZone.HEAD,
+      fromGunfire = true,
+      fromPlayer = true,
+    )
+    val koSnap = sim.snapshotHud(isMuted = false)
+    assertEquals(2, koSnap.damagePopups.size)
+    assertTrue("Fatal hit popup should mark headshot & kill blow", koSnap.damagePopups[1].isHeadshot && koSnap.damagePopups[1].isKillBlow)
+    assertTrue("Kill crest animation timer must start on KO", koSnap.killCrestTimerSec > 1.2f)
+    assertTrue("Kill crest headshot flag should match fatal shot", koSnap.killCrestWasHeadshot)
+    assertTrue("Kill crest sequence must increment", koSnap.killCrestSeq >= 1)
+
+    // Stepping advances damage popup upward and expires both popups and kill crest cleanly
+    repeat(6) { sim.step(0.05f) }
+    val risingSnap = sim.snapshotHud(isMuted = false)
+    assertTrue("Damage popup progress must advance", risingSnap.damagePopups.all { it.progress > 0.2f })
+    repeat(40) { sim.step(0.06f) }
+    val expiredSnap = sim.snapshotHud(isMuted = false)
+    assertTrue("Floating damage popups must expire cleanly", expiredSnap.damagePopups.isEmpty())
+    assertEquals(0f, expiredSnap.killCrestTimerSec, 0.001f)
+  }
 }
