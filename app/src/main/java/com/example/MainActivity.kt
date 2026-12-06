@@ -89,6 +89,7 @@ class MainActivity : ComponentActivity() {
                 currentUserId = localUid,
                 initialFirebaseUser = null,
                 localPrefs = localPrefs,
+                appContext = context.applicationContext,
               )
             }
           },

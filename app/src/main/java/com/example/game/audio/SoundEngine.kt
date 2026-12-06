@@ -1,12 +1,16 @@
 package com.example.game.audio
 
+import android.content.Context
 import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioTrack
+import android.media.MediaPlayer
 import com.example.game.state.AmbientAudioSnapshot
+import java.util.Locale
 import kotlin.concurrent.thread
 import kotlin.math.PI
 import kotlin.math.exp
+import kotlin.math.pow
 import kotlin.math.sin
 
 enum class CombatSfxEvent {
@@ -31,8 +35,15 @@ enum class CombatSfxEvent {
  * Lightweight procedural synthesizer for vehicle engine hum, coastal breeze ambience,
  * and low-latency combat / gun / cash / companion SFX bursts with zero external audio assets.
  */
-class SoundEngine {
+class SoundEngine(
+  appContext: Context? = null,
+) {
   @Volatile var isMuted: Boolean = false
+    set(value) {
+      field = value
+      refreshBgmPlayback()
+    }
+
   @Volatile private var running: Boolean = false
   @Volatile private var isDriving: Boolean = false
   @Volatile private var speedRatio: Float = 0f
@@ -41,12 +52,27 @@ class SoundEngine {
   @Volatile private var ambientSnapshot: AmbientAudioSnapshot = AmbientAudioSnapshot()
 
   @Volatile var musicVolume: Int = 25
+    set(value) {
+      field = value.coerceIn(0, 100)
+      refreshBgmPlayback()
+    }
+
   @Volatile var sfxVolume: Int = 22
   @Volatile var eliminationStreakVolume: Int = 24
   @Volatile var characterVoicesEnabled: Boolean = true
   @Volatile var playMyEmoteSoundsOnly: Boolean = false
   @Volatile var activeInDeviceBackground: Boolean = false
   @Volatile var appInBackground: Boolean = false
+    set(value) {
+      field = value
+      refreshBgmPlayback()
+    }
+
+  private val bgmLock = Any()
+  @Volatile private var hostContext: Context? = appContext?.applicationContext
+  @Volatile private var hasExternalBgmTrack: Boolean = false
+  private var bgmPlayer: MediaPlayer? = null
+  private var loadedBgmKey: String? = null
 
   private val sfxLock = Any()
   private var punchTime = -1.0
@@ -69,6 +95,14 @@ class SoundEngine {
 
   private var audioThread: Thread? = null
 
+  fun setAppContext(context: Context?) {
+    hostContext = context?.applicationContext
+    if (running) {
+      ensureExternalBgmPrepared()
+      refreshBgmPlayback()
+    }
+  }
+
   fun updateMixSettings(
     musicVol: Int,
     sfxVol: Int,
@@ -83,6 +117,7 @@ class SoundEngine {
     characterVoicesEnabled = voicesEnabled
     playMyEmoteSoundsOnly = myEmoteSoundsOnly
     activeInDeviceBackground = activeInBackground
+    refreshBgmPlayback()
   }
 
   fun playCombatSfx(event: CombatSfxEvent) {
@@ -146,6 +181,8 @@ class SoundEngine {
   fun start() {
     if (running) return
     running = true
+    ensureExternalBgmPrepared()
+    refreshBgmPlayback()
     audioThread =
       thread(start = true, isDaemon = true, name = "ViceAudioSynth") {
         val sampleRate = 22050
@@ -264,7 +301,7 @@ class SoundEngine {
               var musicSample = 0.0
               var streakSample = 0.0
 
-              if (musicGain > 0.0) {
+              if (musicGain > 0.0 && !hasExternalBgmTrack) {
                 val barBeat = musicClock % 4.0
                 val rootFreq =
                   when {
@@ -496,5 +533,156 @@ class SoundEngine {
   fun stop() {
     running = false
     audioThread = null
+    releaseExternalBgm()
+  }
+
+  private fun ensureExternalBgmPrepared() {
+    val ctx = hostContext ?: return
+    synchronized(bgmLock) {
+      if (bgmPlayer != null) return
+      val assets = ctx.assets
+      val candidateDirs = listOf("", "aistudio", "music", "audio")
+      var assetMatch: String? = null
+      for (dir in candidateDirs) {
+        val entries = runCatching { assets.list(dir) ?: emptyArray() }.getOrDefault(emptyArray())
+        val resolved = resolveBackgroundMusicAssetName(entries)
+        if (resolved != null) {
+          assetMatch = if (dir.isEmpty()) resolved else "$dir/$resolved"
+          break
+        }
+      }
+      if (assetMatch != null) {
+        val created =
+          runCatching {
+            assets.openFd(assetMatch).use { afd ->
+              MediaPlayer().apply {
+                setAudioAttributes(
+                  AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_GAME)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                    .build()
+                )
+                setDataSource(afd.fileDescriptor, afd.startOffset, afd.length)
+                isLooping = true
+                prepare()
+              }
+            }
+          }.getOrNull()
+        if (created != null) {
+          bgmPlayer = created
+          loadedBgmKey = assetMatch
+          hasExternalBgmTrack = true
+          return
+        }
+      }
+
+      // Secondary fallback: check res/raw/ for bundled music resource
+      val rawCandidates = listOf("bagraund_music", "background_music", "bagraundmusic", "bgm")
+      for (resName in rawCandidates) {
+        val resId = ctx.resources.getIdentifier(resName, "raw", ctx.packageName)
+        if (resId != 0) {
+          val created =
+            runCatching {
+              MediaPlayer.create(ctx, resId)?.apply {
+                isLooping = true
+              }
+            }.getOrNull()
+          if (created != null) {
+            bgmPlayer = created
+            loadedBgmKey = "raw:$resName"
+            hasExternalBgmTrack = true
+            return
+          }
+        }
+      }
+      hasExternalBgmTrack = false
+    }
+  }
+
+  private fun refreshBgmPlayback() {
+    synchronized(bgmLock) {
+      val player = bgmPlayer ?: return
+      val gain =
+        computeEffectiveBgmVolume(
+          musicVolume = musicVolume,
+          isMuted = isMuted,
+          appInBackground = appInBackground,
+          activeInDeviceBackground = activeInDeviceBackground,
+        )
+      runCatching {
+        if (!running || gain <= 0f) {
+          player.setVolume(0f, 0f)
+          if (player.isPlaying) {
+            player.pause()
+          }
+        } else {
+          player.setVolume(gain, gain)
+          if (!player.isPlaying) {
+            player.start()
+          }
+        }
+      }
+    }
+  }
+
+  private fun releaseExternalBgm() {
+    synchronized(bgmLock) {
+      val player = bgmPlayer
+      bgmPlayer = null
+      loadedBgmKey = null
+      hasExternalBgmTrack = false
+      if (player != null) {
+        runCatching {
+          if (player.isPlaying) player.stop()
+        }
+        runCatching {
+          player.release()
+        }
+      }
+    }
+  }
+
+  companion object {
+    private val AUDIO_EXTENSIONS = setOf("mp3", "ogg", "m4a", "wav", "aac")
+
+    fun resolveBackgroundMusicAssetName(assetNames: Array<String>): String? {
+      val audioFiles =
+        assetNames.filter { name ->
+          val ext = name.substringAfterLast('.', "").lowercase(Locale.ROOT)
+          ext in AUDIO_EXTENSIONS
+        }
+      if (audioFiles.isEmpty()) return null
+
+      // Priority 1: exact / fuzzy match for user's "bagraund music.mp3"
+      audioFiles.firstOrNull { name ->
+        val norm = name.lowercase(Locale.ROOT).replace("_", " ").replace("-", " ")
+        norm.contains("bagraund") && norm.contains("music")
+      }?.let { return it }
+
+      // Priority 2: standard background / bgm / lobby music naming
+      audioFiles.firstOrNull { name ->
+        val norm = name.lowercase(Locale.ROOT).replace("_", " ").replace("-", " ")
+        (norm.contains("background") && norm.contains("music")) ||
+          norm.contains("bagraund") ||
+          norm.startsWith("bgm") ||
+          norm.contains("lobby")
+      }?.let { return it }
+
+      // Priority 3: any music mp3/audio bundled in assets
+      return audioFiles.firstOrNull { it.lowercase(Locale.ROOT).contains("music") } ?: audioFiles.firstOrNull()
+    }
+
+    fun computeEffectiveBgmVolume(
+      musicVolume: Int,
+      isMuted: Boolean,
+      appInBackground: Boolean,
+      activeInDeviceBackground: Boolean,
+    ): Float {
+      val pausedInBg = appInBackground && !activeInDeviceBackground
+      if (isMuted || pausedInBg) return 0f
+      val norm = (musicVolume.coerceIn(0, 100) / 100f)
+      if (norm <= 0f) return 0f
+      return norm.toDouble().pow(1.35).toFloat().coerceIn(0f, 1f)
+    }
   }
 }

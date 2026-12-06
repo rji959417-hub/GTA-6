@@ -1,5 +1,6 @@
 package com.example.game.state
 
+import android.content.Context
 import android.content.SharedPreferences
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -28,10 +29,11 @@ class ViceGameViewModel(
   private val currentUserId: String = "",
   private val initialFirebaseUser: FirebaseUser? = null,
   private val localPrefs: SharedPreferences? = null,
+  appContext: Context? = null,
 ) : ViewModel() {
   val world = WorldBuilder.buildKeyBayside()
   val simulation = GameSimulation(world)
-  private val soundEngine = SoundEngine()
+  private val soundEngine = SoundEngine(appContext)
   val voiceChatManager = VoiceChatManager()
   val aiAssistant = MultilingualAiAssistant(viewModelScope)
 

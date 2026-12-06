@@ -68,6 +68,9 @@ android {
     includeInApk = false
     includeInBundle = true
   }
+  androidResources {
+    noCompress += listOf("mp3", "wav", "ogg", "m4a", "aac")
+  }
 }
 
 abstract class SyncPublicGlbTask : DefaultTask() {
@@ -100,12 +103,12 @@ val syncPublicGlbAssets =
   tasks.register<SyncPublicGlbTask>("syncPublicGlbAssets") {
     publicGlbFiles.from(
       fileTree("${rootDir}/public") {
-        include("**/*.glb", "**/*.gltf", "**/*.fbx")
+        include("**/*.glb", "**/*.gltf", "**/*.fbx", "**/*.mp3", "**/*.wav", "**/*.ogg", "**/*.m4a", "**/*.aac")
       },
     )
     mainAssetFiles.from(
       fileTree("src/main/assets") {
-        include("**/*.glb", "**/*.gltf", "**/*.fbx")
+        include("**/*.glb", "**/*.gltf", "**/*.fbx", "**/*.mp3", "**/*.wav", "**/*.ogg", "**/*.m4a", "**/*.aac")
       },
     )
   }
