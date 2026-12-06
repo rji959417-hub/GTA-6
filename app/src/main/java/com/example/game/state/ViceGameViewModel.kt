@@ -225,6 +225,7 @@ class ViceGameViewModel(
       simulation.playtimeCoinAccumulatorSec =
         savedAccSec.coerceIn(0f, GameSimulation.PLAYTIME_COIN_INTERVAL_SEC - 0.01f)
     }
+    simulation.applyArmoryState(ArmoryStore.load(prefs))
     lastSavedCash = cash.coerceAtLeast(0)
     lastSavedKo = koCount.coerceAtLeast(0)
     _hudState.value = simulation.snapshotHud(isMuted = soundEngine.isMuted)
@@ -251,6 +252,7 @@ class ViceGameViewModel(
       .putString("equipped_car_skin", snap.equippedCarSkin.name)
       .putStringSet("owned_car_skins", snap.ownedCarSkins.map { it.name }.toSet())
       .commit()
+    ArmoryStore.save(prefs, snap.armoryState)
   }
 
   private fun initializeCloudSession() {

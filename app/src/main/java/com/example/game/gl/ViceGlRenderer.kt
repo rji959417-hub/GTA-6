@@ -1552,9 +1552,10 @@ class ViceGlRenderer(
           uUseBaseTex = worldShader.loc("uUseBaseTex"),
           uBaseTex = worldShader.loc("uBaseTex"),
         )
+        val showWeaponIn3d = sim.equippedWeapon != WeaponType.FISTS && (sim.isPlaying || sim.showGunInLobby)
         if (
           sim.activeVehicle == null &&
-            sim.equippedWeapon != WeaponType.FISTS &&
+            showWeaponIn3d &&
             sim.dropPhase == DropPhase.GROUND &&
             !sim.isPlayerEliminated
         ) {
@@ -1603,7 +1604,7 @@ class ViceGlRenderer(
           sitProgress = sim.sitProgress,
           attackMove = sim.activeAttackMove,
           attackProgress = sim.attackProgress,
-          equippedWeapon = sim.equippedWeapon,
+          equippedWeapon = if (sim.isPlaying || sim.showGunInLobby) sim.equippedWeapon else WeaponType.FISTS,
           aimNorm = sim.aimNorm,
           muzzleFlash = sim.muzzleFlashNorm,
           isSkydiving = sim.dropPhase == DropPhase.FREEFALL,
@@ -3077,7 +3078,7 @@ class ViceGlRenderer(
       proneProgress = sim.proneProgress,
       attackMove = sim.activeAttackMove,
       attackProgress = sim.attackProgress,
-      equippedWeapon = sim.equippedWeapon,
+      equippedWeapon = if (sim.isPlaying || sim.showGunInLobby) sim.equippedWeapon else WeaponType.FISTS,
       aimNorm = sim.aimNorm,
       muzzleFlash = sim.muzzleFlashNorm,
       isSkydiving = sim.dropPhase == DropPhase.FREEFALL,

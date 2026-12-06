@@ -48,6 +48,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import com.example.game.state.ArmoryCatalog
 import com.example.game.state.HudSnapshot
 import com.example.ui.theme.TacticalCondensedFontFamily
 
@@ -263,6 +264,9 @@ internal fun ProfileSecondaryTabPanel(
       }
 
       ProfileSidebarTab.WEAPON -> {
+        val activeWeaponDef = ArmoryCatalog.weaponById(hud.armoryState.activeWeaponId)
+        val activeSkinId = hud.armoryState.activeSkinByWeapon[activeWeaponDef.id] ?: activeWeaponDef.skins.first().id
+        val activeSkinDef = ArmoryCatalog.skinById(activeSkinId)
         Row(
           verticalAlignment = Alignment.CenterVertically,
           horizontalArrangement = Arrangement.SpaceBetween,
@@ -275,23 +279,31 @@ internal fun ProfileSecondaryTabPanel(
         ) {
           Column(modifier = Modifier.weight(1f)) {
             Text(
-              text = "FEATURED: SCAR · Lv. 4",
+              text = if (hud.showGunOnProfile) "SHOWCASE: ${activeSkinDef.name}" else "PROFILE SHOWCASE HIDDEN",
               fontFamily = TacticalCondensedFontFamily,
               fontWeight = FontWeight.Black,
               fontSize = if (compact) 11.sp else 12.sp,
               color = Color(0xFFFF88B8),
             )
             Text(
-              text = "Cupid Finish · Active Armory: ${hud.equippedWeapon.displayName}",
+              text = "${activeSkinDef.subtitle} · Active: ${hud.equippedWeapon.displayName}",
               fontSize = if (compact) 8.5.sp else 9.5.sp,
               color = Color(0xFFD0D7E5),
+              maxLines = 2,
             )
           }
-          ProfilePinkScarRifleArtwork(modifier = Modifier.width(96.dp).height(36.dp))
+          if (hud.showGunOnProfile) {
+            ArmoryGunIllustration(
+              shape = activeWeaponDef.shape,
+              skin = activeSkinDef,
+              showAura = true,
+              modifier = Modifier.width(104.dp).height(42.dp),
+            )
+          }
         }
+        ProfileStatRow("OWNED SKINS", "${hud.armoryState.ownedSkinIds.size} UNLOCKED", compact)
+        ProfileStatRow("GUNSMITH MODS", "${hud.armoryState.activeGunsmithMods.size} ACTIVE", compact)
         ProfileStatRow("OWNED WEAPONS", "${hud.ownedWeapons.size} UNLOCKED", compact)
-        ProfileStatRow("SCAR HEADSHOT RATE", "49.2% · 1,420 KILLS", compact)
-        ProfileStatRow("MP40 / SMG KILLS", "986 KILLS", compact)
         Spacer(modifier = Modifier.height(2.dp))
         Button(
           onClick = onOpenGunShop,

@@ -167,6 +167,12 @@ class GameSimulation(var world: WorldData) {
   val ownedGunSkins = linkedSetOf(GunSkin.STANDARD_STEEL)
   var equippedCarSkin: CarSkin = CarSkin.FACTORY_DEFAULT
   val ownedCarSkins = linkedSetOf(CarSkin.FACTORY_DEFAULT)
+  var armoryState: ArmoryPersistedState = ArmoryPersistedState()
+    private set
+  var activeArmoryModifiers: ArmoryCombatModifiers = recomputeArmoryModifiersFor(armoryState)
+    private set
+  val showGunInLobby: Boolean
+    get() = armoryState.showGunInLobby
 
   private var lastHitBanner: String? = null
   private var hitBannerTimerSec: Float = 0f
@@ -324,6 +330,9 @@ class GameSimulation(var world: WorldData) {
     if (skillKellyEnabled) bonus += 0.06f
     if (skillAlokEnabled || skillAlokActiveSec > 0f) bonus += 0.15f
     if (skillJosephEnabled) bonus += 0.15f
+    if (equippedWeapon != WeaponType.FISTS) {
+      bonus *= activeArmoryModifiers.moveSpeedMult
+    }
     return bonus
   }
 
@@ -1232,7 +1241,7 @@ class GameSimulation(var world: WorldData) {
       } else {
         reloadElapsedSec += dt
         if (reloadElapsedSec >= reloadTotalSec) {
-          weaponMagAmmo[equippedWeapon] = equippedWeapon.magazineSize
+          weaponMagAmmo[equippedWeapon] = effectiveMagazineSize(equippedWeapon)
           isReloading = false
           reloadElapsedSec = 0f
           onCombatSfx?.invoke(CombatSfxEvent.CASH)
@@ -1491,6 +1500,7 @@ class GameSimulation(var world: WorldData) {
               hitZone = zone,
               fromGunfire = true,
               fromPlayer = true,
+              armorPenetration = b.armorPenetration,
             )
             onCombatSfx?.invoke(if (zone == HitZone.HEAD) CombatSfxEvent.HEADSHOT else CombatSfxEvent.HIT)
             iter.remove()
@@ -1932,7 +1942,7 @@ class GameSimulation(var world: WorldData) {
         bagItems.removeAt(idx)
         playerReserveAmmo = min(input.autoPickupAmmoLimit, playerReserveAmmo + 30)
         if (equippedWeapon != WeaponType.FISTS) {
-          weaponMagAmmo[equippedWeapon] = equippedWeapon.magazineSize
+          weaponMagAmmo[equippedWeapon] = effectiveMagazineSize(equippedWeapon)
         }
         onCombatSfx?.invoke(CombatSfxEvent.CASH)
         showBanner("USED AMMO BOX · RESERVE $playerReserveAmmo")
@@ -2232,6 +2242,149 @@ class GameSimulation(var world: WorldData) {
     equippedCarSkin = if (carSkin in ownedCarSkins) carSkin else CarSkin.FACTORY_DEFAULT
   }
 
+  private fun recomputeArmoryModifiersFor(state: ArmoryPersistedState): ArmoryCombatModifiers {
+    val activeSkinId = state.activeSkinByWeapon[state.activeWeaponId]
+      ?: ArmoryCatalog.weaponById(state.activeWeaponId).skins.first().id
+    val skin = ArmoryCatalog.skinById(activeSkinId)
+    return ArmoryCatalog.computeModifiers(skin, state.activeGunsmithMods)
+  }
+
+  @Synchronized
+  fun applyArmoryState(state: ArmoryPersistedState) {
+    val cleanWeapon = ArmoryCatalog.weaponById(state.activeWeaponId)
+    val cleanOwned = state.ownedSkinIds + ArmoryCatalog.defaultOwnedSkinIds()
+    val cleanMap = LinkedHashMap<String, String>()
+    for ((wId, sId) in state.activeSkinByWeapon) {
+      val wDef = ArmoryCatalog.weaponById(wId)
+      val sDef = ArmoryCatalog.skinById(sId)
+      if (sDef.weaponId == wDef.id) {
+        cleanMap[wDef.id] = sDef.id
+      }
+    }
+    if (!cleanMap.containsKey(cleanWeapon.id)) {
+      cleanMap[cleanWeapon.id] = cleanWeapon.skins.first().id
+    }
+    val cleanMods = state.activeGunsmithMods.filter { it in state.ownedGunsmithMods }.toSet()
+    armoryState =
+      state.copy(
+        activeWeaponId = cleanWeapon.id,
+        activeSkinByWeapon = cleanMap,
+        ownedSkinIds = cleanOwned,
+        activeGunsmithMods = cleanMods,
+      )
+    activeArmoryModifiers = recomputeArmoryModifiersFor(armoryState)
+    val equippedArmorySkin = ArmoryCatalog.skinById(cleanMap[cleanWeapon.id] ?: cleanWeapon.skins.first().id)
+    ownedGunSkins += equippedArmorySkin.gunSkin3D
+    equippedGunSkin = equippedArmorySkin.gunSkin3D
+  }
+
+  @Synchronized
+  fun selectArmoryWeaponAndSkin(weaponId: String, skinId: String): Boolean {
+    val weaponDef = ArmoryCatalog.weaponById(weaponId)
+    val skinDef = weaponDef.skins.firstOrNull { it.id == skinId } ?: ArmoryCatalog.skinById(skinId)
+    val alreadyOwned = skinDef.id in armoryState.ownedSkinIds || skinDef.defaultOwned || skinDef.priceCoins <= 0
+    if (!alreadyOwned) {
+      if (playerCash < skinDef.priceCoins) {
+        showBanner("NEED $${skinDef.priceCoins - playerCash} MORE COINS")
+        return false
+      }
+      playerCash -= skinDef.priceCoins
+    }
+    val nextOwnedSkins = armoryState.ownedSkinIds + skinDef.id
+    val nextSkinMap = armoryState.activeSkinByWeapon.toMutableMap()
+    nextSkinMap[weaponDef.id] = skinDef.id
+    armoryState =
+      armoryState.copy(
+        activeWeaponId = weaponDef.id,
+        activeSkinByWeapon = nextSkinMap,
+        ownedSkinIds = nextOwnedSkins,
+      )
+    activeArmoryModifiers = ArmoryCatalog.computeModifiers(skinDef, armoryState.activeGunsmithMods)
+
+    purchasedWeapons += weaponDef.weaponType
+    ownedWeapons += weaponDef.weaponType
+    equippedWeapon = weaponDef.weaponType
+    ownedGunSkins += skinDef.gunSkin3D
+    equippedGunSkin = skinDef.gunSkin3D
+    weaponMagAmmo[weaponDef.weaponType] = effectiveMagazineSize(weaponDef.weaponType)
+    isReloading = false
+    reloadElapsedSec = 0f
+    sniperHoldScoping = false
+    isScoped = false
+    onCombatSfx?.invoke(CombatSfxEvent.CASH)
+    showBanner(if (alreadyOwned) "EQUIPPED · ${skinDef.name}" else "UNLOCKED · ${skinDef.name}")
+    onEconomyChanged?.invoke()
+    return true
+  }
+
+  @Synchronized
+  fun toggleGunsmithMod(mod: GunsmithMod): Boolean {
+    val owned = mod in armoryState.ownedGunsmithMods
+    val active = mod in armoryState.activeGunsmithMods
+    var nextOwned = armoryState.ownedGunsmithMods
+    if (!owned) {
+      if (playerCash < mod.priceCoins) {
+        showBanner("NEED $${mod.priceCoins - playerCash} MORE COINS FOR ${mod.label}")
+        return false
+      }
+      playerCash -= mod.priceCoins
+      nextOwned = nextOwned + mod
+    }
+    val nextActive =
+      if (owned && active) {
+        armoryState.activeGunsmithMods - mod
+      } else {
+        armoryState.activeGunsmithMods + mod
+      }
+    armoryState =
+      armoryState.copy(
+        ownedGunsmithMods = nextOwned,
+        activeGunsmithMods = nextActive,
+      )
+    activeArmoryModifiers = recomputeArmoryModifiersFor(armoryState)
+    if (equippedWeapon != WeaponType.FISTS) {
+      val maxMag = effectiveMagazineSize(equippedWeapon)
+      weaponMagAmmo[equippedWeapon] = min(maxMag, currentMagAmmo(equippedWeapon).coerceAtLeast(maxMag))
+    }
+    onCombatSfx?.invoke(CombatSfxEvent.CASH)
+    val stateLabel = if (mod in nextActive) "ACTIVE" else "REMOVED"
+    showBanner("GUNSMITH · ${mod.label} $stateLabel")
+    onEconomyChanged?.invoke()
+    return true
+  }
+
+  @Synchronized
+  fun toggleFavoriteArmorySkin(skinId: String): Boolean {
+    val nextFavs =
+      if (skinId in armoryState.favoriteSkinIds) {
+        armoryState.favoriteSkinIds - skinId
+      } else {
+        armoryState.favoriteSkinIds + skinId
+      }
+    armoryState = armoryState.copy(favoriteSkinIds = nextFavs)
+    onCombatSfx?.invoke(CombatSfxEvent.FRIEND)
+    onEconomyChanged?.invoke()
+    return skinId in nextFavs
+  }
+
+  @Synchronized
+  fun toggleShowGunInLobby(): Boolean {
+    val next = !armoryState.showGunInLobby
+    armoryState = armoryState.copy(showGunInLobby = next)
+    showBanner(if (next) "LOBBY WEAPON DISPLAY: ON" else "LOBBY WEAPON DISPLAY: OFF")
+    onEconomyChanged?.invoke()
+    return next
+  }
+
+  @Synchronized
+  fun toggleShowGunOnProfile(): Boolean {
+    val next = !armoryState.showGunOnProfile
+    armoryState = armoryState.copy(showGunOnProfile = next)
+    showBanner(if (next) "PROFILE SHOWCASE: ON" else "PROFILE SHOWCASE: OFF")
+    onEconomyChanged?.invoke()
+    return next
+  }
+
   @Synchronized
   fun cycleHeroPreset(): Int {
     heroPresetIndex = (heroPresetIndex + 1) % HERO_PRESETS.size
@@ -2390,22 +2543,34 @@ class GameSimulation(var world: WorldData) {
     }
   }
 
-  fun currentMagAmmo(w: WeaponType = equippedWeapon): Int {
+  fun effectiveMagazineSize(w: WeaponType = equippedWeapon): Int {
     if (w == WeaponType.FISTS || w.magazineSize <= 0) return 0
-    return weaponMagAmmo.getOrPut(w) { w.magazineSize }
+    return if (w == equippedWeapon) {
+      kotlin.math.round(w.magazineSize * activeArmoryModifiers.magazineMult).toInt().coerceAtLeast(1)
+    } else {
+      w.magazineSize
+    }
+  }
+
+  fun currentMagAmmo(w: WeaponType = equippedWeapon): Int {
+    val cap = effectiveMagazineSize(w)
+    if (w == WeaponType.FISTS || cap <= 0) return 0
+    val cur = weaponMagAmmo.getOrPut(w) { cap }
+    return min(cur, cap)
   }
 
   @Synchronized
   fun triggerManualReload(): Boolean {
     val w = equippedWeapon
-    if (w == WeaponType.FISTS || w.magazineSize <= 0) return false
+    val cap = effectiveMagazineSize(w)
+    if (w == WeaponType.FISTS || cap <= 0) return false
     if (isReloading) return false
     val cur = currentMagAmmo(w)
-    if (cur >= w.magazineSize) return false
+    if (cur >= cap) return false
     isReloading = true
     reloadElapsedSec = 0f
     val attachSpeedMult = (1f - 0.14f * playerAttachmentTier.coerceIn(0, 3)).coerceIn(0.55f, 1f)
-    reloadTotalSec = (w.reloadDurationSec * attachSpeedMult).coerceAtLeast(0.32f)
+    reloadTotalSec = (w.reloadDurationSec * attachSpeedMult * activeArmoryModifiers.reloadIntervalMult).coerceAtLeast(0.28f)
     onCombatSfx?.invoke(CombatSfxEvent.KICK)
     return true
   }
@@ -2426,8 +2591,8 @@ class GameSimulation(var world: WorldData) {
       playerCash -= weapon.price
       purchasedWeapons += weapon
       ownedWeapons += weapon
-      weaponMagAmmo[weapon] = weapon.magazineSize
       equippedWeapon = weapon
+      weaponMagAmmo[weapon] = effectiveMagazineSize(weapon)
       isReloading = false
       reloadElapsedSec = 0f
       sniperHoldScoping = false
@@ -2754,7 +2919,7 @@ class GameSimulation(var world: WorldData) {
     }
 
     isSitting = false
-    weaponCooldownSec = weapon.fireIntervalSec
+    weaponCooldownSec = (weapon.fireIntervalSec * activeArmoryModifiers.fireIntervalMult).coerceAtLeast(0.05f)
     weaponAimTimerSec = 1.65f
     muzzleFlashTimerSec = 0.08f
     magLeft = max(0, magLeft - 1)
@@ -2767,15 +2932,16 @@ class GameSimulation(var world: WorldData) {
       }
     )
 
+    val effectiveRange = weapon.range * activeArmoryModifiers.rangeMult
     val precisionMode = input.aimPrecisionMode
     val lockTarget =
       when {
         isScoped && precisionMode == "Default" ->
-          findBestCrosshairTarget(maxDist = weapon.range, requireInFront = true, minDot = 0.90f)
+          findBestCrosshairTarget(maxDist = effectiveRange, requireInFront = true, minDot = 0.90f)
         !isScoped && precisionMode != "Full Control" ->
-          findBestCrosshairTarget(maxDist = weapon.range, requireInFront = true, minDot = 0.72f)
+          findBestCrosshairTarget(maxDist = effectiveRange, requireInFront = true, minDot = 0.72f)
         else ->
-          findBestCrosshairTarget(maxDist = weapon.range, requireInFront = true, minDot = 0.95f)
+          findBestCrosshairTarget(maxDist = effectiveRange, requireInFront = true, minDot = 0.95f)
       }
 
     if (isScoped) {
@@ -2849,7 +3015,7 @@ class GameSimulation(var world: WorldData) {
     }
 
     val attachSpreadMult = (1f - 0.16f * playerAttachmentTier.coerceIn(0, 3)).coerceIn(0.45f, 1f)
-    val spreadMult = (if (isScoped) 0.15f else 1.0f) * attachSpreadMult
+    val spreadMult = (if (isScoped) 0.15f else 1.0f) * attachSpreadMult * activeArmoryModifiers.spreadMult
 
     val count = max(1, weapon.pelletCount)
     val steerThroughCrosshair = (isScoped || camPitchRad <= 0.04f || camPitchRad > 0.28f) && lockTarget == null && count == 1
@@ -2868,7 +3034,7 @@ class GameSimulation(var world: WorldData) {
       val dirY: Float
       val dirZ: Float
       if (steerThroughCrosshair) {
-        val targetDist = min(weapon.range, 48f)
+        val targetDist = min(effectiveRange, 48f)
         val crossYaw = normalizeAngleRad(camYawRad + PI.toFloat())
         val crossAimX = camPos.x + (sin(crossYaw) * cosElev) * targetDist
         val crossAimY = camPos.y + sin(aimElevationRad) * targetDist
@@ -2897,9 +3063,10 @@ class GameSimulation(var world: WorldData) {
           vx = dirX * weapon.bulletSpeed,
           vy = dirY * weapon.bulletSpeed,
           vz = dirZ * weapon.bulletSpeed,
-          damage = weapon.damage,
+          damage = weapon.damage * activeArmoryModifiers.damageMult,
           knockback = if (weapon == WeaponType.SHOTGUN || weapon == WeaponType.SNIPER_RIFLE) 5.8f else 2.8f,
-          remainingDist = weapon.range,
+          remainingDist = effectiveRange,
+          armorPenetration = activeArmoryModifiers.armorPenetrationRatio,
         )
     }
 
@@ -2933,17 +3100,19 @@ class GameSimulation(var world: WorldData) {
     fromGunfire: Boolean,
     fromPlayer: Boolean,
     attackerBot: PedestrianRuntimeState? = null,
+    armorPenetration: Float = 0f,
   ) {
     var effectiveDamage = damage
     var armorAbsorbed = false
+    val penMitigation = (1f - armorPenetration.coerceIn(0f, 0.75f))
     if (hitZone == HitZone.HEAD && ped.helmetLevel >= 3 && ped.helmetDurability > 0f) {
-      val ratio = if (ped.helmetLevel >= 4) 0.55f else 0.40f
+      val ratio = (if (ped.helmetLevel >= 4) 0.55f else 0.40f) * penMitigation
       effectiveDamage = damage * (1f - ratio)
       ped.helmetDurability = max(0f, ped.helmetDurability - damage * 0.55f)
       if (ped.helmetDurability <= 0f) ped.helmetLevel = 0
       armorAbsorbed = true
     } else if (hitZone != HitZone.HEAD && ped.vestLevel >= 3 && ped.vestDurability > 0f) {
-      val ratio = if (ped.vestLevel >= 4) 0.58f else 0.42f
+      val ratio = (if (ped.vestLevel >= 4) 0.58f else 0.42f) * penMitigation
       effectiveDamage = damage * (1f - ratio)
       ped.vestDurability = max(0f, ped.vestDurability - damage * 0.60f)
       if (ped.vestDurability <= 0f) ped.vestLevel = 0
@@ -6281,7 +6450,7 @@ class GameSimulation(var world: WorldData) {
           if (playerReserveAmmo < maxAmmo) {
             playerReserveAmmo = min(maxAmmo, playerReserveAmmo + 30)
             if (input.autoPickupAutoReloadOnAmmo && equippedWeapon != WeaponType.FISTS) {
-              weaponMagAmmo[equippedWeapon] = equippedWeapon.magazineSize
+              weaponMagAmmo[equippedWeapon] = effectiveMagazineSize(equippedWeapon)
             }
             hitSparks += HitSparkState(item.x, item.y + 0.45f, item.z, floatArrayOf(0.95f, 0.78f, 0.25f))
             onCombatSfx?.invoke(CombatSfxEvent.CASH)
@@ -6865,7 +7034,7 @@ class GameSimulation(var world: WorldData) {
       mapAutoSprintTarget = mapAutoSprintTarget,
       playerTrailMapPos = playerTrailHistory.toList(),
       magazineAmmo = currentMagAmmo(),
-      magazineMax = equippedWeapon.magazineSize,
+      magazineMax = effectiveMagazineSize(equippedWeapon),
       isReloading = isReloading,
       reloadProgress = if (isReloading) (reloadElapsedSec / reloadTotalSec).coerceIn(0f, 1f) else 0f,
       fragGrenadeCount = playerReserveFragGrenades,
@@ -6925,6 +7094,11 @@ class GameSimulation(var world: WorldData) {
         else 0f,
       crosshairOnTarget = crosshairOnTarget,
       crosshairOnHead = crosshairOnHead,
+      armoryState = armoryState,
+      armoryModifiers = activeArmoryModifiers,
+      playerDiamonds = armoryState.playerDiamonds,
+      showGunInLobby = armoryState.showGunInLobby,
+      showGunOnProfile = armoryState.showGunOnProfile,
     )
   }
 

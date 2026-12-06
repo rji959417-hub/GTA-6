@@ -3571,4 +3571,60 @@ class GameSimulationTest {
     assertTrue("Floating damage popups must expire cleanly", expiredSnap.damagePopups.isEmpty())
     assertEquals(0f, expiredSnap.killCrestTimerSec, 0.001f)
   }
+
+  @Test
+  fun armoryCatalogAndCupidScarCombatModifiersWorkAndPersist() {
+    assertEquals(8, com.example.game.state.ArmoryCategory.entries.size)
+    val scar = com.example.game.state.ArmoryCatalog.weaponById("scar")
+    val cupid = com.example.game.state.ArmoryCatalog.skinById("scar_cupid")
+    assertEquals("SCAR - CUPID", cupid.name)
+    assertEquals(1, cupid.deltas.damage)
+    assertEquals(2, cupid.deltas.rateOfFire)
+    assertEquals(-1, cupid.deltas.range)
+    assertTrue(cupid.hasHeartDecal)
+
+    val sim = GameSimulation(WorldBuilder.buildKeyBayside())
+    sim.isPlaying = true
+    sim.dropPhase = DropPhase.GROUND
+    sim.teleportOnFootTo(0f, 0f, 0f)
+    sim.playerCash = 3000
+
+    assertTrue(sim.selectArmoryWeaponAndSkin("scar", "scar_cupid"))
+    assertEquals(WeaponType.ASSAULT_RIFLE, sim.equippedWeapon)
+    assertEquals(GunSkin.HYPER_VICE, sim.equippedGunSkin)
+    assertTrue("SCAR-Cupid should boost damageMult > 1f", sim.activeArmoryModifiers.damageMult > 1.05f)
+    assertTrue("SCAR-Cupid should accelerate rate of fire (fireIntervalMult < 1f)", sim.activeArmoryModifiers.fireIntervalMult < 0.85f)
+
+    // Gunsmith Extended Mag & Armor-Piercing FMJ visibly boost magazine capacity and armor penetration
+    val baseMag = sim.effectiveMagazineSize(WeaponType.ASSAULT_RIFLE)
+    assertTrue(sim.toggleGunsmithMod(com.example.game.state.GunsmithMod.EXTENDED_MAG))
+    assertTrue(sim.toggleGunsmithMod(com.example.game.state.GunsmithMod.FMJ_ROUNDS))
+    val boostedMag = sim.effectiveMagazineSize(WeaponType.ASSAULT_RIFLE)
+    assertTrue("Extended Mag should raise magazine capacity ($baseMag -> $boostedMag)", boostedMag > baseMag)
+    assertTrue("FMJ rounds must grant positive armor penetration", sim.activeArmoryModifiers.armorPenetrationRatio > 0.1f)
+
+    // Verify locked skin purchase deducts coins & unlocks permanently
+    val cashBefore = sim.playerCash
+    val titanBuy = sim.selectArmoryWeaponAndSkin("scar", "scar_megalodon")
+    assertTrue(titanBuy)
+    assertEquals(cashBefore - 520, sim.playerCash)
+    assertTrue("scar_megalodon" in sim.armoryState.ownedSkinIds)
+
+    // Toggles for Lobby / Profile / Favorite
+    assertTrue(sim.showGunInLobby)
+    assertFalse(sim.toggleShowGunInLobby())
+    assertFalse(sim.showGunInLobby)
+    assertFalse(sim.toggleShowGunOnProfile())
+    assertFalse(sim.snapshotHud(false).showGunOnProfile)
+    assertTrue(sim.toggleFavoriteArmorySkin("scar_megalodon"))
+
+    // Round-trip via applyArmoryState preserves mods, active skin, and flags
+    val savedCopy = sim.armoryState
+    val freshSim = GameSimulation(WorldBuilder.buildKeyBayside())
+    freshSim.applyArmoryState(savedCopy)
+    assertEquals("scar", freshSim.armoryState.activeWeaponId)
+    assertEquals("scar_megalodon", freshSim.armoryState.activeSkinByWeapon["scar"])
+    assertFalse(freshSim.showGunInLobby)
+    assertTrue(com.example.game.state.GunsmithMod.FMJ_ROUNDS in freshSim.armoryState.activeGunsmithMods)
+  }
 }

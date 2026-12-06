@@ -2117,19 +2117,46 @@ fun ViceHorizonScreen(
       }
     }
 
-    // 5. Anytime Vice Arms Gun Shop Modal (available in both Lobby and Gameplay)
+    // 5. Anytime Free Fire Armory Screen (available in both Lobby, Profile, and Gameplay)
     AnimatedVisibility(
       visible = hud.isGunShopOpen,
       enter = fadeIn(),
       exit = fadeOut(),
     ) {
-      GunShopModal(
+      FreeFireArmoryScreen(
         hud = hud,
-        onBuyOrEquip = { weapon ->
+        accountDisplayName = accountDisplayName,
+        onSelectWeaponAndSkin = { weaponId, skinId ->
           haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-          sim.buyOrEquipWeapon(weapon)
+          sim.selectArmoryWeaponAndSkin(weaponId, skinId)
           onHudForceRefresh()
           onSyncLobbyState()
+        },
+        onToggleGunsmithMod = { mod ->
+          haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+          sim.toggleGunsmithMod(mod)
+          onHudForceRefresh()
+          onSyncLobbyState()
+        },
+        onToggleFavoriteSkin = { skinId ->
+          haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+          sim.toggleFavoriteArmorySkin(skinId)
+          onHudForceRefresh()
+        },
+        onToggleShowInLobby = {
+          haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+          sim.toggleShowGunInLobby()
+          onHudForceRefresh()
+        },
+        onToggleShowOnProfile = {
+          haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+          sim.toggleShowGunOnProfile()
+          onHudForceRefresh()
+        },
+        onShareLoadout = { summary ->
+          haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+          sim.sendQuickMessage("ARMORY: $summary")
+          onHudForceRefresh()
         },
         onClose = {
           sim.closeGunShop()

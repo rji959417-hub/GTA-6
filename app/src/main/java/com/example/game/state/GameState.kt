@@ -206,6 +206,7 @@ data class BulletProjectileState(
   val attackerId: String? = null,
   val attackerName: String? = null,
   val attackerWeapon: WeaponType = WeaponType.FISTS,
+  val armorPenetration: Float = 0f,
 )
 
 data class HitSparkState(
@@ -669,6 +670,11 @@ data class HudSnapshot(
   val playerBeingRevivedProgress: Float = 0f,
   val crosshairOnTarget: Boolean = false,
   val crosshairOnHead: Boolean = false,
+  val armoryState: ArmoryPersistedState = ArmoryPersistedState(),
+  val armoryModifiers: ArmoryCombatModifiers = ArmoryCombatModifiers(),
+  val playerDiamonds: Int = 2,
+  val showGunInLobby: Boolean = true,
+  val showGunOnProfile: Boolean = true,
 )
 
 class InputState {
