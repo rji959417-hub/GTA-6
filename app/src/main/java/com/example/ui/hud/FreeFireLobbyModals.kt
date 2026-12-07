@@ -805,7 +805,7 @@ internal fun LobbyMapPickerModal(
     Column(
       verticalArrangement = Arrangement.spacedBy(if (compact) 8.dp else 12.dp),
       modifier =
-        Modifier.widthIn(max = 580.dp)
+        Modifier.widthIn(max = 820.dp)
           .fillMaxWidth()
           .heightIn(max = maxHeight * 0.92f)
           .clip(RoundedCornerShape(14.dp))
@@ -964,48 +964,27 @@ private fun MapPreviewCard(
     Box(
       modifier =
         Modifier.fillMaxWidth()
-          .height(if (compact) 70.dp else 94.dp)
+          .height(if (compact) 104.dp else 132.dp)
           .clip(RoundedCornerShape(8.dp))
-          .background(Color(0xFF0A243D))
-          .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(8.dp)),
+          .background(Color(0xFF061A2E))
+          .border(1.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(8.dp)),
     ) {
       Canvas(modifier = Modifier.fillMaxSize()) {
-        val w = size.width
-        val h = size.height
-        if (isIndia) {
-          val indiaShape =
-            Path().apply {
-              moveTo(w * 0.42f, h * 0.06f)
-              lineTo(w * 0.50f, h * 0.12f)
-              lineTo(w * 0.52f, h * 0.24f)
-              lineTo(w * 0.67f, h * 0.34f)
-              lineTo(w * 0.72f, h * 0.36f)
-              lineTo(w * 0.84f, h * 0.28f)
-              lineTo(w * 0.93f, h * 0.32f)
-              lineTo(w * 0.85f, h * 0.46f)
-              lineTo(w * 0.76f, h * 0.40f)
-              lineTo(w * 0.68f, h * 0.50f)
-              lineTo(w * 0.55f, h * 0.68f)
-              lineTo(w * 0.44f, h * 0.93f)
-              lineTo(w * 0.34f, h * 0.74f)
-              lineTo(w * 0.27f, h * 0.52f)
-              lineTo(w * 0.16f, h * 0.43f)
-              lineTo(w * 0.23f, h * 0.33f)
-              lineTo(w * 0.32f, h * 0.18f)
-              close()
-            }
-          drawPath(indiaShape, color = Color(0xFF2E7D32))
-          drawCircle(color = Color(0xFFEAF2FA), radius = w * 0.07f, center = Offset(w * 0.43f, h * 0.13f))
-          drawCircle(color = Color(0xFFD4A64A), radius = w * 0.08f, center = Offset(w * 0.27f, h * 0.31f))
-          drawCircle(color = GoldenHour, radius = 3.2f, center = Offset(w * 0.42f, h * 0.25f))
-          drawCircle(color = GoldenHour, radius = 3.2f, center = Offset(w * 0.54f, h * 0.32f))
-        } else {
-          drawCircle(color = Color(0xFF155E75), radius = w * 0.28f, center = Offset(w * 0.50f, h * 0.52f))
-          drawCircle(color = Color(0xFF284D35), radius = w * 0.16f, center = Offset(w * 0.47f, h * 0.19f))
-          drawCircle(color = Color(0xFF284D35), radius = w * 0.23f, center = Offset(w * 0.48f, h * 0.53f))
-          drawCircle(color = Color(0xFF8E7A56), radius = w * 0.15f, center = Offset(w * 0.76f, h * 0.48f))
-          drawLine(color = Color(0xFFDC2626), start = Offset(w * 0.24f, h * 0.44f), end = Offset(w * 0.24f, h * 0.59f), strokeWidth = 3f)
-        }
+        drawPanoramaPreviewArtwork(isIndia = isIndia)
+      }
+      Box(
+        modifier =
+          Modifier.align(Alignment.TopStart)
+            .padding(5.dp)
+            .clip(RoundedCornerShape(4.dp))
+            .background(ViceVoid.copy(alpha = 0.78f))
+            .padding(horizontal = 5.dp, vertical = 2.dp),
+      ) {
+        Text(
+          text = "WIDE PANORAMA · HD",
+          style = MaterialTheme.typography.labelSmall.copy(fontSize = 7.5.sp, fontWeight = FontWeight.Bold),
+          color = accentColor,
+        )
       }
       if (selected) {
         Box(

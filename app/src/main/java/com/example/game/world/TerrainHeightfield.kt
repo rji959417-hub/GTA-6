@@ -471,13 +471,47 @@ object TerrainHeightfield {
       elev = applyPoiTerrace(elev, x, z, cx = 116f, cz = -148f, radius = 12f, targetY = 2.6f, poiWeight)
       elev = applyPoiTerrace(elev, x, z, cx = -72f, cz = 6f, radius = 13f, targetY = 0.8f, poiWeight)
     }
+
+    val outerDist = max(abs(x), abs(z))
+    if (outerDist > 325f) {
+      val ringMask = smoothstep(328f, 385f, outerDist) * (1f - smoothstep(715f, 775f, outerDist) * 0.45f)
+      val archNoise = fbm(x * 0.0068f + 1.9f, z * 0.0068f - 4.3f)
+      val islandBand = smoothstep(0.38f, 0.72f, archNoise)
+      val ridge = ridged(x * 0.015f - 3.1f, z * 0.015f + 2.7f)
+      val volcanoMask =
+        smoothstep(0.56f, 0.86f, valueNoise(x * 0.0042f + 9.2f, z * 0.0042f + 1.4f))
+      val outerHeight =
+        (-1.18f + (2.4f + ridge * 26.5f + volcanoMask * 24.0f) * islandBand) * ringMask +
+          (-1.18f) * (1f - ringMask)
+      return max(elev, outerHeight)
+    }
     return elev
   }
 
   private fun elevationAtIndia(x: Float, z: Float): Float {
     val coast = signedCoastDistanceIndia(x, z)
     if (coast > 8.5f) {
-      return -1.18f
+      val outerDist = max(abs(x), abs(z))
+      if (outerDist <= 325f) {
+        return -1.18f
+      }
+      val ringMask = smoothstep(326f, 382f, outerDist)
+      val himalayaNorth = smoothstep(-320f, -430f, z)
+      val ridge = ridged(x * 0.014f + 2.2f, z * 0.014f - 5.1f)
+      val macro = fbm(x * 0.0065f - 1.3f, z * 0.0065f + 6.4f)
+      if (himalayaNorth > 0.01f) {
+        val alpine = (10.5f + macro * 36f + ridge * 38f) * himalayaNorth * ringMask
+        return -1.18f + alpine
+      }
+      val eastArakan = smoothstep(332f, 445f, x) * (1f - smoothstep(140f, 360f, z))
+      val westAtoll = smoothstep(-338f, -460f, x) * smoothstep(0.45f, 0.75f, macro)
+      val southCeylon = smoothstep(336f, 445f, z) * smoothstep(0.42f, 0.74f, macro)
+      val distantLand =
+        max(
+          eastArakan * (8f + ridge * 26f + macro * 14f),
+          max(westAtoll * (4.5f + ridge * 16f), southCeylon * (5.5f + ridge * 19f)),
+        ) * ringMask
+      return -1.18f + distantLand
     }
 
     val landBlend = 1f - smoothstep(-5.5f, 3.0f, coast)

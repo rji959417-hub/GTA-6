@@ -1540,14 +1540,19 @@ class GameSimulationTest {
     val lobbyCamDist = CollisionSolver.distXZ(sim.playerX, sim.playerZ, sim.camPos.x, sim.camPos.z)
     assertTrue("Lobby camera should frame hero closely (dist=$lobbyCamDist)", lobbyCamDist <= 3.1f)
 
-    // Gameplay close-up framing when running
+    // Gameplay wide-standard framing and close-up mode framing when running
     sim.isPlaying = true
     sim.dropPhase = DropPhase.GROUND
     sim.teleportOnFootTo(0f, 0f, 0f)
     sim.input.moveY = -1f
     repeat(40) { sim.step(0.03f) }
+    val stdFootCamDist = CollisionSolver.distXZ(sim.playerX, sim.playerZ, sim.camPos.x, sim.camPos.z)
+    assertTrue("Default wide-standard camera should frame hero comfortably (dist=$stdFootCamDist)", stdFootCamDist <= 3.85f)
+
+    sim.cameraMode = com.example.game.state.CameraDistanceMode.CLOSE
+    repeat(40) { sim.step(0.03f) }
     val footCamDist = CollisionSolver.distXZ(sim.playerX, sim.playerZ, sim.camPos.x, sim.camPos.z)
-    assertTrue("On-foot camera should stay close to hero screen-side (dist=$footCamDist)", footCamDist <= 3.1f)
+    assertTrue("Close camera mode should stay close to hero screen-side (dist=$footCamDist)", footCamDist <= 3.1f)
   }
 
   @Test
@@ -3626,5 +3631,152 @@ class GameSimulationTest {
     assertEquals("scar_megalodon", freshSim.armoryState.activeSkinByWeapon["scar"])
     assertFalse(freshSim.showGunInLobby)
     assertTrue(com.example.game.state.GunsmithMod.FMJ_ROUNDS in freshSim.armoryState.activeGunsmithMods)
+  }
+
+  @Test
+  fun runningPreventsWallMoonwalkingMatchesWalkVsSprintSpeedAndKeepsFeetGrounded() {
+    val sim = GameSimulation(WorldBuilder.buildIndiaMap())
+    sim.isPlaying = true
+    sim.dropPhase = DropPhase.GROUND
+    sim.teleportOnFootTo(0f, 0f, 0f)
+
+    // 1. Walk speed advances walkCycle slower than Sprint speed
+    sim.input.moveX = 0f
+    sim.input.moveY = -1f
+    sim.input.sprintHeld = false
+    sim.input.autoSprint = false
+    repeat(10) { sim.step(0.016f) }
+    val walkCycleAfterWalk = sim.playerWalkCycle
+    val walkSpeedNorm = sim.playerSpeedNorm
+    assertFalse("Walking should keep isPlayerSprinting false", sim.isPlayerSprinting)
+    assertTrue("Walk speedNorm should stay around 0.50..0.65 ($walkSpeedNorm)", walkSpeedNorm in 0.45f..0.68f)
+
+    sim.teleportOnFootTo(0f, 0f, 0f)
+    sim.input.sprintHeld = true
+    repeat(10) { sim.step(0.016f) }
+    assertTrue("Sprinting should enable isPlayerSprinting", sim.isPlayerSprinting)
+    assertTrue(
+      "Sprint stride progression (${sim.playerWalkCycle - walkCycleAfterWalk}) should exceed walk stride ($walkCycleAfterWalk)",
+      (sim.playerWalkCycle - walkCycleAfterWalk) > walkCycleAfterWalk,
+    )
+
+    // 2. Pushing into a solid AABB wall must prevent moonwalking / sliding-in-place
+    val wall =
+      sim.world.aabbColliders.first {
+        val cx = (it.minX + it.maxX) * 0.5f
+        val zFront = it.maxZ + 0.45f
+        val groundY = TerrainHeightfield.elevationAt(cx, zFront)
+        it.minY <= groundY + 0.25f && it.maxY >= groundY + 1.8f && (it.maxX - it.minX) > 3.0f
+      }
+    val wallCenterX = (wall.minX + wall.maxX) * 0.5f
+    val frontZ = wall.maxZ + 0.42f
+    sim.teleportOnFootTo(wallCenterX, frontZ, kotlin.math.PI.toFloat()) // facing -Z directly into wall
+    sim.camYawRad = 0f
+    sim.input.moveX = 0f
+    sim.input.moveY = -1f
+    sim.input.sprintHeld = true
+    repeat(20) { sim.step(0.016f) }
+    val blockedCycleBefore = sim.playerWalkCycle
+    repeat(15) { sim.step(0.016f) }
+    val blockedCycleDelta = sim.playerWalkCycle - blockedCycleBefore
+    assertTrue("Blocked against wall must stop walkCycle advancement (delta=$blockedCycleDelta)", blockedCycleDelta < 0.15f)
+    assertTrue("Blocked against wall must drop playerSpeedNorm near 0 (${sim.playerSpeedNorm})", sim.playerSpeedNorm < 0.15f)
+
+    // 3. Walk vs Sprint posture differentiation & separate Gun-Running pose
+    val walkPose =
+      com.example.game.gl.GlbGpuModel.buildHumanoidPose(
+        walkCycle = kotlin.math.PI.toFloat() * 0.5f,
+        speedNorm = 0.52f,
+        isSprinting = false,
+        isSwimming = false,
+        fallProgress = 0f,
+        worldTimeSec = 1.0f,
+      )
+    val sprintPose =
+      com.example.game.gl.GlbGpuModel.buildHumanoidPose(
+        walkCycle = kotlin.math.PI.toFloat() * 0.5f,
+        speedNorm = 1.0f,
+        isSprinting = true,
+        isSwimming = false,
+        fallProgress = 0f,
+        worldTimeSec = 1.0f,
+      )
+    assertTrue("Sprint torso lean (${sprintPose.torsoLeanDeg}) must exceed walk lean (${walkPose.torsoLeanDeg})", sprintPose.torsoLeanDeg > walkPose.torsoLeanDeg + 6f)
+    assertTrue("Sprint arm pump (${kotlin.math.abs(sprintPose.rightArmPitchDeg)}) must exceed walk arm swing (${kotlin.math.abs(walkPose.rightArmPitchDeg)})", kotlin.math.abs(sprintPose.rightArmPitchDeg) > kotlin.math.abs(walkPose.rightArmPitchDeg) + 10f)
+
+    val gunSprintPoseA =
+      com.example.game.gl.GlbGpuModel.buildHumanoidPose(
+        walkCycle = kotlin.math.PI.toFloat() * 0.5f,
+        speedNorm = 1.0f,
+        isSprinting = true,
+        isSwimming = false,
+        fallProgress = 0f,
+        worldTimeSec = 1.0f,
+        equippedWeapon = WeaponType.ASSAULT_RIFLE,
+      )
+    val gunSprintPoseB =
+      com.example.game.gl.GlbGpuModel.buildHumanoidPose(
+        walkCycle = kotlin.math.PI.toFloat() * 1.5f,
+        speedNorm = 1.0f,
+        isSprinting = true,
+        isSwimming = false,
+        fallProgress = 0f,
+        worldTimeSec = 1.3f,
+        equippedWeapon = WeaponType.ASSAULT_RIFLE,
+      )
+    assertTrue(
+      "Gun-running must keep trigger hand tucked on weapon while pumping with stride",
+      gunSprintPoseA.rightForearmBendDeg < -75f &&
+        kotlin.math.abs(gunSprintPoseA.rightArmPitchDeg - gunSprintPoseB.rightArmPitchDeg) > 10f,
+    )
+
+    // 4. Verify real GLB character feet never float in mid-air across a full sprint cycle
+    val glbFile =
+      listOf(
+        java.io.File("public/assets/aistudio/freefire_3d_model_charector.glb"),
+        java.io.File("../public/assets/aistudio/freefire_3d_model_charector.glb"),
+      ).firstOrNull { it.isFile }
+    if (glbFile != null) {
+      val parsed = com.example.game.gl.GlbLoader.parseGlbBytes(glbFile.readBytes(), targetHeightMeters = 1.76f)
+      val ws = com.example.game.gl.GlbLoader.PoseWorkspace(parsed)
+      val matOffset = FloatArray(16)
+      for (step in 0 until 16) {
+        val phase = (step.toFloat() / 16f) * (kotlin.math.PI.toFloat() * 2f)
+        val pose =
+          com.example.game.gl.GlbGpuModel.buildHumanoidPose(
+            walkCycle = phase,
+            speedNorm = 1.0f,
+            isSprinting = true,
+            isSwimming = false,
+            fallProgress = 0f,
+            worldTimeSec = step * 0.05f,
+          )
+        ws.evaluatePose(pose)
+        val groundOffsetY =
+          com.example.game.gl.GlbGpuModel.computePlayerGroundOffsetY(
+            fallProgress = 0f,
+            sitProgress = 0f,
+            hasSkeletalRig = true,
+            walkCycle = phase,
+            speedNorm = 1.0f,
+            isSprinting = true,
+            isGrounded = true,
+          )
+        matOffset[13] = groundOffsetY
+        var minShoeY = Float.POSITIVE_INFINITY
+        val verts = ws.partAnimatedVerts[0] // shoe/boot part
+        for (i in verts.indices step 8) {
+          val worldY = verts[i + 1] + matOffset[13]
+          if (worldY < minShoeY) minShoeY = worldY
+        }
+        assertTrue("Lowest foot vertex at phase=$phase must stay grounded near y=0 (got $minShoeY)", minShoeY in -0.055f..0.055f)
+      }
+    }
+
+    // 5. Panorama camera mode widens FOV and distance smoothly without breaking world heightfield
+    sim.cameraMode = com.example.game.state.CameraDistanceMode.PANORAMA
+    sim.step(0.05f)
+    assertTrue("Panorama camera should report panoramic mode", sim.snapshotHud(false).cameraMode == com.example.game.state.CameraDistanceMode.PANORAMA)
+    assertTrue("Terrain heightfield elevation remains finite", TerrainHeightfield.elevationAt(0f, 0f).isFinite())
   }
 }

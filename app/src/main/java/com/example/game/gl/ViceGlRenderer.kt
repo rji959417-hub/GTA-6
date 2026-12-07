@@ -106,7 +106,7 @@ class ViceGlRenderer(
   private val isEmulator = isEmulatorEnvironment()
   private val shadowSize = if (isEmulator) 1024 else 2048
   private val nearPlane = 0.45f
-  private val farPlane = 640f
+  private val farPlane = 1500f
   private val logDepthBufFC = (2.0 / kotlin.math.log2((farPlane + 1f).toDouble())).toFloat()
 
   private val stagedTerrainChunks = mutableListOf<Mesh>()
@@ -194,13 +194,7 @@ class ViceGlRenderer(
               runCatching {
                 val targetVer = sim.worldVersion
                 TerrainHeightfield.activeMap = sim.activeMapId
-                val chunks =
-                  listOf(
-                    MeshBuilder.createTerrainChunkCpuData(-300f, 0f, -300f, 0f, segsX = 64, segsZ = 64),
-                    MeshBuilder.createTerrainChunkCpuData(0f, 300f, -300f, 0f, segsX = 64, segsZ = 64),
-                    MeshBuilder.createTerrainChunkCpuData(-300f, 0f, 0f, 300f, segsX = 64, segsZ = 64),
-                    MeshBuilder.createTerrainChunkCpuData(0f, 300f, 0f, 300f, segsX = 64, segsZ = 64),
-                  )
+                val chunks = MeshBuilder.buildPanoramaTerrainChunksCpuData()
                 preloadedTerrainVersion = targetVer
                 preloadedTerrain = chunks
               }.onFailure { err ->
@@ -258,7 +252,7 @@ class ViceGlRenderer(
     boatHullMesh = MeshBuilder.createBoatHull()
     leftWingMesh = MeshBuilder.createSweptWing(rightSide = false)
     rightWingMesh = MeshBuilder.createSweptWing(rightSide = true)
-    waterOceanMesh = MeshBuilder.createWaterPlane(size = 980f, grid = if (isEmulator) 32 else 48)
+    waterOceanMesh = MeshBuilder.createWaterPlane(size = 2400f, grid = if (isEmulator) 56 else 84)
     gabledRoofMesh = MeshBuilder.createGabledRoofMesh()
     coneMesh = MeshBuilder.createConeMesh(segments = 12)
     boulderMesh = MeshBuilder.createRuggedBoulderMesh()
@@ -448,10 +442,12 @@ class ViceGlRenderer(
           11 -> {
             val terrainData = preloadedTerrain
             if (terrainData != null) {
-              val nextIdx = stagedTerrainChunks.size
-              if (nextIdx < terrainData.size) {
-                val chunk = terrainData[nextIdx]
-                stagedTerrainChunks += Mesh(chunk.verts, chunk.indices)
+              repeat(4) {
+                val nextIdx = stagedTerrainChunks.size
+                if (nextIdx < terrainData.size) {
+                  val chunk = terrainData[nextIdx]
+                  stagedTerrainChunks += Mesh(chunk.verts, chunk.indices)
+                }
               }
               if (stagedTerrainChunks.size >= terrainData.size) {
                 terrainChunks = stagedTerrainChunks.toList()
@@ -2467,13 +2463,7 @@ class ViceGlRenderer(
         {
           try {
             TerrainHeightfield.activeMap = targetMap
-            val chunks =
-              listOf(
-                MeshBuilder.createTerrainChunkCpuData(-300f, 0f, -300f, 0f, segsX = 64, segsZ = 64),
-                MeshBuilder.createTerrainChunkCpuData(0f, 300f, -300f, 0f, segsX = 64, segsZ = 64),
-                MeshBuilder.createTerrainChunkCpuData(-300f, 0f, 0f, 300f, segsX = 64, segsZ = 64),
-                MeshBuilder.createTerrainChunkCpuData(0f, 300f, 0f, 300f, segsX = 64, segsZ = 64),
-              )
+            val chunks = MeshBuilder.buildPanoramaTerrainChunksCpuData()
             pendingTerrainReload = targetVer to chunks
           } catch (t: Throwable) {
             Log.e("ViceGL", "Terrain reload failed for map=$targetMap", t)
@@ -3064,7 +3054,7 @@ class ViceGlRenderer(
       )
       return
     }
-    val isSprinting = (sim.input.sprintHeld || sim.input.autoSprint) && sim.playerSpeedNorm > 0.5f
+    val isSprinting = sim.isPlayerSprinting
     val fallProgress = if (sim.isPlayerEliminated || sim.isPlayerKnockedDown) sim.playerFallProgress else 0f
     glbHero.updateAnimation(
       walkCycle = sim.playerWalkCycle,

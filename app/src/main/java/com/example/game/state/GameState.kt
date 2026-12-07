@@ -9,10 +9,16 @@ enum class TimeOfDayPreset(val label: String, val sunProgress: Float) {
   NEON_NIGHT("NEON NIGHT", 0.05f),
 }
 
-enum class CameraDistanceMode(val label: String, val footDist: Float, val carDist: Float) {
-  STANDARD("STD CAM", 2.95f, 6.8f),
-  CLOSE("CLOSE CAM", 2.25f, 5.2f),
-  WIDE("WIDE CAM", 4.40f, 9.2f),
+enum class CameraDistanceMode(
+  val label: String,
+  val footDist: Float,
+  val carDist: Float,
+  val baseFovDeg: Float,
+) {
+  STANDARD("WIDE STD", 3.45f, 7.6f, 60f),
+  CLOSE("CLOSE CAM", 2.35f, 5.4f, 54f),
+  WIDE("ULTRA WIDE", 4.65f, 9.6f, 68f),
+  PANORAMA("PANORAMA", 5.65f, 11.4f, 76f),
 }
 
 enum class HitZone {

@@ -67,8 +67,8 @@ fun MinimapRadar(
       Canvas(modifier = Modifier.matchParentSize()) {
         val cx = size.width * 0.5f
         val cy = size.height * 0.5f
-        // Zoom out automatically while airborne so the expanded 4-sided world & flight route fit cleanly
-        val scale = if (hud.dropPhase != DropPhase.GROUND) 0.25f else 0.96f
+        // Wider landscape radar coverage on ground & ultra-wide view while airborne
+        val scale = if (hud.dropPhase != DropPhase.GROUND) 0.21f else 0.64f
 
         drawRect(color = Color(0xFF0A243D))
 
@@ -548,6 +548,28 @@ fun MinimapRadar(
               pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 4f)),
             ),
           )
+        }
+
+        // Live Camera Wide-View / Panorama FOV Cone
+        val coneLenPx = 38f
+        val halfFovRad = Math.toRadians((hud.cameraMode.baseFovDeg * 0.5).coerceIn(20.0, 46.0)).toFloat()
+        val fovCenterDeg =
+          if (isRotatingMinimap) {
+            0f
+          } else {
+            180f - camYawDeg
+          }
+        rotate(degrees = fovCenterDeg, pivot = Offset(cx, cy)) {
+          val spreadX = sin(halfFovRad) * coneLenPx
+          val forwardY = cos(halfFovRad) * coneLenPx
+          val fovCone =
+            Path().apply {
+              moveTo(cx, cy)
+              lineTo(cx - spreadX, cy - forwardY)
+              lineTo(cx + spreadX, cy - forwardY)
+              close()
+            }
+          drawPath(path = fovCone, color = ElectricCyan.copy(alpha = 0.22f))
         }
 
         // Player directional triangle / icon at center

@@ -565,6 +565,55 @@ object MeshBuilder {
   }
 
   /**
+   * Generates a 4x4 high-resolution playable terrain grid ([-320..320], ~1.82m spacing)
+   * plus an 8-chunk outer panoramic landscape horizon ring ([-780..780]) so both maps render
+   * crisp local ground geometry and sweeping distant mountain/archipelago skylines.
+   */
+  fun buildPanoramaTerrainChunksCpuData(): List<TerrainChunkCpuData> {
+    val chunks = ArrayList<TerrainChunkCpuData>(24)
+    val innerBounds = floatArrayOf(-320f, -160f, 0f, 160f, 320f)
+    for (rz in 0 until 4) {
+      for (cx in 0 until 4) {
+        chunks +=
+          createTerrainChunkCpuData(
+            minX = innerBounds[cx],
+            maxX = innerBounds[cx + 1],
+            minZ = innerBounds[rz],
+            maxZ = innerBounds[rz + 1],
+            segsX = 88,
+            segsZ = 88,
+          )
+      }
+    }
+    // 8 outer panoramic horizon chunks around [-320..320] reaching [-780..780]
+    val outerSpecs =
+      arrayOf(
+        floatArrayOf(-780f, -320f, -780f, -320f),
+        floatArrayOf(-320f, 320f, -780f, -320f),
+        floatArrayOf(320f, 780f, -780f, -320f),
+        floatArrayOf(-780f, -320f, -320f, 320f),
+        floatArrayOf(320f, 780f, -320f, 320f),
+        floatArrayOf(-780f, -320f, 320f, 780f),
+        floatArrayOf(-320f, 320f, 320f, 780f),
+        floatArrayOf(320f, 780f, 320f, 780f),
+      )
+    for (spec in outerSpecs) {
+      val sx = if (spec[1] - spec[0] > 500f) 56 else 44
+      val sz = if (spec[3] - spec[2] > 500f) 56 else 44
+      chunks +=
+        createTerrainChunkCpuData(
+          minX = spec[0],
+          maxX = spec[1],
+          minZ = spec[2],
+          maxZ = spec[3],
+          segsX = sx,
+          segsZ = sz,
+        )
+    }
+    return chunks
+  }
+
+  /**
    * Double-pitched triangular gabled roof prism spanning X in [-0.5, 0.5], Y in [0, 1], Z in [-0.5, 0.5].
    */
   fun createGabledRoofMesh(): Mesh {

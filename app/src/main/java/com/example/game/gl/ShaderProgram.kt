@@ -513,10 +513,11 @@ void computeSurfacePbr(
     float indiaSnowMask = 0.0;
 
     if (uMapId >= 0.5) {
-      // India Map shares identical mitti-olive Bermuda ground with regional Kashmir snow & subtle Thar sand
+      // India Map shares identical mitti-olive Bermuda ground with regional Kashmir & Outer Himalayan snow + Thar sand
       if (wp.z < -162.0) {
-        grassCol = mix(turfAndMitti, vec3(0.34, 0.42, 0.24), 0.35);
-        indiaSnowMask = smoothstep(5.6, 9.6, alt) * smoothstep(-162.0, -184.0, wp.z);
+        grassCol = mix(turfAndMitti, vec3(0.32, 0.41, 0.24), 0.40);
+        float snowLine = wp.z < -310.0 ? smoothstep(14.0, 26.0, alt) : smoothstep(5.6, 9.6, alt);
+        indiaSnowMask = snowLine * smoothstep(-162.0, -184.0, wp.z);
       } else if (wp.x < -86.0 && wp.z > -152.0 && wp.z < -66.0) {
         vec3 tharSand = mix(vec3(0.72, 0.62, 0.41), vec3(0.62, 0.52, 0.34), mid) * (0.92 + micro * 0.12);
         grassCol = mix(turfAndMitti, tharSand, 0.52);
@@ -538,17 +539,17 @@ void computeSurfacePbr(
     terrainRough = mix(0.32, terrainRough, dryFactor);
 
     // Weathered grey-tan hillside rock streaks & rocky ridges (matching coastal hillside photo)
-    float rockMask = clamp(smoothstep(0.80, 0.52, slope) + smoothstep(10.5, 21.0, alt) * 0.62, 0.0, 1.0);
+    float rockMask = clamp(smoothstep(0.82, 0.50, slope) + smoothstep(10.5, 22.0, alt) * 0.65, 0.0, 1.0);
     vec3 rockCol =
       (uMapId >= 0.5 && wp.z < -165.0)
-        ? vec3(0.46, 0.49, 0.54) * (0.88 + micro * 0.18)
+        ? vec3(0.46, 0.50, 0.56) * (0.88 + micro * 0.18)
         : vec3(0.52, 0.51, 0.45) * (0.88 + streak * 0.20);
-    float strata = sin(alt * 1.9 + streak * 2.2) * 0.045;
+    float strata = sin(alt * 1.9 + streak * 2.2) * 0.048;
     rockCol += vec3(strata);
     col = mix(col, rockCol, rockMask);
     if (indiaSnowMask > 0.01) {
       vec3 snowCol = vec3(0.93, 0.96, 1.0) * (0.94 + micro * 0.08);
-      float snowSlope = smoothstep(0.42, 0.78, slope);
+      float snowSlope = smoothstep(0.38, 0.76, slope);
       col = mix(col, snowCol, indiaSnowMask * (0.55 + 0.45 * snowSlope));
     }
     outAlbedo = col;
@@ -672,13 +673,13 @@ void main() {
   vec3 emissiveAdd = (uEmissive > 0.01) ? albedoLin * (1.1 + uEmissive * 2.2) : vec3(0.0);
   vec3 colorLin = ambientDiffuse + ambientSpec + directLight + headlightAdd + emissiveAdd;
 
-  // Bright Coastal Horizon Aerial Perspective
+  // Clear Panoramic Coastal Horizon Aerial Perspective
   float distCam = length(uCamPos - vWorldPos);
-  float fogD = distCam * 0.0040;
+  float fogD = distCam * 0.00175;
   float fog = 1.0 - exp(-(fogD * fogD));
   float viewSunCos = max(dot(-V, L), 0.0);
   vec3 fogColorLin = mix(skyHLin * 0.95, skyZLin * 0.80, 0.18) + sunLin * pow(viewSunCos, 6.0) * 0.14 * (1.0 - uNightFactor * 0.6);
-  colorLin = mix(colorLin, fogColorLin, clamp(fog, 0.0, 0.84));
+  colorLin = mix(colorLin, fogColorLin, clamp(fog, 0.0, 0.78));
 
   vec3 mapped = acesFilmicToneMap(colorLin * 1.12);
   gl_FragColor = vec4(toSrgb(mapped), fragAlpha);
@@ -824,10 +825,10 @@ void main() {
   colorLin += vec3(0.62, 0.86, 1.0) * clamp(rip * 0.55, 0.0, 0.65);
 
   float distCam = length(uCamPos - vWorldPos);
-  float fogD = distCam * 0.0042;
+  float fogD = distCam * 0.00185;
   float fog = 1.0 - exp(-(fogD * fogD));
   vec3 fogColorLin = mix(skyHLin * 0.88, skyZLin * 0.78, 0.24);
-  colorLin = mix(colorLin, fogColorLin, clamp(fog, 0.0, 0.88));
+  colorLin = mix(colorLin, fogColorLin, clamp(fog, 0.0, 0.82));
 
   vec3 mapped = acesFilmicToneMap(colorLin * 1.08);
   gl_FragColor = vec4(toSrgb(mapped), uIsOcean > 0.5 ? 0.93 : 0.84);

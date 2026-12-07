@@ -51,6 +51,16 @@ class GameSimulation(var world: WorldData) {
   var playerYawRad: Float = world.playerSpawnYaw
   var playerWalkCycle: Float = 0f
   var playerSpeedNorm: Float = 0f
+  val isPlayerSprinting: Boolean
+    get() =
+      !isPlayerKnockedDown &&
+        !isSitting &&
+        !isProne &&
+        proneProgress < 0.3f &&
+        !isScoped &&
+        activeAttackMove == null &&
+        (input.sprintHeld || input.autoSprint || mapAutoSprintTarget != null) &&
+        playerSpeedNorm > 0.62f
   var playerArmReachNorm: Float = 0f
   var isGrounded: Boolean = true
   var isSwimming: Boolean = false
@@ -561,7 +571,7 @@ class GameSimulation(var world: WorldData) {
   var camPitchRad: Float = 0.16f
   var camPos: Vec3 = Vec3(playerX, 2.2f, playerZ + 2.85f)
   var camLookAt: Vec3 = Vec3(playerX, 1.5f, playerZ)
-  var camFovDeg: Float = 50f
+  var camFovDeg: Float = CameraDistanceMode.STANDARD.baseFovDeg
   private var smoothedCamGroundY: Float = playerY
 
   val livingWorld = LivingWorldController(world)
@@ -623,7 +633,7 @@ class GameSimulation(var world: WorldData) {
       val camZ = lobbyStageZ + camDist + dynZoom
       camPos = Vec3(camX, camY, camZ)
       camLookAt = Vec3(lobbyStageX + camShiftX + dynSwayX * 0.25f + gyroX * 0.20f, lobbyGroundY + 0.94f + gyroY * 0.14f, lobbyStageZ - 1.5f)
-      camFovDeg = 45f
+      camFovDeg = 48f
       return
     }
 
@@ -4716,11 +4726,9 @@ class GameSimulation(var world: WorldData) {
         sprinting -> 1f
         else -> 0.58f * mag
       }
-    val speedBlendRate = if (targetSpeedNorm >= playerSpeedNorm) 14f else 10f
-    playerSpeedNorm += (targetSpeedNorm - playerSpeedNorm) * (1f - exp(-speedBlendRate * dt))
-    if (targetSpeedNorm == 0f && playerSpeedNorm < 0.015f) {
-      playerSpeedNorm = 0f
-    }
+    val preBlendSpeedNorm =
+      (playerSpeedNorm + (targetSpeedNorm - playerSpeedNorm) * (1f - exp(-(if (targetSpeedNorm >= playerSpeedNorm) 14f else 10f) * dt)))
+        .let { if (targetSpeedNorm == 0f && it < 0.015f) 0f else it }
 
     if (mag > 0.08f && !isSitting) {
       val dirX: Float
@@ -4748,7 +4756,7 @@ class GameSimulation(var world: WorldData) {
         val yawAlpha = 1f - exp(-yawRate * dt)
         playerYawRad = lerpAngleRad(playerYawRad, targetYaw, yawAlpha)
         val targetBank =
-          if (isGrounded) (yawDelta / 0.68f).coerceIn(-1f, 1f) * playerSpeedNorm.coerceIn(0f, 1f)
+          if (isGrounded) (yawDelta / 0.68f).coerceIn(-1f, 1f) * preBlendSpeedNorm.coerceIn(0f, 1f)
           else 0f
         turnBankNorm += (targetBank - turnBankNorm) * (1f - exp(-12f * dt))
         if (hasMapSteerDir && userLookCooldown <= 0f) {
@@ -4759,20 +4767,12 @@ class GameSimulation(var world: WorldData) {
         turnBankNorm += (0f - turnBankNorm) * (1f - exp(-10f * dt))
       }
 
-      val speedRatio = (playerSpeedNorm / targetSpeedNorm.coerceAtLeast(0.05f)).coerceIn(0f, 1f)
+      val speedRatio = (preBlendSpeedNorm / targetSpeedNorm.coerceAtLeast(0.05f)).coerceIn(0f, 1f)
       val rampScale =
         if (isCrawlingProne || isStaggered || isScoped) 1f
         else (0.45f + 0.55f * speedRatio)
       candX += dirX * speed * rampScale * dt
       candZ += dirZ * speed * rampScale * dt
-      val strideRate =
-        when {
-          !isGrounded -> 0f
-          isCrawlingProne -> 4.4f
-          sprinting -> 13.8f * max(0.76f, playerSpeedNorm.coerceIn(0f, 1f))
-          else -> 10.6f * mag.coerceIn(0.65f, 1f)
-        }
-      playerWalkCycle += dt * strideRate
     } else {
       turnBankNorm += (0f - turnBankNorm) * (1f - exp(-10f * dt))
       if (abs(turnBankNorm) < 0.01f) turnBankNorm = 0f
@@ -4781,8 +4781,9 @@ class GameSimulation(var world: WorldData) {
     if (isRolling) {
       candX += sin(playerYawRad) * 3.8f * dt
       candZ += cos(playerYawRad) * 3.8f * dt
-      playerSpeedNorm = max(playerSpeedNorm, 0.55f)
     }
+
+    val intendedMoveDist = hypot(candX - startPlayerX, candZ - startPlayerZ)
 
     // Apply swept horizontal wall-sliding BEFORE jump check & ground height sampling
     val (slidX, slidZ, _) =
@@ -4791,18 +4792,50 @@ class GameSimulation(var world: WorldData) {
         startPlayerZ,
         candX,
         candZ,
-        0.38f,
+        0.44f,
         world.aabbColliders,
         allObstacleCircles,
         orientedBoxes = world.orientedBoxColliders,
         entityMinY = playerY,
         entityMaxY = playerY + 1.78f,
       )
-    val glooSlid = resolveEntityVsGlooWalls(slidX, slidZ, 0.38f, playerY)
+    val glooSlid = resolveEntityVsGlooWalls(slidX, slidZ, 0.44f, playerY)
     playerX = glooSlid.first
     playerZ = glooSlid.second
 
     val stepMoved = hypot(playerX - startPlayerX, playerZ - startPlayerZ)
+    val obstructionFactor =
+      if (inWater || isRolling || !isGrounded || intendedMoveDist <= 1e-4f) 1f
+      else (stepMoved / intendedMoveDist).coerceIn(0f, 1f)
+    val effectiveTargetSpeedNorm =
+      if (isRolling) max(targetSpeedNorm, 0.55f)
+      else targetSpeedNorm * obstructionFactor
+    val speedBlendRate =
+      when {
+        obstructionFactor < 0.15f && mag > 0.08f -> 18f
+        effectiveTargetSpeedNorm >= playerSpeedNorm -> 14f
+        else -> 11f
+      }
+    playerSpeedNorm += (effectiveTargetSpeedNorm - playerSpeedNorm) * (1f - exp(-speedBlendRate * dt))
+    if (effectiveTargetSpeedNorm <= 0.01f && playerSpeedNorm < 0.015f) {
+      playerSpeedNorm = 0f
+    }
+
+    if (inWater && mag > 0.08f) {
+      playerWalkCycle += dt * (4.2f + playerSpeedNorm * 3.8f)
+    } else if (isGrounded && !isSitting && !isRolling && stepMoved > 0.0005f) {
+      val sprintBlend =
+        if (sprinting) ((playerSpeedNorm - 0.58f) / 0.42f).coerceIn(0f, 1f)
+        else 0f
+      val strideCycleMeters =
+        when {
+          isCrawlingProne -> 0.95f
+          isScoped -> 1.48f
+          else -> 2.18f + sprintBlend * 0.64f
+        }
+      playerWalkCycle += (stepMoved / strideCycleMeters) * (2f * PI.toFloat())
+    }
+
     if (stepMoved > 0.001f) {
       distanceRunAccum += stepMoved
       distanceRunMeters = distanceRunAccum.toInt()
@@ -5578,19 +5611,20 @@ class GameSimulation(var world: WorldData) {
         camFovDeg += (64f - camFovDeg) * (dt * 8f).coerceAtMost(1f)
       }
       dropPhase == DropPhase.AIRPLANE -> {
-        val dist = 19.5f
+        val dist = 21.5f
         val targetLook = Vec3(planeX + sin(planeYawRad) * 6f, planeY - 2.0f, planeZ + cos(planeYawRad) * 6f)
         val pitch = camPitchRad.coerceIn(0.10f, 1.05f)
         val camX = planeX + sin(camYawRad) * cos(pitch) * dist
         val camZ = planeZ + cos(camYawRad) * cos(pitch) * dist
-        val camY = planeY + sin(pitch) * dist + 1.5f
+        val camY = planeY + sin(pitch) * dist + 1.8f
         val smooth = (dt * 10f).coerceAtMost(1f)
         camPos = Vec3.lerp(camPos, Vec3(camX, camY, camZ), smooth)
         camLookAt = Vec3.lerp(camLookAt, targetLook, smooth)
-        camFovDeg += (72f - camFovDeg) * (dt * 8f).coerceAtMost(1f)
+        val planeFov = (cameraMode.baseFovDeg + 14f).coerceIn(72f, 88f)
+        camFovDeg += (planeFov - camFovDeg) * (dt * 8f).coerceAtMost(1f)
       }
       dropPhase == DropPhase.FREEFALL || dropPhase == DropPhase.PARACHUTE -> {
-        val dist = if (dropPhase == DropPhase.PARACHUTE) 3.65f else 3.35f
+        val dist = if (dropPhase == DropPhase.PARACHUTE) 3.95f else 3.65f
         val liftY = if (dropPhase == DropPhase.PARACHUTE) 1.62f else 1.15f
         val shoulderRightX = cos(camYawRad) * 0.18f
         val shoulderRightZ = -sin(camYawRad) * 0.18f
@@ -5602,7 +5636,7 @@ class GameSimulation(var world: WorldData) {
         val smooth = (dt * 14f).coerceAtMost(1f)
         camPos = Vec3.lerp(camPos, Vec3(camX, camY, camZ), smooth)
         camLookAt = Vec3.lerp(camLookAt, targetLook, smooth)
-        val goalFov = if (dropPhase == DropPhase.FREEFALL) 58f else 56f
+        val goalFov = ((if (dropPhase == DropPhase.FREEFALL) 5f else 3f) + cameraMode.baseFovDeg).coerceIn(58f, 84f)
         camFovDeg += (goalFov - camFovDeg) * (dt * 10f).coerceAtMost(1f)
       }
       activePoliceCapture != null -> {
@@ -5650,7 +5684,8 @@ class GameSimulation(var world: WorldData) {
         val smooth = (dt * 11f).coerceAtMost(1f)
         camPos = Vec3.lerp(camPos, Vec3(camX, camY, camZ), smooth)
         camLookAt = Vec3.lerp(camLookAt, targetLook, smooth)
-        camFovDeg += ((64f + speedRatio * 10f) - camFovDeg) * (dt * 6f).coerceAtMost(1f)
+        val boatFov = (cameraMode.baseFovDeg + 6f + speedRatio * 10f).coerceIn(58f, 88f)
+        camFovDeg += (boatFov - camFovDeg) * (dt * 6f).coerceAtMost(1f)
       }
       car != null -> {
         if (userLookCooldown <= 0f && abs(car.forwardSpeed) > 1.2f) {
@@ -5672,7 +5707,8 @@ class GameSimulation(var world: WorldData) {
         val smooth = (dt * 12f).coerceAtMost(1f)
         camPos = Vec3.lerp(camPos, Vec3(camX, camY, camZ), smooth)
         camLookAt = Vec3.lerp(camLookAt, targetLook, smooth)
-        camFovDeg += ((62f + speedRatio * 11f) - camFovDeg) * (dt * 6f).coerceAtMost(1f)
+        val carFov = (cameraMode.baseFovDeg + 5f + speedRatio * 10f).coerceIn(58f, 88f)
+        camFovDeg += (carFov - camFovDeg) * (dt * 6f).coerceAtMost(1f)
       }
       isScoped && equippedWeapon != WeaponType.FISTS -> {
         // Precision Long-Range Scope / Over-the-Shoulder ADS view (supports steep upward sky/rooftop aim)
@@ -5749,7 +5785,8 @@ class GameSimulation(var world: WorldData) {
         val posSmooth = 1f - exp(-22f * dt)
         camPos = Vec3.lerp(camPos, Vec3(camX, camY, camZ), posSmooth)
         camLookAt = Vec3.lerp(camLookAt, targetLook, lookSmooth)
-        val targetFov = if (airborneFallNorm > 0.15f) 54f + airborneFallNorm * 6f else 50f
+        val targetFov =
+          (cameraMode.baseFovDeg + (if (airborneFallNorm > 0.15f) airborneFallNorm * 6f else 0f)).coerceIn(52f, 84f)
         camFovDeg += (targetFov - camFovDeg) * (1f - exp(-8f * dt))
       }
     }
@@ -7601,6 +7638,8 @@ class GameSimulation(var world: WorldData) {
           orientedBoxes = world.orientedBoxColliders,
         )
       val gloo = resolveEntityVsGlooWalls(rx, rz, 0.42f, officer.y)
+      val prevOffX = officer.x
+      val prevOffZ = officer.z
       val clamped = CollisionSolver.clampCarToIsland(gloo.first, gloo.second, margin = 1.2f)
       officer.x = clamped.first
       officer.z = clamped.second
@@ -7609,7 +7648,8 @@ class GameSimulation(var world: WorldData) {
         if (dist < 10f) angleBetweenXZ(dirToPlayerX, dirToPlayerZ)
         else angleBetweenXZ(moveDirX, moveDirZ)
       officer.yawRad = lerpAngleRad(officer.yawRad, faceYaw, (dt * 10f).coerceAtMost(1f))
-      officer.walkCycle += chaseSpeed * dt * 2.15f
+      val offMoved = hypot(officer.x - prevOffX, officer.z - prevOffZ)
+      officer.walkCycle += offMoved * 2.25f
 
       // Draw & fire tactical pistol at medium spacing (2+ stars), then switch to open-hand arrest grab up close
       if (wantedLevel >= 2 && dist in 6.5f..21.0f && abs(playerY - officer.y) < 3.5f &&

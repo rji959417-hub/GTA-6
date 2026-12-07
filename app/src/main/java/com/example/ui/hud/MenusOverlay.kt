@@ -52,6 +52,11 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -304,7 +309,8 @@ fun PauseMapModal(
 
     Column(
       modifier =
-        Modifier.widthIn(max = if (wideModal) (if (compactMobile) 600.dp else 680.dp) else 460.dp)
+        Modifier.widthIn(max = if (wideModal) (if (compactMobile) 860.dp else 940.dp) else 460.dp)
+          .fillMaxWidth(0.95f)
           .clip(RoundedCornerShape(if (compactMobile) 16.dp else 24.dp))
           .background(ViceSurfaceSolid)
           .border(1.3.dp, ElectricCyan.copy(alpha = 0.5f), RoundedCornerShape(if (compactMobile) 16.dp else 24.dp))
@@ -720,8 +726,10 @@ private fun TacticalBrPanel(
   onResetRunProgress: () -> Unit,
   onTapTacticalMapAutoSprint: (Float, Float) -> Unit,
 ) {
-  val textMeasurer = rememberTextMeasurer()
-  val isIndiaMap = hud.activeMapId == com.example.game.state.GameMapId.INDIA
+  var mapZoom by remember(hud.activeMapId) { mutableFloatStateOf(1.0f) }
+  var panX by remember(hud.activeMapId) { mutableFloatStateOf(0f) }
+  var panZ by remember(hud.activeMapId) { mutableFloatStateOf(0f) }
+  var expandedPanorama by remember { mutableStateOf(false) }
 
   Column(
     modifier =
@@ -741,170 +749,51 @@ private fun TacticalBrPanel(
       TacticalStatTile("SPRINT SPEED", speedText, GoldenHour, Modifier.weight(1f))
       TacticalStatTile("DISTANCE", "${hud.distanceRunMeters} m", ElectricCyan, Modifier.weight(1f))
       TacticalStatTile("GRID", hud.gridCoordLabel.substringBefore(" ·"), PalmMint, Modifier.weight(0.75f))
-      TacticalStatTile("SCALE", "1.92 km", SunsetCoral, Modifier.weight(0.85f))
+      TacticalStatTile("PANORAMA", "2.4 km", SunsetCoral, Modifier.weight(0.85f))
     }
 
-    // Interactive 8x8 Tactical Map Canvas (Tap to Auto-Sprint in 3D!)
-    val mapSize = if (compactMobile) 210.dp else 248.dp
-    Row(
-      modifier = Modifier.fillMaxWidth(),
-      horizontalArrangement = Arrangement.spacedBy(10.dp),
-      verticalAlignment = Alignment.Top,
-    ) {
-      Box(
-        modifier =
-          Modifier.size(mapSize)
-            .clip(RoundedCornerShape(12.dp))
-            .background(Color(0xFF0A243D))
-            .border(1.2.dp, ElectricCyan.copy(alpha = 0.6f), RoundedCornerShape(12.dp))
-            .pointerInput(Unit) {
-              detectTapGestures { offset ->
-                val wx = ((offset.x / size.width.toFloat()) * 480f - 240f).coerceIn(-234f, 234f)
-                val wz = ((offset.y / size.height.toFloat()) * 480f - 240f).coerceIn(-234f, 234f)
-                onTapTacticalMapAutoSprint(wx, wz)
-              }
-            }
-            .testTag("tactical_8x8_map_canvas")
-      ) {
-        Canvas(modifier = Modifier.fillMaxSize()) {
-          val w = size.width
-          val h = size.height
-          fun toPx(wx: Float, wz: Float): Offset =
-            Offset(((wx + 240f) / 480f) * w, ((wz + 240f) / 480f) * h)
-
-          drawRect(color = Color(0xFF0A243D))
-
-          // 8x8 Tactical Grid A..H / 1..8
-          val stepX = w / 8f
-          val stepY = h / 8f
-          for (i in 0..8) {
-            drawLine(Color.White.copy(alpha = 0.12f), Offset(i * stepX, 0f), Offset(i * stepX, h), strokeWidth = 1f)
-            drawLine(Color.White.copy(alpha = 0.12f), Offset(0f, i * stepY), Offset(w, i * stepY), strokeWidth = 1f)
-          }
-          val gridLabelStyle = TextStyle(color = Color.White.copy(alpha = 0.35f), fontSize = 8.sp, fontWeight = FontWeight.Bold)
-          for (c in 0..7) {
-            val colChar = ('A'.code + c).toChar().toString()
-            drawText(textMeasurer, colChar, topLeft = Offset(c * stepX + 3f, 2f), style = gridLabelStyle)
-          }
-          for (r in 0..7) {
-            drawText(textMeasurer, "${r + 1}", topLeft = Offset(3f, r * stepY + 10f), style = gridLabelStyle)
-          }
-
-          if (isIndiaMap) {
-            val indiaPoly =
-              Path().apply {
-                val p0 = toPx(-52f, -218f)
-                moveTo(p0.x, p0.y)
-                listOf(
-                  Pair(-22f, -186f), Pair(-10f, -142f), Pair(60f, -100f), Pair(84f, -72f),
-                  Pair(122f, -76f), Pair(178f, -118f), Pair(216f, -96f), Pair(192f, -36f),
-                  Pair(148f, -48f), Pair(96f, -46f), Pair(76f, -6f), Pair(36f, 44f),
-                  Pair(-12f, 122f), Pair(-54f, 218f), Pair(-94f, 148f), Pair(-124f, 38f),
-                  Pair(-178f, -16f), Pair(-182f, -54f), Pair(-148f, -64f), Pair(-142f, -124f),
-                  Pair(-96f, -172f),
-                ).forEach { (lx, lz) ->
-                  val pt = toPx(lx, lz)
-                  lineTo(pt.x, pt.y)
-                }
-                close()
-              }
-            drawPath(indiaPoly, color = Color(0xFF284D35))
-            drawCircle(Color(0xFF447849), radius = 15f * w / 480f, center = toPx(-172f, 124f))
-            drawCircle(Color(0xFF447849), radius = 12f * w / 480f, center = toPx(166f, 134f))
-            drawCircle(Color(0xFF447849), radius = 11f * w / 480f, center = toPx(168f, 162f))
-            // Andaman Sentosa Bridge & Siliguri Bridge
-            drawLine(GoldenHour.copy(alpha = 0.85f), toPx(28f, 118f), toPx(158f, 134f), strokeWidth = 2.4f)
-            drawLine(Color(0xFFD1D5DB), toPx(76f, -62f), toPx(122f, -62f), strokeWidth = 2.6f)
-          } else {
-            // Nextera major lobes
-            val lobes = listOf(
-              Triple(-18f, -184f, 70f), Triple(-218f, 6f, 36f), Triple(-172f, -86f, 56f),
-              Triple(-24f, 22f, 112f), Triple(-158f, 166f, 60f), Triple(-6f, 168f, 80f),
-              Triple(146f, 134f, 64f), Triple(164f, -14f, 74f), Triple(126f, -146f, 54f),
-            )
-            for ((lx, lz, lr) in lobes) {
-              drawCircle(Color(0xFF284D35), radius = lr * w / 480f, center = toPx(lx, lz))
-            }
-          }
-
-          // Houses
-          for (house in houses) {
-            val tl = toPx(house.centerX - house.width * 0.5f, house.centerZ - house.depth * 0.5f)
-            val sz = Size(house.width * w / 480f, house.depth * h / 480f)
-            drawRect(GoldenHour.copy(alpha = 0.78f), topLeft = tl, size = sz)
-          }
-
-          // Key Named POIs
-          val poiList =
-            if (isIndiaMap) {
-              listOf(
-                Triple("KASHMIR", -52f, -196f),
-                Triple("DELHI", 18f, -104f),
-                Triple("JAIPUR", -122f, -138f),
-                Triple("LUCKNOW", -2f, 2f),
-                Triple("MUMBAI", -118f, 10f),
-                Triple("KOLKATA", 66f, -58f),
-                Triple("ASSAM", 178f, -92f),
-                Triple("BENGALURU", -46f, 108f),
-                Triple("ANDAMAN", 166f, 148f),
-                Triple("CAPE", -54f, 206f),
-              )
-            } else {
-              listOf(
-                Triple("INTELLECT", -18f, -180f),
-                Triple("FARMTOPIA", -72f, 6f),
-                Triple("GRAV LABS", -158f, 168f),
-                Triple("DECA", 24f, 172f),
-                Triple("RUST", 188f, 22f),
-              )
-            }
-          val poiStyle = TextStyle(color = Color.White, fontSize = 7.5.sp, fontWeight = FontWeight.Bold)
-          for ((label, px, pz) in poiList) {
-            val pos = toPx(px, pz)
-            drawCircle(GoldenHour, radius = 2.6f, center = pos)
-            drawText(textMeasurer, label, topLeft = Offset((pos.x + 3f).coerceAtMost(w - 42f), (pos.y - 6f).coerceIn(2f, h - 12f)), style = poiStyle)
-          }
-
-          // Breadcrumb trail
-          if (hud.playerTrailMapPos.size >= 2) {
-            val path =
-              Path().apply {
-                val p0 = toPx(hud.playerTrailMapPos.first().first, hud.playerTrailMapPos.first().second)
-                moveTo(p0.x, p0.y)
-                for (i in 1 until hud.playerTrailMapPos.size) {
-                  val pt = toPx(hud.playerTrailMapPos[i].first, hud.playerTrailMapPos[i].second)
-                  lineTo(pt.x, pt.y)
-                }
-              }
-            drawPath(path, color = GoldenHour.copy(alpha = 0.8f), style = Stroke(width = 2.0f))
-          }
-
-          // Safe Zone circle
-          val szPx = toPx(hud.safeZoneCenterX, hud.safeZoneCenterZ)
-          val szRadPx = hud.safeZoneRadius * (w / 480f)
-          drawCircle(
-            color = if (hud.playerInsideSafeZone) ElectricCyan else SunsetCoral,
-            radius = szRadPx,
-            center = szPx,
-            style = Stroke(width = 2.2f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 4f))),
-          )
-
-          // Player marker & Auto-Sprint Target Pin
-          val playerPx = toPx(hud.playerX, hud.playerZ)
-          hud.mapAutoSprintTarget?.let { (tx, tz) ->
-            val targetPx = toPx(tx, tz)
-            drawLine(GoldenHour, playerPx, targetPx, strokeWidth = 2.0f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(5f, 4f)))
-            drawCircle(ViceVoid, radius = 6.5f, center = targetPx)
-            drawCircle(GoldenHour, radius = 4.2f, center = targetPx)
-          }
-          drawCircle(ViceVoid, radius = 6.5f, center = playerPx)
-          drawCircle(PalmMint, radius = 4.5f, center = playerPx)
-        }
+    val mapHeight =
+      when {
+        expandedPanorama && compactMobile -> 268.dp
+        expandedPanorama -> 360.dp
+        compactMobile -> 212.dp
+        else -> 276.dp
       }
 
-      // Speed Skills + Safe Zone Controls Column
+    val mapBox: @Composable (Modifier) -> Unit = { boxModifier ->
+      PanoramaTacticalMapBox(
+        hud = hud,
+        houses = houses,
+        zoom = mapZoom,
+        panX = panX,
+        panZ = panZ,
+        expanded = expandedPanorama,
+        onPanDelta = { dx, dz ->
+          panX = (panX + dx).coerceIn(-210f, 210f)
+          panZ = (panZ + dz).coerceIn(-210f, 210f)
+        },
+        onZoomIn = { mapZoom = (mapZoom + 0.35f).coerceAtMost(2.8f) },
+        onZoomOut = {
+          mapZoom = (mapZoom - 0.35f).coerceAtLeast(1.0f)
+          if (mapZoom <= 1.02f) {
+            panX = 0f
+            panZ = 0f
+          }
+        },
+        onResetView = {
+          mapZoom = 1.0f
+          panX = 0f
+          panZ = 0f
+        },
+        onToggleExpand = { expandedPanorama = !expandedPanorama },
+        onTapWorld = onTapTacticalMapAutoSprint,
+        modifier = boxModifier,
+      )
+    }
+
+    val controlsColumn: @Composable (Modifier) -> Unit = { colModifier ->
       Column(
-        modifier = Modifier.weight(1f),
+        modifier = colModifier,
         verticalArrangement = Arrangement.spacedBy(6.dp),
       ) {
         Text("FF SPEED SKILLS", style = MaterialTheme.typography.labelSmall, color = GoldenHour, fontWeight = FontWeight.Bold)
@@ -950,6 +839,20 @@ private fun TacticalBrPanel(
           style = MaterialTheme.typography.bodySmall.copy(fontSize = 10.sp),
           color = if (hud.playerInsideSafeZone) TextSecondary else SunsetCoral,
         )
+      }
+    }
+
+    if (expandedPanorama) {
+      mapBox(Modifier.fillMaxWidth().height(mapHeight))
+      controlsColumn(Modifier.fillMaxWidth())
+    } else {
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.Top,
+      ) {
+        mapBox(Modifier.weight(1.62f).height(mapHeight))
+        controlsColumn(Modifier.weight(1f))
       }
     }
   }

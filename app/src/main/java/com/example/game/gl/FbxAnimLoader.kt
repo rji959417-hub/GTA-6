@@ -227,32 +227,34 @@ data class FbxAnimationClip(
     when (mode) {
       FbxPoseMode.RUN -> {
         // Character-space directional retargeting keeps legs & both arms swinging cleanly front-to-back
-        // like an athletic Free Fire sprint without Euler bias or frozen limbs.
+        // like an athletic PUBG/Free Fire sprint without Euler bias, splay, or frozen limbs.
         val rawLT = downPitchDeg(lThighDir, lThigh[0])
         val rawRT = downPitchDeg(rThighDir, rThigh[0])
-        lThighX = (rawLT + hipForwardLeanDeg * 0.65f).coerceIn(-44f, 38f)
-        rThighX = (rawRT + hipForwardLeanDeg * 0.65f).coerceIn(-44f, 38f)
-        lKneeX = jointFlexDeg(lThighDir, lShinDir, max(4f, lKnee[0] * 0.85f)).coerceIn(4f, 84f)
-        rKneeX = jointFlexDeg(rThighDir, rShinDir, max(4f, rKnee[0] * 0.85f)).coerceIn(4f, 84f)
+        lThighX = (rawLT + hipForwardLeanDeg * 0.65f).coerceIn(-46f, 38f)
+        rThighX = (rawRT + hipForwardLeanDeg * 0.65f).coerceIn(-46f, 38f)
+        lKneeX = jointFlexDeg(lThighDir, lShinDir, max(5f, lKnee[0] * 0.85f)).coerceIn(5f, 86f)
+        rKneeX = jointFlexDeg(rThighDir, rShinDir, max(5f, rKnee[0] * 0.85f)).coerceIn(5f, 86f)
         val rawLArm = armPitchDeg(lArmDir, lArm[0])
         val rawRArm = armPitchDeg(rArmDir, rArm[0])
         val armBias = if (abs(hipForwardLeanDeg) > 1f) -5f else 0f
         lArmSwing = (rawLArm * 0.90f + armBias).coerceIn(-44f, 38f)
         rArmSwing = (rawRArm * 0.90f + armBias).coerceIn(-44f, 38f)
-        lElbow = (-jointFlexDeg(lArmDir, lForeDir, 56f).coerceIn(38f, 92f))
-        rElbow = (-jointFlexDeg(rArmDir, rForeDir, 56f).coerceIn(38f, 92f))
-        lArmOut = 5f
-        rArmOut = 5f
-        torsoLean = (7f + (spine1[0] + spine2[0]) * 0.35f).coerceIn(5f, 13f)
+        lElbow = (-jointFlexDeg(lArmDir, lForeDir, 56f).coerceIn(38f, 94f))
+        rElbow = (-jointFlexDeg(rArmDir, rForeDir, 56f).coerceIn(38f, 94f))
+        lArmOut = 3.8f
+        rArmOut = 3.8f
+        torsoLean = (8.2f + (spine1[0] + spine2[0]) * 0.35f).coerceIn(5.5f, 13.5f)
         strideBounce = (0.011f + abs(sin((lThighX - rThighX) * (PI.toFloat() / 180f) * 0.5f)) * 0.014f).coerceIn(0.011f, 0.025f)
         pelvisSwayX = 0f
         pelvisYawDeg = (hips[1] * 0.14f).coerceIn(-3.5f, 3.5f)
         pelvisRollDeg = (hips[2] * 0.08f).coerceIn(-1.2f, 1.2f)
         torsoYawDeg = ((spine1[1] + spine2[1]) * 0.25f).coerceIn(-6f, 6f)
-        headPitchDeg = (-torsoLean * 0.65f + (neck[0] + head[0]) * 0.12f).coerceIn(-9f, 3f)
+        headPitchDeg = (-torsoLean * 0.72f + (neck[0] + head[0]) * 0.12f).coerceIn(-11f, 3f)
         headYawDeg = ((neck[1] + head[1]) * 0.10f).coerceIn(-3f, 3f)
-        lAnklePitch = (-lThighX * 0.24f - lKneeX * 0.36f + lFoot[0] * 0.25f).coerceIn(-20f, 20f)
-        rAnklePitch = (-rThighX * 0.24f - rKneeX * 0.36f + rFoot[0] * 0.25f).coerceIn(-20f, 20f)
+        val lPushOff = max(0f, lThighX) * 0.32f
+        val rPushOff = max(0f, rThighX) * 0.32f
+        lAnklePitch = (-lThighX * 0.26f - lKneeX * 0.40f + lPushOff + lFoot[0] * 0.22f).coerceIn(-24f, 26f)
+        rAnklePitch = (-rThighX * 0.26f - rKneeX * 0.40f + rPushOff + rFoot[0] * 0.22f).coerceIn(-24f, 26f)
       }
       FbxPoseMode.SHOOT -> {
         lThighX = downPitchDeg(lThighDir, lThigh[0]).coerceIn(-75f, 75f)
@@ -321,6 +323,7 @@ data class FbxAnimationClip(
       pelvisSwayX = pelvisSwayX,
       pelvisYawDeg = pelvisYawDeg,
       pelvisRollDeg = pelvisRollDeg,
+      rootPitchDeg = if (mode == FbxPoseMode.RUN) 4.2f else 0f,
       torsoYawDeg = torsoYawDeg,
       torsoLeanDeg = torsoLean,
       headPitchDeg = headPitchDeg,
@@ -329,6 +332,7 @@ data class FbxAnimationClip(
       leftKneeBendDeg = lKneeX,
       leftAnklePitchDeg = lAnklePitch,
       rightThighPitchDeg = rThighX,
+      thighAdductDeg = if (mode == FbxPoseMode.RUN) 3.4f else 0f,
       rightKneeBendDeg = rKneeX,
       rightAnklePitchDeg = rAnklePitch,
       leftArmPitchDeg = lArmSwing,
