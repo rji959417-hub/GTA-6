@@ -1,5 +1,6 @@
 package com.example.game.gl
 
+import com.example.game.state.GameMapId
 import com.example.game.world.TerrainHeightfield
 import kotlin.math.PI
 import kotlin.math.cos
@@ -512,6 +513,7 @@ object MeshBuilder {
     maxZ: Float,
     segsX: Int = 72,
     segsZ: Int = 56,
+    mapId: GameMapId = TerrainHeightfield.activeMap,
   ): TerrainChunkCpuData {
     val vertCount = (segsX + 1) * (segsZ + 1)
     val verts = FloatArray(vertCount * 8)
@@ -523,8 +525,8 @@ object MeshBuilder {
       for (cx in 0..segsX) {
         val u = cx.toFloat() / segsX
         val x = minX + (maxX - minX) * u
-        val y = TerrainHeightfield.elevationAt(x, z)
-        TerrainHeightfield.normalAt(x, z, n)
+        val y = TerrainHeightfield.elevationAt(x, z, mapId)
+        TerrainHeightfield.normalAt(x, z, n, mapId)
         verts[vi++] = x
         verts[vi++] = y
         verts[vi++] = z
@@ -564,12 +566,26 @@ object MeshBuilder {
     return Mesh(cpu.verts, cpu.indices)
   }
 
+  private val outerHorizonSpecs =
+    arrayOf(
+      floatArrayOf(-780f, -320f, -780f, -320f),
+      floatArrayOf(-320f, 320f, -780f, -320f),
+      floatArrayOf(320f, 780f, -780f, -320f),
+      floatArrayOf(-780f, -320f, -320f, 320f),
+      floatArrayOf(320f, 780f, -320f, 320f),
+      floatArrayOf(-780f, -320f, 320f, 780f),
+      floatArrayOf(-320f, 320f, 320f, 780f),
+      floatArrayOf(320f, 780f, 320f, 780f),
+    )
+
   /**
-   * Generates a 4x4 high-resolution playable terrain grid ([-320..320], ~1.82m spacing)
+   * Generates a 4x4 high-resolution playable terrain grid ([-320..320], ~2.5m spacing)
    * plus an 8-chunk outer panoramic landscape horizon ring ([-780..780]) so both maps render
    * crisp local ground geometry and sweeping distant mountain/archipelago skylines.
    */
-  fun buildPanoramaTerrainChunksCpuData(): List<TerrainChunkCpuData> {
+  fun buildPanoramaTerrainChunksCpuData(
+    mapId: GameMapId = TerrainHeightfield.activeMap,
+  ): List<TerrainChunkCpuData> {
     val chunks = ArrayList<TerrainChunkCpuData>(24)
     val innerBounds = floatArrayOf(-320f, -160f, 0f, 160f, 320f)
     for (rz in 0 until 4) {
@@ -580,26 +596,15 @@ object MeshBuilder {
             maxX = innerBounds[cx + 1],
             minZ = innerBounds[rz],
             maxZ = innerBounds[rz + 1],
-            segsX = 88,
-            segsZ = 88,
+            segsX = 64,
+            segsZ = 64,
+            mapId = mapId,
           )
       }
     }
-    // 8 outer panoramic horizon chunks around [-320..320] reaching [-780..780]
-    val outerSpecs =
-      arrayOf(
-        floatArrayOf(-780f, -320f, -780f, -320f),
-        floatArrayOf(-320f, 320f, -780f, -320f),
-        floatArrayOf(320f, 780f, -780f, -320f),
-        floatArrayOf(-780f, -320f, -320f, 320f),
-        floatArrayOf(320f, 780f, -320f, 320f),
-        floatArrayOf(-780f, -320f, 320f, 780f),
-        floatArrayOf(-320f, 320f, 320f, 780f),
-        floatArrayOf(320f, 780f, 320f, 780f),
-      )
-    for (spec in outerSpecs) {
-      val sx = if (spec[1] - spec[0] > 500f) 56 else 44
-      val sz = if (spec[3] - spec[2] > 500f) 56 else 44
+    for (spec in outerHorizonSpecs) {
+      val sx = if (spec[1] - spec[0] > 500f) 40 else 32
+      val sz = if (spec[3] - spec[2] > 500f) 40 else 32
       chunks +=
         createTerrainChunkCpuData(
           minX = spec[0],
@@ -608,6 +613,45 @@ object MeshBuilder {
           maxZ = spec[3],
           segsX = sx,
           segsZ = sz,
+          mapId = mapId,
+        )
+    }
+    return chunks
+  }
+
+  /**
+   * Ultra-fast coarse terrain (~3,500 vertices total) used immediately if full terrain preload
+   * is still running or fails on low-end devices, preventing cold-start boot hangs.
+   */
+  fun buildQuickFallbackTerrainChunksCpuData(
+    mapId: GameMapId = TerrainHeightfield.activeMap,
+  ): List<TerrainChunkCpuData> {
+    val chunks = ArrayList<TerrainChunkCpuData>(8)
+    val innerBounds = floatArrayOf(-320f, 0f, 320f)
+    for (rz in 0 until 2) {
+      for (cx in 0 until 2) {
+        chunks +=
+          createTerrainChunkCpuData(
+            minX = innerBounds[cx],
+            maxX = innerBounds[cx + 1],
+            minZ = innerBounds[rz],
+            maxZ = innerBounds[rz + 1],
+            segsX = 24,
+            segsZ = 24,
+            mapId = mapId,
+          )
+      }
+    }
+    for (spec in outerHorizonSpecs) {
+      chunks +=
+        createTerrainChunkCpuData(
+          minX = spec[0],
+          maxX = spec[1],
+          minZ = spec[2],
+          maxZ = spec[3],
+          segsX = 12,
+          segsZ = 12,
+          mapId = mapId,
         )
     }
     return chunks

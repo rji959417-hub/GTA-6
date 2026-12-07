@@ -130,12 +130,12 @@ class ViceGameViewModel(
         }
       }
     }
-    soundEngine.start()
-    loadLocalProgressIfPresent()
+    runCatching { soundEngine.start() }
+    runCatching { loadLocalProgressIfPresent() }
     if (localPrefs != null && !localPrefs.contains("player_cash")) {
       saveLocalProgress(simulation.snapshotHud(isMuted = soundEngine.isMuted))
     }
-    initializeCloudSession()
+    runCatching { initializeCloudSession() }
   }
 
   private fun loadLocalProgressIfPresent() {
@@ -251,7 +251,7 @@ class ViceGameViewModel(
       .putStringSet("owned_gun_skins", snap.ownedGunSkins.map { it.name }.toSet())
       .putString("equipped_car_skin", snap.equippedCarSkin.name)
       .putStringSet("owned_car_skins", snap.ownedCarSkins.map { it.name }.toSet())
-      .commit()
+      .apply()
     ArmoryStore.save(prefs, snap.armoryState)
   }
 

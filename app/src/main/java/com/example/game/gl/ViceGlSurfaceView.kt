@@ -108,11 +108,10 @@ private class ResilientEglConfigChooser(
       val caveat = attr(cfg, EGL10.EGL_CONFIG_CAVEAT)
       val surfaceType = attr(cfg, EGL10.EGL_SURFACE_TYPE)
 
-      if ((surfaceType and EGL10.EGL_WINDOW_BIT) == 0) continue
-      if (d <= 0) continue
+      if (surfaceType != 0 && (surfaceType and EGL10.EGL_WINDOW_BIT) == 0) continue
 
       var score = 0
-      if (d >= 24) score += 4000 else if (d >= 16) score += 2000 else score += 500
+      if (d >= 24) score += 4000 else if (d >= 16) score += 2000 else if (d > 0) score += 500 else score -= 5000
       if (r >= 8 && g >= 8 && b >= 8) score += 1200 else if (r >= 5 && g >= 6 && b >= 5) score += 300
       if (a >= 8) score += 200
 

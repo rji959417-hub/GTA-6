@@ -7,6 +7,7 @@ class ShaderProgram(vertexSrc: String, fragmentSrc: String) {
   val programId: Int
 
   init {
+    while (GLES20.glGetError() != GLES20.GL_NO_ERROR) {}
     val vs = compileShader(GLES20.GL_VERTEX_SHADER, vertexSrc)
     val fs = compileShader(GLES20.GL_FRAGMENT_SHADER, fragmentSrc)
     var linkedId = 0
@@ -896,4 +897,140 @@ void main() {
             "  gl_FragColor = vec4(toSrgb(mapped), uIsOcean > 0.5 ? 0.93 : 0.84);\n  if (uLogDepthBufFC > 0.0) {\n    gl_FragDepthEXT = log2(max(1e-6, vFragDepth)) * uLogDepthBufFC * 0.5;\n  }\n}",
           )
     }
+
+  const val SKY_FRAGMENT_FALLBACK =
+    """precision mediump float;
+varying vec3 vDir;
+uniform vec3 uSunDir;
+uniform vec3 uSkyZenith;
+uniform vec3 uSkyHorizon;
+uniform vec3 uSunColor;
+uniform float uNightFactor;
+
+void main() {
+  vec3 dir = normalize(vDir);
+  float h = clamp(dir.y, 0.0, 1.0);
+  vec3 sky = mix(uSkyHorizon, uSkyZenith, sqrt(h));
+  float sunDot = max(dot(dir, normalize(uSunDir)), 0.0);
+  sky += uSunColor * pow(sunDot, 16.0) * 0.55 * (1.0 - uNightFactor * 0.6);
+  if (dir.y < 0.0) {
+    sky = mix(uSkyHorizon * 0.78, vec3(0.08, 0.16, 0.24), clamp(-dir.y * 3.0, 0.0, 1.0));
+  }
+  gl_FragColor = vec4(clamp(sky, 0.0, 1.0), 1.0);
+}
+"""
+
+  const val WORLD_VERTEX_FALLBACK =
+    """attribute vec3 aPos;
+attribute vec3 aNormal;
+attribute vec2 aUv;
+
+uniform mat4 uModel;
+uniform mat4 uViewProj;
+
+varying vec3 vWorldPos;
+varying vec3 vWorldNormal;
+varying vec2 vUv;
+
+void main() {
+  vec4 wp = uModel * vec4(aPos, 1.0);
+  vWorldPos = wp.xyz;
+  vec3 worldN = uModel[0].xyz * aNormal.x + uModel[1].xyz * aNormal.y + uModel[2].xyz * aNormal.z;
+  vWorldNormal = normalize(worldN);
+  vUv = aUv;
+  gl_Position = uViewProj * wp;
+}
+"""
+
+  const val WORLD_FRAGMENT_FALLBACK =
+    """precision mediump float;
+
+varying vec3 vWorldPos;
+varying vec3 vWorldNormal;
+varying vec2 vUv;
+
+uniform vec3 uBaseColor;
+uniform int uMaterialType;
+uniform float uEmissive;
+uniform float uAlpha;
+uniform vec3 uCamPos;
+uniform vec3 uSunDir;
+uniform vec3 uSunColor;
+uniform vec3 uSkyZenith;
+uniform vec3 uSkyHorizon;
+uniform float uNightFactor;
+uniform sampler2D uBaseTex;
+uniform float uUseBaseTex;
+uniform float uMapId;
+
+void main() {
+  vec3 N = normalize(vWorldNormal);
+  vec3 L = normalize(uSunDir);
+  vec3 albedo = uBaseColor;
+
+  if (uMaterialType == 14) {
+    vec3 sand = vec3(0.74, 0.67, 0.49);
+    vec3 grass = (uMapId >= 0.5 && vWorldPos.z < -162.0 && vWorldPos.y > 7.5)
+      ? vec3(0.88, 0.92, 0.96)
+      : vec3(0.39, 0.45, 0.20);
+    albedo = mix(sand, grass, clamp((vWorldPos.y - 0.15) * 1.4, 0.0, 1.0));
+  }
+
+  float fragAlpha = uAlpha;
+  if (uUseBaseTex > 0.5) {
+    vec4 texel = texture2D(uBaseTex, vUv);
+    albedo = (uUseBaseTex > 1.5) ? mix(texel.rgb * uBaseColor, uBaseColor, 0.55) : (texel.rgb * uBaseColor);
+    fragAlpha *= texel.a;
+    if (fragAlpha < 0.08) discard;
+  }
+
+  float ndotl = max(dot(N, L), 0.0);
+  float hemi = N.y * 0.5 + 0.5;
+  vec3 ambient = mix(vec3(0.18, 0.18, 0.16), mix(uSkyHorizon, uSkyZenith, 0.35), hemi) * mix(0.75, 0.35, uNightFactor);
+  vec3 lit = albedo * (ambient + uSunColor * ndotl * mix(0.95, 0.48, uNightFactor));
+  if (uEmissive > 0.01) {
+    lit += albedo * (0.45 + uEmissive * 0.85);
+  }
+  float distCam = length(uCamPos - vWorldPos);
+  float fog = clamp(distCam * 0.0009, 0.0, 0.68);
+  lit = mix(lit, uSkyHorizon * 0.92, fog);
+  gl_FragColor = vec4(clamp(lit, 0.0, 1.0), fragAlpha);
+}
+"""
+
+  const val WATER_VERTEX_FALLBACK =
+    """attribute vec3 aPos;
+attribute vec3 aNormal;
+attribute vec2 aUv;
+
+uniform mat4 uModel;
+uniform mat4 uViewProj;
+
+varying vec3 vWorldPos;
+
+void main() {
+  vec4 wp = uModel * vec4(aPos, 1.0);
+  vWorldPos = wp.xyz;
+  gl_Position = uViewProj * wp;
+}
+"""
+
+  const val WATER_FRAGMENT_FALLBACK =
+    """precision mediump float;
+
+varying vec3 vWorldPos;
+
+uniform vec3 uCamPos;
+uniform vec3 uSkyHorizon;
+uniform vec3 uWaterTint;
+uniform float uIsOcean;
+
+void main() {
+  vec3 col = mix(uWaterTint, uSkyHorizon * 0.85, 0.28);
+  float distCam = length(uCamPos - vWorldPos);
+  float fog = clamp(distCam * 0.0009, 0.0, 0.72);
+  col = mix(col, uSkyHorizon * 0.88, fog);
+  gl_FragColor = vec4(clamp(col, 0.0, 1.0), uIsOcean > 0.5 ? 0.90 : 0.82);
+}
+"""
 }

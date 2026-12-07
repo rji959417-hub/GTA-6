@@ -1,0 +1,123 @@
+package com.example
+
+import com.example.game.audio.SoundEngine
+import com.example.game.gl.FbxAnimLoader
+import com.example.game.gl.GlbLoader
+import com.example.game.gl.MeshBuilder
+import com.example.game.gl.ViceShaders
+import com.example.game.state.GameMapId
+import com.example.game.state.GameSimulation
+import com.example.game.world.TerrainHeightfield
+import com.example.game.world.WorldBuilder
+import java.io.File
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class StartupAuditTest {
+  @Test
+  fun coldStartPipelineAndAssetsBenchmarkWithoutCrashOrOverflow() {
+    val t0 = System.nanoTime()
+    val nextera = WorldBuilder.buildKeyBayside()
+    val tWorld = (System.nanoTime() - t0) / 1_000_000L
+
+    val t1 = System.nanoTime()
+    val sim = GameSimulation(nextera)
+    val snap = sim.snapshotHud(false)
+    repeat(10) { sim.step(0.016f) }
+    val tSim = (System.nanoTime() - t1) / 1_000_000L
+
+    assertTrue(snap.playerHealth > 0)
+
+    val t2 = System.nanoTime()
+    TerrainHeightfield.activeMap = GameMapId.NEXTERA
+    val nexteraChunks = MeshBuilder.buildPanoramaTerrainChunksCpuData(GameMapId.NEXTERA)
+    val tNexteraTerrain = (System.nanoTime() - t2) / 1_000_000L
+    assertTrue("Nextera terrain chunks must be non-empty", nexteraChunks.isNotEmpty())
+    for ((idx, c) in nexteraChunks.withIndex()) {
+      val vertCount = c.verts.size / 8
+      assertTrue("Nextera chunk $idx vertex count $vertCount exceeds signed Short range", vertCount <= 32767)
+    }
+
+    val t3 = System.nanoTime()
+    val india = WorldBuilder.buildIndiaMap()
+    TerrainHeightfield.activeMap = GameMapId.INDIA
+    val indiaChunks = MeshBuilder.buildPanoramaTerrainChunksCpuData(GameMapId.INDIA)
+    val tIndiaTerrain = (System.nanoTime() - t3) / 1_000_000L
+    assertTrue("India world must have trees", india.trees.isNotEmpty())
+    assertTrue("India terrain chunks must be non-empty", indiaChunks.isNotEmpty())
+    for ((idx, c) in indiaChunks.withIndex()) {
+      val vertCount = c.verts.size / 8
+      assertTrue("India chunk $idx vertex count $vertCount exceeds signed Short range", vertCount <= 32767)
+    }
+
+    // Verify quick fallback terrain builds rapidly for both maps and explicit mapId ignores global activeMap
+    TerrainHeightfield.activeMap = GameMapId.NEXTERA
+    val quickIndia = MeshBuilder.buildQuickFallbackTerrainChunksCpuData(GameMapId.INDIA)
+    assertTrue("Quick fallback terrain must be non-empty", quickIndia.isNotEmpty())
+    for (c in quickIndia) {
+      assertTrue((c.verts.size / 8) <= 32767)
+    }
+    assertEquals(
+      TerrainHeightfield.elevationAt(-52f, -198f, GameMapId.INDIA),
+      run {
+        TerrainHeightfield.activeMap = GameMapId.INDIA
+        TerrainHeightfield.elevationAt(-52f, -198f)
+      },
+      1e-5f,
+    )
+
+    val glbFile =
+      listOf(
+        File("public/assets/aistudio/freefire_3d_model_charector.glb"),
+        File("../public/assets/aistudio/freefire_3d_model_charector.glb"),
+      ).firstOrNull { it.isFile }
+    assertNotNull("Hero GLB must exist", glbFile)
+    val t4 = System.nanoTime()
+    val parsedGlb = GlbLoader.parseGlbBytes(glbFile!!.readBytes(), targetHeightMeters = 1.76f)
+    val tGlb = (System.nanoTime() - t4) / 1_000_000L
+    assertTrue("Hero GLB must parse parts", parsedGlb.parts.isNotEmpty())
+
+    val fbxFile =
+      listOf(
+        File("public/assets/aistudio/Gunplay.fbx"),
+        File("../public/assets/aistudio/Gunplay.fbx"),
+      ).firstOrNull { it.isFile }
+    assertNotNull("Gunplay.fbx must exist", fbxFile)
+    val t5 = System.nanoTime()
+    val fbxClip = FbxAnimLoader.parseFbxBytes(fbxFile!!.readBytes(), fallbackName = "Gunplay")
+    val tFbx = (System.nanoTime() - t5) / 1_000_000L
+    assertNotNull("Gunplay.fbx must parse cleanly", fbxClip)
+
+    val bgmAsset = SoundEngine.resolveBackgroundMusicAssetName(arrayOf("bagraund music mp3.mpeg", "bagraund_music_mp3_e099e810.mpeg"))
+    assertNotNull("BGM asset must resolve", bgmAsset)
+
+    println(
+      "STARTUP_AUDIT_TIMINGS worldMs=$tWorld simMs=$tSim nexteraTerrainMs=$tNexteraTerrain " +
+        "indiaTerrainMs=$tIndiaTerrain glbMs=$tGlb fbxMs=$tFbx",
+    )
+  }
+
+  @Test
+  fun fallbackShadersAreMinimalCompatibleEs20() {
+    val fallbacks =
+      listOf(
+        ViceShaders.SKY_FRAGMENT_FALLBACK,
+        ViceShaders.WORLD_VERTEX_FALLBACK,
+        ViceShaders.WORLD_FRAGMENT_FALLBACK,
+        ViceShaders.WATER_VERTEX_FALLBACK,
+        ViceShaders.WATER_FRAGMENT_FALLBACK,
+      )
+    for (src in fallbacks) {
+      assertTrue(src.isNotBlank())
+      assertFalse(src.contains("GL_EXT_frag_depth"))
+    }
+    assertTrue(ViceShaders.WORLD_VERTEX_FALLBACK.contains("aPos"))
+    assertTrue(ViceShaders.WORLD_VERTEX_FALLBACK.contains("gl_Position"))
+    assertTrue(ViceShaders.WORLD_FRAGMENT_FALLBACK.contains("gl_FragColor"))
+    assertTrue(ViceShaders.SKY_FRAGMENT_FALLBACK.contains("gl_FragColor"))
+    assertTrue(ViceShaders.WATER_FRAGMENT_FALLBACK.contains("gl_FragColor"))
+  }
+}

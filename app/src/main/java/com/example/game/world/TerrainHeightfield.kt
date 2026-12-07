@@ -21,7 +21,12 @@ import kotlin.math.sqrt
  *    Kanyakumari cape, plus Lakshadweep & Andaman-Nicobar island chains.
  */
 object TerrainHeightfield {
-  data class RoadSeg(val x1: Float, val z1: Float, val x2: Float, val z2: Float, val halfWidth: Float = 4.6f)
+  data class RoadSeg(val x1: Float, val z1: Float, val x2: Float, val z2: Float, val halfWidth: Float = 4.6f) {
+    val minX: Float = min(x1, x2)
+    val maxX: Float = max(x1, x2)
+    val minZ: Float = min(z1, z2)
+    val maxZ: Float = max(z1, z2)
+  }
 
   @Volatile var activeMap: GameMapId = GameMapId.NEXTERA
 
@@ -213,8 +218,8 @@ object TerrainHeightfield {
     return hypot(px - (x1 + t * dx), pz - (z1 + t * dz))
   }
 
-  fun signedCoastDistance(x: Float, z: Float): Float =
-    if (activeMap == GameMapId.INDIA) {
+  fun signedCoastDistance(x: Float, z: Float, mapId: GameMapId = activeMap): Float =
+    if (mapId == GameMapId.INDIA) {
       signedCoastDistanceIndia(x, z)
     } else {
       signedCoastDistanceNextera(x, z)
@@ -311,55 +316,81 @@ object TerrainHeightfield {
     return landDist + warp
   }
 
-  fun distanceToFlatInfrastructure(x: Float, z: Float): Float =
-    if (activeMap == GameMapId.INDIA) {
+  private val nexteraHouseLots =
+    arrayOf(
+      floatArrayOf(-72f, -18f, 12f, 10f),
+      floatArrayOf(-72f, 34f, 11f, 10f),
+      floatArrayOf(-154f, -66f, 12f, 10f),
+      floatArrayOf(-66f, 126f, 12f, 11f),
+      floatArrayOf(24f, 144f, 12f, 10f),
+      floatArrayOf(-126f, 146f, 11f, 10f),
+      floatArrayOf(164f, 26f, 14f, 11f),
+      floatArrayOf(148f, -72f, 11f, 10f),
+      floatArrayOf(154f, 122f, 12f, 10f),
+      floatArrayOf(106f, -124f, 12f, 10f),
+    )
+
+  private val indiaLandmarkPads =
+    arrayOf(
+      floatArrayOf(-58f, -170f, 10f, 10f),  // Kashmir Shrine
+      floatArrayOf(-118f, -112f, 18f, 14f), // Jaisalmer Fort
+      floatArrayOf(-48f, -118f, 16f, 16f),  // Taj Mahal
+      floatArrayOf(18f, -88f, 14f, 14f),    // India Gate
+      floatArrayOf(-146f, -42f, 12f, 12f),  // Statue of Unity
+      floatArrayOf(-108f, 10f, 12f, 11f),   // Gateway of India
+      floatArrayOf(58f, -34f, 14f, 14f),    // Konark Sun Temple
+      floatArrayOf(188f, -84f, 14f, 12f),   // Kaziranga Elephant Clearing
+      floatArrayOf(-44f, 128f, 14f, 14f),   // Meenakshi Temple
+      floatArrayOf(-54f, 198f, 11f, 11f),   // Kanyakumari Lighthouse
+    )
+
+  private val indiaHouseLots =
+    arrayOf(
+      floatArrayOf(-76f, -158f, 11f, 10f),  // Kashmir Alpine Chalet
+      floatArrayOf(-138f, -92f, 11f, 10f),  // Jaisalmer Haveli
+      floatArrayOf(-72f, -96f, 11f, 10f),   // Agra Marble Courtyard
+      floatArrayOf(-6f, -64f, 12f, 10f),    // Delhi Central Manor
+      floatArrayOf(-168f, -24f, 11f, 10f),  // Gujarat River Villa
+      floatArrayOf(-56f, -2f, 12f, 10f),    // Deccan Heritage House
+      floatArrayOf(36f, -14f, 11f, 10f),    // Odisha Coastal Villa
+      floatArrayOf(166f, -72f, 11f, 10f),   // Kaziranga Ranger Lodge
+      floatArrayOf(-68f, 106f, 11f, 10f),   // Madurai Courtyard Home
+      floatArrayOf(-68f, 178f, 11f, 10f),   // Kanyakumari Cape House
+    )
+
+  fun distanceToFlatInfrastructure(x: Float, z: Float, mapId: GameMapId = activeMap): Float =
+    if (mapId == GameMapId.INDIA) {
       distanceToFlatIndiaInfrastructure(x, z)
     } else {
       distanceToFlatNexteraInfrastructure(x, z)
     }
 
   private fun distanceToFlatNexteraInfrastructure(x: Float, z: Float): Float {
-    var d = Float.MAX_VALUE
-
-    for (seg in nexteraRoadSegments) {
-      d = min(d, distToSegment(x, z, seg.x1, seg.z1, seg.x2, seg.z2) - seg.halfWidth)
-    }
-
-    d = min(d, sdBox(x, z, -46f, -14f, 8.5f, 8.5f))
+    var d = sdBox(x, z, -46f, -14f, 8.5f, 8.5f)
     d = min(d, sdBox(x, z, -50f, 24f, 12f, 10f))
     d = min(d, sdBox(x, z, -56f, 8f, 10f, 10f))
     d = min(d, sdBox(x, z, -12f, 44f, 20f, 16f))
     d = min(d, sdBox(x, z, -198f, 66f, 6f, 12f))
 
-    val houseLots =
-      arrayOf(
-        floatArrayOf(-72f, -18f, 12f, 10f),
-        floatArrayOf(-72f, 34f, 11f, 10f),
-        floatArrayOf(-154f, -66f, 12f, 10f),
-        floatArrayOf(-66f, 126f, 12f, 11f),
-        floatArrayOf(24f, 144f, 12f, 10f),
-        floatArrayOf(-126f, 146f, 11f, 10f),
-        floatArrayOf(164f, 26f, 14f, 11f),
-        floatArrayOf(148f, -72f, 11f, 10f),
-        floatArrayOf(154f, 122f, 12f, 10f),
-        floatArrayOf(106f, -124f, 12f, 10f),
-      )
-    for (lot in houseLots) {
+    for (lot in nexteraHouseLots) {
+      if (abs(x - lot[0]) - lot[2] >= d || abs(z - lot[1]) - lot[3] >= d) continue
       d = min(d, sdBox(x, z, lot[0], lot[1], lot[2], lot[3]))
+    }
+
+    for (seg in nexteraRoadSegments) {
+      val bound = d + seg.halfWidth
+      if (x < seg.minX - bound || x > seg.maxX + bound || z < seg.minZ - bound || z > seg.maxZ + bound) {
+        continue
+      }
+      d = min(d, distToSegment(x, z, seg.x1, seg.z1, seg.x2, seg.z2) - seg.halfWidth)
     }
 
     return d
   }
 
   private fun distanceToFlatIndiaInfrastructure(x: Float, z: Float): Float {
-    var d = Float.MAX_VALUE
-
-    for (seg in indiaRoadSegments) {
-      d = min(d, distToSegment(x, z, seg.x1, seg.z1, seg.x2, seg.z2) - seg.halfWidth)
-    }
-
     // Lobby Stage & Central Bharat Plaza (-2, 8), Gun Shop (-48, -22), Market (-48, 30), Police Station (-12, 42)
-    d = min(d, sdBox(x, z, -6f, 8f, 16f, 14f))
+    var d = sdBox(x, z, -6f, 8f, 16f, 14f)
     d = min(d, sdBox(x, z, -48f, -22f, 9f, 9f))
     d = min(d, sdBox(x, z, -48f, 30f, 12f, 10f))
     d = min(d, sdBox(x, z, -12f, 42f, 20f, 16f))
@@ -367,39 +398,23 @@ object TerrainHeightfield {
     d = min(d, sdBox(x, z, -118f, 9.8f, 9f, 7f))
 
     // Monument Pads kept level so colossal landmarks sit flush on terrain
-    val landmarkPads =
-      arrayOf(
-        floatArrayOf(-58f, -170f, 10f, 10f),  // Kashmir Shrine
-        floatArrayOf(-118f, -112f, 18f, 14f), // Jaisalmer Fort
-        floatArrayOf(-48f, -118f, 16f, 16f),  // Taj Mahal
-        floatArrayOf(18f, -88f, 14f, 14f),    // India Gate
-        floatArrayOf(-146f, -42f, 12f, 12f),  // Statue of Unity
-        floatArrayOf(-108f, 10f, 12f, 11f),   // Gateway of India
-        floatArrayOf(58f, -34f, 14f, 14f),    // Konark Sun Temple
-        floatArrayOf(188f, -84f, 14f, 12f),   // Kaziranga Elephant Clearing
-        floatArrayOf(-44f, 128f, 14f, 14f),   // Meenakshi Temple
-        floatArrayOf(-54f, 198f, 11f, 11f),   // Kanyakumari Lighthouse
-      )
-    for (pad in landmarkPads) {
+    for (pad in indiaLandmarkPads) {
+      if (abs(x - pad[0]) - pad[2] >= d || abs(z - pad[1]) - pad[3] >= d) continue
       d = min(d, sdBox(x, z, pad[0], pad[1], pad[2], pad[3]))
     }
 
     // 10 Enterable Houses across all regions of India
-    val houseLots =
-      arrayOf(
-        floatArrayOf(-76f, -158f, 11f, 10f),  // Kashmir Alpine Chalet
-        floatArrayOf(-138f, -92f, 11f, 10f),  // Jaisalmer Haveli
-        floatArrayOf(-72f, -96f, 11f, 10f),   // Agra Marble Courtyard
-        floatArrayOf(-6f, -64f, 12f, 10f),    // Delhi Central Manor
-        floatArrayOf(-168f, -24f, 11f, 10f),  // Gujarat River Villa
-        floatArrayOf(-56f, -2f, 12f, 10f),    // Deccan Heritage House
-        floatArrayOf(36f, -14f, 11f, 10f),    // Odisha Coastal Villa
-        floatArrayOf(166f, -72f, 11f, 10f),   // Kaziranga Ranger Lodge
-        floatArrayOf(-68f, 106f, 11f, 10f),   // Madurai Courtyard Home
-        floatArrayOf(-68f, 178f, 11f, 10f),   // Kanyakumari Cape House
-      )
-    for (lot in houseLots) {
+    for (lot in indiaHouseLots) {
+      if (abs(x - lot[0]) - lot[2] >= d || abs(z - lot[1]) - lot[3] >= d) continue
       d = min(d, sdBox(x, z, lot[0], lot[1], lot[2], lot[3]))
+    }
+
+    for (seg in indiaRoadSegments) {
+      val bound = d + seg.halfWidth
+      if (x < seg.minX - bound || x > seg.maxX + bound || z < seg.minZ - bound || z > seg.maxZ + bound) {
+        continue
+      }
+      d = min(d, distToSegment(x, z, seg.x1, seg.z1, seg.x2, seg.z2) - seg.halfWidth)
     }
 
     return d
@@ -411,8 +426,8 @@ object TerrainHeightfield {
     return height * exp(-d2 / (radius * radius) * 1.45f)
   }
 
-  fun elevationAt(x: Float, z: Float): Float =
-    if (activeMap == GameMapId.INDIA) {
+  fun elevationAt(x: Float, z: Float, mapId: GameMapId = activeMap): Float =
+    if (mapId == GameMapId.INDIA) {
       elevationAtIndia(x, z)
     } else {
       elevationAtNextera(x, z)
@@ -583,12 +598,12 @@ object TerrainHeightfield {
     return currentY + (targetY - currentY) * blend
   }
 
-  fun normalAt(x: Float, z: Float, out: FloatArray) {
+  fun normalAt(x: Float, z: Float, out: FloatArray, mapId: GameMapId = activeMap) {
     val eps = 0.65f
-    val hL = elevationAt(x - eps, z)
-    val hR = elevationAt(x + eps, z)
-    val hD = elevationAt(x, z - eps)
-    val hU = elevationAt(x, z + eps)
+    val hL = elevationAt(x - eps, z, mapId)
+    val hR = elevationAt(x + eps, z, mapId)
+    val hD = elevationAt(x, z - eps, mapId)
+    val hU = elevationAt(x, z + eps, mapId)
     val nx = hL - hR
     val ny = 2f * eps
     val nz = hD - hU

@@ -608,6 +608,6 @@ object ArmoryStore {
       .putBoolean(K_SHOW_LOBBY, state.showGunInLobby)
       .putBoolean(K_SHOW_PROFILE, state.showGunOnProfile)
       .putInt(K_DIAMONDS, state.playerDiamonds)
-      .commit()
+      .apply()
   }
 }

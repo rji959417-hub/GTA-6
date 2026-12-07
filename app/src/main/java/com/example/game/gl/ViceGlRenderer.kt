@@ -54,7 +54,7 @@ class ViceGlRenderer(
   private lateinit var rightWingMesh: Mesh
   private lateinit var skyMesh: Mesh
   private lateinit var waterOceanMesh: Mesh
-  private lateinit var terrainChunks: List<Mesh>
+  private var terrainChunks: List<Mesh> = emptyList()
   private lateinit var gabledRoofMesh: Mesh
   private lateinit var coneMesh: Mesh
   private lateinit var boulderMesh: Mesh
@@ -62,6 +62,9 @@ class ViceGlRenderer(
   private lateinit var characterRenderer: CartoonCharacterRenderer
   private lateinit var expandedRenderer: ExpandedWorldRenderer
   private var heroGlbModel: GlbGpuModel? = null
+  private var cachedHeightWorldVersion = -1
+  private var cachedTreeHeights = FloatArray(0)
+  private var cachedStreetLightHeights = FloatArray(0)
   private val grassNormalBuf = FloatArray(3)
   private val glbPlayerMat = FloatArray(16)
   private val glbGunLocalMat = FloatArray(16)
@@ -113,10 +116,13 @@ class ViceGlRenderer(
   @Volatile private var preloadedTerrain: List<MeshBuilder.TerrainChunkCpuData>? = null
   @Volatile private var preloadedTerrainVersion = -1
   private var loadedTerrainWorldVersion = -1
+  private var stage11StartNs = 0L
   @Volatile private var terrainReloadRunning = false
   @Volatile private var pendingTerrainReload: Pair<Int, List<MeshBuilder.TerrainChunkCpuData>>? = null
   @Volatile private var preloadedGlb: GlbGpuModel.PreloadedGlbData? = null
   @Volatile private var preloadRunning = false
+  @Volatile private var preloadingTargetVersion = -1
+  @Volatile private var glbPreloadRunning = false
 
   private var viewWidth = 1280
   private var viewHeight = 720
@@ -153,7 +159,9 @@ class ViceGlRenderer(
     surfaceReady = false
     hasShadowMap = false
     worldInitStage = 0
+    stage11StartNs = 0L
     stagedTerrainChunks.clear()
+    terrainChunks = emptyList()
     clearBotGlbPool()
     heroGlbModel = null
     startBackgroundPreloadIfNeeded()
@@ -169,7 +177,14 @@ class ViceGlRenderer(
       GLES20.glCullFace(GLES20.GL_BACK)
 
       // Fast minimal boot so Frame 1 swaps buffers immediately and satisfies Android SurfaceSyncGroup
-      skyShader = ShaderProgram(ViceShaders.SKY_VERTEX, ViceShaders.SKY_FRAGMENT)
+      val primarySky = ShaderProgram(ViceShaders.SKY_VERTEX, ViceShaders.SKY_FRAGMENT)
+      skyShader =
+        if (primarySky.programId != 0) {
+          primarySky
+        } else {
+          Log.w("ViceGL", "Using fallback sky shader")
+          ShaderProgram(ViceShaders.SKY_VERTEX, ViceShaders.SKY_FRAGMENT_FALLBACK)
+        }
       skyMesh = MeshBuilder.createSphere(rings = 16, sectors = 24, inverted = true)
       lastFrameNs = System.nanoTime()
       surfaceReady = true
@@ -180,46 +195,52 @@ class ViceGlRenderer(
   }
 
   private fun startBackgroundPreloadIfNeeded() {
-    if (preloadRunning) return
-    val needTerrain = preloadedTerrain == null
-    val needGlb = heroGlbModel == null && preloadedGlb == null
-    if (!needTerrain && !needGlb) return
-    preloadRunning = true
-    val ctx = appContext
-    val worker =
-      Thread(
-        {
-          try {
-            if (preloadedTerrain == null) {
-              runCatching {
-                val targetVer = sim.worldVersion
-                TerrainHeightfield.activeMap = sim.activeMapId
-                val chunks = MeshBuilder.buildPanoramaTerrainChunksCpuData()
-                preloadedTerrainVersion = targetVer
-                preloadedTerrain = chunks
-              }.onFailure { err ->
-                Log.e("ViceGL", "Background terrain preload failed", err)
-              }
+    if (!preloadRunning && preloadedTerrain == null) {
+      preloadRunning = true
+      val targetVer = sim.worldVersion
+      val targetMap = sim.activeMapId
+      preloadingTargetVersion = targetVer
+      val terrainWorker =
+        Thread(
+          {
+            try {
+              val chunks = MeshBuilder.buildPanoramaTerrainChunksCpuData(targetMap)
+              preloadedTerrainVersion = targetVer
+              preloadedTerrain = chunks
+            } catch (err: Throwable) {
+              Log.e("ViceGL", "Background terrain preload failed", err)
+            } finally {
+              preloadRunning = false
             }
-            if (heroGlbModel == null && preloadedGlb == null) {
-              runCatching {
-                preloadedGlb =
-                  GlbGpuModel.preloadHeroWithFallback(
-                    context = ctx,
-                    targetHeightMeters = GlbGpuModel.TARGET_HERO_HEIGHT_METERS,
-                  )
-              }.onFailure { err ->
-                Log.e("ViceGL", "Background GLB preload failed", err)
-              }
+          },
+          "ViceTerrainPreload",
+        )
+      terrainWorker.isDaemon = true
+      terrainWorker.start()
+    }
+    if (!glbPreloadRunning && heroGlbModel == null && preloadedGlb == null) {
+      glbPreloadRunning = true
+      val ctx = appContext
+      val glbWorker =
+        Thread(
+          {
+            try {
+              preloadedGlb =
+                GlbGpuModel.preloadHeroWithFallback(
+                  context = ctx,
+                  targetHeightMeters = GlbGpuModel.TARGET_HERO_HEIGHT_METERS,
+                )
+            } catch (err: Throwable) {
+              Log.e("ViceGL", "Background GLB preload failed", err)
+            } finally {
+              glbPreloadRunning = false
             }
-          } finally {
-            preloadRunning = false
-          }
-        },
-        "ViceScenePreload",
-      )
-    worker.isDaemon = true
-    worker.start()
+          },
+          "ViceHeroPreload",
+        )
+      glbWorker.isDaemon = true
+      glbWorker.start()
+    }
   }
 
   private fun initShadowShader() {
@@ -227,19 +248,27 @@ class ViceGlRenderer(
   }
 
   private fun initWaterShader() {
+    var chosen: ShaderProgram? = null
     if (supportsFragDepth) {
       val logWater = ShaderProgram(ViceShaders.waterVertex(true), ViceShaders.waterFragment(true))
       if (logWater.programId != 0) {
-        waterShader = logWater
+        chosen = logWater
         waterLogDepthActive = true
-      } else {
-        waterShader = ShaderProgram(ViceShaders.WATER_VERTEX, ViceShaders.WATER_FRAGMENT)
-        waterLogDepthActive = false
       }
-    } else {
-      waterShader = ShaderProgram(ViceShaders.WATER_VERTEX, ViceShaders.WATER_FRAGMENT)
+    }
+    if (chosen == null) {
+      val stdWater = ShaderProgram(ViceShaders.WATER_VERTEX, ViceShaders.WATER_FRAGMENT)
+      if (stdWater.programId != 0) {
+        chosen = stdWater
+      }
       waterLogDepthActive = false
     }
+    if (chosen == null || chosen.programId == 0) {
+      Log.w("ViceGL", "Using fallback water shader")
+      chosen = ShaderProgram(ViceShaders.WATER_VERTEX_FALLBACK, ViceShaders.WATER_FRAGMENT_FALLBACK)
+      waterLogDepthActive = false
+    }
+    waterShader = chosen
   }
 
   private fun initBaseMeshes() {
@@ -416,19 +445,27 @@ class ViceGlRenderer(
             worldInitStage = 9
           }
           9 -> {
+            var chosenWorld: ShaderProgram? = null
             if (supportsFragDepth) {
               val logWorld = ShaderProgram(ViceShaders.worldVertex(true), ViceShaders.worldFragment(true))
               if (logWorld.programId != 0) {
-                worldShader = logWorld
+                chosenWorld = logWorld
                 worldLogDepthActive = true
-              } else {
-                worldShader = ShaderProgram(ViceShaders.WORLD_VERTEX, ViceShaders.WORLD_FRAGMENT)
-                worldLogDepthActive = false
               }
-            } else {
-              worldShader = ShaderProgram(ViceShaders.WORLD_VERTEX, ViceShaders.WORLD_FRAGMENT)
+            }
+            if (chosenWorld == null) {
+              val stdWorld = ShaderProgram(ViceShaders.WORLD_VERTEX, ViceShaders.WORLD_FRAGMENT)
+              if (stdWorld.programId != 0) {
+                chosenWorld = stdWorld
+              }
               worldLogDepthActive = false
             }
+            if (chosenWorld == null || chosenWorld.programId == 0) {
+              Log.w("ViceGL", "Primary world shader failed to compile/link; activating ES 2.0 fallback shader")
+              chosenWorld = ShaderProgram(ViceShaders.WORLD_VERTEX_FALLBACK, ViceShaders.WORLD_FRAGMENT_FALLBACK)
+              worldLogDepthActive = false
+            }
+            worldShader = chosenWorld
             if (worldShader.programId == 0) {
               surfaceReady = false
               return
@@ -437,6 +474,7 @@ class ViceGlRenderer(
           }
           10 -> {
             initShadowFbo(glVersionCached)
+            stage11StartNs = System.nanoTime()
             worldInitStage = 11
           }
           11 -> {
@@ -457,6 +495,20 @@ class ViceGlRenderer(
                   "ViceGL",
                   "Shaders ready: world=${worldShader.programId}, sky=${skyShader.programId}, water=${waterShader.programId}, shadow=$hasShadowMap (${shadowSize}px)",
                 )
+                worldInitStage = 12
+              }
+            } else {
+              if (!preloadRunning) {
+                startBackgroundPreloadIfNeeded()
+              }
+              if (stage11StartNs == 0L) stage11StartNs = System.nanoTime()
+              if (System.nanoTime() - stage11StartNs > 2_500_000_000L) {
+                Log.w("ViceGL", "Terrain preload exceeded 2.5s; booting with quick fallback terrain")
+                stagedTerrainChunks.forEach { it.release() }
+                stagedTerrainChunks.clear()
+                val quickChunks = MeshBuilder.buildQuickFallbackTerrainChunksCpuData(sim.activeMapId)
+                terrainChunks = quickChunks.map { Mesh(it.verts, it.indices) }
+                loadedTerrainWorldVersion = -1
                 worldInitStage = 12
               }
             }
@@ -728,8 +780,9 @@ class ViceGlRenderer(
       boulderMesh.draw()
     }
 
-    for (tree in sim.world.trees) {
-      val groundY = TerrainHeightfield.elevationAt(tree.x, tree.z)
+    ensureStaticGroundHeightCache()
+    for ((treeIdx, tree) in sim.world.trees.withIndex()) {
+      val groundY = cachedTreeHeights[treeIdx]
       when (tree.kind) {
         TreeKind.PALM -> {
           GLES20.glUniform1f(uWind, 0f)
@@ -940,8 +993,9 @@ class ViceGlRenderer(
     val pineGreen2 = floatArrayOf(0.22f, 0.34f, 0.15f)
     val acaciaGreen = floatArrayOf(0.32f, 0.42f, 0.14f)
 
-    for (tree in sim.world.trees) {
-      val baseY = TerrainHeightfield.elevationAt(tree.x, tree.z) - 0.15f
+    ensureStaticGroundHeightCache()
+    for ((treeIdx, tree) in sim.world.trees.withIndex()) {
+      val baseY = cachedTreeHeights[treeIdx] - 0.15f
       when (tree.kind) {
         TreeKind.PALM -> {
           GLES20.glUniform1f(uWind, 0f)
@@ -1102,8 +1156,9 @@ class ViceGlRenderer(
     // 3. Streetlights seated on local TerrainHeightfield elevation
     GLES20.glUniform1f(uWind, 0f)
     val poleColor = floatArrayOf(0.18f, 0.20f, 0.26f)
-    for (sl in sim.world.streetLights) {
-      val baseY = TerrainHeightfield.elevationAt(sl.x, sl.z)
+    ensureStaticGroundHeightCache()
+    for ((slIdx, sl) in sim.world.streetLights.withIndex()) {
+      val baseY = cachedStreetLightHeights[slIdx]
       GLES20.glUniform1i(uMaterialType, MaterialSurface.SLATE.id)
       GLES20.glUniform1f(uEmissive, 0f)
       GLES20.glUniform1f(uMetallic, 0.6f)
@@ -2453,17 +2508,45 @@ class ViceGlRenderer(
     }
   }
 
+  private fun ensureStaticGroundHeightCache() {
+    val ver = sim.worldVersion
+    val trees = sim.world.trees
+    val lights = sim.world.streetLights
+    if (
+      cachedHeightWorldVersion == ver &&
+        cachedTreeHeights.size == trees.size &&
+        cachedStreetLightHeights.size == lights.size
+    ) {
+      return
+    }
+    val mapId = sim.activeMapId
+    cachedTreeHeights = FloatArray(trees.size) { i ->
+      val t = trees[i]
+      TerrainHeightfield.elevationAt(t.x, t.z, mapId)
+    }
+    cachedStreetLightHeights = FloatArray(lights.size) { i ->
+      val sl = lights[i]
+      TerrainHeightfield.elevationAt(sl.x, sl.z, mapId)
+    }
+    cachedHeightWorldVersion = ver
+  }
+
   private fun startTerrainReloadIfNeeded() {
     val targetVer = sim.worldVersion
     if (loadedTerrainWorldVersion == targetVer || terrainReloadRunning) return
+    val readyPreload = preloadedTerrain
+    if (readyPreload != null && preloadedTerrainVersion == targetVer && pendingTerrainReload == null) {
+      pendingTerrainReload = targetVer to readyPreload
+      return
+    }
+    if (preloadRunning && preloadingTargetVersion == targetVer) return
     val targetMap = sim.activeMapId
     terrainReloadRunning = true
     val worker =
       Thread(
         {
           try {
-            TerrainHeightfield.activeMap = targetMap
-            val chunks = MeshBuilder.buildPanoramaTerrainChunksCpuData()
+            val chunks = MeshBuilder.buildPanoramaTerrainChunksCpuData(targetMap)
             pendingTerrainReload = targetVer to chunks
           } catch (t: Throwable) {
             Log.e("ViceGL", "Terrain reload failed for map=$targetMap", t)
@@ -3237,7 +3320,7 @@ class ViceGlRenderer(
     uRoughness: Int,
     uWind: Int,
   ) {
-    if (sim.dropPhase == DropPhase.AIRPLANE || sim.camPos.y > 42f) return
+    if (sim.input.graphicsQualityLevel == 0 || sim.dropPhase == DropPhase.AIRPLANE || sim.camPos.y > 42f) return
     val cellStep = 3.2f
     val maxDist = 42f
     val maxDistSq = maxDist * maxDist
