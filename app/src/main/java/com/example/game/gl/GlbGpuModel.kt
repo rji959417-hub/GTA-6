@@ -37,7 +37,15 @@ enum class FbxAnimKey(
   RUN(
     key = "run",
     primaryFileName = "Fast Run.fbx",
-    fallbackFileNames = listOf("Fast%20Run.fbx", "Running (1).fbx", "Running%20(1).fbx", "Running.fbx"),
+    fallbackFileNames = listOf(
+      "fast run.fbx",
+      "fast-run.fbx",
+      "fast%20run.fbx",
+      "Fast%20Run.fbx",
+      "Running (1).fbx",
+      "Running%20(1).fbx",
+      "Running.fbx",
+    ),
     remoteUrl = "https://raw.githubusercontent.com/rj959417-hub/GTA-6/main/public/assets/aistudio/Fast%20Run.fbx",
     poseMode = FbxPoseMode.RUN,
   ),
@@ -158,8 +166,8 @@ class CharacterAnimationMixer(
       when {
         currentKey == null && desiredKey == FbxAnimKey.GAMEPLAY -> 0.10f
         desiredKey == FbxAnimKey.SHOOT -> 0.12f
-        desiredKey == FbxAnimKey.RUN -> 0.18f
-        else -> 0.22f
+        desiredKey == FbxAnimKey.RUN -> 0.20f
+        else -> 0.20f
       }
     playAnim(desiredKey, fadeDurationSec = initialFade)
 
@@ -203,7 +211,7 @@ class CharacterAnimationMixer(
       if (useBaseOverride) (overrideFadeWeight + overrideStep).coerceIn(0f, 1f)
       else (overrideFadeWeight - overrideStep).coerceIn(0f, 1f)
 
-    val runBlendRaw = ((speedNorm - 0.58f) / 0.34f).coerceIn(0f, 1f)
+    val runBlendRaw = ((speedNorm - 0.35f) / 0.50f).coerceIn(0f, 1f)
     val fastRunBlend = runBlendRaw * runBlendRaw * (3f - 2f * runBlendRaw)
 
     fun sampleKeyOrFallback(key: FbxAnimKey?): GlbCharacterPose {
@@ -214,7 +222,7 @@ class CharacterAnimationMixer(
 
       if (key == FbxAnimKey.RUN) {
         // Blend smoothly from relaxed procedural Walk gait (fastRunBlend=0) into retargeted
-        // Fast Run.fbx sprint (fastRunBlend=1), keeping feet grounded and gun-running hands locked.
+        // fast run.fbx sprint (fastRunBlend=1), keeping feet grounded and gun-running hands locked.
         if (fastRunBlend <= 0.005f) return basePose
         val rawRun = clip.sampleAsHumanPose(clipTimesSec[key] ?: 0f, mode = FbxPoseMode.RUN)
         val hasProceduralStride = abs(basePose.leftThighPitchDeg) > 1f || abs(basePose.pelvisBounceY) > 1e-4f
@@ -444,6 +452,70 @@ class GlbGpuModel private constructor(
       true
     } catch (t: Throwable) {
       Log.e(TAG, "Gunplay.fbx load karne mein error aaya", t)
+      false
+    }
+  }
+
+  /**
+   * Loads `fast run.fbx` / `Fast Run.fbx` / `fast-run.fbx` from bundled assets or app cache,
+   * retargets Mixamo bones onto the existing GLB skeleton, and registers it in `animMixer`
+   * with smooth 0.2s fadeIn/fadeOut LoopRepeat playback.
+   */
+  fun applyFastRunAnimation(
+    context: Context?,
+    actionsOut: MutableMap<String, FbxAnimationClip>? = null,
+    forcePlay: Boolean = false,
+  ): Boolean {
+    if (context == null) return false
+    return try {
+      val fileNames = listOf("fast run.fbx", "Fast Run.fbx", "fast-run.fbx", "Fast%20Run.fbx")
+      val assetPaths = fileNames.flatMap { name ->
+        listOf(name, "assets/aistudio/$name", "public/assets/aistudio/$name", "aistudio/$name")
+      }
+      var bytes: ByteArray? = null
+      var resolvedName = "fast run.fbx"
+      for (path in assetPaths) {
+        bytes = runCatching { context.assets.open(path).use { it.readBytes() } }.getOrNull()
+        if (bytes != null) {
+          resolvedName = path.substringAfterLast('/')
+          break
+        }
+      }
+      if (bytes == null) {
+        val fileCandidates = fileNames.flatMap { name ->
+          listOf(
+            File(context.filesDir, "fbx_anim_cache/$name"),
+            File(context.filesDir, name),
+            File(context.filesDir, "assets/aistudio/$name"),
+            File(context.filesDir, "public/assets/aistudio/$name"),
+          )
+        }
+        for (f in fileCandidates) {
+          if (f.isFile && f.canRead()) {
+            bytes = runCatching { f.readBytes() }.getOrNull()
+            if (bytes != null) {
+              resolvedName = f.name
+              break
+            }
+          }
+        }
+      }
+      if (bytes == null || bytes.size <= 64) {
+        Log.w(TAG, "fast run.fbx not found in assets or cache.")
+        return false
+      }
+      val clip = FbxAnimLoader.parseFbxBytes(bytes, fallbackName = resolvedName)
+      if (clip.orderedBones.isEmpty() || !clip.hasCurveTracks()) {
+        Log.w(TAG, "$resolvedName contains no skeletal animation curves.")
+        return false
+      }
+      fbxClips[FbxAnimKey.RUN] = clip
+      animMixer.registerAction("run", FbxAnimKey.RUN, clip, forcePlay = forcePlay)
+      actionsOut?.put("run", clip)
+      Log.i(TAG, "Fast Run animation loaded ($resolvedName, bones=${clip.orderedBones.size}, dur=${"%.2f".format(clip.durationSec)}s)")
+      true
+    } catch (t: Throwable) {
+      Log.e(TAG, "Failed to load fast run.fbx", t)
       false
     }
   }
@@ -1815,15 +1887,19 @@ class GlbGpuModel private constructor(
           }
         }
 
-        // 2. Fallback filenames (e.g., Running (1).fbx for Fast Run.fbx until remote download succeeds)
+        // 2. Fallback filenames (including case-variant fast run.fbx / fast-run.fbx)
         if (bytes == null) {
           for (fallbackName in animKey.fallbackFileNames) {
+            val isEquivalentPrimary =
+              fallbackName.equals(animKey.primaryFileName, ignoreCase = true) ||
+                (animKey == FbxAnimKey.RUN && (fallbackName == "fast-run.fbx" || fallbackName == "fast%20run.fbx"))
             val cachedFb = File(cacheDir, fallbackName)
             if (cachedFb.isFile && cachedFb.canRead()) {
               bytes = runCatching { cachedFb.readBytes() }.getOrNull()
               if (bytes != null && bytes.size > 64) {
                 source = cachedFb.absolutePath
                 resolvedFileName = fallbackName
+                if (isEquivalentPrimary) loadedPrimary = true
                 break
               }
             }
@@ -1833,6 +1909,7 @@ class GlbGpuModel private constructor(
               if (bytes != null) {
                 source = "asset://$assetPath"
                 resolvedFileName = fallbackName
+                if (isEquivalentPrimary) loadedPrimary = true
                 break
               }
             }

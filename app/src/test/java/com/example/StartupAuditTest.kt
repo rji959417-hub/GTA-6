@@ -91,6 +91,16 @@ class StartupAuditTest {
     val tFbx = (System.nanoTime() - t5) / 1_000_000L
     assertNotNull("Gunplay.fbx must parse cleanly", fbxClip)
 
+    val fastRunFile =
+      listOf(
+        File("public/assets/aistudio/fast run.fbx"),
+        File("../public/assets/aistudio/fast run.fbx"),
+      ).firstOrNull { it.isFile }
+    assertNotNull("fast run.fbx must exist", fastRunFile)
+    val fastRunClip = FbxAnimLoader.parseFbxBytes(fastRunFile!!.readBytes(), fallbackName = "fast run.fbx")
+    assertTrue("fast run.fbx must contain curve tracks", fastRunClip.hasCurveTracks())
+    assertEquals("fast run.fbx must use 0.50s Mixamo cycle duration", 0.50f, fastRunClip.durationSec, 0.05f)
+
     val bgmAsset = SoundEngine.resolveBackgroundMusicAssetName(arrayOf("bagraund music mp3.mpeg", "bagraund_music_mp3_e099e810.mpeg"))
     assertNotNull("BGM asset must resolve", bgmAsset)
 

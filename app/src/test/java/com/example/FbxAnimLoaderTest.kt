@@ -182,6 +182,7 @@ class FbxAnimLoaderTest {
     )
     val assetDir = baseDirs.firstOrNull { it.isDirectory } ?: return
     val expected = listOf(
+      "fast run.fbx" to FbxPoseMode.RUN,
       "Fast Run.fbx" to FbxPoseMode.RUN,
       "Gunplay.fbx" to FbxPoseMode.GAMEPLAY,
       "Shooting (1).fbx" to FbxPoseMode.SHOOT,
@@ -191,11 +192,15 @@ class FbxAnimLoaderTest {
       if (!f.isFile) continue
       val clip = FbxAnimLoader.parseFbxBytes(f.readBytes(), fallbackName = fileName)
       assertTrue("$fileName must have positive duration", clip.durationSec > 0.1f)
+      if (fileName.equals("fast run.fbx", ignoreCase = true)) {
+        assertEquals("fast run.fbx must use mixamo.com stack duration (0.50s), not empty Take 001", 0.50f, clip.durationSec, 0.05f)
+        assertTrue("fast run.fbx fallbackFileNames must include fast run.fbx", "fast run.fbx" in FbxAnimKey.RUN.fallbackFileNames)
+      }
       assertTrue("$fileName must have Mixamo bones", clip.orderedBones.size >= 15)
       val pose = clip.sampleAsHumanPose(clip.durationSec * 0.35f, mode = mode)
       assertTrue("$fileName sampled pose must be finite", pose.torsoLeanDeg.isFinite())
       if (mode == FbxPoseMode.RUN) {
-        for (rf in listOf("Fast Run.fbx", "Running (1).fbx")) {
+        for (rf in listOf("fast run.fbx", "Fast Run.fbx", "Running (1).fbx")) {
           val rFile = java.io.File(assetDir, rf)
           if (!rFile.isFile) continue
           val rClip = FbxAnimLoader.parseFbxBytes(rFile.readBytes(), fallbackName = rf)
@@ -226,6 +231,21 @@ class FbxAnimLoaderTest {
           assertTrue("$rf left arm swing too small: [$minLArm .. $maxLArm]", (maxLArm - minLArm) > 45f)
           assertTrue("$rf right arm swing too small: [$minRArm .. $maxRArm]", (maxRArm - minRArm) > 45f)
           assertTrue("$rf elbows must bend athletically: L=$minLElb R=$minRElb", minLElb < -45f && minRElb < -45f)
+
+          // Verify legs alternate and arms swing opposite to legs across the cycle
+          var foundOppositeLegPhase = false
+          var foundOppositeArmLegPhase = false
+          for (step in 0..10) {
+            val p = rClip.sampleAsHumanPose(rClip.durationSec * (step / 10f), mode = FbxPoseMode.RUN)
+            if (p.leftThighPitchDeg * p.rightThighPitchDeg < -200f) {
+              foundOppositeLegPhase = true
+            }
+            if (p.leftThighPitchDeg * p.leftArmPitchDeg < -150f && p.rightThighPitchDeg * p.rightArmPitchDeg < -150f) {
+              foundOppositeArmLegPhase = true
+            }
+          }
+          assertTrue("$rf must alternate left/right thighs during stride", foundOppositeLegPhase)
+          assertTrue("$rf must swing arms opposite to legs", foundOppositeArmLegPhase)
         }
         for (phase in floatArrayOf(0.15f, 0.35f, 0.55f, 0.75f)) {
           val runPose = clip.sampleAsHumanPose(clip.durationSec * phase, mode = FbxPoseMode.RUN)

@@ -488,7 +488,8 @@ object FbxAnimLoader {
     val curveNodesById = LinkedHashMap<Long, CurveNodeInfo>()
     val curvesById = LinkedHashMap<Long, FbxKeyCurve>()
     val connections = ArrayList<Connection>()
-    var stackDurationSec = 0f
+    val animationLayerIds = HashSet<Long>()
+    val stackLocalStopSec = HashMap<Long, Float>()
 
     fun readHeader(pos: Int): Triple<Long, Long, Int> {
       return if (is64Bit) {
@@ -627,7 +628,11 @@ object FbxAnimLoader {
                 }
               }
               "AnimationStack" -> {
+                stackLocalStopSec.putIfAbsent(id, 0f)
                 walkNodes(childrenStart, endOffset, "ObjectChildren", id, "AnimationStack")
+              }
+              "AnimationLayer" -> {
+                animationLayerIds.add(id)
               }
             }
           }
@@ -668,7 +673,8 @@ object FbxAnimLoader {
                   if (pName == "LocalStop") {
                     val ticks = (props.getOrNull(4) as? Number)?.toDouble() ?: 0.0
                     val sec = (ticks / KTIME_TICKS_PER_SEC).toFloat()
-                    if (sec > stackDurationSec) stackDurationSec = sec
+                    val prev = stackLocalStopSec[parentObjectId] ?: 0f
+                    if (sec > prev) stackLocalStopSec[parentObjectId] = sec
                   }
                 }
               }
@@ -690,13 +696,21 @@ object FbxAnimLoader {
 
     walkNodes(27, bytes.size, "", -1L, "")
 
-    // Resolve bone parenting and curve -> curveNode -> bone connections
+    // Resolve bone parenting, curveNode -> bone, and layer/stack ownership
     val curveNodeToBone = HashMap<Long, FbxBoneTrack>()
+    val layerToStack = HashMap<Long, Long>()
+    val curveNodeToLayer = HashMap<Long, Long>()
     for (c in connections) {
       val srcBone = bonesById[c.srcId]
       val dstBone = bonesById[c.dstId]
       if (c.type == "OO" && srcBone != null && dstBone != null) {
         srcBone.parentId = dstBone.id
+      }
+      if (c.type == "OO" && c.srcId in animationLayerIds && c.dstId in stackLocalStopSec) {
+        layerToStack[c.srcId] = c.dstId
+      }
+      if (c.type == "OO" && c.srcId in curveNodesById && c.dstId in animationLayerIds) {
+        curveNodeToLayer[c.srcId] = c.dstId
       }
       val srcCn = curveNodesById[c.srcId]
       if (srcCn != null && dstBone != null && c.propName.contains("Rotation", ignoreCase = true)) {
@@ -708,11 +722,15 @@ object FbxAnimLoader {
     }
 
     var maxCurveTime = 0f
+    val activeStackIds = HashSet<Long>()
     for (c in connections) {
       val curve = curvesById[c.srcId] ?: continue
       val bone = curveNodeToBone[c.dstId] ?: continue
       if (curve.timesSec.isNotEmpty()) {
         maxCurveTime = max(maxCurveTime, curve.timesSec.last())
+      }
+      curveNodeToLayer[c.dstId]?.let { layerId ->
+        layerToStack[layerId]?.let { stackId -> activeStackIds.add(stackId) }
       }
       when {
         c.propName.endsWith("X", ignoreCase = true) -> bone.rotCurveX = curve
@@ -746,7 +764,13 @@ object FbxAnimLoader {
       byCleanName[b.cleanName.lowercase()] = b
     }
 
-    val duration = max(stackDurationSec, maxCurveTime).coerceAtLeast(0.5f)
+    val activeStackDur =
+      if (activeStackIds.isNotEmpty()) {
+        activeStackIds.mapNotNull { stackLocalStopSec[it] }.maxOrNull() ?: 0f
+      } else {
+        stackLocalStopSec.values.maxOrNull() ?: 0f
+      }
+    val duration = max(activeStackDur, maxCurveTime).coerceAtLeast(0.5f)
     return FbxAnimationClip(
       name = fallbackName,
       durationSec = duration,
