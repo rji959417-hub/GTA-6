@@ -582,6 +582,8 @@ data class HudSnapshot(
   val lootMapPos: List<Triple<Float, Float, LootCategory>> = emptyList(),
   val rivalsMapPos: List<Pair<Float, Float>> = emptyList(),
   val isPlayerEliminated: Boolean = false,
+  val isMatchWon: Boolean = false,
+  val totalMatchPlayers: Int = 20,
   val isSpectatingKiller: Boolean = false,
   val eliminatedByName: String? = null,
   val eliminatedByWeapon: WeaponType = WeaponType.FISTS,

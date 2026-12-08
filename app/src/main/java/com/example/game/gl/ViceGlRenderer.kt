@@ -832,8 +832,7 @@ class ViceGlRenderer(
     }
 
     GLES20.glUniform1f(uWind, 0f)
-    val shadowPoliceCars = synchronized(sim) { sim.policeCars.toList() }
-    for (v in sim.vehicles + shadowPoliceCars) {
+    for (v in sim.vehicles) {
       Matrix.setIdentityM(modelMat, 0)
       Matrix.translateM(modelMat, 0, v.x, v.y + 0.04f, v.z)
       Matrix.rotateM(modelMat, 0, Math.toDegrees(v.yawRad.toDouble()).toFloat(), 0f, 1f, 0f)
@@ -1186,9 +1185,8 @@ class ViceGlRenderer(
       boxMesh.draw()
     }
 
-    // 4. Open-Top Sports Cars & Vice PD Police Cruisers
-    val policeCarSnapshot = synchronized(sim) { sim.policeCars.toList() }
-    for (car in sim.vehicles + policeCarSnapshot) {
+    // 4. Open-Top Sports Cars
+    for (car in sim.vehicles) {
       drawOpenTopVehicle(car, uModel, uBaseColor, uMaterialType, uEmissive, uMetallic, uRoughness)
     }
 
@@ -1361,81 +1359,6 @@ class ViceGlRenderer(
           hitReactDirSign = ped.hitReactDirSign,
           vestLevel = ped.vestLevel,
           helmetLevel = ped.helmetLevel,
-        )
-      }
-    }
-
-    // 6B. Pursuing Vice PD Police Officers (Player Model in Vice PD Uniform, Hands Out / Pistol)
-    val policeOfficerSnapshot = synchronized(sim) { sim.policeOfficers.toList() }
-    for (officer in policeOfficerSnapshot) {
-      val knocked = officer.reactionState == NpcReactionState.KNOCKED_DOWN || officer.hp <= 0f
-      if (!knocked) {
-        val sirenFlip = ((sim.worldTimeSec * 7f).toInt() % 2 == 0)
-        val ringCol = if (sirenFlip) floatArrayOf(1.0f, 0.16f, 0.22f) else floatArrayOf(0.14f, 0.56f, 1.0f)
-        GLES20.glUniform1i(uMaterialType, MaterialSurface.EMISSIVE.id)
-        GLES20.glUniform1f(uEmissive, 1.15f)
-        GLES20.glUniform3fv(uBaseColor, 1, ringCol, 0)
-        setBoxModel(officer.x, officer.y + 0.06f, officer.z, 1.12f, 0.03f, 1.12f, sim.worldTimeSec * 70f)
-        GLES20.glUniformMatrix4fv(uModel, 1, false, modelMat, 0)
-        cylinderMesh.draw()
-        GLES20.glUniform1f(uEmissive, 0f)
-      }
-      val copSpeed = if (knocked) 0f else if (sim.activePoliceCapture?.officerId == officer.id) 0f else 1.05f
-      val copSprinting = !knocked && sim.activePoliceCapture == null
-      val copWeapon = if (officer.policeHasGunDrawn) WeaponType.PISTOL_9MM else WeaponType.FISTS
-      val copAim = if (officer.policeHasGunDrawn) 1f else if (!knocked) officer.armReachNorm * 0.45f else 0f
-      val renderedCopGlb =
-        drawGlbNpc(
-          poolKey = "police:${officer.id}",
-          x = officer.x,
-          y = officer.y + 0.04f,
-          z = officer.z,
-          yawRad = officer.yawRad,
-          walkCycle = officer.walkCycle,
-          speedNorm = copSpeed,
-          isSprinting = copSprinting,
-          isSwimming = false,
-          fallProgress = officer.fallProgress,
-          worldTimeSec = sim.worldTimeSec,
-          appearance = officer.appearance,
-          uModel = uModel,
-          uBaseColor = uBaseColor,
-          uMaterialType = uMaterialType,
-          uEmissive = uEmissive,
-          uMetallic = uMetallic,
-          uRoughness = uRoughness,
-          uAlpha = uAlpha,
-          equippedWeapon = copWeapon,
-          aimNorm = copAim,
-          muzzleFlash = if (officer.policeHasGunDrawn && officer.attackCooldownSec > 0.7f) 0.5f else 0f,
-        )
-      if (!renderedCopGlb) {
-        characterRenderer.drawWalkingCharacter(
-          x = officer.x,
-          y = officer.y + 0.04f,
-          z = officer.z,
-          yawRad = officer.yawRad,
-          walkCycle = officer.walkCycle,
-          speedNorm = copSpeed,
-          isSprinting = copSprinting,
-          isSwimming = false,
-          armReachNorm = if (knocked) 0f else officer.armReachNorm,
-          fallProgress = officer.fallProgress,
-          worldTimeSec = sim.worldTimeSec,
-          appearance = officer.appearance,
-          uModel = uModel,
-          uBaseColor = uBaseColor,
-          uMaterialType = uMaterialType,
-          uEmissive = uEmissive,
-          uMetallic = uMetallic,
-          uRoughness = uRoughness,
-          equippedWeapon = copWeapon,
-          aimNorm = if (officer.policeHasGunDrawn) 1f else 0f,
-          hitReactZone = officer.hitReactZone,
-          hitReactProgress = (officer.hitReactTimerSec / 0.72f).coerceIn(0f, 1f),
-          hitReactDirSign = officer.hitReactDirSign,
-          vestLevel = officer.vestLevel,
-          helmetLevel = officer.helmetLevel,
         )
       }
     }

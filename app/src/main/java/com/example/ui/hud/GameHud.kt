@@ -36,6 +36,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
@@ -48,14 +49,15 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.DirectionsRun
 import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.GpsFixed
 import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MonetizationOn
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Shield
-import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.ThumbUp
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.Wifi
@@ -544,7 +546,7 @@ fun ViceHorizonScreen(
       } else if (hud.isGunShopOpen) {
         sim.closeGunShop()
         onHudForceRefresh()
-      } else if (hud.isPlayerEliminated) {
+      } else if (hud.isPlayerEliminated || hud.isMatchWon) {
         sim.returnToLobby()
         onHudForceRefresh()
         onSyncLobbyState()
@@ -583,6 +585,7 @@ fun ViceHorizonScreen(
         !aiState.isOpen &&
         !isSettingsOpen &&
         !isHudCustomizeOpen &&
+        !hud.isMatchWon &&
         (!hud.isPlayerEliminated || hud.isSpectatingKiller)
     if (canOrbitCamera) {
       val latestIsDriving by rememberUpdatedState(hud.isDriving)
@@ -820,8 +823,24 @@ fun ViceHorizonScreen(
       )
     }
 
-    // 4. Active In-Game HUD vs Eliminated / Read-Only Killer Spectate HUD
-    if (hud.isPlaying && hud.isPlayerEliminated) {
+    // 4. Active In-Game HUD vs Winner / Eliminated / Read-Only Killer Spectate HUD
+    if (hud.isPlaying && hud.isMatchWon) {
+      WinnerOverlay(
+        hud = hud,
+        onBackToLobby = {
+          haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+          sim.returnToLobby()
+          onHudForceRefresh()
+          onSyncLobbyState()
+        },
+        onPlayAgain = {
+          haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+          sim.startAirplaneDrop()
+          onHudForceRefresh()
+          onSyncLobbyState()
+        },
+      )
+    } else if (hud.isPlaying && hud.isPlayerEliminated) {
       if (!hud.isSpectatingKiller) {
         EliminatedOverlay(
           hud = hud,
@@ -1035,79 +1054,6 @@ fun ViceHorizonScreen(
             Modifier.align(Alignment.TopStart)
               .padding(top = baseRadarSize + (if (compactLandscape) 4.dp else 6.dp)),
         ) {
-          if (hud.wantedLevel > 0) {
-            val blinkPhase = ((System.currentTimeMillis() / 260L) % 2L == 0L)
-            val isBlinking = hud.wantedStarsBlinking
-            val starActiveTint =
-              when {
-                isBlinking && blinkPhase -> SunsetCoral
-                isBlinking -> ElectricCyan
-                else -> GoldenHour
-              }
-            val rowBorderColor =
-              when {
-                isBlinking && blinkPhase -> SunsetCoral.copy(alpha = 0.85f)
-                isBlinking -> ElectricCyan.copy(alpha = 0.85f)
-                else -> GoldenHour.copy(alpha = 0.5f)
-              }
-            Row(
-              verticalAlignment = Alignment.CenterVertically,
-              modifier =
-                Modifier.clip(RoundedCornerShape(6.dp))
-                  .background(Color(0xA6141820))
-                  .border(1.dp, rowBorderColor, RoundedCornerShape(6.dp))
-                  .padding(horizontal = 6.dp, vertical = 2.dp)
-                  .testTag("wanted_stars_row"),
-            ) {
-              repeat(5) { starIdx ->
-                val activeStar = starIdx < hud.wantedLevel
-                val starAlpha = if (activeStar && isBlinking && !blinkPhase) 0.42f else 1.0f
-                Icon(
-                  Icons.Filled.Star,
-                  contentDescription = null,
-                  tint =
-                    if (activeStar) starActiveTint.copy(alpha = starAlpha)
-                    else Color.White.copy(alpha = 0.18f),
-                  modifier = Modifier.size(12.dp),
-                )
-              }
-            }
-          }
-
-          if (hud.policeChaseActive || hud.isBeingArrestedByPolice) {
-            Row(
-              verticalAlignment = Alignment.CenterVertically,
-              modifier =
-                Modifier.clip(RoundedCornerShape(6.dp))
-                  .background(Color(0xD916254A))
-                  .border(
-                    1.dp,
-                    if (hud.isBeingArrestedByPolice) SunsetCoral else ElectricCyan,
-                    RoundedCornerShape(6.dp),
-                  )
-                  .padding(horizontal = 7.dp, vertical = 2.dp)
-                  .testTag("police_chase_badge"),
-            ) {
-              Icon(
-                Icons.Filled.Security,
-                contentDescription = "Police Pursuit",
-                tint = if (hud.isBeingArrestedByPolice) SunsetCoral else ElectricCyan,
-                modifier = Modifier.size(11.dp),
-              )
-              Spacer(modifier = Modifier.width(4.dp))
-              Text(
-                text =
-                  when {
-                    hud.isBeingArrestedByPolice -> "POLICE ARRESTING!"
-                    hud.wantedDispatchPending -> "DISPATCH · ${hud.wantedDispatchRemainingSec}s"
-                    else -> "POLICE · ${hud.policeNearestDistMeters}m"
-                  },
-                style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, fontWeight = FontWeight.ExtraBold),
-                color = if (hud.isBeingArrestedByPolice) SunsetCoral else TextPrimary,
-              )
-            }
-          }
-
           if (hud.friendCount > 0) {
             Row(
               verticalAlignment = Alignment.CenterVertically,
@@ -3003,18 +2949,15 @@ private fun EliminatedOverlay(
           .border(1.3.dp, SunsetCoral.copy(alpha = 0.75f), RoundedCornerShape(if (compactMobile) 16.dp else 22.dp))
           .padding(horizontal = if (compactMobile) 16.dp else 24.dp, vertical = if (compactMobile) 12.dp else 18.dp),
     ) {
-      val killedByPolice = (hud.eliminatedByName ?: "").contains("POLICE", ignoreCase = true)
       Text(
-        text = if (killedByPolice) "GAME OVER · CAUGHT BY POLICE" else "YOU WERE ELIMINATED",
+        text = "YOU WERE ELIMINATED",
         style =
           (if (compactMobile) MaterialTheme.typography.titleMedium else MaterialTheme.typography.headlineSmall)
             .copy(fontWeight = FontWeight.ExtraBold),
         color = SunsetCoral,
       )
       Text(
-        text =
-          if (killedByPolice) "SHOT BY ${(hud.eliminatedByName ?: "POLICE").uppercase()} · ${hud.eliminatedByWeapon.displayName}"
-          else "KILLED BY ${(hud.eliminatedByName ?: "RIVAL").uppercase()} · ${hud.eliminatedByWeapon.displayName}",
+        text = "KILLED BY ${(hud.eliminatedByName ?: "RIVAL").uppercase()} · ${hud.eliminatedByWeapon.displayName}",
         style =
           (if (compactMobile) MaterialTheme.typography.labelMedium else MaterialTheme.typography.labelLarge)
             .copy(fontWeight = FontWeight.Bold),
@@ -3229,4 +3172,176 @@ private fun SpectatorHudOverlay(
     }
   }
 }
+
+@Composable
+private fun WinnerOverlay(
+  hud: HudSnapshot,
+  onBackToLobby: () -> Unit,
+  onPlayAgain: () -> Unit,
+) {
+  BoxWithConstraints(
+    modifier =
+      Modifier.fillMaxSize()
+        .background(
+          Brush.radialGradient(
+            0.0f to GoldenHour.copy(alpha = 0.24f),
+            1.0f to ViceVoid.copy(alpha = 0.78f),
+          )
+        )
+        .windowInsetsPadding(WindowInsets.safeDrawing)
+        .padding(horizontal = 12.dp, vertical = 10.dp)
+        .testTag("winner_overlay")
+  ) {
+    val compactMobile = maxHeight <= 500.dp || maxWidth <= 950.dp
+    Column(
+      horizontalAlignment = Alignment.CenterHorizontally,
+      verticalArrangement = Arrangement.spacedBy(if (compactMobile) 8.dp else 12.dp),
+      modifier =
+        Modifier.align(Alignment.Center)
+          .clip(RoundedCornerShape(if (compactMobile) 18.dp else 24.dp))
+          .background(ViceSurfaceSolid.copy(alpha = 0.96f))
+          .border(1.6.dp, GoldenHour.copy(alpha = 0.88f), RoundedCornerShape(if (compactMobile) 18.dp else 24.dp))
+          .padding(horizontal = if (compactMobile) 20.dp else 30.dp, vertical = if (compactMobile) 14.dp else 22.dp),
+    ) {
+      Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+      ) {
+        Icon(
+          imageVector = Icons.Filled.EmojiEvents,
+          contentDescription = "Winner Trophy",
+          tint = GoldenHour,
+          modifier = Modifier.size(if (compactMobile) 28.dp else 36.dp),
+        )
+        Text(
+          text = "WINNER",
+          style =
+            (if (compactMobile) MaterialTheme.typography.headlineMedium else MaterialTheme.typography.displaySmall)
+              .copy(fontWeight = FontWeight.Black, letterSpacing = 2.sp),
+          color = GoldenHour,
+          modifier = Modifier.testTag("winner_title_text"),
+        )
+      }
+
+      Text(
+        text = "RANK #1 / ${hud.totalMatchPlayers} · LAST SURVIVOR",
+        style =
+          (if (compactMobile) MaterialTheme.typography.labelLarge else MaterialTheme.typography.titleMedium)
+            .copy(fontWeight = FontWeight.ExtraBold),
+        color = PalmMint,
+      )
+
+      Row(
+        horizontalArrangement = Arrangement.spacedBy(if (compactMobile) 10.dp else 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        modifier =
+          Modifier.clip(RoundedCornerShape(12.dp))
+            .background(ViceSurface.copy(alpha = 0.85f))
+            .border(1.dp, ElectricCyan.copy(alpha = 0.45f), RoundedCornerShape(12.dp))
+            .padding(horizontal = if (compactMobile) 12.dp else 18.dp, vertical = if (compactMobile) 6.dp else 10.dp),
+      ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+          Text(
+            text = "KILLS",
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, fontWeight = FontWeight.Bold),
+            color = TextSecondary,
+          )
+          Text(
+            text = "${hud.npcDefeatedCount}",
+            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
+            color = ElectricCyan,
+          )
+        }
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+          Text(
+            text = "DAMAGE",
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, fontWeight = FontWeight.Bold),
+            color = TextSecondary,
+          )
+          Text(
+            text = "${hud.playerDamageDealt}",
+            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
+            color = TextPrimary,
+          )
+        }
+      }
+
+      Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        modifier =
+          Modifier.clip(RoundedCornerShape(if (compactMobile) 9.dp else 12.dp))
+            .background(GoldenHour.copy(alpha = 0.16f))
+            .border(1.dp, GoldenHour.copy(alpha = 0.65f), RoundedCornerShape(if (compactMobile) 9.dp else 12.dp))
+            .padding(horizontal = if (compactMobile) 10.dp else 14.dp, vertical = if (compactMobile) 5.dp else 8.dp),
+      ) {
+        Icon(
+          imageVector = Icons.Filled.MonetizationOn,
+          contentDescription = "Victory Coins Added",
+          tint = GoldenHour,
+          modifier = Modifier.size(if (compactMobile) 16.dp else 20.dp),
+        )
+        Text(
+          text = "+${hud.lastMatchCoinsEarned} COINS · TOTAL $${hud.playerCash}",
+          style =
+            MaterialTheme.typography.labelSmall.copy(
+              fontSize = if (compactMobile) 10.sp else 12.sp,
+              fontWeight = FontWeight.ExtraBold,
+            ),
+          color = GoldenHour,
+          modifier = Modifier.testTag("winner_coins_reward"),
+        )
+      }
+
+      Row(
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        Button(
+          onClick = onBackToLobby,
+          colors = ButtonDefaults.buttonColors(containerColor = ViceSurface, contentColor = TextPrimary),
+          shape = RoundedCornerShape(12.dp),
+          modifier =
+            Modifier.heightIn(min = 48.dp)
+              .border(1.2.dp, TextSecondary.copy(alpha = 0.65f), RoundedCornerShape(12.dp))
+              .testTag("winner_back_lobby_button"),
+        ) {
+          Icon(
+            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+            contentDescription = "Back",
+            modifier = Modifier.size(18.dp),
+          )
+          Spacer(modifier = Modifier.width(6.dp))
+          Text(
+            text = "BACK",
+            fontWeight = FontWeight.ExtraBold,
+            style = MaterialTheme.typography.labelLarge,
+          )
+        }
+
+        Button(
+          onClick = onPlayAgain,
+          colors = ButtonDefaults.buttonColors(containerColor = GoldenHour, contentColor = ViceVoid),
+          shape = RoundedCornerShape(12.dp),
+          modifier =
+            Modifier.heightIn(min = 48.dp)
+              .testTag("winner_play_again_button"),
+        ) {
+          Icon(
+            imageVector = Icons.Filled.Refresh,
+            contentDescription = "Play Again",
+            modifier = Modifier.size(18.dp),
+          )
+          Spacer(modifier = Modifier.width(6.dp))
+          Text(
+            text = "PLAY AGAIN",
+            fontWeight = FontWeight.ExtraBold,
+            style = MaterialTheme.typography.labelLarge,
+          )
+        }
+      }
+    }
+  }
+}
+
 

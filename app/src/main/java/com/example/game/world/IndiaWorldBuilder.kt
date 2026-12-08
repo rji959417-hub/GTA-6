@@ -359,18 +359,18 @@ object IndiaWorldBuilder {
 
     val vehicleSpawns =
       listOf(
-        VehicleSpawnSpec("india_car_central", "Bharat GT", -24f, 2f, 0.12f, saffron, white, maxSpeed = 30f, accel = 18f),
-        VehicleSpawnSpec("india_car_taj", "Taj Cruiser", -36f, -106f, 1.4f, white, gold, maxSpeed = 29f, accel = 17f),
-        VehicleSpawnSpec("india_car_gate", "Delhi Interceptor", 10f, -78f, -0.4f, red, gold, maxSpeed = 32f, accel = 19f),
-        VehicleSpawnSpec("india_car_mumbai", "Mumbai Banshee", -114f, 22f, 0.3f, cyan, white, maxSpeed = 31f, accel = 19f),
-        VehicleSpawnSpec("india_car_gujarat", "Unity SUV", -152f, -28f, 0.8f, emerald, gold, maxSpeed = 28f, accel = 16f),
-        VehicleSpawnSpec("india_car_konark", "Kalinga Sport", 48f, -24f, -0.6f, gold, red, maxSpeed = 29f, accel = 17f),
-        VehicleSpawnSpec("india_car_assam", "Kaziranga Jeep", 150f, -68f, 1.1f, emerald, white, maxSpeed = 28f, accel = 16f),
-        VehicleSpawnSpec("india_car_south", "Madurai Runner", -52f, 114f, 0.2f, red, white, maxSpeed = 30f, accel = 18f),
-        VehicleSpawnSpec("india_ai_north_1", "GT Highway Taxi", -48f, -118f, 1.57f, gold, white, maxSpeed = 21f, accel = 12f, isAiTraffic = true, loopRouteIndex = 0, appearance = CartoonPresets.CHUBBY_SAFFRON),
-        VehicleSpawnSpec("india_ai_west_2", "Konkan Sedan", -126f, -10f, 0f, cyan, white, maxSpeed = 21f, accel = 12f, isAiTraffic = true, loopRouteIndex = 2, appearance = CartoonPresets.LEAN_BUDDY_BLUE),
-        VehicleSpawnSpec("india_ai_deccan_3", "Deccan Express", -18f, 18f, 3.14f, saffron, gold, maxSpeed = 21f, accel = 12f, isAiTraffic = true, loopRouteIndex = 4, appearance = CartoonPresets.CHUBBY_EMERALD),
-        VehicleSpawnSpec("india_ai_south_4", "Cape Cruiser", -44f, 128f, 0.5f, emerald, white, maxSpeed = 21f, accel = 12f, isAiTraffic = true, loopRouteIndex = 6, appearance = CartoonPresets.LEAN_BUDDY_GOLD),
+        VehicleSpawnSpec("india_car_central", "Bharat GT", -24f, 2f, 0.12f, saffron, white, maxSpeed = 17f, accel = 10.5f),
+        VehicleSpawnSpec("india_car_taj", "Taj Cruiser", -36f, -106f, 1.4f, white, gold, maxSpeed = 16.5f, accel = 10f),
+        VehicleSpawnSpec("india_car_gate", "Delhi Interceptor", 10f, -78f, -0.4f, red, gold, maxSpeed = 18f, accel = 11f),
+        VehicleSpawnSpec("india_car_mumbai", "Mumbai Banshee", -114f, 22f, 0.3f, cyan, white, maxSpeed = 17.5f, accel = 11f),
+        VehicleSpawnSpec("india_car_gujarat", "Unity SUV", -152f, -28f, 0.8f, emerald, gold, maxSpeed = 15.5f, accel = 9.5f),
+        VehicleSpawnSpec("india_car_konark", "Kalinga Sport", 48f, -24f, -0.6f, gold, red, maxSpeed = 16.5f, accel = 10f),
+        VehicleSpawnSpec("india_car_assam", "Kaziranga Jeep", 150f, -68f, 1.1f, emerald, white, maxSpeed = 15.5f, accel = 9.5f),
+        VehicleSpawnSpec("india_car_south", "Madurai Runner", -52f, 114f, 0.2f, red, white, maxSpeed = 17f, accel = 10.5f),
+        VehicleSpawnSpec("india_ai_north_1", "GT Highway Taxi", -48f, -118f, 1.57f, gold, white, maxSpeed = 16f, accel = 9.5f, isAiTraffic = false),
+        VehicleSpawnSpec("india_ai_west_2", "Konkan Sedan", -126f, -10f, 0f, cyan, white, maxSpeed = 16f, accel = 9.5f, isAiTraffic = false),
+        VehicleSpawnSpec("india_ai_deccan_3", "Deccan Express", -18f, 18f, 3.14f, saffron, gold, maxSpeed = 16f, accel = 9.5f, isAiTraffic = false),
+        VehicleSpawnSpec("india_ai_south_4", "Cape Cruiser", -44f, 128f, 0.5f, emerald, white, maxSpeed = 16f, accel = 9.5f, isAiTraffic = false),
       )
 
     // 10. ARABIAN SEA & BAY OF BENGAL SPEEDBOATS (Mumbai Pier, Lakshadweep, Andaman & AI Cruisers)
@@ -414,7 +414,7 @@ object IndiaWorldBuilder {
         ),
       )
 
-    // 11. PEDESTRIANS & ARMED RIVALS ACROSS INDIAN CITIES & LANDMARKS
+    // 11. 19 BATTLE ROYALE BOTS ACROSS INDIAN CITIES & LANDMARKS (19 Bots + 1 Player = 20 Total Players)
     val pedestrianSpawns =
       listOf(
         PedestrianSpawnSpec("india_ped_kashmir", listOf(Pair(-66f, -166f), Pair(-50f, -166f), Pair(-50f, -176f), Pair(-66f, -176f)), floatArrayOf(0.88f, 0.34f, 0.28f), floatArrayOf(0.22f, 0.24f, 0.30f), appearance = CartoonPresets.ARCTIC_COMMANDO),
@@ -423,13 +423,19 @@ object IndiaWorldBuilder {
         PedestrianSpawnSpec("india_ped_deccan_1", listOf(Pair(-32f, -4f), Pair(-12f, -4f), Pair(-12f, 16f), Pair(-32f, 16f)), floatArrayOf(0.24f, 0.72f, 0.54f), floatArrayOf(0.18f, 0.22f, 0.28f), appearance = CartoonPresets.LEAN_BUDDY_GOLD),
         PedestrianSpawnSpec("india_ped_market", listOf(Pair(-58f, 24f), Pair(-38f, 24f), Pair(-38f, 36f), Pair(-58f, 36f)), floatArrayOf(0.92f, 0.42f, 0.30f), floatArrayOf(0.26f, 0.24f, 0.22f), appearance = CartoonPresets.CHUBBY_EMERALD),
         PedestrianSpawnSpec("india_ped_mumbai", listOf(Pair(-118f, -2f), Pair(-102f, -2f), Pair(-102f, 22f), Pair(-118f, 22f)), floatArrayOf(0.22f, 0.62f, 0.90f), floatArrayOf(0.20f, 0.22f, 0.26f), appearance = CartoonPresets.CYBER_SHADOW, isBraveDefender = true),
-        PedestrianSpawnSpec("india_ped_konark", listOf(Pair(46f, -44f), Pair(70f, -44f), Pair(70f, -24f), Pair(46f, -24f)), floatArrayOf(0.94f, 0.74f, 0.26f), floatArrayOf(0.24f, 0.20f, 0.22f), appearance = CartoonPresets.GOLD_STRIKER),
-        PedestrianSpawnSpec("india_ped_assam", listOf(Pair(156f, -84f), Pair(182f, -84f), Pair(182f, -64f), Pair(156f, -64f)), floatArrayOf(0.22f, 0.66f, 0.34f), floatArrayOf(0.22f, 0.24f, 0.24f), appearance = CartoonPresets.DESERT_RANGER),
-        PedestrianSpawnSpec("india_ped_south", listOf(Pair(-56f, 118f), Pair(-32f, 118f), Pair(-32f, 140f), Pair(-56f, 140f)), floatArrayOf(0.88f, 0.28f, 0.46f), floatArrayOf(0.20f, 0.22f, 0.28f), appearance = CartoonPresets.CHUBBY_CORAL),
+        PedestrianSpawnSpec("india_ped_konark", listOf(Pair(46f, -44f), Pair(70f, -44f), Pair(70f, -24f), Pair(46f, -24f)), floatArrayOf(0.94f, 0.74f, 0.26f), floatArrayOf(0.24f, 0.20f, 0.22f), appearance = CartoonPresets.GOLD_STRIKER, isRivalFighter = true, rivalWeapon = WeaponType.SMG_MICRO, vestLevel = 3),
+        PedestrianSpawnSpec("india_ped_assam", listOf(Pair(156f, -84f), Pair(182f, -84f), Pair(182f, -64f), Pair(156f, -64f)), floatArrayOf(0.22f, 0.66f, 0.34f), floatArrayOf(0.22f, 0.24f, 0.24f), appearance = CartoonPresets.DESERT_RANGER, isRivalFighter = true, rivalWeapon = WeaponType.ASSAULT_RIFLE, vestLevel = 3, helmetLevel = 3),
+        PedestrianSpawnSpec("india_ped_south", listOf(Pair(-56f, 118f), Pair(-32f, 118f), Pair(-32f, 140f), Pair(-56f, 140f)), floatArrayOf(0.88f, 0.28f, 0.46f), floatArrayOf(0.20f, 0.22f, 0.28f), appearance = CartoonPresets.CHUBBY_CORAL, isRivalFighter = true, rivalWeapon = WeaponType.PISTOL_9MM, vestLevel = 3),
         PedestrianSpawnSpec("india_rival_thar", listOf(Pair(-126f, -124f), Pair(-108f, -124f), Pair(-108f, -100f), Pair(-126f, -100f)), floatArrayOf(0.88f, 0.22f, 0.26f), floatArrayOf(0.16f, 0.18f, 0.22f), appearance = CartoonPresets.BLAZE_RUNNER, isRivalFighter = true, rivalWeapon = WeaponType.SMG_MICRO, vestLevel = 3, helmetLevel = 3),
         PedestrianSpawnSpec("india_rival_unity", listOf(Pair(-158f, -52f), Pair(-136f, -52f), Pair(-136f, -32f), Pair(-158f, -32f)), floatArrayOf(0.88f, 0.22f, 0.26f), floatArrayOf(0.16f, 0.18f, 0.22f), appearance = CartoonPresets.CRIMSON_ASSASSIN, isRivalFighter = true, rivalWeapon = WeaponType.ASSAULT_RIFLE, vestLevel = 4, helmetLevel = 3),
         PedestrianSpawnSpec("india_rival_odisha", listOf(Pair(36f, -52f), Pair(56f, -52f), Pair(56f, -32f), Pair(36f, -32f)), floatArrayOf(0.88f, 0.22f, 0.26f), floatArrayOf(0.16f, 0.18f, 0.22f), appearance = CartoonPresets.ROYAL_PHANTOM, isRivalFighter = true, rivalWeapon = WeaponType.SHOTGUN, vestLevel = 3, helmetLevel = 3),
         PedestrianSpawnSpec("india_rival_cape", listOf(Pair(-64f, 186f), Pair(-44f, 186f), Pair(-44f, 206f), Pair(-64f, 206f)), floatArrayOf(0.88f, 0.22f, 0.26f), floatArrayOf(0.16f, 0.18f, 0.22f), appearance = CartoonPresets.COASTAL_CAPTAIN, isRivalFighter = true, rivalWeapon = WeaponType.SNIPER_RIFLE, vestLevel = 4, helmetLevel = 4),
+        PedestrianSpawnSpec("india_rival_jaipur", listOf(Pair(-132f, -142f), Pair(-112f, -142f), Pair(-112f, -122f), Pair(-132f, -122f)), floatArrayOf(0.92f, 0.56f, 0.18f), floatArrayOf(0.20f, 0.22f, 0.26f), appearance = CartoonPresets.GOLD_STRIKER, isRivalFighter = true, rivalWeapon = WeaponType.SMG_MICRO, vestLevel = 3, helmetLevel = 3),
+        PedestrianSpawnSpec("india_rival_kashmir_peak", listOf(Pair(-62f, -196f), Pair(-42f, -196f), Pair(-42f, -180f), Pair(-62f, -180f)), floatArrayOf(0.84f, 0.90f, 0.96f), floatArrayOf(0.18f, 0.22f, 0.28f), appearance = CartoonPresets.ARCTIC_COMMANDO, isRivalFighter = true, rivalWeapon = WeaponType.SNIPER_RIFLE, vestLevel = 4, helmetLevel = 3),
+        PedestrianSpawnSpec("india_rival_bengaluru", listOf(Pair(-56f, 96f), Pair(-34f, 96f), Pair(-34f, 114f), Pair(-56f, 114f)), floatArrayOf(0.24f, 0.78f, 0.92f), floatArrayOf(0.18f, 0.20f, 0.26f), appearance = CartoonPresets.ATHLETIC_MINT, isRivalFighter = true, rivalWeapon = WeaponType.ASSAULT_RIFLE, vestLevel = 3, helmetLevel = 3),
+        PedestrianSpawnSpec("india_rival_lucknow", listOf(Pair(10f, -14f), Pair(30f, -14f), Pair(30f, 10f), Pair(10f, 10f)), floatArrayOf(0.72f, 0.34f, 0.90f), floatArrayOf(0.20f, 0.22f, 0.28f), appearance = CartoonPresets.CHUBBY_PURPLE, isRivalFighter = true, rivalWeapon = WeaponType.SHOTGUN, vestLevel = 3),
+        PedestrianSpawnSpec("india_rival_lakshadweep", listOf(Pair(-178f, 116f), Pair(-162f, 116f), Pair(-162f, 134f), Pair(-178f, 134f)), floatArrayOf(0.20f, 0.84f, 0.68f), floatArrayOf(0.18f, 0.22f, 0.26f), appearance = CartoonPresets.COASTAL_CAPTAIN, isRivalFighter = true, rivalWeapon = WeaponType.SMG_MICRO, vestLevel = 3),
+        PedestrianSpawnSpec("india_rival_andaman", listOf(Pair(156f, 126f), Pair(176f, 126f), Pair(176f, 146f), Pair(156f, 146f)), floatArrayOf(0.92f, 0.36f, 0.26f), floatArrayOf(0.22f, 0.20f, 0.24f), appearance = CartoonPresets.BLAZE_RUNNER, isRivalFighter = true, rivalWeapon = WeaponType.ASSAULT_RIFLE, vestLevel = 3, helmetLevel = 4),
       )
 
     val roadLoop =

@@ -47,7 +47,7 @@ class GameSimulationTest {
     assertEquals(10, world.vehicleSpawns.size) // 10 parked player-drivable vehicles across Nextera POIs
     assertTrue("Nextera must have zero AI traffic cars", world.vehicleSpawns.none { it.isAiTraffic })
     assertEquals(3, world.boatSpawns.size) // 2 marina pier boats + 1 offshore cruise yacht
-    assertTrue(world.pedestrianSpawns.size >= 20)
+    assertEquals(19, world.pedestrianSpawns.size) // 19 BR bots + 1 player = 20 total
     assertTrue("Expected cylindrical landmarks (citadel, silos, reactors, towers)", world.staticCylinders.isNotEmpty())
     assertTrue("Expected walkable floors including 2F slabs, rooftops & stairs", world.walkableFloors.size >= 25)
   }
@@ -474,7 +474,7 @@ class GameSimulationTest {
     car.z = -34f
     car.yawRad = 0f // Facing South (+Z)
     sim.input.gasHeld = true
-    repeat(145) { sim.step(0.03f) }
+    repeat(240) { sim.step(0.03f) }
     assertTrue("Car should drive cleanly across Turbine Red Bridge (z=${car.z})", car.z > 32f)
 
     // 2. Drive North (-Z) across Intellect South Moat Bridge (x = -16, z = -84 -> -142) into Intellect Center
@@ -483,7 +483,7 @@ class GameSimulationTest {
     car.forwardSpeed = 0f
     car.yawRad = kotlin.math.PI.toFloat() // Facing North (-Z)
     sim.input.gasHeld = true
-    repeat(130) { sim.step(0.03f) }
+    repeat(200) { sim.step(0.03f) }
     assertTrue("Car should drive smoothly across Intellect Moat Bridge into Intellect Center (z=${car.z})", car.z < -134f)
     assertTrue(
       "Snapshot zone should update to Intellect Center once across moat bridge",
@@ -543,18 +543,18 @@ class GameSimulationTest {
     assertTrue(sim.isPlaying)
     assertEquals(DropPhase.AIRPLANE, sim.dropPhase)
     assertTrue(sim.planeActiveInSky)
-    assertTrue(sim.playerY > 60f)
+    assertTrue(sim.playerY > 120f)
 
     // Fly in airplane for 4 seconds -> countdown decreases, plane advances East across map
     val startPlaneX = sim.planeX
     repeat(80) { sim.step(0.05f) } // 4.0s
     assertEquals(DropPhase.AIRPLANE, sim.dropPhase)
     assertTrue("Plane should fly eastward", sim.planeX > startPlaneX + 40f)
-    assertTrue("Countdown should tick down", sim.snapshotHud(isMuted = false).planeCountdownSec in 5..7)
+    assertTrue("Countdown should tick down", sim.snapshotHud(isMuted = false).planeCountdownSec in 11..13)
 
-    // Wait remaining >6s without tapping JUMP -> automatic ejection at 0s!
-    repeat(130) { sim.step(0.05f) } // +6.5s -> past 10s total
-    assertEquals("Should auto-eject from plane when 10s timer ends", DropPhase.FREEFALL, sim.dropPhase)
+    // Wait remaining >12s without tapping JUMP -> automatic ejection at 0s!
+    repeat(260) { sim.step(0.05f) } // +13.0s -> past 16s total
+    assertEquals("Should auto-eject from plane when 16s timer ends", DropPhase.FREEFALL, sim.dropPhase)
 
     // Test manual parachute deploy
     assertTrue("Should open parachute manually during freefall", sim.deployParachute())
@@ -1056,7 +1056,7 @@ class GameSimulationTest {
     assertTrue("Expected at least 6 Farmtopia produce market stalls", world.marketStalls.size >= 6)
     assertTrue("Old perimeter railway removed for Nextera", world.railwayLoopWaypoints.isEmpty())
     assertTrue("Decorative market bot routes should be removed", world.marketBotRoutes.isEmpty())
-    assertTrue("Expected Battle Royale bot spawns across Nextera POIs", world.pedestrianSpawns.size >= 20)
+    assertEquals("Expected exact 19 Battle Royale bot spawns across Nextera POIs", 19, world.pedestrianSpawns.size)
 
     // Land checks across all Nextera islands & lobes (North Intellect, West Turbine, East Rust, South Grav/Deca)
     assertTrue("North Intellect Center island must be solid land", CollisionSolver.isOnLand(-18f, -184f))
@@ -1577,42 +1577,27 @@ class GameSimulationTest {
     val world = WorldBuilder.buildKeyBayside()
     assertEquals(10, world.houses.size)
     assertEquals(10, world.vehicleSpawns.size)
-    assertTrue(
-      "World should have Police HQ walkable rooftop",
-      world.walkableFloors.any { it.tag == "Police HQ Rooftop" },
-    )
 
     val sim = GameSimulation(world)
-    assertEquals(2, sim.policeCars.size)
+    assertTrue("Police cruisers must be removed", sim.policeCars.isEmpty())
+    assertTrue("Police officers must be removed", sim.policeOfficers.isEmpty())
     sim.isPlaying = true
     sim.dropPhase = DropPhase.GROUND
     sim.teleportOnFootTo(-12f, 24f, 0f)
 
-    // Fight an NPC to trigger police dispatch
+    // Fighting an NPC should NOT spawn police or raise wanted stars
     val targetNpc = sim.pedestrians.first { !it.isFriend }
     targetNpc.x = -12f
     targetNpc.z = 25.4f
     targetNpc.y = sim.computeGroundHeight(-12f, 25.4f, 0f)
     sim.triggerPunch()
-    repeat(10) { sim.step(0.04f) }
+    repeat(12) { sim.step(0.04f) }
 
-    assertTrue("Fighting NPC should trigger police chase", sim.policeChaseActive)
-    assertTrue("Wanted level must rise on fight", sim.wantedLevel >= 1)
-    assertTrue("At least one police car must dispatch", sim.policeCars.any { it.isPoliceDispatched })
-
-    // Step simulation while player stands still -> cruiser drives up, officer dismounts, catches by hand, draws gun & kills -> Game Over!
-    repeat(160) {
-      if (!sim.isPlayerEliminated) sim.step(0.05f)
-    }
-
-    assertTrue("Police officer should catch player and eliminate via gun", sim.isPlayerEliminated)
-    assertEquals(0, sim.playerHealth.toInt())
-    val snap = sim.snapshotHud(isMuted = false)
-    assertTrue(
-      "Eliminated killer should be Vice Police Officer (was ${snap.eliminatedByName})",
-      (snap.eliminatedByName ?: "").contains("POLICE"),
-    )
-    assertEquals(WeaponType.PISTOL_9MM, snap.eliminatedByWeapon)
+    assertFalse("Police chase must remain disabled", sim.policeChaseActive)
+    assertEquals("Wanted level must remain 0", 0, sim.wantedLevel)
+    assertTrue("No police cars should exist", sim.policeCars.isEmpty())
+    assertTrue("No police officers should exist", sim.policeOfficers.isEmpty())
+    assertFalse("Player should stay alive without police arrest", sim.isPlayerEliminated)
   }
 
   @Test
@@ -1623,16 +1608,14 @@ class GameSimulationTest {
     sim.teleportOnFootTo(0f, 0f, 0f)
 
     sim.triggerPoliceDispatch(0f, 0f, "CARJACK")
-    assertTrue(sim.policeChaseActive)
-    assertTrue(sim.wantedLevel >= 1)
-
-    // Move player > 60m away from all active police units
-    sim.teleportOnFootTo(95f, 95f, 0f)
-    repeat(5) { sim.step(0.05f) }
-
-    assertFalse("Moving >50m from all police units must stop the chase", sim.policeChaseActive)
-    assertEquals("Wanted level must clear when escaped >50m", 0, sim.wantedLevel)
-    assertTrue("No active chasing officers should remain", sim.policeOfficers.isEmpty())
+    val snap = sim.snapshotHud(isMuted = false)
+    assertFalse("Police chase must stay disabled", sim.policeChaseActive)
+    assertEquals("Wanted level must stay 0", 0, sim.wantedLevel)
+    assertTrue("Police officers must stay empty", sim.policeOfficers.isEmpty())
+    assertTrue("Police cars must stay empty", sim.policeCars.isEmpty())
+    assertFalse("HUD must not show blinking wanted stars", snap.wantedStarsBlinking)
+    assertTrue("Radar must have no police cars", snap.policeCarsMapPos.isEmpty())
+    assertTrue("Radar must have no police officers", snap.policeOfficersMapPos.isEmpty())
   }
 
   @Test
@@ -1853,8 +1836,9 @@ class GameSimulationTest {
     assertEquals(1, sim.worldVersion)
     assertEquals(10, indiaWorld.houses.size)
     assertTrue("India map should spawn 12 vehicles", sim.vehicles.size >= 12)
+    assertTrue("India map must have zero AI traffic cars", sim.vehicles.none { it.isAiTraffic })
     assertTrue("India map should spawn Mumbai/Lakshadweep/Andaman boats", sim.boats.size >= 6)
-    assertTrue("India map should spawn pedestrians and rivals", sim.pedestrians.size >= 12)
+    assertEquals("India map should spawn exact 19 BR bots", 19, sim.pedestrians.size)
 
     // Verify major Indian landmarks are built with solid colliders
     val tags =
@@ -3356,58 +3340,16 @@ class GameSimulationTest {
     sim.playerCash = 2000
     assertTrue(sim.buyOrEquipWeapon(WeaponType.ASSAULT_RIFLE))
 
-    // Trigger police chase: GTA 6 delayed dispatch + blinking wanted stars
+    // Police dispatch is completely removed from the game
     sim.triggerPoliceDispatch(0f, 0f, "CRIME")
+    repeat(20) { sim.step(0.05f) }
     val dispatchHud = sim.snapshotHud(isMuted = false)
-    assertTrue("Police chase must start", dispatchHud.policeChaseActive)
-    assertTrue("Dispatch countdown must be active initially", dispatchHud.wantedDispatchPending)
-    assertTrue("Dispatch delay should be > 2.0s like GTA 6", dispatchHud.wantedDispatchRemainingSec > 2.0f)
-    assertTrue("Wanted stars should blink during dispatch/search", dispatchHud.wantedStarsBlinking)
-    assertTrue("No foot officers should teleport right at t=0", sim.policeOfficers.isEmpty())
-
-    // Step past dispatch delay until cruiser dismounts police officer
-    repeat(110) { sim.step(0.05f) }
-    assertFalse("Dispatch countdown should finish after delay", sim.snapshotHud(isMuted = false).wantedDispatchPending)
-    assertTrue("Pursuing Vice PD officer should spawn", sim.policeOfficers.isNotEmpty())
-
-    // Move officer directly in front of player and verify player can punch and shoot officer down
-    val officer = sim.policeOfficers.first()
-    val startCash = sim.playerCash
-    officer.x = sim.playerX
-    officer.z = sim.playerZ + 1.15f
-    officer.y = sim.computeGroundHeight(officer.x, officer.z, 0f)
-    officer.hp = 60f
-    sim.playerYawRad = 0f
-    sim.buyOrEquipWeapon(WeaponType.FISTS)
-    sim.triggerPunch()
-    repeat(8) { sim.step(0.03f) }
-    assertTrue("Melee punch should damage police officer (hp=${officer.hp})", officer.hp < 60f)
-
-    // Finish KO with rifle burst (officers wear tactical body armor)
-    assertTrue(sim.buyOrEquipWeapon(WeaponType.ASSAULT_RIFLE))
-    officer.x = sim.playerX
-    officer.z = sim.playerZ + 6.0f
-    officer.y = sim.computeGroundHeight(officer.x, officer.z, 0f)
-    sim.playerYawRad = 0f
-    sim.camYawRad = -kotlin.math.PI.toFloat()
-    sim.camPitchRad = 0.10f
-    sim.step(0.016f)
-    officer.x = sim.playerX
-    officer.z = sim.playerZ + 6.0f
-    officer.y = sim.computeGroundHeight(officer.x, officer.z, 0f)
-    sim.input.fireHeld = true
-    sim.input.fireQueued = true
-    repeat(28) {
-      officer.x = sim.playerX
-      officer.z = sim.playerZ + 6.0f
-      officer.y = sim.computeGroundHeight(officer.x, officer.z, 0f)
-      sim.step(0.02f)
-    }
-    sim.input.fireHeld = false
-    assertEquals("Player gun should knock down police officer", NpcReactionState.KNOCKED_DOWN, officer.reactionState)
-    assertTrue("Player should earn KO reward for defeating officer", sim.playerCash >= startCash + 75)
-    assertNull("KO'd officer cannot keep arresting player", sim.activePoliceCapture)
-    assertTrue("Nearby backup dispatch should blink stars", sim.snapshotHud(isMuted = false).wantedStarsBlinking)
+    assertFalse("Police chase must stay disabled", dispatchHud.policeChaseActive)
+    assertFalse("Dispatch countdown must stay disabled", dispatchHud.wantedDispatchPending)
+    assertFalse("Wanted stars must not blink", dispatchHud.wantedStarsBlinking)
+    assertEquals("Wanted level must stay 0", 0, dispatchHud.wantedLevel)
+    assertTrue("No police officers should spawn", sim.policeOfficers.isEmpty())
+    assertTrue("No police cars should spawn", sim.policeCars.isEmpty())
   }
 
   @Test
@@ -3779,4 +3721,81 @@ class GameSimulationTest {
     assertTrue("Panorama camera should report panoramic mode", sim.snapshotHud(false).cameraMode == com.example.game.state.CameraDistanceMode.PANORAMA)
     assertTrue("Terrain heightfield elevation remains finite", TerrainHeightfield.elevationAt(0f, 0f).isFinite())
   }
+
+  @Test
+  fun twentyPlayerBattleRoyaleSlowPlaneAndCarsNoPoliceAndWinnerFreezeReplay() {
+    // 1. Verify exact 19 bots + 1 player (20 total), zero AI traffic cars, and slower cars on both maps
+    for (mapId in listOf(GameMapId.NEXTERA, GameMapId.INDIA)) {
+      val sim = GameSimulation(WorldBuilder.buildKeyBayside())
+      if (mapId == GameMapId.INDIA) sim.switchMap(GameMapId.INDIA)
+      assertEquals("Exact 19 bots required on $mapId", 19, sim.pedestrians.size)
+      assertTrue("Zero AI traffic cars on $mapId", sim.vehicles.none { it.isAiTraffic })
+      assertTrue("Zero police cars on $mapId", sim.policeCars.isEmpty())
+      assertTrue("Zero police officers on $mapId", sim.policeOfficers.isEmpty())
+      assertTrue(
+        "All vehicles on $mapId must have reduced maxSpeed <= 19f",
+        sim.vehicles.all { it.maxSpeed <= 19.0f },
+      )
+
+      sim.startAirplaneDrop()
+      assertTrue("Airplane altitude must be high (>= 130m)", sim.planeY >= 130f)
+      val startX = sim.planeX
+      sim.step(1.0f)
+      val planeTravelPerSec = sim.planeX - startX
+      assertTrue("Airplane speed must be slow (< 17f m/s, got $planeTravelPerSec)", planeTravelPerSec < 17f)
+      val hud = sim.snapshotHud(isMuted = false)
+      assertEquals("HUD must report 20 total match players", 20, hud.totalMatchPlayers)
+      assertEquals("HUD must report 19 alive bots at start (ALIVE 20)", 19, hud.aliveBotsCount)
+    }
+
+    // 2. Verify bots do not respawn during an active match and knocking all 19 bots triggers WINNER + freezes gameplay
+    val sim = GameSimulation(WorldBuilder.buildKeyBayside())
+    sim.startAirplaneDrop()
+    sim.dropPhase = DropPhase.GROUND
+    sim.teleportOnFootTo(0f, 0f, 0f)
+    val startCash = sim.playerCash
+
+    // Knock out first bot and advance 25s -> must stay KNOCKED_DOWN (no infinite respawns)
+    val firstBot = sim.pedestrians.first()
+    firstBot.hp = 0f
+    firstBot.reactionState = NpcReactionState.KNOCKED_DOWN
+    firstBot.respawnTimerSec = 1.0f
+    repeat(50) { sim.step(0.5f) }
+    assertEquals("Knocked out bot must NOT respawn during active match", NpcReactionState.KNOCKED_DOWN, firstBot.reactionState)
+    assertFalse("Remaining bots still alive -> not won yet", sim.isMatchWon)
+
+    // Knock out all remaining bots -> triggers WINNER state and freezes world simulation
+    for (ped in sim.pedestrians) {
+      ped.hp = 0f
+      ped.reactionState = NpcReactionState.KNOCKED_DOWN
+    }
+    sim.step(0.05f)
+    assertTrue("Eliminating all 19 bots while alive must trigger WINNER", sim.isMatchWon)
+    val wonHud = sim.snapshotHud(isMuted = false)
+    assertTrue("HUD must expose isMatchWon=true", wonHud.isMatchWon)
+    assertEquals("All 19 enemy bots defeated -> aliveBotsCount=0 (Rank #1)", 0, wonHud.aliveBotsCount)
+    assertTrue("Winner must earn match coins", wonHud.lastMatchCoinsEarned > 0 && sim.playerCash > startCash)
+
+    // Gameplay must stay completely frozen when isMatchWon == true
+    val frozenWorldTime = sim.worldTimeSec
+    val frozenPlayerX = sim.playerX
+    sim.input.moveY = 1f
+    sim.input.sprintHeld = true
+    repeat(20) { sim.step(0.05f) }
+    assertEquals("World time must freeze after WINNER", frozenWorldTime, sim.worldTimeSec, 1e-4f)
+    assertEquals("Player position must freeze after WINNER", frozenPlayerX, sim.playerX, 1e-4f)
+
+    // 3. Test Back to Lobby and Play Again cleanly reset match and restore 20 alive players
+    sim.returnToLobby()
+    assertFalse(sim.isPlaying)
+    assertFalse(sim.isMatchWon)
+    assertEquals(19, sim.pedestrians.count { it.reactionState != NpcReactionState.KNOCKED_DOWN })
+
+    sim.startAirplaneDrop()
+    assertTrue(sim.isPlaying)
+    assertFalse(sim.isMatchWon)
+    val replayHud = sim.snapshotHud(isMuted = false)
+    assertEquals("Play Again must restore 19 alive bots (ALIVE 20)", 19, replayHud.aliveBotsCount)
+  }
 }
+

@@ -386,8 +386,8 @@ object NexteraWorldBuilder {
           yawRad = 0.35f,
           bodyColor = floatArrayOf(0.95f, 0.22f, 0.38f),
           trimColor = floatArrayOf(0.14f, 0.15f, 0.18f),
-          maxSpeed = 38f,
-          accel = 17f,
+          maxSpeed = 18f,
+          accel = 11f,
           isAiTraffic = false,
         ),
         VehicleSpawnSpec(
@@ -398,8 +398,8 @@ object NexteraWorldBuilder {
           yawRad = 1.2f,
           bodyColor = floatArrayOf(0.14f, 0.84f, 0.94f),
           trimColor = floatArrayOf(0.14f, 0.15f, 0.18f),
-          maxSpeed = 37f,
-          accel = 16.5f,
+          maxSpeed = 17.5f,
+          accel = 10.5f,
           isAiTraffic = false,
         ),
         VehicleSpawnSpec(
@@ -410,8 +410,8 @@ object NexteraWorldBuilder {
           yawRad = 0f,
           bodyColor = floatArrayOf(0.96f, 0.76f, 0.20f),
           trimColor = floatArrayOf(0.14f, 0.15f, 0.18f),
-          maxSpeed = 39f,
-          accel = 17.5f,
+          maxSpeed = 18.5f,
+          accel = 11.5f,
           isAiTraffic = false,
         ),
         VehicleSpawnSpec(
@@ -422,8 +422,8 @@ object NexteraWorldBuilder {
           yawRad = 1.57f,
           bodyColor = floatArrayOf(0.28f, 0.92f, 0.62f),
           trimColor = floatArrayOf(0.14f, 0.15f, 0.18f),
-          maxSpeed = 36f,
-          accel = 16f,
+          maxSpeed = 17f,
+          accel = 10.5f,
           isAiTraffic = false,
         ),
         VehicleSpawnSpec(
@@ -434,8 +434,8 @@ object NexteraWorldBuilder {
           yawRad = 3.14f,
           bodyColor = floatArrayOf(0.96f, 0.30f, 0.72f),
           trimColor = floatArrayOf(0.95f, 0.96f, 0.98f),
-          maxSpeed = 38f,
-          accel = 17f,
+          maxSpeed = 18f,
+          accel = 11f,
           isAiTraffic = false,
         ),
         VehicleSpawnSpec(
@@ -446,8 +446,8 @@ object NexteraWorldBuilder {
           yawRad = 0.8f,
           bodyColor = floatArrayOf(0.98f, 0.62f, 0.18f),
           trimColor = floatArrayOf(0.16f, 0.18f, 0.22f),
-          maxSpeed = 38f,
-          accel = 17f,
+          maxSpeed = 18f,
+          accel = 11f,
           isAiTraffic = false,
         ),
         VehicleSpawnSpec(
@@ -458,8 +458,8 @@ object NexteraWorldBuilder {
           yawRad = -1.2f,
           bodyColor = floatArrayOf(0.68f, 0.42f, 0.24f),
           trimColor = floatArrayOf(0.24f, 0.26f, 0.28f),
-          maxSpeed = 36f,
-          accel = 16.5f,
+          maxSpeed = 16.5f,
+          accel = 10f,
           isAiTraffic = false,
         ),
         VehicleSpawnSpec(
@@ -470,8 +470,8 @@ object NexteraWorldBuilder {
           yawRad = -0.4f,
           bodyColor = floatArrayOf(0.46f, 0.54f, 0.36f),
           trimColor = floatArrayOf(0.16f, 0.18f, 0.20f),
-          maxSpeed = 35f,
-          accel = 16f,
+          maxSpeed = 16f,
+          accel = 9.5f,
           isAiTraffic = false,
         ),
         VehicleSpawnSpec(
@@ -482,8 +482,8 @@ object NexteraWorldBuilder {
           yawRad = 2.2f,
           bodyColor = floatArrayOf(0.24f, 0.56f, 0.84f),
           trimColor = floatArrayOf(0.16f, 0.18f, 0.20f),
-          maxSpeed = 35f,
-          accel = 15.5f,
+          maxSpeed = 16f,
+          accel = 9.5f,
           isAiTraffic = false,
         ),
         VehicleSpawnSpec(
@@ -494,8 +494,8 @@ object NexteraWorldBuilder {
           yawRad = -2.1f,
           bodyColor = floatArrayOf(0.94f, 0.94f, 0.96f),
           trimColor = floatArrayOf(0.22f, 0.24f, 0.28f),
-          maxSpeed = 39f,
-          accel = 17.5f,
+          maxSpeed = 18.5f,
+          accel = 11.5f,
           isAiTraffic = false,
         ),
       )
@@ -542,7 +542,7 @@ object NexteraWorldBuilder {
         ),
       )
 
-    // 11. FREE FIRE BR RIVAL BOTS & DIVERSE ISLAND FIGHTERS (ON FOOT, NO CAR DRIVING!)
+    // 11. 19 BATTLE ROYALE BOTS (19 Bots + 1 Player = 20 Total Players)
     val pedestrianSpawns =
       listOf(
         PedestrianSpawnSpec(
@@ -653,7 +653,48 @@ object NexteraWorldBuilder {
           vestLevel = 3,
           helmetLevel = 3,
         ),
-        // Regular on-foot Nextera Battle Royale looters & townsfolk (recruitable / house-looting bots)
+        PedestrianSpawnSpec(
+          id = "ped_plazaria_shopper",
+          waypoints = listOf(Pair(-78f, 146f), Pair(-54f, 146f), Pair(-54f, 166f), Pair(-78f, 166f)),
+          shirtColor = floatArrayOf(0.96f, 0.62f, 0.20f),
+          pantsColor = floatArrayOf(0.20f, 0.22f, 0.28f),
+          appearance = CartoonPresets.ARCTIC_COMMANDO,
+          isRivalFighter = true,
+          rivalWeapon = WeaponType.PISTOL_9MM,
+          vestLevel = 3,
+        ),
+        PedestrianSpawnSpec(
+          id = "ped_intellect_cadet",
+          waypoints = listOf(Pair(-28f, -166f), Pair(-8f, -166f), Pair(-8f, -190f), Pair(-28f, -190f)),
+          shirtColor = floatArrayOf(0.94f, 0.78f, 0.28f),
+          pantsColor = floatArrayOf(0.22f, 0.22f, 0.26f),
+          appearance = CartoonPresets.CYBER_SHADOW,
+          isRivalFighter = true,
+          rivalWeapon = WeaponType.SMG_MICRO,
+          vestLevel = 3,
+        ),
+        PedestrianSpawnSpec(
+          id = "ped_rust_scavenger",
+          waypoints = listOf(Pair(158f, 14f), Pair(184f, 14f), Pair(184f, 38f), Pair(158f, 38f)),
+          shirtColor = floatArrayOf(0.86f, 0.38f, 0.24f),
+          pantsColor = floatArrayOf(0.24f, 0.22f, 0.20f),
+          appearance = CartoonPresets.GOLD_STRIKER,
+          isRivalFighter = true,
+          rivalWeapon = WeaponType.ASSAULT_RIFLE,
+          vestLevel = 3,
+          helmetLevel = 3,
+        ),
+        PedestrianSpawnSpec(
+          id = "ped_deca_dancer",
+          waypoints = listOf(Pair(14f, 160f), Pair(36f, 160f), Pair(36f, 184f), Pair(14f, 184f)),
+          shirtColor = floatArrayOf(0.98f, 0.34f, 0.70f),
+          pantsColor = floatArrayOf(0.22f, 0.20f, 0.28f),
+          appearance = CartoonPresets.CHUBBY_PURPLE,
+          isRivalFighter = true,
+          rivalWeapon = WeaponType.SHOTGUN,
+          vestLevel = 3,
+        ),
+        // Scavenging Battle Royale bots (pick up guns & armor across POIs)
         PedestrianSpawnSpec(
           id = "ped_chubby_coral",
           waypoints = listOf(Pair(-42f, 18f), Pair(12f, 18f)),
@@ -683,46 +724,11 @@ object NexteraWorldBuilder {
           appearance = CartoonPresets.INSPECTOR_KHAKI,
         ),
         PedestrianSpawnSpec(
-          id = "ped_deca_dancer",
-          waypoints = listOf(Pair(14f, 160f), Pair(36f, 160f), Pair(36f, 184f), Pair(14f, 184f)),
-          shirtColor = floatArrayOf(0.98f, 0.34f, 0.70f),
-          pantsColor = floatArrayOf(0.22f, 0.20f, 0.28f),
-          appearance = CartoonPresets.CHUBBY_PURPLE,
-        ),
-        PedestrianSpawnSpec(
           id = "ped_museum_visitor",
           waypoints = listOf(Pair(-172f, -92f), Pair(-152f, -92f), Pair(-152f, -72f), Pair(-172f, -72f)),
           shirtColor = floatArrayOf(0.70f, 0.44f, 0.96f),
           pantsColor = floatArrayOf(0.18f, 0.18f, 0.24f),
           appearance = CartoonPresets.CHUBBY_SAFFRON,
-        ),
-        PedestrianSpawnSpec(
-          id = "ped_plazaria_shopper",
-          waypoints = listOf(Pair(-78f, 146f), Pair(-54f, 146f), Pair(-54f, 166f), Pair(-78f, 166f)),
-          shirtColor = floatArrayOf(0.96f, 0.62f, 0.20f),
-          pantsColor = floatArrayOf(0.20f, 0.22f, 0.28f),
-          appearance = CartoonPresets.ARCTIC_COMMANDO,
-        ),
-        PedestrianSpawnSpec(
-          id = "ped_intellect_cadet",
-          waypoints = listOf(Pair(-28f, -166f), Pair(-8f, -166f), Pair(-8f, -190f), Pair(-28f, -190f)),
-          shirtColor = floatArrayOf(0.94f, 0.78f, 0.28f),
-          pantsColor = floatArrayOf(0.22f, 0.22f, 0.26f),
-          appearance = CartoonPresets.CYBER_SHADOW,
-        ),
-        PedestrianSpawnSpec(
-          id = "ped_rust_scavenger",
-          waypoints = listOf(Pair(158f, 14f), Pair(184f, 14f), Pair(184f, 38f), Pair(158f, 38f)),
-          shirtColor = floatArrayOf(0.86f, 0.38f, 0.24f),
-          pantsColor = floatArrayOf(0.24f, 0.22f, 0.20f),
-          appearance = CartoonPresets.GOLD_STRIKER,
-        ),
-        PedestrianSpawnSpec(
-          id = "ped_mud_surveyor",
-          waypoints = listOf(Pair(144f, 138f), Pair(166f, 138f), Pair(166f, 158f), Pair(144f, 158f)),
-          shirtColor = floatArrayOf(0.88f, 0.28f, 0.36f),
-          pantsColor = floatArrayOf(0.18f, 0.20f, 0.26f),
-          appearance = CartoonPresets.CRIMSON_ASSASSIN,
         ),
       )
 

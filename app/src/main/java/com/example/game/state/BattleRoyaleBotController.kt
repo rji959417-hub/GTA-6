@@ -116,13 +116,37 @@ class BattleRoyaleBotController(private val sim: GameSimulation) {
         ped.sitProgress = 0f
         ped.healTimerSec = 0f
         ped.downedTimerSec += dt
-        if (sim.revivingFriendId != ped.id) {
+        if (!sim.isPlaying && sim.revivingFriendId != ped.id) {
           ped.respawnTimerSec -= dt
           if (ped.respawnTimerSec <= 0f) {
             respawnBot(ped)
           }
         }
         continue
+      }
+
+      if (sim.isPlaying && sim.dropPhase == DropPhase.GROUND && sim.safeZoneRadius < 239f) {
+        val distToZone = hypot(ped.x - sim.safeZoneCenterX, ped.z - sim.safeZoneCenterZ)
+        if (distToZone > sim.safeZoneRadius) {
+          ped.hp -= 4.0f * dt
+          if (ped.hp <= 0f) {
+            ped.hp = 0f
+            if (ped.drivingVehicleId != null) {
+              releaseBotVehicle(ped)
+            }
+            ped.reactionState = NpcReactionState.KNOCKED_DOWN
+            ped.downedTimerSec = 0f
+            ped.fallProgress = 0f
+            ped.attackMove = null
+            ped.isHostileTarget = false
+            ped.targetEnemyBotId = null
+            ped.targetPlayer = false
+            sim.lastKillFeedText = "ZONE ✕ ${sim.rivalDisplayName(ped)}"
+            sim.lastKillFeedTimerSec = 3.0f
+            sim.lastKillWasHeadshot = false
+            continue
+          }
+        }
       }
 
       // 4. Driving a vehicle across roads & bridges
@@ -382,6 +406,17 @@ class BattleRoyaleBotController(private val sim: GameSimulation) {
       return
     }
 
+    // 8A. Move inside shrinking safe zone before roaming or chasing distant alerts
+    if (sim.isPlaying && sim.dropPhase == DropPhase.GROUND && sim.safeZoneRadius < 239f) {
+      val distZone = hypot(ped.x - sim.safeZoneCenterX, ped.z - sim.safeZoneCenterZ)
+      if (distZone > sim.safeZoneRadius * 0.90f) {
+        ped.botMode = BotTacticalMode.ROAMING
+        moveBotTowardWorldTarget(ped, sim.safeZoneCenterX, sim.safeZoneCenterZ, speed = 5.85f, dt = dt)
+        collectTouchingWorldLoot(ped)
+        return
+      }
+    }
+
     // 8B. Armed bots proactively investigate nearby gunfire hotspots instead of wandering idly
     if (ped.weapon != WeaponType.FISTS && ped.hp >= 65f) {
       val nearbyShot =
@@ -460,8 +495,8 @@ class BattleRoyaleBotController(private val sim: GameSimulation) {
       }
     }
 
-    // Candidate B: Other AI Battle Royale Bots & Player Squad Friends (Bot vs Bot firefights across islands!)
-    val botCombatReady = sim.isPlaying || sim.worldTimeSec > 2.5f
+    // Candidate B: Other AI Battle Royale Bots & Player Squad Friends (Bot vs Bot firefights after match settles!)
+    val botCombatReady = sim.worldTimeSec > 2.55f && sim.dropPhase == DropPhase.GROUND
     if (botCombatReady) {
       for (other in sim.pedestrians) {
         if (other.id == ped.id || other.reactionState == NpcReactionState.KNOCKED_DOWN) continue

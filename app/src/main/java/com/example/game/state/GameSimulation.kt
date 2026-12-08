@@ -142,6 +142,7 @@ class GameSimulation(var world: WorldData) {
   var onReviveRemotePeer: ((String) -> Unit)? = null
   @Volatile var isPlayerKnockedDown: Boolean = false
   @Volatile var isPlayerEliminated: Boolean = false
+  @Volatile var isMatchWon: Boolean = false
   @Volatile var isSpectatingKiller: Boolean = false
   var playerFallProgress: Float = 0f
   var playerKnockBleedoutSec: Float = 0f
@@ -161,6 +162,7 @@ class GameSimulation(var world: WorldData) {
   private var lastAttackerWeapon: WeaponType = WeaponType.FISTS
   private var lastAttackerTimerSec: Float = 0f
   private var matchElapsedSec: Float = 0f
+  private var nextAutoZoneShrinkSec: Float = 45f
   var playtimeCoinAccumulatorSec: Float = 0f
   private var matchStartKoCount: Int = 0
   private var lastMatchCoinsEarned: Int = 0
@@ -275,7 +277,7 @@ class GameSimulation(var world: WorldData) {
   var dropPhase: DropPhase = DropPhase.GROUND
   var planeTimerSec: Float = 0f
   var planeX: Float = -52f
-  var planeY: Float = 66f
+  var planeY: Float = 138f
   var planeZ: Float = -20f
   var planeYawRad: Float = 1.42f
   var planeActiveInSky: Boolean = false
@@ -587,7 +589,9 @@ class GameSimulation(var world: WorldData) {
   @Synchronized
   fun step(rawDt: Float) {
     val dt = rawDt.coerceIn(0.001f, 0.05f)
-    worldTimeSec += dt
+    if (!(isPlaying && isMatchWon)) {
+      worldTimeSec += dt
+    }
 
     if (!isPlaying) {
       stepAiRoadTraffic(dt)
@@ -639,6 +643,39 @@ class GameSimulation(var world: WorldData) {
 
     if (isPaused || isGunShopOpen || isBagOpen || isStyleShopOpen) return
 
+    if (isMatchWon) {
+      // Match ended with WINNER -> completely freeze gameplay & controls until user goes Back or Plays Again
+      input.moveX = 0f
+      input.moveY = 0f
+      input.sprintHeld = false
+      input.autoSprint = false
+      input.jumpQueued = false
+      input.climbQueued = false
+      input.punchQueued = false
+      input.kickQueued = false
+      input.fireHeld = false
+      input.fireQueued = false
+      input.steerLeft = false
+      input.steerRight = false
+      input.gasHeld = false
+      input.brakeHeld = false
+      input.handbrakeHeld = false
+      input.consumeOrbitDelta()
+      playerSpeedNorm = 0f
+      isScoped = false
+      nearbyLootLabel = null
+      activeVehicle?.let {
+        it.forwardSpeed = 0f
+        it.lateralSpeed = 0f
+      }
+      activeBoat?.let {
+        it.forwardSpeed = 0f
+        it.lateralSpeed = 0f
+      }
+      updateCamera(dt)
+      return
+    }
+
     if (isPlayerEliminated) {
       // Lock ALL movement, running, shooting, and vehicle controls while eliminated or spectating!
       input.moveX = 0f
@@ -668,7 +705,7 @@ class GameSimulation(var world: WorldData) {
       }
 
       if (planeActiveInSky) {
-        val planeSpeed = 36.5f
+        val planeSpeed = 14.5f
         planeX += sin(planeYawRad) * planeSpeed * dt
         planeZ += cos(planeYawRad) * planeSpeed * dt
       }
@@ -821,7 +858,7 @@ class GameSimulation(var world: WorldData) {
     }
 
     if (planeActiveInSky) {
-      val planeSpeed = 36.5f
+      val planeSpeed = 14.5f
       planeX += sin(planeYawRad) * planeSpeed * dt
       planeZ += cos(planeYawRad) * planeSpeed * dt
       if (dropPhase != DropPhase.AIRPLANE && planeX > 440f) {
@@ -865,10 +902,16 @@ class GameSimulation(var world: WorldData) {
       nearbyLootLabel = null
     }
 
-    if (isPlaying && !isPlayerEliminated && !isPlayerKnockedDown && dropPhase == DropPhase.GROUND && safeZoneRadius < 239f) {
-      val distFromZoneCenter = hypot(playerX - safeZoneCenterX, playerZ - safeZoneCenterZ)
-      if (distFromZoneCenter > safeZoneRadius) {
-        playerHealth = max(0f, playerHealth - 2.0f * dt)
+    if (isPlaying && !isPlayerEliminated && !isMatchWon && dropPhase == DropPhase.GROUND) {
+      if (matchElapsedSec >= nextAutoZoneShrinkSec && safeZoneStage < 5) {
+        shrinkSafeZone()
+        nextAutoZoneShrinkSec += 40f
+      }
+      if (!isPlayerKnockedDown && safeZoneRadius < 239f) {
+        val distFromZoneCenter = hypot(playerX - safeZoneCenterX, playerZ - safeZoneCenterZ)
+        if (distFromZoneCenter > safeZoneRadius) {
+          playerHealth = max(0f, playerHealth - 2.0f * dt)
+        }
       }
     }
 
@@ -880,6 +923,14 @@ class GameSimulation(var world: WorldData) {
     updateMarketProximity()
     updateFriendCandidate()
     updateKnockedFriendProximity()
+    if (isPlaying && !isPlayerEliminated && !isMatchWon && pedestrians.isNotEmpty() &&
+      pedestrians.none { !it.isFriend && it.reactionState != NpcReactionState.KNOCKED_DOWN }
+    ) {
+      triggerMatchVictory()
+    }
+    if (!input.visualEffectsEnabled) {
+      hitSparks.clear()
+    }
     updateCamera(dt)
   }
 
@@ -893,6 +944,7 @@ class GameSimulation(var world: WorldData) {
     isBagOpen = false
     isPlayerKnockedDown = false
     isPlayerEliminated = false
+    isMatchWon = false
     isSpectatingKiller = false
     playerFallProgress = 0f
     playerKnockBleedoutSec = 0f
@@ -911,6 +963,7 @@ class GameSimulation(var world: WorldData) {
     lastAttackerWeapon = WeaponType.FISTS
     lastAttackerTimerSec = 0f
     matchElapsedSec = 0f
+    nextAutoZoneShrinkSec = 45f
     matchStartKoCount = npcDefeatedCount
     lastMatchCoinsEarned = 0
     matchCoinsAwarded = false
@@ -978,9 +1031,9 @@ class GameSimulation(var world: WorldData) {
     resetRivalFightersForMatch()
     resetPoliceSystem()
     dropPhase = DropPhase.AIRPLANE
-    planeTimerSec = 10.0f
+    planeTimerSec = 16.0f
     planeX = if (activeMapId == GameMapId.INDIA) indiaDropZone.spawnPlaneX else lobbyDropZone.spawnPlaneX
-    planeY = 68f
+    planeY = 138f
     planeZ = if (activeMapId == GameMapId.INDIA) indiaDropZone.spawnPlaneZ else lobbyDropZone.spawnPlaneZ
     planeYawRad = 1.48f
     planeActiveInSky = true
@@ -1080,7 +1133,7 @@ class GameSimulation(var world: WorldData) {
       horizVelZ *= (1f - dt * 0.6f).coerceAtLeast(0f)
     }
 
-    playerVelY = max(-22.5f, playerVelY - 12.5f * dt)
+    playerVelY = max(-32.0f, playerVelY - 17.5f * dt)
     playerX += horizVelX * dt
     playerZ += horizVelZ * dt
     playerY += playerVelY * dt
@@ -2013,7 +2066,9 @@ class GameSimulation(var world: WorldData) {
     isBagOpen = false
     isPlayerKnockedDown = false
     isPlayerEliminated = false
+    isMatchWon = false
     isSpectatingKiller = false
+    nextAutoZoneShrinkSec = 45f
     playerFallProgress = 0f
     playerKnockBleedoutSec = 0f
     allyRevivingPlayerId = null
@@ -2057,6 +2112,7 @@ class GameSimulation(var world: WorldData) {
     killCrestTargetName = null
     activeDamagePopups.clear()
     gunshotAlertMarkers.clear()
+    resetRivalFightersForMatch()
     resetPoliceSystem()
     onEconomyChanged?.invoke()
   }
@@ -2902,7 +2958,6 @@ class GameSimulation(var world: WorldData) {
 
     if (hitCount > 0) {
       onCombatSfx?.invoke(if (move.targetHitZone == HitZone.HEAD) CombatSfxEvent.HEADSHOT else CombatSfxEvent.HIT)
-      triggerPoliceDispatch(playerX, playerZ, "STREET FIGHT")
     }
     alertNearbyPeople(playerX, playerZ, radius = 18f, isGunfire = false)
   }
@@ -3189,9 +3244,6 @@ class GameSimulation(var world: WorldData) {
         worldY = hitWorldY,
         worldZ = ped.z,
       )
-      if (!ped.isPoliceOfficer || policeAlertStarCooldownSec <= 0f) {
-        triggerPoliceDispatch(ped.x, ped.z, if (fromGunfire) "SHOOTING" else "ASSAULT")
-      }
       showBanner(
         when {
           ped.hp <= 0f && hitZone == HitZone.HEAD -> "HEADSHOT KO! +$45"
@@ -3238,13 +3290,6 @@ class GameSimulation(var world: WorldData) {
         killCrestSeq++
         killCrestTargetName = targetName
         onEconomyChanged?.invoke()
-        wantedLevel = min(5, max(1, wantedLevel + 1))
-        wantedDecaySec = 28f
-        policeSearchBlinkSec = 9.0f
-        policeAlertStarCooldownSec = 3.2f
-        if (activePoliceCapture?.officerId == ped.id) {
-          activePoliceCapture = null
-        }
         onCombatSfx?.invoke(CombatSfxEvent.CASH)
         onCombatSfx?.invoke(CombatSfxEvent.ELIMINATION_STREAK)
       } else if (ped.isFriend) {
@@ -3317,7 +3362,6 @@ class GameSimulation(var world: WorldData) {
       worldY = sparkY + 0.22f,
       worldZ = npc.z,
     )
-    triggerPoliceDispatch(npc.x, npc.z, "ASSAULT")
     if (npc.hp <= 0f) {
       npc.isDead = true
       npc.isFleeing = false
@@ -3330,8 +3374,6 @@ class GameSimulation(var world: WorldData) {
       killCrestWasHeadshot = (hitZone == HitZone.HEAD)
       killCrestSeq++
       killCrestTargetName = "CITIZEN"
-      wantedLevel = min(5, max(1, wantedLevel + 1))
-      wantedDecaySec = 28f
       onCombatSfx?.invoke(CombatSfxEvent.CASH)
       onCombatSfx?.invoke(CombatSfxEvent.ELIMINATION_STREAK)
       showBanner(if (hitZone == HitZone.HEAD) "HEADSHOT KO! +$45" else "KNOCKOUT! +$45")
@@ -5043,9 +5085,9 @@ class GameSimulation(var world: WorldData) {
     }
     if (handbrake) longAccel -= car.forwardSpeed * 1.8f
 
-    val drag = car.forwardSpeed * 0.42f + car.forwardSpeed * abs(car.forwardSpeed) * 0.012f
+    val drag = car.forwardSpeed * 0.48f + car.forwardSpeed * abs(car.forwardSpeed) * 0.015f
     car.forwardSpeed += (longAccel - drag) * dt
-    car.forwardSpeed = car.forwardSpeed.coerceIn(-12f, car.maxSpeed)
+    car.forwardSpeed = car.forwardSpeed.coerceIn(-8f, car.maxSpeed)
     if (abs(car.forwardSpeed) < 0.12f && throttle == 0f && brakeInput == 0f) {
       car.forwardSpeed = 0f
     }
@@ -5596,6 +5638,19 @@ class GameSimulation(var world: WorldData) {
         camPos = Vec3.lerp(camPos, Vec3(camX, camY, camZ), smooth)
         camLookAt = Vec3.lerp(camLookAt, targetLook, smooth)
         camFovDeg += (62f - camFovDeg) * (dt * 8f).coerceAtMost(1f)
+      }
+      isMatchWon -> {
+        val dist = 4.6f
+        val targetLook = Vec3(playerX, playerY + 1.05f, playerZ)
+        val orbitYaw = camYawRad + dt * 0.42f
+        camYawRad = normalizeAngleRad(orbitYaw)
+        val camX = targetLook.x + sin(camYawRad) * dist
+        val camZ = targetLook.z + cos(camYawRad) * dist
+        val camY = (targetLook.y + 1.35f).coerceAtLeast(playerY + 1.25f)
+        val smooth = (dt * 10f).coerceAtMost(1f)
+        camPos = Vec3.lerp(camPos, Vec3(camX, camY, camZ), smooth)
+        camLookAt = Vec3.lerp(camLookAt, targetLook, smooth)
+        camFovDeg += (58f - camFovDeg) * (dt * 8f).coerceAtMost(1f)
       }
       isPlayerEliminated -> {
         val dist = 6.2f
@@ -6255,44 +6310,45 @@ class GameSimulation(var world: WorldData) {
   private fun resetRivalFightersForMatch() {
     pedestrians.forEachIndexed { idx, p ->
       val sp = world.pedestrianSpawns[idx]
-      if (p.isRivalFighter) {
-        p.x = sp.waypoints.first().first
-        p.z = sp.waypoints.first().second
-        p.y = 0f
-        p.hp = p.maxHp
-        p.reactionState = NpcReactionState.STROLLING
-        p.fallProgress = 0f
-        p.armsUpNorm = 0f
-        p.sitProgress = 0f
-        p.attackMove = null
-        p.isHostileTarget = false
-        p.drivingVehicleId = null
-        p.healTimerSec = 0f
-        p.glooWallCooldownSec = 0f
-        p.coverTimerSec = 0f
-        p.targetEnemyBotId = null
-        p.targetPlayer = false
-        p.targetLootUid = null
-        p.botMedkits = 2
-        p.botGlooWalls = 2
-        p.botBagCount = 3
-        p.botMode = BotTacticalMode.ROAMING
-        p.weapon = sp.rivalWeapon
-        p.vestLevel = sp.vestLevel
-        p.vestDurability =
-          when (sp.vestLevel) {
-            4 -> LootItemKind.VEST_LV4.maxDurability
-            3 -> LootItemKind.VEST_LV3.maxDurability
-            else -> 0f
-          }
-        p.helmetLevel = sp.helmetLevel
-        p.helmetDurability =
-          when (sp.helmetLevel) {
-            4 -> LootItemKind.HELMET_LV4.maxDurability
-            3 -> LootItemKind.HELMET_LV3.maxDurability
-            else -> 0f
-          }
-      }
+      p.x = sp.waypoints.first().first
+      p.z = sp.waypoints.first().second
+      p.y = computeGroundHeight(p.x, p.z, 0f)
+      p.hp = p.maxHp
+      p.isFriend = false
+      p.reactionState = NpcReactionState.STROLLING
+      p.fallProgress = 0f
+      p.armsUpNorm = 0f
+      p.sitProgress = 0f
+      p.attackMove = null
+      p.vx = 0f
+      p.vz = 0f
+      p.isHostileTarget = false
+      p.drivingVehicleId = null
+      p.healTimerSec = 0f
+      p.glooWallCooldownSec = 0f
+      p.coverTimerSec = 0f
+      p.targetEnemyBotId = null
+      p.targetPlayer = false
+      p.targetLootUid = null
+      p.botMedkits = if (sp.isRivalFighter) 2 else 0
+      p.botGlooWalls = if (sp.isRivalFighter) 2 else 1
+      p.botBagCount = if (sp.isRivalFighter) 3 else 0
+      p.botMode = BotTacticalMode.ROAMING
+      p.weapon = sp.rivalWeapon
+      p.vestLevel = sp.vestLevel
+      p.vestDurability =
+        when (sp.vestLevel) {
+          4 -> LootItemKind.VEST_LV4.maxDurability
+          3 -> LootItemKind.VEST_LV3.maxDurability
+          else -> 0f
+        }
+      p.helmetLevel = sp.helmetLevel
+      p.helmetDurability =
+        when (sp.helmetLevel) {
+          4 -> LootItemKind.HELMET_LV4.maxDurability
+          3 -> LootItemKind.HELMET_LV3.maxDurability
+          else -> 0f
+        }
     }
   }
 
@@ -6644,20 +6700,57 @@ class GameSimulation(var world: WorldData) {
     spectatedKillerPedId = fallback?.id
   }
 
-  private fun awardMatchCoinsIfNeeded(isEliminated: Boolean) {
+  private fun awardMatchCoinsIfNeeded(isEliminated: Boolean, isVictory: Boolean = false) {
     if (matchCoinsAwarded) return
     matchCoinsAwarded = true
     val kos = (npcDefeatedCount - matchStartKoCount).coerceAtLeast(0)
-    val survivalBonus = (matchElapsedSec * 3.0f).toInt().coerceIn(if (isEliminated) 60 else 40, 260)
-    val baseFinish = if (isEliminated) 110 else 75
+    val survivalBonus = (matchElapsedSec * 3.0f).toInt().coerceIn(if (isEliminated || isVictory) 60 else 40, 260)
+    val baseFinish =
+      when {
+        isVictory -> 250
+        isEliminated -> 110
+        else -> 75
+      }
     val totalReward = baseFinish + survivalBonus + (kos * 85)
     playerCash += totalReward
     lastMatchCoinsEarned = totalReward
     onEconomyChanged?.invoke()
   }
 
+  private fun triggerMatchVictory() {
+    if (isMatchWon || isPlayerEliminated) return
+    isMatchWon = true
+    isPlayerKnockedDown = false
+    isPaused = false
+    isBagOpen = false
+    isGunShopOpen = false
+    isStyleShopOpen = false
+    isScoped = false
+    activeAttackMove = null
+    activeCarjack = null
+    activeParkour = null
+    activePoliceCapture = null
+    input.moveX = 0f
+    input.moveY = 0f
+    input.sprintHeld = false
+    input.autoSprint = false
+    playerSpeedNorm = 0f
+    activeVehicle?.let {
+      it.forwardSpeed = 0f
+      it.lateralSpeed = 0f
+    }
+    activeBoat?.let {
+      it.forwardSpeed = 0f
+      it.lateralSpeed = 0f
+    }
+    awardMatchCoinsIfNeeded(isEliminated = false, isVictory = true)
+    onCombatSfx?.invoke(CombatSfxEvent.FRIEND)
+    onCombatSfx?.invoke(CombatSfxEvent.CASH)
+    showBanner("WINNER! #1 / ${pedestrians.size + 1} · +$lastMatchCoinsEarned COINS")
+  }
+
   private fun triggerPlayerElimination() {
-    if (isPlayerEliminated) return
+    if (isPlayerEliminated || isMatchWon) return
     isPlayerKnockedDown = false
     playerHealth = 0f
     isPlayerEliminated = true
@@ -6798,7 +6891,7 @@ class GameSimulation(var world: WorldData) {
     val carjack = activeCarjack
     val speedMs =
       when {
-        dropPhase == DropPhase.AIRPLANE -> 88f
+        dropPhase == DropPhase.AIRPLANE -> 40f
         dropPhase == DropPhase.FREEFALL -> abs(playerVelY)
         dropPhase == DropPhase.PARACHUTE -> hypot(horizVelX, horizVelZ)
         boat != null -> hypot(boat.forwardSpeed, boat.lateralSpeed)
@@ -7009,6 +7102,8 @@ class GameSimulation(var world: WorldData) {
           .filter { (it.isRivalFighter || it.weapon != WeaponType.FISTS) && it.reactionState != NpcReactionState.KNOCKED_DOWN && !it.isFriend }
           .map { Pair(it.x, it.z) },
       isPlayerEliminated = isPlayerEliminated,
+      isMatchWon = isMatchWon,
+      totalMatchPlayers = pedestrians.size + 1,
       isSpectatingKiller = isSpectatingKiller,
       eliminatedByName = eliminatedByName,
       eliminatedByWeapon = eliminatedByWeapon,
@@ -7044,19 +7139,14 @@ class GameSimulation(var world: WorldData) {
       glooWallsMapPos = glooWalls.map { Pair(it.x, it.z) },
       aliveBotsCount = pedestrians.count { !it.isFriend && it.reactionState != NpcReactionState.KNOCKED_DOWN },
       policeStationMapPos = world.policeStationCenter,
-      policeChaseActive = policeChaseActive,
-      policeNearestDistMeters = policeNearestDistMeters,
-      policeCarsMapPos = policeCars.filter { it != activeVehicle }.map { Pair(it.x, it.z) },
-      policeOfficersMapPos =
-        policeOfficers
-          .filter { it.hp > 0f && it.reactionState != NpcReactionState.KNOCKED_DOWN }
-          .map { Pair(it.x, it.z) },
-      isBeingArrestedByPolice = activePoliceCapture != null,
-      wantedDispatchPending = isPoliceDispatchPending && wantedLevel > 0,
-      wantedDispatchRemainingSec = kotlin.math.ceil(policeDispatchDelaySec.toDouble()).toInt().coerceAtLeast(0),
-      wantedStarsBlinking =
-        wantedLevel > 0 &&
-          (isPoliceDispatchPending || policeSearchBlinkSec > 0f || policeChaseActive),
+      policeChaseActive = false,
+      policeNearestDistMeters = 0,
+      policeCarsMapPos = emptyList(),
+      policeOfficersMapPos = emptyList(),
+      isBeingArrestedByPolice = false,
+      wantedDispatchPending = false,
+      wantedDispatchRemainingSec = 0,
+      wantedStarsBlinking = false,
       speedMps = speedMs,
       maxSprintSpeedMps = currentBaseSprintSpeedMps(),
       distanceRunMeters = distanceRunMeters,
@@ -7216,45 +7306,10 @@ class GameSimulation(var world: WorldData) {
     policeAlertStarCooldownSec = 0f
     policeBackupSpawnTimerSec = 0f
     activePoliceCapture = null
+    wantedLevel = 0
+    wantedDecaySec = 0f
     policeOfficers.clear()
     policeCars.clear()
-    val cx = world.policeStationCenter.first
-    val cz = world.policeStationCenter.second
-    val navy = floatArrayOf(0.08f, 0.14f, 0.30f)
-    val whiteTrim = floatArrayOf(0.95f, 0.96f, 0.99f)
-    val bay1X = cx + 13.7f
-    val bay2X = cx + 18.5f
-    val bayZ = cz - 7.8f
-    policeCars +=
-      VehicleRuntimeState(
-        id = "police_car_1",
-        displayName = "VICE PD INTERCEPTOR",
-        x = bay1X,
-        z = bayZ,
-        y = computeGroundHeight(bay1X, bayZ, 0f),
-        yawRad = PI.toFloat(),
-        bodyColor = navy,
-        trimColor = whiteTrim,
-        maxSpeed = 24f,
-        accel = 17f,
-        appearance = com.example.game.world.CartoonPresets.POLICE_OFFICER,
-        isPoliceCar = true,
-      )
-    policeCars +=
-      VehicleRuntimeState(
-        id = "police_car_2",
-        displayName = "VICE PD CRUISER",
-        x = bay2X,
-        z = bayZ,
-        y = computeGroundHeight(bay2X, bayZ, 0f),
-        yawRad = PI.toFloat(),
-        bodyColor = navy,
-        trimColor = whiteTrim,
-        maxSpeed = 23f,
-        accel = 16.5f,
-        appearance = com.example.game.world.CartoonPresets.POLICE_OFFICER,
-        isPoliceCar = true,
-      )
   }
 
   private fun positionCruiserOnFrontInterceptPerimeter(
@@ -7306,6 +7361,8 @@ class GameSimulation(var world: WorldData) {
   }
 
   internal fun triggerPoliceDispatch(crimeX: Float, crimeZ: Float, reason: String) {
+    // Police system removed: no wanted stars or police dispatch.
+    return
     if (!isPlaying || isPlayerEliminated || dropPhase != DropPhase.GROUND) return
     val wasFreshHeat = !policeChaseActive && wantedLevel == 0
     if (wasFreshHeat || policeAlertStarCooldownSec <= 0f) {
@@ -7418,6 +7475,10 @@ class GameSimulation(var world: WorldData) {
   }
 
   private fun stepPoliceSystem(dt: Float) {
+    if (policeChaseActive || wantedLevel != 0 || policeOfficers.isNotEmpty() || policeCars.isNotEmpty()) {
+      resetPoliceSystem()
+    }
+    return
     if (policeAlertStarCooldownSec > 0f) {
       policeAlertStarCooldownSec = max(0f, policeAlertStarCooldownSec - dt)
     }
