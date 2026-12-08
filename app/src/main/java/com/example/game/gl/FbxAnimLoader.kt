@@ -227,23 +227,24 @@ data class FbxAnimationClip(
     when (mode) {
       FbxPoseMode.RUN -> {
         // Character-space directional retargeting keeps legs & both arms swinging cleanly front-to-back
-        // like an athletic PUBG/Free Fire sprint without Euler bias, splay, or frozen limbs.
+        // like an athletic PUBG/Free Fire sprint without double-counting hip forward tilt.
+        val runRootPitch = 4.2f
         val rawLT = downPitchDeg(lThighDir, lThigh[0])
         val rawRT = downPitchDeg(rThighDir, rThigh[0])
-        lThighX = (rawLT + hipForwardLeanDeg * 0.65f).coerceIn(-46f, 38f)
-        rThighX = (rawRT + hipForwardLeanDeg * 0.65f).coerceIn(-46f, 38f)
+        lThighX = (rawLT - runRootPitch).coerceIn(-56f, 34f)
+        rThighX = (rawRT - runRootPitch).coerceIn(-56f, 34f)
         lKneeX = jointFlexDeg(lThighDir, lShinDir, max(5f, lKnee[0] * 0.85f)).coerceIn(5f, 86f)
         rKneeX = jointFlexDeg(rThighDir, rShinDir, max(5f, rKnee[0] * 0.85f)).coerceIn(5f, 86f)
+        torsoLean = (8.2f + (spine1[0] + spine2[0]) * 0.35f).coerceIn(5.5f, 13.5f)
         val rawLArm = armPitchDeg(lArmDir, lArm[0])
         val rawRArm = armPitchDeg(rArmDir, rArm[0])
-        val armBias = if (abs(hipForwardLeanDeg) > 1f) -5f else 0f
-        lArmSwing = (rawLArm * 0.90f + armBias).coerceIn(-44f, 38f)
-        rArmSwing = (rawRArm * 0.90f + armBias).coerceIn(-44f, 38f)
+        val armBias = if (abs(hipForwardLeanDeg) > 1f) -(torsoLean * 0.45f + runRootPitch * 0.5f) else 0f
+        lArmSwing = (rawLArm * 0.90f + armBias).coerceIn(-52f, 36f)
+        rArmSwing = (rawRArm * 0.90f + armBias).coerceIn(-52f, 36f)
         lElbow = (-jointFlexDeg(lArmDir, lForeDir, 56f).coerceIn(38f, 94f))
         rElbow = (-jointFlexDeg(rArmDir, rForeDir, 56f).coerceIn(38f, 94f))
         lArmOut = 3.8f
         rArmOut = 3.8f
-        torsoLean = (8.2f + (spine1[0] + spine2[0]) * 0.35f).coerceIn(5.5f, 13.5f)
         strideBounce = (0.011f + abs(sin((lThighX - rThighX) * (PI.toFloat() / 180f) * 0.5f)) * 0.014f).coerceIn(0.011f, 0.025f)
         pelvisSwayX = 0f
         pelvisYawDeg = (hips[1] * 0.14f).coerceIn(-3.5f, 3.5f)

@@ -267,6 +267,147 @@ class FbxAnimLoaderTest {
     }
   }
 
+  @Test
+  fun fastRunFbxRetargetsCleanlyOntoFreefireCharacterGlb() {
+    val assetDir = listOf(
+      java.io.File("public/assets/aistudio"),
+      java.io.File("../public/assets/aistudio"),
+    ).firstOrNull { it.isDirectory } ?: return
+
+    val glbFile = java.io.File(assetDir, "freefire_3d_model_charector.glb")
+    val fastRunFile = java.io.File(assetDir, "fast run.fbx")
+    if (!glbFile.isFile || !fastRunFile.isFile) return
+
+    val parsedGlb = com.example.game.gl.GlbLoader.parseGlbBytes(
+      glbFile.readBytes(),
+      targetHeightMeters = com.example.game.gl.GlbGpuModel.TARGET_HERO_HEIGHT_METERS,
+    )
+    assertTrue("GLB character must have locomotion rig", parsedGlb.rig.hasLocomotionRig)
+
+    val runClip = FbxAnimLoader.parseFbxBytes(fastRunFile.readBytes(), fallbackName = "fast run.fbx")
+    val mixer = CharacterAnimationMixer(mapOf(FbxAnimKey.RUN to runClip))
+    val ws = com.example.game.gl.GlbLoader.PoseWorkspace(parsedGlb)
+
+    var minFootY = Float.POSITIVE_INFINITY
+    var maxFootY = Float.NEGATIVE_INFINITY
+    var minLThighZ = Float.POSITIVE_INFINITY
+    var maxLThighZ = Float.NEGATIVE_INFINITY
+    var maxFootSeparationZ = 0f
+
+    // Simulate 1 second of running (60 frames at 60fps)
+    for (frame in 0 until 60) {
+      val t = frame * 0.016f
+      val baseRun = com.example.game.gl.GlbGpuModel.buildHumanoidPose(
+        walkCycle = t * 10f,
+        speedNorm = 1.0f,
+        isSprinting = true,
+        isSwimming = false,
+        fallProgress = 0f,
+        worldTimeSec = t,
+        turnBankNorm = if (frame in 25..35) 0.7f else 0f,
+      )
+      val evaluated = mixer.updateAndEvaluatePose(
+        dtSec = 0.016f,
+        basePose = baseRun,
+        speedNorm = 1.0f,
+        isMovingOnFoot = true,
+        isShooting = false,
+        hasSpecialOverride = false,
+        equippedWeapon = WeaponType.FISTS,
+        aimNorm = 0f,
+      )
+      ws.evaluatePose(evaluated)
+      val lFootY = ws.nodeAnimMats[parsedGlb.rig.leftFoot][13]
+      val rFootY = ws.nodeAnimMats[parsedGlb.rig.rightFoot][13]
+      val lFootZ = ws.nodeAnimMats[parsedGlb.rig.leftFoot][14]
+      val rFootZ = ws.nodeAnimMats[parsedGlb.rig.rightFoot][14]
+      minFootY = kotlin.math.min(minFootY, kotlin.math.min(lFootY, rFootY))
+      maxFootY = kotlin.math.max(maxFootY, kotlin.math.max(lFootY, rFootY))
+      minLThighZ = kotlin.math.min(minLThighZ, lFootZ)
+      maxLThighZ = kotlin.math.max(maxLThighZ, lFootZ)
+      maxFootSeparationZ = kotlin.math.max(maxFootSeparationZ, kotlin.math.abs(lFootZ - rFootZ))
+    }
+
+    assertEquals(FbxAnimKey.RUN, mixer.currentKey)
+    assertTrue("Retargeted Fast Run must separate feet cleanly in Z (got $maxFootSeparationZ)", maxFootSeparationZ > 0.35f)
+    assertTrue("Left foot must swing front & back ([$minLThighZ .. $maxLThighZ])", minLThighZ < -0.15f && maxLThighZ > 0.15f)
+    assertTrue("Lowest foot must stay near ground level (minFootY=$minFootY)", minFootY in 0.02f..0.18f)
+    assertTrue("Swinging foot should lift cleanly off ground (maxFootY=$maxFootY)", maxFootY > minFootY + 0.08f)
+
+    // Verify Walk speed uses moderated stride compared to full Sprint, and gun-running preserves rifle grip
+    val walkMixer = CharacterAnimationMixer(mapOf(FbxAnimKey.RUN to runClip))
+    var walkMaxSepZ = 0f
+    for (frame in 0 until 35) {
+      val t = frame * 0.016f
+      val baseWalk = com.example.game.gl.GlbGpuModel.buildHumanoidPose(
+        walkCycle = t * 6f,
+        speedNorm = 0.38f,
+        isSprinting = false,
+        isSwimming = false,
+        fallProgress = 0f,
+        worldTimeSec = t,
+        equippedWeapon = WeaponType.ASSAULT_RIFLE,
+      )
+      val walkPose = walkMixer.updateAndEvaluatePose(
+        dtSec = 0.016f,
+        basePose = baseWalk,
+        speedNorm = 0.38f,
+        isMovingOnFoot = true,
+        isShooting = false,
+        hasSpecialOverride = false,
+        equippedWeapon = WeaponType.ASSAULT_RIFLE,
+        aimNorm = 0f,
+      )
+      assertTrue("Gun-running must keep two-handed rifle grip bend (R=${walkPose.rightForearmBendDeg})", walkPose.rightForearmBendDeg <= -55f)
+      assertTrue("Gun-running must keep hand grip curl active", walkPose.handGripCurlNorm >= 0.9f)
+      ws.evaluatePose(walkPose)
+      val sep = kotlin.math.abs(ws.nodeAnimMats[parsedGlb.rig.leftFoot][14] - ws.nodeAnimMats[parsedGlb.rig.rightFoot][14])
+      walkMaxSepZ = kotlin.math.max(walkMaxSepZ, sep)
+    }
+    assertTrue("Walk stride ($walkMaxSepZ) should remain moderated compared to Sprint ($maxFootSeparationZ)", walkMaxSepZ < maxFootSeparationZ)
+
+    // Verify smooth fade-out back to idle when joystick is released
+    val idleBase = com.example.game.gl.GlbGpuModel.buildHumanoidPose(
+      walkCycle = 0f,
+      speedNorm = 0f,
+      isSprinting = false,
+      isSwimming = false,
+      fallProgress = 0f,
+      worldTimeSec = 1.0f,
+    )
+    val firstStopPose = mixer.updateAndEvaluatePose(
+      dtSec = 0.016f,
+      basePose = idleBase,
+      speedNorm = 0f,
+      isMovingOnFoot = false,
+      isShooting = false,
+      hasSpecialOverride = false,
+      equippedWeapon = WeaponType.FISTS,
+      aimNorm = 0f,
+    )
+    assertEquals(FbxAnimKey.GAMEPLAY, mixer.currentKey)
+    assertTrue(
+      "Stop transition should cross-fade smoothly instead of snapping",
+      kotlin.math.abs(firstStopPose.leftThighPitchDeg) > 1.5f || kotlin.math.abs(firstStopPose.rightThighPitchDeg) > 1.5f,
+    )
+
+    var finalIdlePose = firstStopPose
+    repeat(30) {
+      finalIdlePose = mixer.updateAndEvaluatePose(
+        dtSec = 0.02f,
+        basePose = idleBase,
+        speedNorm = 0f,
+        isMovingOnFoot = false,
+        isShooting = false,
+        hasSpecialOverride = false,
+        equippedWeapon = WeaponType.FISTS,
+        aimNorm = 0f,
+      )
+    }
+    assertEquals(0f, finalIdlePose.leftThighPitchDeg, 0.5f)
+    assertEquals(0f, finalIdlePose.rightThighPitchDeg, 0.5f)
+  }
+
   private fun buildSyntheticMixamoRunFbx(): ByteArray {
     val out = ByteArrayOutputStream()
     // Kaydara FBX Binary header (27 bytes total, version 7400 -> 32-bit record headers)

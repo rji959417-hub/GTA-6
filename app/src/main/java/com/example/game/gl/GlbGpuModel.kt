@@ -183,10 +183,10 @@ class CharacterAnimationMixer(
     if (activeK != null) {
       val clipDur = actions[activeK]?.durationSec?.coerceAtLeast(0.25f) ?: 0.65f
       val clampedSpd = speedNorm.coerceIn(0f, 1.35f)
-      val targetCycleHz = 0.72f + clampedSpd * 0.96f
+      val targetCycleHz = 0.85f + clampedSpd * 1.30f
       val timeScale =
         when (activeK) {
-          FbxAnimKey.RUN -> (clipDur * targetCycleHz).coerceIn(0.60f, 1.55f)
+          FbxAnimKey.RUN -> (clipDur * targetCycleHz).coerceIn(0.55f, 1.65f)
           FbxAnimKey.SHOOT -> 1.0f
           FbxAnimKey.GAMEPLAY -> 1.0f
         }
@@ -197,7 +197,7 @@ class CharacterAnimationMixer(
       val prevScale =
         if (prevK == FbxAnimKey.RUN) {
           val clipDur = actions[prevK]?.durationSec?.coerceAtLeast(0.25f) ?: 0.65f
-          (clipDur * (0.72f + speedNorm.coerceIn(0f, 1.35f) * 0.96f)).coerceIn(0.60f, 1.55f)
+          (clipDur * (0.85f + speedNorm.coerceIn(0f, 1.35f) * 1.30f)).coerceIn(0.55f, 1.65f)
         } else {
           1.0f
         }
@@ -211,8 +211,10 @@ class CharacterAnimationMixer(
       if (useBaseOverride) (overrideFadeWeight + overrideStep).coerceIn(0f, 1f)
       else (overrideFadeWeight - overrideStep).coerceIn(0f, 1f)
 
-    val runBlendRaw = ((speedNorm - 0.35f) / 0.50f).coerceIn(0f, 1f)
-    val fastRunBlend = runBlendRaw * runBlendRaw * (3f - 2f * runBlendRaw)
+    // Smoothly graduate Walk (0.1..0.58) -> Sprint (0.58..1.0) on the retargeted clip without phase cancellation
+    val clampedMoveNorm = ((speedNorm - 0.06f) / 0.88f).coerceIn(0f, 1f)
+    val strideScale = 0.56f + 0.44f * (clampedMoveNorm * clampedMoveNorm * (3f - 2f * clampedMoveNorm))
+    val torsoLeanScale = 0.65f + 0.35f * clampedMoveNorm
 
     fun sampleKeyOrFallback(key: FbxAnimKey?): GlbCharacterPose {
       if (key == null) return basePose
@@ -221,36 +223,42 @@ class CharacterAnimationMixer(
       val clip = actions[key] ?: return basePose
 
       if (key == FbxAnimKey.RUN) {
-        // Blend smoothly from relaxed procedural Walk gait (fastRunBlend=0) into retargeted
-        // fast run.fbx sprint (fastRunBlend=1), keeping feet grounded and gun-running hands locked.
-        if (fastRunBlend <= 0.005f) return basePose
         val rawRun = clip.sampleAsHumanPose(clipTimesSec[key] ?: 0f, mode = FbxPoseMode.RUN)
-        val hasProceduralStride = abs(basePose.leftThighPitchDeg) > 1f || abs(basePose.pelvisBounceY) > 1e-4f
-        val groundedRun =
-          rawRun.copy(
-            pelvisBounceY = if (hasProceduralStride) basePose.pelvisBounceY else rawRun.pelvisBounceY,
-            pelvisSurgeZ = basePose.pelvisSurgeZ,
-            pelvisRollDeg = (rawRun.pelvisRollDeg * 0.4f + basePose.pelvisRollDeg * 0.85f).coerceIn(-14f, 14f),
-            rootPitchDeg = max(rawRun.rootPitchDeg, basePose.rootPitchDeg * 0.72f),
-            torsoLeanDeg = max(rawRun.torsoLeanDeg, basePose.torsoLeanDeg * 0.78f),
-            torsoRollDeg = basePose.torsoRollDeg,
-            headPitchDeg = min(rawRun.headPitchDeg, basePose.headPitchDeg * 0.75f),
-            headYawDeg = (rawRun.headYawDeg * 0.35f + basePose.headYawDeg * 0.75f).coerceIn(-18f, 18f),
-            headRollDeg = basePose.headRollDeg,
-            thighAdductDeg = max(rawRun.thighAdductDeg, basePose.thighAdductDeg),
-            leftArmPitchDeg = if (equippedWeapon != WeaponType.FISTS) basePose.leftArmPitchDeg else rawRun.leftArmPitchDeg,
-            leftArmOutDeg = if (equippedWeapon != WeaponType.FISTS) basePose.leftArmOutDeg else rawRun.leftArmOutDeg,
-            leftArmYawDeg = if (equippedWeapon != WeaponType.FISTS) basePose.leftArmYawDeg else rawRun.leftArmYawDeg,
-            leftForearmBendDeg = if (equippedWeapon != WeaponType.FISTS) basePose.leftForearmBendDeg else rawRun.leftForearmBendDeg,
-            leftForearmYawDeg = if (equippedWeapon != WeaponType.FISTS) basePose.leftForearmYawDeg else rawRun.leftForearmYawDeg,
-            rightArmPitchDeg = if (equippedWeapon != WeaponType.FISTS) basePose.rightArmPitchDeg else rawRun.rightArmPitchDeg,
-            rightArmOutDeg = if (equippedWeapon != WeaponType.FISTS) basePose.rightArmOutDeg else rawRun.rightArmOutDeg,
-            rightArmYawDeg = if (equippedWeapon != WeaponType.FISTS) basePose.rightArmYawDeg else rawRun.rightArmYawDeg,
-            rightForearmBendDeg = if (equippedWeapon != WeaponType.FISTS) basePose.rightForearmBendDeg else rawRun.rightForearmBendDeg,
-            rightForearmYawDeg = if (equippedWeapon != WeaponType.FISTS) basePose.rightForearmYawDeg else rawRun.rightForearmYawDeg,
-            handGripCurlNorm = if (equippedWeapon != WeaponType.FISTS) basePose.handGripCurlNorm else 0f,
-          )
-        return FbxAnimationClip.lerpPose(basePose, groundedRun, fastRunBlend)
+        // Phase-lock vertical pelvis bounce directly to rawRun stride spread so hips never wobble out of phase
+        val legSpreadNorm = (abs(rawRun.leftThighPitchDeg - rawRun.rightThighPitchDeg) / 72f).coerceIn(0f, 1f)
+        val lockedPelvisY = (0.004f - 0.026f * legSpreadNorm) * strideScale
+        val isHoldingGun = equippedWeapon != WeaponType.FISTS
+        return rawRun.copy(
+          pelvisBounceY = lockedPelvisY,
+          pelvisSurgeZ = basePose.pelvisSurgeZ,
+          pelvisYawDeg = rawRun.pelvisYawDeg * strideScale,
+          pelvisRollDeg = (rawRun.pelvisRollDeg * 0.45f * strideScale + basePose.pelvisRollDeg * 0.72f).coerceIn(-12f, 12f),
+          rootPitchDeg = max(rawRun.rootPitchDeg * torsoLeanScale, basePose.rootPitchDeg * 0.65f),
+          torsoYawDeg = if (isHoldingGun) basePose.torsoYawDeg * 0.55f + rawRun.torsoYawDeg * 0.35f else rawRun.torsoYawDeg * strideScale + basePose.torsoYawDeg * 0.25f,
+          torsoLeanDeg = max(rawRun.torsoLeanDeg * torsoLeanScale, basePose.torsoLeanDeg * 0.72f),
+          torsoRollDeg = basePose.torsoRollDeg * 0.65f,
+          headPitchDeg = min(rawRun.headPitchDeg * torsoLeanScale, basePose.headPitchDeg * 0.70f),
+          headYawDeg = (rawRun.headYawDeg * 0.35f + basePose.headYawDeg * 0.70f).coerceIn(-16f, 16f),
+          headRollDeg = basePose.headRollDeg * 0.65f,
+          leftThighPitchDeg = rawRun.leftThighPitchDeg * strideScale,
+          leftKneeBendDeg = 4.5f + (rawRun.leftKneeBendDeg - 4.5f) * strideScale,
+          leftAnklePitchDeg = rawRun.leftAnklePitchDeg * strideScale,
+          rightThighPitchDeg = rawRun.rightThighPitchDeg * strideScale,
+          thighAdductDeg = max(rawRun.thighAdductDeg, basePose.thighAdductDeg),
+          rightKneeBendDeg = 4.5f + (rawRun.rightKneeBendDeg - 4.5f) * strideScale,
+          rightAnklePitchDeg = rawRun.rightAnklePitchDeg * strideScale,
+          leftArmPitchDeg = if (isHoldingGun) basePose.leftArmPitchDeg else rawRun.leftArmPitchDeg * strideScale,
+          leftArmOutDeg = if (isHoldingGun) basePose.leftArmOutDeg else rawRun.leftArmOutDeg,
+          leftArmYawDeg = if (isHoldingGun) basePose.leftArmYawDeg else rawRun.leftArmYawDeg,
+          leftForearmBendDeg = if (isHoldingGun) basePose.leftForearmBendDeg else rawRun.leftForearmBendDeg * (0.65f + 0.35f * strideScale),
+          leftForearmYawDeg = if (isHoldingGun) basePose.leftForearmYawDeg else rawRun.leftForearmYawDeg,
+          rightArmPitchDeg = if (isHoldingGun) basePose.rightArmPitchDeg else rawRun.rightArmPitchDeg * strideScale,
+          rightArmOutDeg = if (isHoldingGun) basePose.rightArmOutDeg else rawRun.rightArmOutDeg,
+          rightArmYawDeg = if (isHoldingGun) basePose.rightArmYawDeg else rawRun.rightArmYawDeg,
+          rightForearmBendDeg = if (isHoldingGun) basePose.rightForearmBendDeg else rawRun.rightForearmBendDeg * (0.65f + 0.35f * strideScale),
+          rightForearmYawDeg = if (isHoldingGun) basePose.rightForearmYawDeg else rawRun.rightForearmYawDeg,
+          handGripCurlNorm = if (isHoldingGun) basePose.handGripCurlNorm else 0f,
+        )
       }
 
       val rawPose = clip.sampleAsHumanPose(clipTimesSec[key] ?: 0f, mode = key.poseMode)
