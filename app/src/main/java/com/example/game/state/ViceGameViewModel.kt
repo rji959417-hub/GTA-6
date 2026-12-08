@@ -140,8 +140,10 @@ class ViceGameViewModel(
 
   private fun loadLocalProgressIfPresent() {
     val prefs = localPrefs ?: return
-    if (!prefs.contains("hero_index") && !prefs.contains("player_cash")) return
+    if (!prefs.contains("hero_index") && !prefs.contains("player_cash") && !prefs.contains("selected_hero_model")) return
     val heroIndex = prefs.getInt("hero_index", 0)
+    val heroModel = HeroCharacterModel.fromId(prefs.getString("selected_hero_model", null))
+    simulation.applyHeroCharacterModel(heroModel)
     val equippedName = prefs.getString("equipped_weapon", WeaponType.FISTS.name).orEmpty()
     val equipped = runCatching { WeaponType.valueOf(equippedName) }.getOrDefault(WeaponType.FISTS)
     val ownedRaw = prefs.getStringSet("owned_weapons", setOf(WeaponType.FISTS.name)).orEmpty()
@@ -236,6 +238,7 @@ class ViceGameViewModel(
     prefs.edit()
       .putString("selected_map", snap.activeMapId.name)
       .putInt("hero_index", snap.heroPresetIndex)
+      .putString("selected_hero_model", snap.selectedHeroModel.id)
       .putString("equipped_weapon", snap.equippedWeapon.name)
       .putStringSet("owned_weapons", snap.ownedWeapons.map { it.name }.toSet())
       .putInt("player_cash", snap.playerCash)

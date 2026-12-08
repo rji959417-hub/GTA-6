@@ -18,6 +18,16 @@ data class GlbImageData(
   val rawRgbaPixels: ByteArray? = null,
 )
 
+enum class GlbOutfitSlot {
+  SHOES,
+  TUNIC,
+  PANTS,
+  VEST,
+  HEADGEAR,
+  SKIN,
+  UNDERSUIT,
+}
+
 data class GlbMaterialData(
   val baseColor: FloatArray = floatArrayOf(1f, 1f, 1f, 1f),
   val metallic: Float = 0.25f,
@@ -25,6 +35,7 @@ data class GlbMaterialData(
   val emissive: Float = 0f,
   val baseColorImageIndex: Int = -1,
   val doubleSided: Boolean = false,
+  val outfitSlot: GlbOutfitSlot? = null,
 )
 
 data class GlbNodeDef(
@@ -1569,7 +1580,7 @@ object GlbLoader {
     )
   }
 
-  private fun detectHumanRig(nodeNames: Array<String>): HumanRigMapping {
+  internal fun detectHumanRig(nodeNames: Array<String>): HumanRigMapping {
     var hips = -1
     var spine1 = -1
     var spine2 = -1
@@ -1627,7 +1638,7 @@ object GlbLoader {
           leftFingers < 0 && (lc.contains("finger") || lc.contains("handindex") || lc.contains("handmiddle")) -> leftFingers = i
           leftToes < 0 && (lc.contains("toe") || lc.contains("toes")) -> leftToes = i
           leftFoot < 0 && (lc.contains("foot") || lc.contains("ankle")) -> leftFoot = i
-          leftShin < 0 && (lc.contains("knee") || lc.contains("shin") || lc.contains("calf") || lc.contains("lowerleg") || lc.contains("lower_leg") || (lc.contains("leg") && (lc.contains("low") || lc.contains("2")))) -> leftShin = i
+          leftShin < 0 && (lc.contains("knee") || lc.contains("shin") || lc.contains("calf") || lc.contains("lowerleg") || lc.contains("lower_leg") || (lc.contains("leg") && (lc.contains("low") || lc.contains("2") || !lc.contains("up")))) -> leftShin = i
           leftThigh < 0 && (lc.contains("thigh") || lc.contains("upleg") || lc.contains("upper_leg") || (lc.contains("leg") && !lc.contains("lower"))) -> leftThigh = i
         }
         right && !left -> when {
@@ -1637,7 +1648,7 @@ object GlbLoader {
           rightFingers < 0 && (lc.contains("finger") || lc.contains("handindex") || lc.contains("handmiddle")) -> rightFingers = i
           rightToes < 0 && (lc.contains("toe") || lc.contains("toes")) -> rightToes = i
           rightFoot < 0 && (lc.contains("foot") || lc.contains("ankle")) -> rightFoot = i
-          rightShin < 0 && (lc.contains("knee") || lc.contains("shin") || lc.contains("calf") || lc.contains("lowerleg") || lc.contains("lower_leg") || (lc.contains("leg") && (lc.contains("low") || lc.contains("2")))) -> rightShin = i
+          rightShin < 0 && (lc.contains("knee") || lc.contains("shin") || lc.contains("calf") || lc.contains("lowerleg") || lc.contains("lower_leg") || (lc.contains("leg") && (lc.contains("low") || lc.contains("2") || !lc.contains("up")))) -> rightShin = i
           rightThigh < 0 && (lc.contains("thigh") || lc.contains("upleg") || lc.contains("upper_leg") || (lc.contains("leg") && !lc.contains("lower"))) -> rightThigh = i
         }
       }
@@ -1704,7 +1715,7 @@ object GlbLoader {
     }
   }
 
-  private fun splitIntoEs2Parts(
+  internal fun splitIntoEs2Parts(
     normVertices: FloatArray,
     rawVertices: FloatArray,
     indices: ShortArray,
@@ -2839,12 +2850,12 @@ object GlbLoader {
     return out.toArray()
   }
 
-  private fun setIdentity4(m: FloatArray) {
+  internal fun setIdentity4(m: FloatArray) {
     for (i in m.indices) m[i] = 0f
     m[0] = 1f; m[5] = 1f; m[10] = 1f; m[15] = 1f
   }
 
-  private fun setRotateX(m: FloatArray, deg: Float) {
+  internal fun setRotateX(m: FloatArray, deg: Float) {
     setIdentity4(m)
     if (abs(deg) < 1e-4f) return
     val r = deg * (PI.toFloat() / 180f)
@@ -2852,7 +2863,7 @@ object GlbLoader {
     m[5] = c; m[6] = s; m[9] = -s; m[10] = c
   }
 
-  private fun setRotateY(m: FloatArray, deg: Float) {
+  internal fun setRotateY(m: FloatArray, deg: Float) {
     setIdentity4(m)
     if (abs(deg) < 1e-4f) return
     val r = deg * (PI.toFloat() / 180f)
@@ -2860,7 +2871,7 @@ object GlbLoader {
     m[0] = c; m[2] = -s; m[8] = s; m[10] = c
   }
 
-  private fun setRotateZ(m: FloatArray, deg: Float) {
+  internal fun setRotateZ(m: FloatArray, deg: Float) {
     setIdentity4(m)
     if (abs(deg) < 1e-4f) return
     val r = deg * (PI.toFloat() / 180f)
@@ -2868,7 +2879,7 @@ object GlbLoader {
     m[0] = c; m[1] = s; m[4] = -s; m[5] = c
   }
 
-  private fun mulMat4(dst: FloatArray, a: FloatArray, b: FloatArray) {
+  internal fun mulMat4(dst: FloatArray, a: FloatArray, b: FloatArray) {
     for (c in 0 until 4) {
       val c4 = c * 4
       val b0 = b[c4]; val b1 = b[c4 + 1]; val b2 = b[c4 + 2]; val b3 = b[c4 + 3]
@@ -2879,12 +2890,12 @@ object GlbLoader {
     }
   }
 
-  private fun determinant3x3(m: FloatArray): Float =
+  internal fun determinant3x3(m: FloatArray): Float =
     m[0] * (m[5] * m[10] - m[9] * m[6]) -
       m[4] * (m[1] * m[10] - m[9] * m[2]) +
       m[8] * (m[1] * m[6] - m[5] * m[2])
 
-  private fun invertRigidAffine4x4(m: FloatArray): FloatArray {
+  internal fun invertRigidAffine4x4(m: FloatArray): FloatArray {
     val a00 = m[0]; val a10 = m[1]; val a20 = m[2]
     val a01 = m[4]; val a11 = m[5]; val a21 = m[6]
     val a02 = m[8]; val a12 = m[9]; val a22 = m[10]

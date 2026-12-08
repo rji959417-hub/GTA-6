@@ -509,6 +509,7 @@ data class HudSnapshot(
   val isGunShopOpen: Boolean = false,
   val heroPresetIndex: Int = 0,
   val heroPresetName: String = "VICE HERO",
+  val selectedHeroModel: HeroCharacterModel = HeroCharacterModel.CLASSIC_GLB,
   val activeMapId: GameMapId = GameMapId.NEXTERA,
   val lobbyDropZone: LobbyDropZone = LobbyDropZone.FULL_WORLD,
   val indiaDropZone: IndiaDropZone = IndiaDropZone.INDIA_FULL,

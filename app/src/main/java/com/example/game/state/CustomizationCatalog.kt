@@ -2,6 +2,50 @@ package com.example.game.state
 
 import com.example.game.world.HairStyle
 
+enum class HeroCharacterModel(
+  val id: String,
+  val displayName: String,
+  val subtitle: String,
+  val assetPath: String,
+  val posterResName: String,
+) {
+  CLASSIC_GLB(
+    id = "classic_glb",
+    displayName = "CLASSIC HERO",
+    subtitle = "Hooded White & Crimson Tactical Street Runner",
+    assetPath = "/freefire_3d_model_charector.glb",
+    posterResName = "img_char_classic_poster",
+  ),
+  FAST_RUN_FBX(
+    id = "fast_run_fbx",
+    displayName = "FAST RUNNER",
+    subtitle = "Cyber Sprinter Character Wearing Classic Clothes",
+    assetPath = "/fast run.fbx",
+    posterResName = "img_char_fastrun_poster",
+  );
+
+  companion object {
+    val CLASSIC_OLD_CLOTH_APPEARANCE =
+      com.example.game.world.CharacterAppearance(
+        build = com.example.game.world.BodyBuild.ATHLETIC_TALL,
+        hairStyle = com.example.game.world.HairStyle.CAP_HAT,
+        skinColor = floatArrayOf(0.86f, 0.66f, 0.54f),
+        tunicColor = floatArrayOf(0.93f, 0.93f, 0.95f),
+        vestColor = floatArrayOf(0.84f, 0.14f, 0.20f),
+        pantsColor = floatArrayOf(0.16f, 0.17f, 0.22f),
+        shoeColor = floatArrayOf(0.84f, 0.15f, 0.20f),
+        hairColor = floatArrayOf(0.92f, 0.92f, 0.94f),
+        hasMustache = false,
+        hasRoundGlasses = false,
+        brassButtons = false,
+        headgearColor = floatArrayOf(0.93f, 0.93f, 0.95f),
+      )
+
+    fun fromId(raw: String?): HeroCharacterModel =
+      entries.firstOrNull { it.id == raw || it.name == raw } ?: CLASSIC_GLB
+  }
+}
+
 enum class StyleCategory(val label: String) {
   CLOTHES("CLOTHES"),
   HAIR("HAIR STYLE"),
@@ -19,8 +63,8 @@ enum class ClothStyle(
   val accentHex: Long,
 ) {
   PRESET_DEFAULT(
-    displayName = "HERO DEFAULT",
-    subtitle = "Matches your selected Hero character jacket",
+    displayName = "CLASSIC OUTFIT",
+    subtitle = "Original white & crimson battle jacket and vest",
     price = 0,
     tunicColor = null,
     vestColor = null,

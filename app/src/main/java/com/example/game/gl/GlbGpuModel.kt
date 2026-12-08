@@ -805,15 +805,35 @@ class GlbGpuModel private constructor(
         GLES20.glDisable(GLES20.GL_CULL_FACE)
       }
 
+      val slot = mat.outfitSlot
+      val undersuitTint =
+        appearance.vestColor?.let { v ->
+          floatArrayOf(
+            (v[0] * 0.28f + 0.08f).coerceIn(0f, 1f),
+            (v[1] * 0.28f + 0.08f).coerceIn(0f, 1f),
+            (v[2] * 0.28f + 0.10f).coerceIn(0f, 1f),
+          )
+        } ?: floatArrayOf(0.14f, 0.15f, 0.19f)
+
       val (partColor, texMode, surfaceType) =
-        when (idx) {
-          0 -> Triple(appearance.shoeColor, 2f, MaterialSurface.CLOTH.id)
-          1 -> Triple(appearance.tunicColor, 2f, MaterialSurface.CLOTH.id)
-          2 -> Triple(appearance.pantsColor, 2f, MaterialSurface.CLOTH.id)
-          3 -> Triple(appearance.vestColor ?: appearance.tunicColor, 2f, MaterialSurface.CLOTH.id)
-          4 -> Triple(appearance.headgearColor, 2f, MaterialSurface.CLOTH.id)
-          5 -> Triple(skinTint, 1f, MaterialSurface.SKIN.id)
-          else -> Triple(appearance.tunicColor, 2f, MaterialSurface.CLOTH.id)
+        when (slot) {
+          GlbOutfitSlot.SHOES -> Triple(appearance.shoeColor, 2f, MaterialSurface.CLOTH.id)
+          GlbOutfitSlot.TUNIC -> Triple(appearance.tunicColor, 2f, MaterialSurface.CLOTH.id)
+          GlbOutfitSlot.PANTS -> Triple(appearance.pantsColor, 2f, MaterialSurface.CLOTH.id)
+          GlbOutfitSlot.VEST -> Triple(appearance.vestColor ?: appearance.tunicColor, 2f, MaterialSurface.CLOTH.id)
+          GlbOutfitSlot.HEADGEAR -> Triple(appearance.headgearColor, 2f, MaterialSurface.CLOTH.id)
+          GlbOutfitSlot.SKIN -> Triple(skinTint, 1f, MaterialSurface.SKIN.id)
+          GlbOutfitSlot.UNDERSUIT -> Triple(undersuitTint, 2f, MaterialSurface.CLOTH.id)
+          null ->
+            when (idx) {
+              0 -> Triple(appearance.shoeColor, 2f, MaterialSurface.CLOTH.id)
+              1 -> Triple(appearance.tunicColor, 2f, MaterialSurface.CLOTH.id)
+              2 -> Triple(appearance.pantsColor, 2f, MaterialSurface.CLOTH.id)
+              3 -> Triple(appearance.vestColor ?: appearance.tunicColor, 2f, MaterialSurface.CLOTH.id)
+              4 -> Triple(appearance.headgearColor, 2f, MaterialSurface.CLOTH.id)
+              5 -> Triple(skinTint, 1f, MaterialSurface.SKIN.id)
+              else -> Triple(appearance.tunicColor, 2f, MaterialSurface.CLOTH.id)
+            }
         }
 
       GLES20.glUniform3fv(uBaseColor, 1, partColor, 0)
@@ -887,6 +907,7 @@ class GlbGpuModel private constructor(
   companion object {
     private const val TAG = "ViceGlbLoader"
     const val PRIMARY_HERO_GLB_ASSET = "/freefire_3d_model_charector.glb"
+    const val FAST_RUN_HERO_FBX_ASSET = "/fast run.fbx"
     // Standard Free Fire character stature (~1.76 m tall, lean ~65 kg athletic build)
     const val TARGET_HERO_HEIGHT_METERS = 1.76f
 
@@ -1768,7 +1789,12 @@ class GlbGpuModel private constructor(
       isPrimaryHeroAsset: Boolean = false,
     ): PreloadedGlbData? {
       return try {
-        val parsed = GlbLoader.parseGlbBytes(bytes, targetHeightMeters = targetHeightMeters)
+        val parsed =
+          if (FbxMeshLoader.isFbxBytes(bytes) || sourceLabel.endsWith(".fbx", ignoreCase = true)) {
+            FbxMeshLoader.parseFbxSkinnedModel(bytes, targetHeightMeters = targetHeightMeters)
+          } else {
+            GlbLoader.parseGlbBytes(bytes, targetHeightMeters = targetHeightMeters)
+          }
         val texMaxDim = if (isEmulatorEnvironment()) 512 else 1024
         val decodedBitmaps =
           parsed.images.map { img ->

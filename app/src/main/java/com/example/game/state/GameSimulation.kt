@@ -79,6 +79,7 @@ class GameSimulation(var world: WorldData) {
   var isScoped: Boolean = false
 
   var heroPresetIndex: Int = 0
+  @Volatile var selectedHeroModel: HeroCharacterModel = HeroCharacterModel.CLASSIC_GLB
   var lobbyDropZone: LobbyDropZone = LobbyDropZone.FULL_WORLD
   var indiaDropZone: IndiaDropZone = IndiaDropZone.INDIA_FULL
   var lobbyHeroYawRad: Float = 0f
@@ -2143,12 +2144,31 @@ class GameSimulation(var world: WorldData) {
   }
 
   @Synchronized
+  fun selectHeroCharacterModel(model: HeroCharacterModel) {
+    selectedHeroModel = model
+    onCombatSfx?.invoke(CombatSfxEvent.CASH)
+    showBanner("CHARACTER: ${model.displayName}")
+    onEconomyChanged?.invoke()
+  }
+
+  @Synchronized
+  fun applyHeroCharacterModel(model: HeroCharacterModel) {
+    selectedHeroModel = model
+  }
+
+  @Synchronized
   fun currentHeroAppearance(): com.example.game.world.CharacterAppearance {
-    val base = HERO_PRESETS.getOrElse(heroPresetIndex) { "HERO" to com.example.game.world.CartoonPresets.PLAYER_HERO }.second
+    val base =
+      if (selectedHeroModel == HeroCharacterModel.FAST_RUN_FBX && heroPresetIndex == 0) {
+        HeroCharacterModel.CLASSIC_OLD_CLOTH_APPEARANCE
+      } else {
+        HERO_PRESETS.getOrElse(heroPresetIndex) { "HERO" to com.example.game.world.CartoonPresets.PLAYER_HERO }.second
+      }
     val tunic = equippedCloth.tunicColor ?: base.tunicColor
     val vest = if (equippedCloth != ClothStyle.PRESET_DEFAULT) equippedCloth.vestColor else base.vestColor
     val hairStyle = equippedHair.hairStyle ?: base.hairStyle
     val hairColor = equippedHair.hairColor ?: base.hairColor
+    val headgearColor = equippedHair.hairColor ?: base.headgearColor
     val pants = equippedPants.pantsColor ?: base.pantsColor
     return base.copy(
       hairStyle = hairStyle,
@@ -2156,6 +2176,7 @@ class GameSimulation(var world: WorldData) {
       vestColor = vest,
       pantsColor = pants,
       hairColor = hairColor,
+      headgearColor = headgearColor,
     )
   }
 
@@ -7017,6 +7038,7 @@ class GameSimulation(var world: WorldData) {
       isGunShopOpen = isGunShopOpen,
       heroPresetIndex = heroPresetIndex,
       heroPresetName = HERO_PRESETS.getOrNull(heroPresetIndex)?.first ?: "VICE HERO",
+      selectedHeroModel = selectedHeroModel,
       activeMapId = activeMapId,
       lobbyDropZone = lobbyDropZone,
       indiaDropZone = indiaDropZone,
