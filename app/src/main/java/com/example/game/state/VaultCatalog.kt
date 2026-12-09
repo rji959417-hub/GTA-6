@@ -7,6 +7,7 @@ enum class VaultCategory(
   val searchHint: String,
   val defaultNewBadge: Boolean = false,
 ) {
+  CHARACTER("CHARACTER", "Search character", defaultNewBadge = true),
   FASHION("FASHION", "Search outfit name"),
   EMOTE("EMOTE", "Search emote name", defaultNewBadge = true),
   POSTURE("POSTURE", "Search posture name"),
@@ -21,6 +22,9 @@ enum class VaultSubCategory(
   val label: String,
   val category: VaultCategory,
 ) {
+  // CHARACTER (Playable Heroes)
+  HERO_CHARACTERS("Hero", VaultCategory.CHARACTER),
+
   // FASHION (exact 8 vertical sub-category slots from reference)
   BUNDLES("Bundles", VaultCategory.FASHION),
   HAIR("Hair", VaultCategory.FASHION),
@@ -109,8 +113,121 @@ data class VaultItem(
 )
 
 object VaultCatalog {
-  // Intentionally empty so the user can add all their own Vault items without old/preset clutter.
-  val DEFAULT_ITEMS: List<VaultItem> = emptyList()
+  val DEFAULT_ITEMS: List<VaultItem> = buildList {
+    add(
+      VaultItem(
+        id = "hero_char_classic",
+        name = HeroCharacterModel.CLASSIC_GLB.displayName,
+        category = VaultCategory.CHARACTER,
+        subCategory = VaultSubCategory.HERO_CHARACTERS,
+        rarity = VaultRarity.EPIC,
+        accentHex = 0xFFE62E35,
+        secondaryHex = 0xFF2B1520,
+        subtitle = HeroCharacterModel.CLASSIC_GLB.subtitle,
+        drawableResName = HeroCharacterModel.CLASSIC_GLB.posterResName,
+      )
+    )
+    add(
+      VaultItem(
+        id = "hero_char_fastrun",
+        name = HeroCharacterModel.FAST_RUN_FBX.displayName,
+        category = VaultCategory.CHARACTER,
+        subCategory = VaultSubCategory.HERO_CHARACTERS,
+        rarity = VaultRarity.LEGENDARY,
+        accentHex = 0xFFFFB800,
+        secondaryHex = 0xFF302412,
+        subtitle = HeroCharacterModel.FAST_RUN_FBX.subtitle,
+        drawableResName = HeroCharacterModel.FAST_RUN_FBX.posterResName,
+      )
+    )
+
+    ClothStyle.entries.forEach { cloth ->
+      val rarity =
+        when (cloth) {
+          ClothStyle.PRESET_DEFAULT -> VaultRarity.EPIC
+          ClothStyle.GOLD_EMPEROR, ClothStyle.VICE_PINK -> VaultRarity.LEGENDARY
+          else -> VaultRarity.RARE
+        }
+      add(
+        VaultItem(
+          id = "bundle_${cloth.name}",
+          name = cloth.displayName,
+          category = VaultCategory.FASHION,
+          subCategory = VaultSubCategory.BUNDLES,
+          rarity = rarity,
+          accentHex = cloth.accentHex,
+          secondaryHex = rarity.cardTintHex,
+          subtitle = cloth.subtitle,
+        )
+      )
+      add(
+        VaultItem(
+          id = "cloth_${cloth.name}",
+          name = cloth.displayName,
+          category = VaultCategory.FASHION,
+          subCategory = VaultSubCategory.TOP,
+          rarity = rarity,
+          accentHex = cloth.accentHex,
+          secondaryHex = rarity.cardTintHex,
+          subtitle = cloth.subtitle,
+        )
+      )
+      add(
+        VaultItem(
+          id = "outfit_${cloth.name}",
+          name = cloth.displayName,
+          category = VaultCategory.FASHION,
+          subCategory = VaultSubCategory.FULL_OUTFIT,
+          rarity = rarity,
+          accentHex = cloth.accentHex,
+          secondaryHex = rarity.cardTintHex,
+          subtitle = cloth.subtitle,
+        )
+      )
+    }
+
+    HairCustomization.entries.forEach { hair ->
+      val rarity =
+        when (hair) {
+          HairCustomization.PRESET_DEFAULT -> VaultRarity.EPIC
+          HairCustomization.FURY_MOHAWK, HairCustomization.CYBER_SPIKES -> VaultRarity.LEGENDARY
+          else -> VaultRarity.RARE
+        }
+      add(
+        VaultItem(
+          id = "hair_${hair.name}",
+          name = hair.displayName,
+          category = VaultCategory.FASHION,
+          subCategory = VaultSubCategory.HAIR,
+          rarity = rarity,
+          accentHex = hair.accentHex,
+          secondaryHex = rarity.cardTintHex,
+          subtitle = hair.subtitle,
+        )
+      )
+    }
+
+    PantsStyle.entries.forEach { pants ->
+      val rarity =
+        when (pants) {
+          PantsStyle.PRESET_DEFAULT -> VaultRarity.EPIC
+          PantsStyle.GOLD_24K -> VaultRarity.LEGENDARY
+          else -> VaultRarity.RARE
+        }
+      add(
+        VaultItem(
+          id = "pants_${pants.name}",
+          name = pants.displayName,
+          category = VaultCategory.FASHION,
+          subCategory = VaultSubCategory.BOTTOM,
+          rarity = rarity,
+          accentHex = pants.accentHex,
+          secondaryHex = rarity.cardTintHex,
+          subtitle = pants.subtitle,
+        )
+      )
+    }
+  }
 }
 
 data class VaultState(

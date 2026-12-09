@@ -49,6 +49,7 @@ internal fun VaultSubCategoryGlyph(
   size: Dp = 26.dp,
 ) {
   when (subCategory) {
+    VaultSubCategory.HERO_CHARACTERS -> Icon(Icons.Filled.Person, contentDescription = subCategory.label, tint = tint, modifier = Modifier.size(size * 0.84f))
     VaultSubCategory.BUNDLES -> VaultBundleSetGlyph(tint = tint, modifier = Modifier.size(size))
     VaultSubCategory.HAIR -> VaultHairGlyph(tint = tint, modifier = Modifier.size(size))
     VaultSubCategory.MASK -> VaultMaskGlyph(tint = tint, modifier = Modifier.size(size))

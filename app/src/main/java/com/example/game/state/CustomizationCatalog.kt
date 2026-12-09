@@ -27,7 +27,7 @@ enum class HeroCharacterModel(
   companion object {
     val CLASSIC_OLD_CLOTH_APPEARANCE =
       com.example.game.world.CharacterAppearance(
-        build = com.example.game.world.BodyBuild.ATHLETIC_TALL,
+        build = com.example.game.world.BodyBuild.ATHLETIC_TOON,
         hairStyle = com.example.game.world.HairStyle.CAP_HAT,
         skinColor = floatArrayOf(0.86f, 0.66f, 0.54f),
         tunicColor = floatArrayOf(0.93f, 0.93f, 0.95f),

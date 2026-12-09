@@ -6,13 +6,17 @@ import android.opengl.GLSurfaceView
 import android.opengl.Matrix
 import android.util.Log
 import com.example.game.state.BoatRuntimeState
+import com.example.game.state.ClothStyle
 import com.example.game.state.CombatMoveType
 import com.example.game.state.DropPhase
 import com.example.game.state.GameMapId
 import com.example.game.state.GameSimulation
 import com.example.game.state.GunSkin
+import com.example.game.state.HairCustomization
+import com.example.game.state.HeroCharacterModel
 import com.example.game.state.LootCategory
 import com.example.game.state.NpcReactionState
+import com.example.game.state.PantsStyle
 import com.example.game.state.PedestrianRuntimeState
 import com.example.game.state.TimeOfDayPreset
 import com.example.game.state.VehicleRuntimeState
@@ -23,6 +27,8 @@ import com.example.game.world.CharacterAppearance
 import com.example.game.world.MaterialSurface
 import com.example.game.world.TerrainHeightfield
 import com.example.game.world.TreeKind
+import java.util.EnumMap
+import java.util.concurrent.ConcurrentHashMap
 import javax.microedition.khronos.egl.EGLConfig
 import javax.microedition.khronos.opengles.GL10
 import kotlin.math.abs
@@ -61,7 +67,14 @@ class ViceGlRenderer(
   private lateinit var domeMesh: Mesh
   private lateinit var characterRenderer: CartoonCharacterRenderer
   private lateinit var expandedRenderer: ExpandedWorldRenderer
-  private var heroGlbModel: GlbGpuModel? = null
+  private val heroModels = EnumMap<HeroCharacterModel, GlbGpuModel>(HeroCharacterModel::class.java)
+  private val heroGlbModel: GlbGpuModel?
+    get() =
+      heroModels[sim.selectedHeroModel]
+        ?: heroModels[HeroCharacterModel.CLASSIC_GLB]
+        ?: heroModels.values.firstOrNull()
+  private val npcBaseGlbModel: GlbGpuModel?
+    get() = heroModels[HeroCharacterModel.CLASSIC_GLB] ?: heroGlbModel
   private var cachedHeightWorldVersion = -1
   private var cachedTreeHeights = FloatArray(0)
   private var cachedStreetLightHeights = FloatArray(0)
@@ -119,7 +132,7 @@ class ViceGlRenderer(
   private var stage11StartNs = 0L
   @Volatile private var terrainReloadRunning = false
   @Volatile private var pendingTerrainReload: Pair<Int, List<MeshBuilder.TerrainChunkCpuData>>? = null
-  @Volatile private var preloadedGlb: GlbGpuModel.PreloadedGlbData? = null
+  private val preloadedHeroModels = ConcurrentHashMap<HeroCharacterModel, GlbGpuModel.PreloadedGlbData>()
   @Volatile private var preloadRunning = false
   @Volatile private var preloadingTargetVersion = -1
   @Volatile private var glbPreloadRunning = false
@@ -163,7 +176,9 @@ class ViceGlRenderer(
     stagedTerrainChunks.clear()
     terrainChunks = emptyList()
     clearBotGlbPool()
-    heroGlbModel = null
+    heroModels.values.forEach { it.release() }
+    heroModels.clear()
+    preloadedHeroModels.clear()
     startBackgroundPreloadIfNeeded()
     try {
       glVersionCached = GLES20.glGetString(GLES20.GL_VERSION).orEmpty()
@@ -218,28 +233,45 @@ class ViceGlRenderer(
       terrainWorker.isDaemon = true
       terrainWorker.start()
     }
-    if (!glbPreloadRunning && heroGlbModel == null && preloadedGlb == null) {
-      glbPreloadRunning = true
-      val ctx = appContext
-      val glbWorker =
-        Thread(
-          {
-            try {
-              preloadedGlb =
-                GlbGpuModel.preloadHeroWithFallback(
-                  context = ctx,
-                  targetHeightMeters = GlbGpuModel.TARGET_HERO_HEIGHT_METERS,
-                )
-            } catch (err: Throwable) {
-              Log.e("ViceGL", "Background GLB preload failed", err)
-            } finally {
-              glbPreloadRunning = false
-            }
-          },
-          "ViceHeroPreload",
-        )
-      glbWorker.isDaemon = true
-      glbWorker.start()
+    if (!glbPreloadRunning && heroModels.size < HeroCharacterModel.entries.size) {
+      val needClassic =
+        !heroModels.containsKey(HeroCharacterModel.CLASSIC_GLB) &&
+          !preloadedHeroModels.containsKey(HeroCharacterModel.CLASSIC_GLB)
+      val needFastRun =
+        !heroModels.containsKey(HeroCharacterModel.FAST_RUN_FBX) &&
+          !preloadedHeroModels.containsKey(HeroCharacterModel.FAST_RUN_FBX)
+      if (needClassic || needFastRun) {
+        glbPreloadRunning = true
+        val ctx = appContext
+        val glbWorker =
+          Thread(
+            {
+              try {
+                if (needClassic) {
+                  GlbGpuModel.preloadHeroWithFallback(
+                    context = ctx,
+                    targetHeightMeters = GlbGpuModel.TARGET_HERO_HEIGHT_METERS,
+                  )?.let { preloadedHeroModels[HeroCharacterModel.CLASSIC_GLB] = it }
+                }
+                if (needFastRun) {
+                  GlbGpuModel.preloadFromAssets(
+                    context = ctx,
+                    assetPath = GlbGpuModel.FAST_RUN_HERO_FBX_ASSET,
+                    targetHeightMeters = GlbGpuModel.TARGET_HERO_HEIGHT_METERS,
+                    isPrimaryHeroAsset = false,
+                  )?.let { preloadedHeroModels[HeroCharacterModel.FAST_RUN_FBX] = it }
+                }
+              } catch (err: Throwable) {
+                Log.e("ViceGL", "Background Hero model preload failed", err)
+              } finally {
+                glbPreloadRunning = false
+              }
+            },
+            "ViceHeroPreload",
+          )
+        glbWorker.isDaemon = true
+        glbWorker.start()
+      }
     }
   }
 
@@ -522,12 +554,15 @@ class ViceGlRenderer(
       return
     }
 
-    if (heroGlbModel == null) {
-      val readyGlb = preloadedGlb
-      if (readyGlb != null) {
-        preloadedGlb = null
-        clearBotGlbPool()
-        heroGlbModel = GlbGpuModel.uploadPreloaded(readyGlb, context = appContext)
+    if (preloadedHeroModels.isNotEmpty()) {
+      for (modelType in HeroCharacterModel.entries) {
+        if (!heroModels.containsKey(modelType)) {
+          val readyGlb = preloadedHeroModels.remove(modelType) ?: continue
+          if (modelType == HeroCharacterModel.CLASSIC_GLB) {
+            clearBotGlbPool()
+          }
+          heroModels[modelType] = GlbGpuModel.uploadPreloaded(readyGlb, context = appContext)
+        }
       }
     }
 
@@ -1514,18 +1549,40 @@ class ViceGlRenderer(
     if (sim.activeBoat == null && sim.dropPhase != DropPhase.AIRPLANE) {
       val glbHero = heroGlbModel
       if (glbHero != null) {
-        glbHero.drawLit(
-          baseMatrix = glbPlayerMat,
-          uModel = uModel,
-          uBaseColor = uBaseColor,
-          uMaterialType = uMaterialType,
-          uEmissive = uEmissive,
-          uMetallic = uMetallic,
-          uRoughness = uRoughness,
-          uAlpha = uAlpha,
-          uUseBaseTex = worldShader.loc("uUseBaseTex"),
-          uBaseTex = worldShader.loc("uBaseTex"),
-        )
+        val useCustomClothAppearance =
+          sim.selectedHeroModel == HeroCharacterModel.FAST_RUN_FBX ||
+            sim.equippedCloth != ClothStyle.PRESET_DEFAULT ||
+            sim.equippedHair != HairCustomization.PRESET_DEFAULT ||
+            sim.equippedPants != PantsStyle.PRESET_DEFAULT ||
+            sim.heroPresetIndex != 0
+        if (useCustomClothAppearance) {
+          glbHero.drawLitWithAppearance(
+            baseMatrix = glbPlayerMat,
+            appearance = currentPlayerAppearance(),
+            uModel = uModel,
+            uBaseColor = uBaseColor,
+            uMaterialType = uMaterialType,
+            uEmissive = uEmissive,
+            uMetallic = uMetallic,
+            uRoughness = uRoughness,
+            uAlpha = uAlpha,
+            uUseBaseTex = worldShader.loc("uUseBaseTex"),
+            uBaseTex = worldShader.loc("uBaseTex"),
+          )
+        } else {
+          glbHero.drawLit(
+            baseMatrix = glbPlayerMat,
+            uModel = uModel,
+            uBaseColor = uBaseColor,
+            uMaterialType = uMaterialType,
+            uEmissive = uEmissive,
+            uMetallic = uMetallic,
+            uRoughness = uRoughness,
+            uAlpha = uAlpha,
+            uUseBaseTex = worldShader.loc("uUseBaseTex"),
+            uBaseTex = worldShader.loc("uBaseTex"),
+          )
+        }
         val showWeaponIn3d = sim.equippedWeapon != WeaponType.FISTS && (sim.isPlaying || sim.showGunInLobby)
         if (
           sim.activeVehicle == null &&
@@ -3139,7 +3196,7 @@ class ViceGlRenderer(
     isParachuting: Boolean = false,
     inLobby: Boolean = false,
   ): Boolean {
-    val baseHero = heroGlbModel ?: return false
+    val baseHero = npcBaseGlbModel ?: return false
     val dx = x - sim.camPos.x
     val dz = z - sim.camPos.z
     val distSq = dx * dx + dz * dz

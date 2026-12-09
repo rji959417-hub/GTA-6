@@ -14,11 +14,12 @@ import org.junit.Test
 class VaultCatalogTest {
 
   @Test
-  fun defaultVaultCatalogStartsEmptySoUserCanAddOwnItems() {
+  fun defaultVaultCatalogContainsBothHeroCharactersAndFashionOutfits() {
     val state = VaultState()
-    assertTrue(VaultCatalog.DEFAULT_ITEMS.isEmpty())
-    assertTrue(state.allItems.isEmpty())
-    assertEquals(0, state.countForSubCategory(VaultSubCategory.BUNDLES))
+    assertTrue(VaultCatalog.DEFAULT_ITEMS.any { it.id == "hero_char_classic" })
+    assertTrue(VaultCatalog.DEFAULT_ITEMS.any { it.id == "hero_char_fastrun" })
+    assertTrue(state.countForSubCategory(VaultSubCategory.HERO_CHARACTERS) >= 2)
+    assertTrue(state.countForSubCategory(VaultSubCategory.BUNDLES) >= 6)
     assertEquals(8, VaultSubCategory.forCategory(VaultCategory.FASHION).size)
   }
 
@@ -26,7 +27,7 @@ class VaultCatalogTest {
   fun filteringByCategorySubCategoryRarityAndSearchWorks() {
     val itemA =
       VaultItem(
-        id = "item_a",
+        id = "custom_a",
         name = "Golden Samurai Bundle",
         category = VaultCategory.FASHION,
         subCategory = VaultSubCategory.BUNDLES,
@@ -34,7 +35,7 @@ class VaultCatalogTest {
       )
     val itemB =
       VaultItem(
-        id = "item_b",
+        id = "custom_b",
         name = "Shadow Stealth Mask",
         category = VaultCategory.FASHION,
         subCategory = VaultSubCategory.MASK,
@@ -42,7 +43,6 @@ class VaultCatalogTest {
       )
     val state = VaultState().addCustomItem(itemA).addCustomItem(itemB)
 
-    assertEquals(1, state.countForSubCategory(VaultSubCategory.BUNDLES))
     assertEquals(1, state.countForSubCategory(VaultSubCategory.MASK))
     assertEquals(
       listOf(itemA),

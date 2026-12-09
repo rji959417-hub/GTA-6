@@ -1822,7 +1822,7 @@ object GlbLoader {
     flushChunk()
   }
 
-  private fun splitIntoEs2Parts(
+  internal fun splitIntoEs2Parts(
     normVertices: FloatArray,
     rawVertices: FloatArray,
     indices: IntArray,

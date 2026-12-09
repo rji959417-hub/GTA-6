@@ -2128,6 +2128,33 @@ fun ViceHorizonScreen(
           sim.isProfileScreenOpen = true
           onHudForceRefresh()
         },
+        onSelectHeroModel = { model ->
+          haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+          sim.selectHeroCharacterModel(model)
+          onHudForceRefresh()
+          onSyncLobbyState()
+        },
+        onSelectCloth = { style ->
+          haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+          val ok = sim.buyOrEquipCloth(style)
+          onHudForceRefresh()
+          onSyncLobbyState()
+          ok
+        },
+        onSelectHair = { style ->
+          haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+          val ok = sim.buyOrEquipHair(style)
+          onHudForceRefresh()
+          onSyncLobbyState()
+          ok
+        },
+        onSelectPants = { style ->
+          haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+          val ok = sim.buyOrEquipPants(style)
+          onHudForceRefresh()
+          onSyncLobbyState()
+          ok
+        },
         onClose = {
           sim.closeStyleShop()
           onHudForceRefresh()

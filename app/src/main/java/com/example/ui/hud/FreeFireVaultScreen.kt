@@ -3,6 +3,7 @@ package com.example.ui.hud
 import android.content.Context
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -54,6 +55,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -71,9 +73,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -81,7 +85,12 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.R
+import com.example.game.state.ClothStyle
+import com.example.game.state.HairCustomization
+import com.example.game.state.HeroCharacterModel
 import com.example.game.state.HudSnapshot
+import com.example.game.state.PantsStyle
 import com.example.game.state.VaultCategory
 import com.example.game.state.VaultItem
 import com.example.game.state.VaultRarity
@@ -100,6 +109,10 @@ fun FreeFireVaultScreen(
   notchScreenEnabled: Boolean = true,
   onRotateHero: (Float) -> Unit,
   onOpenProfile: () -> Unit = {},
+  onSelectHeroModel: (HeroCharacterModel) -> Unit = {},
+  onSelectCloth: (ClothStyle) -> Boolean = { false },
+  onSelectHair: (HairCustomization) -> Boolean = { false },
+  onSelectPants: (PantsStyle) -> Boolean = { false },
   onClose: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
@@ -113,9 +126,9 @@ fun FreeFireVaultScreen(
   }
 
   var vaultState by remember(vaultPrefs) { mutableStateOf(VaultStore.load(vaultPrefs)) }
-  var selectedCategory by remember { mutableStateOf(VaultCategory.FASHION) }
+  var selectedCategory by remember { mutableStateOf(VaultCategory.CHARACTER) }
   var selectedSubCategory by remember {
-    mutableStateOf(VaultSubCategory.forCategory(VaultCategory.FASHION).first())
+    mutableStateOf(VaultSubCategory.forCategory(VaultCategory.CHARACTER).first())
   }
   var rarityFilter by remember { mutableStateOf(VaultRarity.ALL) }
   var rarityMenuExpanded by remember { mutableStateOf(false) }
@@ -713,21 +726,72 @@ fun FreeFireVaultScreen(
               ) {
                 if (filteredItems.isNotEmpty()) {
                   items(filteredItems, key = { it.id }) { item ->
-                    val isEquipped = vaultState.isEquipped(item)
+                    val isEquipped =
+                      when {
+                        item.id == "hero_char_classic" -> hud.selectedHeroModel == HeroCharacterModel.CLASSIC_GLB
+                        item.id == "hero_char_fastrun" -> hud.selectedHeroModel == HeroCharacterModel.FAST_RUN_FBX
+                        item.id.startsWith("cloth_") -> hud.equippedCloth.name == item.id.removePrefix("cloth_")
+                        item.id.startsWith("bundle_") -> hud.equippedCloth.name == item.id.removePrefix("bundle_")
+                        item.id.startsWith("outfit_") -> hud.equippedCloth.name == item.id.removePrefix("outfit_")
+                        item.id.startsWith("hair_") -> hud.equippedHair.name == item.id.removePrefix("hair_")
+                        item.id.startsWith("pants_") -> hud.equippedPants.name == item.id.removePrefix("pants_")
+                        else -> vaultState.isEquipped(item)
+                      }
+                    val canDelete = item.id.startsWith("custom_")
                     VaultPopulatedItemCard(
                       item = item,
                       isEquipped = isEquipped,
+                      canDelete = canDelete,
                       onClick = {
-                        val next = vaultState.toggleEquip(item)
-                        persistState(next)
-                        statusToast =
-                          if (next.isEquipped(item)) "Equipped: ${item.name}"
-                          else "Unequipped: ${item.name}"
+                        when {
+                          item.id == "hero_char_classic" -> {
+                            onSelectHeroModel(HeroCharacterModel.CLASSIC_GLB)
+                            statusToast = "Selected: ${HeroCharacterModel.CLASSIC_GLB.displayName}"
+                          }
+                          item.id == "hero_char_fastrun" -> {
+                            onSelectHeroModel(HeroCharacterModel.FAST_RUN_FBX)
+                            statusToast = "Selected: ${HeroCharacterModel.FAST_RUN_FBX.displayName}"
+                          }
+                          item.id.startsWith("cloth_") || item.id.startsWith("bundle_") || item.id.startsWith("outfit_") -> {
+                            val raw = item.id.substringAfter('_')
+                            val style = runCatching { ClothStyle.valueOf(raw) }.getOrNull()
+                            if (style != null) {
+                              statusToast =
+                                if (onSelectCloth(style)) "Equipped: ${style.displayName}"
+                                else "Need ${style.price} Coins"
+                            }
+                          }
+                          item.id.startsWith("hair_") -> {
+                            val style = runCatching { HairCustomization.valueOf(item.id.removePrefix("hair_")) }.getOrNull()
+                            if (style != null) {
+                              statusToast =
+                                if (onSelectHair(style)) "Equipped: ${style.displayName}"
+                                else "Need ${style.price} Coins"
+                            }
+                          }
+                          item.id.startsWith("pants_") -> {
+                            val style = runCatching { PantsStyle.valueOf(item.id.removePrefix("pants_")) }.getOrNull()
+                            if (style != null) {
+                              statusToast =
+                                if (onSelectPants(style)) "Equipped: ${style.displayName}"
+                                else "Need ${style.price} Coins"
+                            }
+                          }
+                          else -> {
+                            val next = vaultState.toggleEquip(item)
+                            persistState(next)
+                            statusToast =
+                              if (next.isEquipped(item)) "Equipped: ${item.name}"
+                              else "Unequipped: ${item.name}"
+                          }
+                        }
                       },
                       onDelete = {
-                        val next = vaultState.removeCustomItem(item.id)
-                        persistState(next)
-                        statusToast = "Removed: ${item.name}"
+                        if (canDelete) {
+                          val next = vaultState.removeCustomItem(item.id)
+                          persistState(next)
+                          statusToast = "Removed: ${item.name}"
+                        }
                       },
                     )
                   }
@@ -1003,15 +1067,23 @@ private fun VaultEmptySlotCard(
 private fun VaultPopulatedItemCard(
   item: VaultItem,
   isEquipped: Boolean,
+  canDelete: Boolean,
   onClick: () -> Unit,
   onDelete: () -> Unit,
 ) {
   val rarityColor = Color(item.rarity.barColorHex)
   val cardBgTint = Color(item.secondaryHex)
+  val posterResId =
+    when (item.drawableResName) {
+      "img_char_classic_poster" -> R.drawable.img_char_classic_poster
+      "img_char_fastrun_poster" -> R.drawable.img_char_fastrun_poster
+      else -> 0
+    }
   Box(
     modifier =
       Modifier.fillMaxWidth()
         .aspectRatio(0.76f)
+        .minimumInteractiveComponentSize()
         .clip(RoundedCornerShape(2.dp))
         .background(
           Brush.verticalGradient(
@@ -1026,21 +1098,54 @@ private fun VaultPopulatedItemCard(
         .clickable(onClick = onClick)
         .testTag("vault_item_${item.id}"),
   ) {
-    // Delete custom item button in top-left corner
-    Box(
-      contentAlignment = Alignment.Center,
-      modifier =
-        Modifier.align(Alignment.TopStart)
-          .size(18.dp)
-          .background(Color(0x88000000), RoundedCornerShape(bottomEnd = 4.dp))
-          .clickable(onClick = onDelete),
-    ) {
-      Icon(
-        imageVector = Icons.Filled.DeleteOutline,
-        contentDescription = "Remove Item",
-        tint = Color(0xBBFFFFFF),
-        modifier = Modifier.size(11.dp),
+    if (posterResId != 0) {
+      Image(
+        painter = painterResource(id = posterResId),
+        contentDescription = item.name,
+        contentScale = ContentScale.Crop,
+        modifier = Modifier.fillMaxSize(),
       )
+      Box(
+        modifier =
+          Modifier.fillMaxSize()
+            .background(
+              Brush.verticalGradient(
+                0.0f to Color.Transparent,
+                0.55f to Color(0x220A0D14),
+                1.0f to Color(0xEE080B12),
+              )
+            )
+      )
+    } else {
+      Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier.align(Alignment.Center).padding(bottom = 14.dp),
+      ) {
+        VaultSubCategoryGlyph(
+          subCategory = item.subCategory,
+          tint = Color(item.accentHex).copy(alpha = 0.94f),
+          size = 30.dp,
+        )
+      }
+    }
+
+    if (canDelete) {
+      // Delete custom item button in top-left corner
+      Box(
+        contentAlignment = Alignment.Center,
+        modifier =
+          Modifier.align(Alignment.TopStart)
+            .size(18.dp)
+            .background(Color(0x88000000), RoundedCornerShape(bottomEnd = 4.dp))
+            .clickable(onClick = onDelete),
+      ) {
+        Icon(
+          imageVector = Icons.Filled.DeleteOutline,
+          contentDescription = "Remove Item",
+          tint = Color(0xBBFFFFFF),
+          modifier = Modifier.size(11.dp),
+        )
+      }
     }
 
     if (isEquipped) {
@@ -1048,27 +1153,16 @@ private fun VaultPopulatedItemCard(
         contentAlignment = Alignment.Center,
         modifier =
           Modifier.align(Alignment.TopEnd)
-            .size(16.dp)
+            .size(18.dp)
             .background(FFGoldBright, RoundedCornerShape(bottomStart = 4.dp)),
       ) {
         Icon(
           imageVector = Icons.Filled.Check,
           contentDescription = "Equipped",
           tint = Color(0xFF14161D),
-          modifier = Modifier.size(11.dp),
+          modifier = Modifier.size(12.dp),
         )
       }
-    }
-
-    Box(
-      contentAlignment = Alignment.Center,
-      modifier = Modifier.align(Alignment.Center).padding(bottom = 14.dp),
-    ) {
-      VaultSubCategoryGlyph(
-        subCategory = item.subCategory,
-        tint = rarityColor.copy(alpha = 0.92f),
-        size = 30.dp,
-      )
     }
 
     Column(
