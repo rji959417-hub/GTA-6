@@ -246,6 +246,25 @@ class VehicleGlbGpuModel private constructor(
       }
 
       if (bytes == null) {
+        val assetFolders = listOf("", "assets/aistudio", "public", "public/assets/aistudio")
+        for (folder in assetFolders) {
+          val entries = runCatching { context.assets.list(folder).orEmpty() }.getOrElse { emptyArray() }
+          val matched =
+            entries.firstOrNull { entry ->
+              val lower = entry.lowercase()
+              lower == cleanName.lowercase() ||
+                (lower.endsWith(".glb") && lower.contains("bugatti") && lower.contains("divo"))
+            } ?: continue
+          val resolvedPath = if (folder.isEmpty()) matched else "$folder/$matched"
+          bytes = runCatching { context.assets.open(resolvedPath).use { it.readBytes() } }.getOrNull()
+          if (bytes != null) {
+            sourceLabel = "asset://$resolvedPath"
+            break
+          }
+        }
+      }
+
+      if (bytes == null) {
         val fileCandidates =
           listOf(
             File(context.filesDir, cleanName),

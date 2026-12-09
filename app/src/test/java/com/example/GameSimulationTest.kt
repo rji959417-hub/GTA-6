@@ -4087,6 +4087,60 @@ class GameSimulationTest {
       assertTrue("Player must stop cleanly outside City Hospital wall", sim.playerZ <= hospWall.minZ - 0.35f)
     }
   }
+
+  @Test
+  fun bugattiSpawnAndKeyboardControlsWork() {
+    val sim = GameSimulation(WorldBuilder.buildKeyBayside())
+    sim.isPlaying = true
+    sim.dropPhase = DropPhase.GROUND
+    sim.teleportOnFootTo(0f, 8f, 0f)
+    sim.step(0.016f)
+
+    // Spawn Bugatti Divo directly in front of the player
+    val spawned = sim.spawnBugattiDivoNearPlayer()
+    assertNotNull("Bugatti Divo should spawn near player", spawned)
+    assertEquals("Bugatti Divo", spawned!!.displayName)
+    assertEquals("/2019_bugatti_divo.glb", spawned.modelAssetPath)
+    assertEquals(spawned.id, sim.nearbyVehicle?.id)
+
+    val kb = com.example.game.state.KeyboardInputController()
+    var hudRefreshed = 0
+
+    // Press E to enter nearby Bugatti Divo
+    assertTrue(kb.onKeyDown(sim, android.view.KeyEvent.KEYCODE_E, repeatCount = 0) { hudRefreshed++ })
+    assertEquals("Bugatti Divo", sim.activeVehicle?.displayName)
+    assertEquals(1, hudRefreshed)
+    kb.onKeyUp(sim, android.view.KeyEvent.KEYCODE_E)
+
+    // Hold W + Shift to accelerate with Nitro boost
+    assertTrue(kb.onKeyDown(sim, android.view.KeyEvent.KEYCODE_W))
+    assertTrue(kb.onKeyDown(sim, android.view.KeyEvent.KEYCODE_SHIFT_LEFT))
+    assertTrue(sim.input.gasHeld)
+    assertTrue(sim.input.boostHeld)
+    repeat(45) { sim.step(0.016f) }
+    assertTrue("Vehicle should accelerate forward", (sim.activeVehicle?.forwardSpeed ?: 0f) > 6f)
+    assertTrue("Vehicle should boost on Shift", sim.activeVehicle?.isBoosting == true)
+
+    // Space engages handbrake while driving (and must NOT queue jump)
+    sim.input.jumpQueued = false
+    assertTrue(kb.onKeyDown(sim, android.view.KeyEvent.KEYCODE_SPACE, repeatCount = 0))
+    assertTrue(sim.input.handbrakeHeld)
+    assertFalse(sim.input.jumpQueued)
+    sim.step(0.016f)
+    assertTrue(sim.activeVehicle?.isBraking == true)
+
+    kb.onKeyUp(sim, android.view.KeyEvent.KEYCODE_SPACE)
+    assertFalse(sim.input.handbrakeHeld)
+    kb.onKeyUp(sim, android.view.KeyEvent.KEYCODE_SHIFT_LEFT)
+    assertFalse(sim.input.boostHeld)
+    kb.onKeyUp(sim, android.view.KeyEvent.KEYCODE_W)
+    assertFalse(sim.input.gasHeld)
+
+    // Press Enter to exit Bugatti Divo cleanly
+    assertTrue(kb.onKeyDown(sim, android.view.KeyEvent.KEYCODE_ENTER, repeatCount = 0) { hudRefreshed++ })
+    assertNull("Should exit Bugatti Divo on Enter", sim.activeVehicle)
+    assertEquals(2, hudRefreshed)
+  }
 }
 
 

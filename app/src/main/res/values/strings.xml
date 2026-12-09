@@ -5,6 +5,7 @@
     <string name="action_resume">RESUME</string>
     <string name="action_reset_pos">RESPAWN AT VILLA</string>
     <string name="action_summon_car">CALL SPORTS CAR</string>
+    <string name="action_spawn_bugatti">SPAWN BUGATTI</string>
     <string name="action_enter_car">DRIVE</string>
     <string name="action_exit_car">EXIT</string>
     <string name="action_jump">JUMP</string>

@@ -892,6 +892,8 @@ class ViceGlRenderer(
       Matrix.setIdentityM(modelMat, 0)
       Matrix.translateM(modelMat, 0, v.x, v.y + 0.04f, v.z)
       Matrix.rotateM(modelMat, 0, Math.toDegrees(v.yawRad.toDouble()).toFloat(), 0f, 1f, 0f)
+      Matrix.rotateM(modelMat, 0, Math.toDegrees(v.pitchRad.toDouble()).toFloat(), 1f, 0f, 0f)
+      Matrix.rotateM(modelMat, 0, Math.toDegrees(v.rollRad.toDouble()).toFloat(), 0f, 0f, 1f)
       if (v.modelAssetPath != null && glbBugattiShadow != null) {
         glbBugattiShadow.drawShadow(
           baseMatrix = modelMat,

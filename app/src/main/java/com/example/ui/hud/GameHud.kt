@@ -49,6 +49,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.DirectionsRun
 import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.DirectionsCar
 import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.GpsFixed
@@ -94,6 +95,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -1096,6 +1098,50 @@ fun ViceHorizonScreen(
               Icon(Icons.AutoMirrored.Filled.DirectionsRun, contentDescription = "Fleeing Crowd", tint = SunsetCoral, modifier = Modifier.size(11.dp))
               Spacer(modifier = Modifier.width(3.dp))
               Text("${hud.panickingNpcCount} FLEEING", style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.5.sp), color = TextPrimary)
+            }
+          }
+
+          if (hud.dropPhase == DropPhase.GROUND &&
+            !hud.isDriving &&
+            !hud.isPlayerKnockedDown &&
+            !hud.isPaused &&
+            !hud.isGunShopOpen &&
+            !hud.isBagOpen
+          ) {
+            Row(
+              verticalAlignment = Alignment.CenterVertically,
+              modifier =
+                Modifier.heightIn(min = 36.dp)
+                  .clip(RoundedCornerShape(8.dp))
+                  .background(
+                    Brush.horizontalGradient(
+                      colors = listOf(Color(0xD8112238), Color(0xD813324D)),
+                    ),
+                  )
+                  .border(1.dp, ElectricCyan.copy(alpha = 0.85f), RoundedCornerShape(8.dp))
+                  .clickable {
+                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    sim.spawnBugattiDivoNearPlayer()
+                    onHudForceRefresh()
+                  }
+                  .padding(horizontal = 9.dp, vertical = 6.dp)
+                  .testTag("spawn_bugatti_button"),
+            ) {
+              Icon(
+                Icons.Filled.DirectionsCar,
+                contentDescription = stringResource(R.string.action_spawn_bugatti),
+                tint = GoldenHour,
+                modifier = Modifier.size(14.dp),
+              )
+              Spacer(modifier = Modifier.width(5.dp))
+              Text(
+                text = stringResource(R.string.action_spawn_bugatti),
+                style = MaterialTheme.typography.labelSmall.copy(
+                  fontSize = if (compactLandscape) 8.5.sp else 9.5.sp,
+                  fontWeight = FontWeight.ExtraBold,
+                ),
+                color = ElectricCyan,
+              )
             }
           }
         }
@@ -2229,6 +2275,11 @@ fun ViceHorizonScreen(
         },
         onSummonCar = {
           sim.summonNearestCar()
+          sim.isPaused = false
+          onHudForceRefresh()
+        },
+        onSpawnBugatti = {
+          sim.spawnBugattiDivoNearPlayer()
           sim.isPaused = false
           onHudForceRefresh()
         },

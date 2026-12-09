@@ -272,6 +272,7 @@ fun PauseMapModal(
   onTeleportGunShop: () -> Unit,
   onTeleportPier: () -> Unit,
   onSummonCar: () -> Unit,
+  onSpawnBugatti: () -> Unit = {},
   onResetWorld: () -> Unit,
   onSelectTime: (TimeOfDayPreset) -> Unit,
   onSelectWeather: (WeatherMode) -> Unit = {},
@@ -662,6 +663,16 @@ fun PauseMapModal(
           Icon(Icons.Filled.DirectionsCar, contentDescription = null, tint = ElectricCyan, modifier = Modifier.size(if (compactMobile) 14.dp else 18.dp))
           Spacer(modifier = Modifier.width(4.dp))
           Text("CAR", color = TextPrimary, style = MaterialTheme.typography.labelSmall.copy(fontSize = if (compactMobile) 9.5.sp else 11.sp))
+        }
+        OutlinedButton(
+          onClick = onSpawnBugatti,
+          shape = RoundedCornerShape(if (compactMobile) 9.dp else 12.dp),
+          contentPadding = btnPad,
+          modifier = Modifier.weight(1f).height(btnHeight).testTag("modal_spawn_bugatti_button"),
+        ) {
+          Icon(Icons.Filled.DirectionsCar, contentDescription = null, tint = GoldenHour, modifier = Modifier.size(if (compactMobile) 14.dp else 18.dp))
+          Spacer(modifier = Modifier.width(4.dp))
+          Text("BUGATTI", color = GoldenHour, style = MaterialTheme.typography.labelSmall.copy(fontSize = if (compactMobile) 9.5.sp else 11.sp))
         }
         OutlinedButton(
           onClick = onAirplaneDrop,

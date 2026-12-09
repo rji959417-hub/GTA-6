@@ -6122,13 +6122,98 @@ class GameSimulation(var world: WorldData) {
     val spawnX = playerX + fwdX * 4.5f
     val spawnZ = playerZ + fwdZ * 4.5f
     val (rx, rz, _) =
-      CollisionSolver.resolveAll(spawnX, spawnZ, 1.5f, world.aabbColliders, world.circleColliders)
+      CollisionSolver.resolveAll(
+        spawnX,
+        spawnZ,
+        1.5f,
+        world.aabbColliders,
+        world.circleColliders,
+        orientedBoxes = world.orientedBoxColliders,
+      )
     val clamped = CollisionSolver.clampCarToIsland(rx, rz, margin = 2.2f)
     car.x = clamped.first
     car.z = clamped.second
+    car.y = computeGroundHeight(car.x, car.z, playerY + 0.8f).coerceAtLeast(0f)
     car.forwardSpeed = 0f
     car.lateralSpeed = 0f
     car.yawRad = normalizeAngleRad(playerYawRad + (PI / 2.0).toFloat())
+  }
+
+  @Synchronized
+  fun spawnBugattiDivoNearPlayer(): VehicleRuntimeState? {
+    if (!isPlaying || isPlayerEliminated || activeCarjack != null) return null
+    if (dropPhase != DropPhase.GROUND) {
+      showBanner("LAND FIRST TO SPAWN BUGATTI DIVO")
+      return null
+    }
+    if (activeVehicle != null || activeBoat != null) {
+      showBanner("EXIT VEHICLE TO SPAWN BUGATTI DIVO")
+      return null
+    }
+    val fwdX = -sin(camYawRad)
+    val fwdZ = -cos(camYawRad)
+    val spawnX = playerX + fwdX * 5.0f
+    val spawnZ = playerZ + fwdZ * 5.0f
+    val (rx, rz, _) =
+      CollisionSolver.resolveAll(
+        spawnX,
+        spawnZ,
+        1.65f,
+        world.aabbColliders,
+        world.circleColliders,
+        orientedBoxes = world.orientedBoxColliders,
+      )
+    val clamped = CollisionSolver.clampCarToIsland(rx, rz, margin = 2.4f)
+    val groundY = computeGroundHeight(clamped.first, clamped.second, playerY + 0.8f).coerceAtLeast(0f)
+    val targetYaw = normalizeAngleRad(playerYawRad + (PI / 2.0).toFloat())
+
+    val existingBugatti =
+      vehicles.firstOrNull {
+        (it.id.contains("bugatti", ignoreCase = true) ||
+          it.modelAssetPath?.contains("bugatti", ignoreCase = true) == true) &&
+          it.driverBotId == null
+      }
+    val bugatti =
+      if (existingBugatti != null) {
+        existingBugatti.isAiTraffic = false
+        existingBugatti.x = clamped.first
+        existingBugatti.z = clamped.second
+        existingBugatti.y = groundY
+        existingBugatti.yawRad = targetYaw
+        existingBugatti.pitchRad = 0f
+        existingBugatti.rollRad = 0f
+        existingBugatti.steerAngle = 0f
+        existingBugatti.forwardSpeed = 0f
+        existingBugatti.lateralSpeed = 0f
+        existingBugatti.isBraking = false
+        existingBugatti.isDrifting = false
+        existingBugatti.isBoosting = false
+        existingBugatti.health = 100f
+        existingBugatti.nitroFuel = 100f
+        existingBugatti
+      } else {
+        VehicleRuntimeState(
+          id = "spawned_bugatti_divo",
+          displayName = "Bugatti Divo",
+          x = clamped.first,
+          z = clamped.second,
+          y = groundY,
+          yawRad = targetYaw,
+          bodyColor = floatArrayOf(0.11f, 0.20f, 0.34f),
+          trimColor = floatArrayOf(0.06f, 0.80f, 0.98f),
+          maxSpeed = 18.8f,
+          accel = 22.5f,
+          isAiTraffic = false,
+          waypointIndex = 0,
+          driverShirtColor = floatArrayOf(0.08f, 0.72f, 0.92f),
+          modelAssetPath = "/2019_bugatti_divo.glb",
+        ).also { created ->
+          vehicles = vehicles + created
+        }
+      }
+    nearbyVehicle = bugatti
+    showBanner("BUGATTI DIVO SPAWNED · PRESS E OR DRIVE")
+    return bugatti
   }
 
   @Synchronized
