@@ -191,6 +191,7 @@ data class VehicleSpawnSpec(
   val loopRouteIndex: Int = 0,
   val driverShirtColor: FloatArray = floatArrayOf(0.95f, 0.45f, 0.35f),
   val appearance: CharacterAppearance = CartoonPresets.CHUBBY_EMERALD,
+  val modelAssetPath: String? = null,
 )
 
 data class BoatSpawnSpec(

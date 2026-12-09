@@ -277,6 +277,11 @@ data class VehicleRuntimeState(
   var isPoliceCar: Boolean = false,
   var isPoliceDispatched: Boolean = false,
   var officerDisembarked: Boolean = false,
+  val modelAssetPath: String? = null,
+  var nitroFuel: Float = 100f,
+  var isBoosting: Boolean = false,
+  var hornTimerSec: Float = 0f,
+  var health: Float = 100f,
 )
 
 data class BoatRuntimeState(
@@ -553,6 +558,11 @@ data class HudSnapshot(
   val isSprinting: Boolean = false,
   val isAutoSprinting: Boolean = false,
   val isDrifting: Boolean = false,
+  val isVehicleBoosting: Boolean = false,
+  val vehicleNitroNorm: Float = 1f,
+  val vehicleHp: Int = 100,
+  val vehicleGearLabel: String = "N",
+  val vehicleHornActive: Boolean = false,
   val activeVehicleName: String? = null,
   val nearbyVehicleName: String? = null,
   val nearbyVehicleOccupied: Boolean = false,
@@ -703,6 +713,7 @@ class InputState {
   @Volatile var gasHeld: Boolean = false
   @Volatile var brakeHeld: Boolean = false
   @Volatile var handbrakeHeld: Boolean = false
+  @Volatile var boostHeld: Boolean = false
 
   @Volatile var sensitivityMultiplier: Float = 1.0f
   @Volatile var redDotSensMultiplier: Float = 1.02f

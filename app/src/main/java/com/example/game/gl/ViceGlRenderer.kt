@@ -75,6 +75,7 @@ class ViceGlRenderer(
         ?: heroModels.values.firstOrNull()
   private val npcBaseGlbModel: GlbGpuModel?
     get() = heroModels[HeroCharacterModel.CLASSIC_GLB] ?: heroGlbModel
+  private var bugattiGlbModel: VehicleGlbGpuModel? = null
   private var cachedHeightWorldVersion = -1
   private var cachedTreeHeights = FloatArray(0)
   private var cachedStreetLightHeights = FloatArray(0)
@@ -133,6 +134,8 @@ class ViceGlRenderer(
   @Volatile private var terrainReloadRunning = false
   @Volatile private var pendingTerrainReload: Pair<Int, List<MeshBuilder.TerrainChunkCpuData>>? = null
   private val preloadedHeroModels = ConcurrentHashMap<HeroCharacterModel, GlbGpuModel.PreloadedGlbData>()
+  @Volatile private var preloadedBugattiGlb: VehicleGlbGpuModel.PreloadedVehicleGlbData? = null
+  @Volatile private var bugattiPreloadAttempted = false
   @Volatile private var preloadRunning = false
   @Volatile private var preloadingTargetVersion = -1
   @Volatile private var glbPreloadRunning = false
@@ -179,6 +182,10 @@ class ViceGlRenderer(
     heroModels.values.forEach { it.release() }
     heroModels.clear()
     preloadedHeroModels.clear()
+    bugattiGlbModel?.release()
+    bugattiGlbModel = null
+    preloadedBugattiGlb = null
+    bugattiPreloadAttempted = false
     startBackgroundPreloadIfNeeded()
     try {
       glVersionCached = GLES20.glGetString(GLES20.GL_VERSION).orEmpty()
@@ -260,6 +267,14 @@ class ViceGlRenderer(
                     targetHeightMeters = GlbGpuModel.TARGET_HERO_HEIGHT_METERS,
                     isPrimaryHeroAsset = false,
                   )?.let { preloadedHeroModels[HeroCharacterModel.FAST_RUN_FBX] = it }
+                }
+                if (!bugattiPreloadAttempted && bugattiGlbModel == null && preloadedBugattiGlb == null) {
+                  bugattiPreloadAttempted = true
+                  VehicleGlbGpuModel.preloadFromAssets(
+                    context = ctx,
+                    assetPath = VehicleGlbGpuModel.BUGATTI_DIVO_GLB_ASSET,
+                    targetLengthMeters = VehicleGlbGpuModel.TARGET_BUGATTI_LENGTH_METERS,
+                  )?.let { preloadedBugattiGlb = it }
                 }
               } catch (err: Throwable) {
                 Log.e("ViceGL", "Background Hero model preload failed", err)
@@ -565,6 +580,11 @@ class ViceGlRenderer(
         }
       }
     }
+    val readyBugatti = preloadedBugattiGlb
+    if (readyBugatti != null && bugattiGlbModel == null) {
+      preloadedBugattiGlb = null
+      bugattiGlbModel = VehicleGlbGpuModel.uploadPreloaded(readyBugatti)
+    }
 
     val readyTerrainReload = pendingTerrainReload
     if (readyTerrainReload != null) {
@@ -867,13 +887,24 @@ class ViceGlRenderer(
     }
 
     GLES20.glUniform1f(uWind, 0f)
+    val glbBugattiShadow = bugattiGlbModel
     for (v in sim.vehicles) {
       Matrix.setIdentityM(modelMat, 0)
       Matrix.translateM(modelMat, 0, v.x, v.y + 0.04f, v.z)
       Matrix.rotateM(modelMat, 0, Math.toDegrees(v.yawRad.toDouble()).toFloat(), 0f, 1f, 0f)
-      Matrix.multiplyMM(mvpMat, 0, lightViewProjMat, 0, modelMat, 0)
-      GLES20.glUniformMatrix4fv(uLightMvp, 1, false, mvpMat, 0)
-      carBodyMesh.draw()
+      if (v.modelAssetPath != null && glbBugattiShadow != null) {
+        glbBugattiShadow.drawShadow(
+          baseMatrix = modelMat,
+          lightViewProjMat = lightViewProjMat,
+          steerDeg = Math.toDegrees(v.steerAngle.toDouble()).toFloat(),
+          spinDeg = Math.toDegrees(v.wheelSpinRad.toDouble()).toFloat(),
+          uLightMvp = uLightMvp,
+        )
+      } else {
+        Matrix.multiplyMM(mvpMat, 0, lightViewProjMat, 0, modelMat, 0)
+        GLES20.glUniformMatrix4fv(uLightMvp, 1, false, mvpMat, 0)
+        carBodyMesh.draw()
+      }
     }
 
     if (sim.activeBoat == null && sim.dropPhase != DropPhase.AIRPLANE && sim.playerY < 34f) {
@@ -1887,6 +1918,35 @@ class ViceGlRenderer(
     val carSkin = if (useCustomCarSkin) sim.equippedCarSkin else com.example.game.state.CarSkin.FACTORY_DEFAULT
     val effectiveBodyColor = carSkin.bodyColor ?: car.bodyColor
     val effectiveTrimColor = carSkin.trimColor ?: car.trimColor
+    val isPlayerInside = (sim.activeVehicle?.id == car.id)
+    val spinDeg = Math.toDegrees(car.wheelSpinRad.toDouble()).toFloat()
+    val steerDeg = Math.toDegrees(car.steerAngle.toDouble()).toFloat()
+    val headGlow =
+      if (isPlayerInside || car.isAiTraffic || botDriver != null || nightFactor > 0.15f) 0.95f else 0.30f
+
+    // 1. If the user's 2019_bugatti_divo.glb is present on disk/assets, render the real 3D GLB!
+    val loadedBugattiGlb = if (car.modelAssetPath != null) bugattiGlbModel else null
+    if (loadedBugattiGlb != null) {
+      loadedBugattiGlb.drawLit(
+        baseMatrix = base,
+        steerDeg = steerDeg,
+        spinDeg = spinDeg,
+        isBraking = car.isBraking,
+        headGlow = headGlow,
+        carSkin = carSkin,
+        uModel = uModel,
+        uBaseColor = uBaseColor,
+        uMaterialType = uMaterialType,
+        uEmissive = uEmissive,
+        uMetallic = uMetallic,
+        uRoughness = uRoughness,
+        uAlpha = worldShader.loc("uAlpha"),
+        uUseBaseTex = worldShader.loc("uUseBaseTex"),
+        uBaseTex = worldShader.loc("uBaseTex"),
+      )
+      drawVehicleBoostFlamesAndUnderglow(car, base, uModel, uBaseColor, uMaterialType, uEmissive)
+      return
+    }
 
     // Lower sculpted aerodynamic body shell
     GLES20.glUniformMatrix4fv(uModel, 1, false, base, 0)
@@ -1896,6 +1956,35 @@ class ViceGlRenderer(
     GLES20.glUniform1f(uMetallic, carSkin.metallic)
     GLES20.glUniform1f(uRoughness, carSkin.roughness)
     carBodyMesh.draw()
+
+    // Signature Bugatti Divo aero kit (C-line cyan intake arch, horseshoe grille, dorsal fin, rear blade wing)
+    if (car.modelAssetPath != null || car.id.contains("bugatti", ignoreCase = true)) {
+      val bugattiCyan = if (carSkin != com.example.game.state.CarSkin.FACTORY_DEFAULT) effectiveTrimColor else floatArrayOf(0.06f, 0.80f, 0.98f)
+      val carbonDark = floatArrayOf(0.08f, 0.09f, 0.12f)
+      // Carbon Lower Aero Skirts & Front Horseshoe Intake Frame
+      GLES20.glUniform1i(uMaterialType, MaterialSurface.SLATE.id)
+      GLES20.glUniform1f(uEmissive, 0f)
+      GLES20.glUniform1f(uMetallic, 0.45f)
+      GLES20.glUniform1f(uRoughness, 0.30f)
+      GLES20.glUniform3fv(uBaseColor, 1, carbonDark, 0)
+      drawChildBox(base, 0f, 0.34f, 2.15f, 0.62f, 0.34f, 0.14f, uModel) // Horseshoe grille
+      boxMesh.draw()
+      drawChildBox(base, -0.92f, 0.22f, 0.05f, 0.10f, 0.12f, 2.60f, uModel) // Left carbon skirt
+      boxMesh.draw()
+      drawChildBox(base, 0.92f, 0.22f, 0.05f, 0.10f, 0.12f, 2.60f, uModel) // Right carbon skirt
+      boxMesh.draw()
+      // Divo C-line cyan accent blades & dorsal fin
+      GLES20.glUniform1i(uMaterialType, MaterialSurface.CAR_PAINT.id)
+      GLES20.glUniform3fv(uBaseColor, 1, bugattiCyan, 0)
+      drawChildBox(base, -0.94f, 0.62f, -0.25f, 0.06f, 0.56f, 1.35f, uModel)
+      boxMesh.draw()
+      drawChildBox(base, 0.94f, 0.62f, -0.25f, 0.06f, 0.56f, 1.35f, uModel)
+      boxMesh.draw()
+      drawChildBox(base, 0f, 0.92f, 1.35f, 0.48f, 0.04f, 1.45f, uModel) // Center cyan racing stripe
+      boxMesh.draw()
+      drawChildBox(base, 0f, 1.24f, -1.35f, 0.08f, 0.34f, 1.05f, uModel) // Dorsal shark fin
+      boxMesh.draw()
+    }
 
     // Open-Top Targa Cockpit Interior (recessed seats, dashboard, steering wheel, roll-bar!)
     val interiorDark = floatArrayOf(0.11f, 0.11f, 0.14f)
@@ -2002,7 +2091,6 @@ class ViceGlRenderer(
     GLES20.glUniform1f(uEmissive, 0f)
 
     // Visible Seated Driver inside the Cockpit (+ Companion riding passenger seat!)
-    val isPlayerInside = (sim.activeVehicle?.id == car.id)
     val isPoliceDriving = car.isPoliceCar && car.isPoliceDispatched && !car.officerDisembarked && !isPlayerInside
     val glbHandlesPlayerDriver = isPlayerInside && heroGlbModel != null
     if ((!glbHandlesPlayerDriver && isPlayerInside) || car.isAiTraffic || botDriver != null || isPoliceDriving) {
@@ -2051,8 +2139,6 @@ class ViceGlRenderer(
     }
 
     // Glowing Twin Headlights (+Z front)
-    val headGlow =
-      if (isPlayerInside || car.isAiTraffic || botDriver != null || nightFactor > 0.15f) 0.95f else 0.30f
     GLES20.glUniform1i(uMaterialType, MaterialSurface.EMISSIVE.id)
     GLES20.glUniform1f(uEmissive, headGlow)
     GLES20.glUniform3fv(uBaseColor, 1, floatArrayOf(0.84f, 0.96f, 1.0f), 0)
@@ -2068,13 +2154,7 @@ class ViceGlRenderer(
     drawChildBox(base, 0f, 0.68f, -2.13f, 1.66f, 0.14f, 0.07f, uModel)
     boxMesh.draw()
 
-    // Underglow at Sunset / Night
-    if (nightFactor > 0.1f) {
-      GLES20.glUniform1f(uEmissive, 0.75f)
-      GLES20.glUniform3fv(uBaseColor, 1, car.bodyColor, 0)
-      drawChildBox(base, 0f, 0.12f, 0f, 1.62f, 0.04f, 3.2f, uModel)
-      boxMesh.draw()
-    }
+    drawVehicleBoostFlamesAndUnderglow(car, base, uModel, uBaseColor, uMaterialType, uEmissive)
 
     // 4 Rotating Wheels
     val wheelPositions =
@@ -2084,8 +2164,6 @@ class ViceGlRenderer(
         floatArrayOf(-0.92f, 0.34f, -1.30f, 0f),
         floatArrayOf(0.92f, 0.34f, -1.30f, 0f),
       )
-    val spinDeg = Math.toDegrees(car.wheelSpinRad.toDouble()).toFloat()
-    val steerDeg = Math.toDegrees(car.steerAngle.toDouble()).toFloat()
     val tireColor = floatArrayOf(0.08f, 0.08f, 0.10f)
     val rimColor = floatArrayOf(0.80f, 0.84f, 0.90f)
 
@@ -2118,6 +2196,35 @@ class ViceGlRenderer(
       GLES20.glUniform1f(uRoughness, 0.18f)
       GLES20.glUniform3fv(uBaseColor, 1, rimColor, 0)
       cylinderMesh.draw()
+    }
+  }
+
+  private fun drawVehicleBoostFlamesAndUnderglow(
+    car: VehicleRuntimeState,
+    base: FloatArray,
+    uModel: Int,
+    uBaseColor: Int,
+    uMaterialType: Int,
+    uEmissive: Int,
+  ) {
+    if (nightFactor > 0.1f) {
+      GLES20.glUniform1i(uMaterialType, MaterialSurface.EMISSIVE.id)
+      GLES20.glUniform1f(uEmissive, 0.75f)
+      GLES20.glUniform3fv(uBaseColor, 1, car.bodyColor, 0)
+      drawChildBox(base, 0f, 0.12f, 0f, 1.62f, 0.04f, 3.2f, uModel)
+      boxMesh.draw()
+    }
+    if (car.isBoosting) {
+      val flicker = 0.65f + 0.35f * sin(sim.worldTimeSec * 42f)
+      val flameLen = 0.48f + flicker * 0.42f
+      GLES20.glUniform1i(uMaterialType, MaterialSurface.EMISSIVE.id)
+      GLES20.glUniform1f(uEmissive, 1.9f)
+      GLES20.glUniform3fv(uBaseColor, 1, floatArrayOf(0.18f, 0.88f, 1.0f), 0)
+      for (ex in listOf(-0.28f, -0.10f, 0.10f, 0.28f)) {
+        drawChildBox(base, ex, 0.34f, -2.28f - flameLen * 0.4f, 0.11f, 0.10f, flameLen, uModel)
+        boxMesh.draw()
+      }
+      GLES20.glUniform1f(uEmissive, 0f)
     }
   }
 

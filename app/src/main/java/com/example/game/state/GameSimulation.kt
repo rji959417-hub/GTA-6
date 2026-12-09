@@ -469,6 +469,7 @@ class GameSimulation(var world: WorldData) {
         usesTownLoop = it.id.contains("town"),
         driverShirtColor = it.driverShirtColor,
         appearance = it.appearance,
+        modelAssetPath = it.modelAssetPath,
       )
     }
 
@@ -5090,6 +5091,16 @@ class GameSimulation(var world: WorldData) {
     val throttle = if (input.gasHeld) 1f else 0f
     val brakeInput = if (input.brakeHeld) 1f else 0f
     val handbrake = input.handbrakeHeld
+    val wantBoost = input.boostHeld && car.nitroFuel > 0.5f && (throttle > 0f || car.forwardSpeed > 2.5f)
+    car.isBoosting = wantBoost
+    if (wantBoost) {
+      car.nitroFuel = max(0f, car.nitroFuel - 26f * dt)
+    } else {
+      car.nitroFuel = min(100f, car.nitroFuel + 9.5f * dt)
+    }
+    if (car.hornTimerSec > 0f) {
+      car.hornTimerSec = max(0f, car.hornTimerSec - dt)
+    }
 
     val steerTarget =
       when {
@@ -5097,32 +5108,46 @@ class GameSimulation(var world: WorldData) {
         input.steerRight && !input.steerLeft -> -0.58f
         else -> 0f
       }
-    car.steerAngle += (steerTarget - car.steerAngle) * (dt * 10f).coerceAtMost(1f)
+    val steerRate = if (steerTarget == 0f) 13.5f else 9.5f
+    car.steerAngle += (steerTarget - car.steerAngle) * (dt * steerRate).coerceAtMost(1f)
+
+    val boostAccelMult = if (wantBoost) 1.55f else 1f
+    val boostTopMult = if (wantBoost) 1.38f else 1f
+    val effectiveMaxForward = car.maxSpeed * boostTopMult
 
     var longAccel = 0f
-    if (throttle > 0f) longAccel += car.accel * throttle
-    if (brakeInput > 0f) {
-      longAccel -= if (car.forwardSpeed > 1.2f) 28f * brakeInput else 11f * brakeInput
+    if (throttle > 0f) {
+      // PUBG launch punch at low speed tapering smoothly toward top speed
+      val lowEndTorque = 1f + (1f - (abs(car.forwardSpeed) / effectiveMaxForward).coerceIn(0f, 1f)) * 0.28f
+      longAccel += car.accel * throttle * lowEndTorque * boostAccelMult
+    } else if (wantBoost && car.forwardSpeed > 1f) {
+      longAccel += car.accel * 1.15f
     }
-    if (handbrake) longAccel -= car.forwardSpeed * 1.8f
+    if (brakeInput > 0f) {
+      longAccel -= if (car.forwardSpeed > 1.2f) 29f * brakeInput else 11.5f * brakeInput
+    }
+    if (handbrake) longAccel -= car.forwardSpeed * 2.1f
 
-    val drag = car.forwardSpeed * 0.48f + car.forwardSpeed * abs(car.forwardSpeed) * 0.015f
+    val dragCoeff = if (wantBoost) 0.30f else 0.44f
+    val drag = car.forwardSpeed * dragCoeff + car.forwardSpeed * abs(car.forwardSpeed) * 0.013f
     car.forwardSpeed += (longAccel - drag) * dt
-    car.forwardSpeed = car.forwardSpeed.coerceIn(-8f, car.maxSpeed)
-    if (abs(car.forwardSpeed) < 0.12f && throttle == 0f && brakeInput == 0f) {
+    car.forwardSpeed = car.forwardSpeed.coerceIn(-8.5f, effectiveMaxForward)
+    if (abs(car.forwardSpeed) < 0.12f && throttle == 0f && brakeInput == 0f && !wantBoost) {
       car.forwardSpeed = 0f
     }
 
     val speedAbs = abs(car.forwardSpeed)
-    val steerEffectiveness = (speedAbs / 5.5f).coerceIn(0f, 1f)
+    val steerEffectiveness = (speedAbs / 5.0f).coerceIn(0f, 1f)
+    val highSpeedSteerClamp = (1f - (speedAbs / (effectiveMaxForward * 1.45f)).coerceIn(0f, 0.32f))
     val dirSign = if (car.forwardSpeed >= -0.2f) 1f else -1f
-    val yawRate = car.steerAngle * 2.55f * steerEffectiveness * dirSign * (if (handbrake) 1.38f else 1f)
+    val yawRate =
+      car.steerAngle * 2.65f * steerEffectiveness * highSpeedSteerClamp * dirSign * (if (handbrake) 1.42f else 1f)
     car.yawRad = normalizeAngleRad(car.yawRad + yawRate * dt)
 
     val targetLat =
-      if (handbrake && speedAbs > 6f) -car.steerAngle * car.forwardSpeed * 0.46f
-      else -car.steerAngle * car.forwardSpeed * 0.09f
-    val grip = if (handbrake) 3.2f else 9.5f
+      if (handbrake && speedAbs > 6f) -car.steerAngle * car.forwardSpeed * 0.48f
+      else -car.steerAngle * car.forwardSpeed * 0.10f
+    val grip = if (handbrake) 3.0f else 9.8f
     car.lateralSpeed += (targetLat - car.lateralSpeed) * (dt * grip).coerceAtMost(1f)
 
     car.isBraking = brakeInput > 0f || handbrake
@@ -5139,11 +5164,47 @@ class GameSimulation(var world: WorldData) {
     val targetTerrainY = computeGroundHeight(car.x, car.z, car.y + 0.55f)
     car.y += (targetTerrainY - car.y) * (dt * 14f).coerceAtMost(1f)
     val (slopePitch, slopeRoll) = TerrainHeightfield.computeSlopeAngles(car.x, car.z, car.yawRad)
-    val targetPitch = (slopePitch - longAccel * 0.0028f).coerceIn(-0.44f, 0.44f)
-    val targetRoll = (slopeRoll + yawRate * (speedAbs / 24f) * 0.055f).coerceIn(-0.34f, 0.34f)
-    car.pitchRad += (targetPitch - car.pitchRad) * (dt * 9f).coerceAtMost(1f)
-    car.rollRad += (targetRoll - car.rollRad) * (dt * 9f).coerceAtMost(1f)
+    val boostSquat = if (wantBoost) -0.028f else 0f
+    val targetPitch = (slopePitch - longAccel * 0.0032f + boostSquat).coerceIn(-0.46f, 0.46f)
+    val targetRoll = (slopeRoll + yawRate * (speedAbs / 22f) * 0.068f).coerceIn(-0.36f, 0.36f)
+    car.pitchRad += (targetPitch - car.pitchRad) * (dt * 9.5f).coerceAtMost(1f)
+    car.rollRad += (targetRoll - car.rollRad) * (dt * 9.5f).coerceAtMost(1f)
     car.wheelSpinRad += (car.forwardSpeed / 0.36f) * dt
+
+    // PUBG-style vehicle ramming against enemy bots at speed
+    if (speedAbs > 7.5f) {
+      val impactDmg = (speedAbs * 4.8f).coerceIn(28f, 120f)
+      val bumperX = car.x + fwdX * 1.1f
+      val bumperZ = car.z + fwdZ * 1.1f
+      for (ped in pedestrians) {
+        if (ped.isFriend || ped.reactionState == NpcReactionState.KNOCKED_DOWN) continue
+        if (ped.hitReactTimerSec > 0.15f) continue
+        val dx = ped.x - bumperX
+        val dz = ped.z - bumperZ
+        val d = hypot(dx, dz)
+        if (d < 1.85f) {
+          val nLen = d.coerceAtLeast(0.01f)
+          val pushX = if (d > 0.05f) dx / nLen else fwdX
+          val pushZ = if (d > 0.05f) dz / nLen else fwdZ
+          ped.x = bumperX + pushX * 2.1f
+          ped.z = bumperZ + pushZ * 2.1f
+          applyDamageToPedestrian(
+            ped = ped,
+            damage = impactDmg,
+            knockbackSpeed = (speedAbs * 0.85f).coerceIn(6f, 16f),
+            dirX = pushX,
+            dirZ = pushZ,
+            hitZone = HitZone.TORSO,
+            fromGunfire = false,
+            fromPlayer = true,
+          )
+          car.forwardSpeed *= 0.86f
+          car.health = max(15f, car.health - 2.5f)
+          onCombatSfx?.invoke(CombatSfxEvent.HIT)
+          camImpactShake = max(camImpactShake, 0.25f)
+        }
+      }
+    }
 
     dynamicVehicleColliders.clear()
     for (other in vehicles + policeCars) {
@@ -5188,6 +5249,10 @@ class GameSimulation(var world: WorldData) {
     }
 
     if (hitAny) {
+      if (speedAbs > 8f) {
+        car.health = max(10f, car.health - (speedAbs - 6f) * 0.45f)
+        camImpactShake = max(camImpactShake, 0.22f)
+      }
       car.forwardSpeed *= 0.55f
       car.lateralSpeed *= 0.4f
     }
@@ -5764,27 +5829,30 @@ class GameSimulation(var world: WorldData) {
         camFovDeg += (boatFov - camFovDeg) * (dt * 6f).coerceAtMost(1f)
       }
       car != null -> {
-        if (userLookCooldown <= 0f && abs(car.forwardSpeed) > 1.2f) {
+        if (userLookCooldown <= 0f && !input.freeLookActive) {
           val desiredCamYaw =
-            if (car.forwardSpeed >= 0f) normalizeAngleRad(car.yawRad + PI.toFloat())
+            if (car.forwardSpeed >= -0.4f) normalizeAngleRad(car.yawRad + PI.toFloat())
             else car.yawRad
-          camYawRad = lerpAngleRad(camYawRad, desiredCamYaw, (dt * 3.4f).coerceAtMost(1f))
+          val followRate = if (abs(car.forwardSpeed) > 1.2f) 4.6f else 1.4f
+          camYawRad = lerpAngleRad(camYawRad, desiredCamYaw, (dt * followRate).coerceAtMost(1f))
         }
-        val speedRatio = (abs(car.forwardSpeed) / car.maxSpeed).coerceIn(0f, 1f)
-        val dist = cameraMode.carDist + speedRatio * 1.4f
+        val speedRatio = (abs(car.forwardSpeed) / (car.maxSpeed * 1.35f)).coerceIn(0f, 1.2f)
+        val boostPull = if (car.isBoosting) 0.75f else 0f
+        val dist = cameraMode.carDist + speedRatio * 1.6f + boostPull
         val viewYaw = camYawRad + freeLookOffsetYawRad
         val viewPitch = (camPitchRad + freeLookOffsetPitchRad).coerceIn(-0.42f, 1.05f)
-        val targetLook = Vec3(car.x, car.y + 1.22f, car.z)
+        val targetLook = Vec3(car.x, car.y + 1.18f, car.z)
         val camX = targetLook.x + sin(viewYaw) * cos(viewPitch) * dist
         val camZ = targetLook.z + cos(viewYaw) * cos(viewPitch) * dist
         val terrainClearY = TerrainHeightfield.elevationAt(camX, camZ) + 0.85f
-        val camY = (targetLook.y + sin(viewPitch) * dist + 0.65f).coerceAtLeast(max(car.y + 1.0f, terrainClearY))
+        val camY = (targetLook.y + sin(viewPitch) * dist + 0.62f).coerceAtLeast(max(car.y + 0.95f, terrainClearY))
 
-        val smooth = (dt * 12f).coerceAtMost(1f)
+        val smooth = (dt * 13f).coerceAtMost(1f)
         camPos = Vec3.lerp(camPos, Vec3(camX, camY, camZ), smooth)
         camLookAt = Vec3.lerp(camLookAt, targetLook, smooth)
-        val carFov = (cameraMode.baseFovDeg + 5f + speedRatio * 10f).coerceIn(58f, 88f)
-        camFovDeg += (carFov - camFovDeg) * (dt * 6f).coerceAtMost(1f)
+        val boostFov = if (car.isBoosting) 6.5f else 0f
+        val carFov = (cameraMode.baseFovDeg + 5f + speedRatio * 10f + boostFov).coerceIn(58f, 92f)
+        camFovDeg += (carFov - camFovDeg) * (dt * 7f).coerceAtMost(1f)
       }
       isScoped && equippedWeapon != WeaponType.FISTS -> {
         // Precision Long-Range Scope / Over-the-Shoulder ADS view (supports steep upward sky/rooftop aim)
@@ -5870,6 +5938,14 @@ class GameSimulation(var world: WorldData) {
   }
 
   @Synchronized
+  fun triggerVehicleHorn(): Boolean {
+    val car = activeVehicle ?: return false
+    car.hornTimerSec = 0.35f
+    onCombatSfx?.invoke(CombatSfxEvent.HORN)
+    return true
+  }
+
+  @Synchronized
   fun toggleEnterExitVehicleOrBoat(): Boolean {
     if (!isPlaying || isPlayerEliminated || activeCarjack != null) return false
 
@@ -5919,7 +5995,9 @@ class GameSimulation(var world: WorldData) {
       playerYawRad = currentCar.yawRad
       currentCar.isBraking = false
       currentCar.isDrifting = false
+      currentCar.isBoosting = false
       currentCar.forwardSpeed *= 0.3f
+      input.boostHeld = false
       activeVehicle = null
       return false
     }
@@ -7082,6 +7160,26 @@ class GameSimulation(var world: WorldData) {
       isSprinting = car == null && boat == null && (input.sprintHeld || input.autoSprint) && playerSpeedNorm > 0.6f,
       isAutoSprinting = car == null && boat == null && input.autoSprint,
       isDrifting = car?.isDrifting == true,
+      isVehicleBoosting = car?.isBoosting == true,
+      vehicleNitroNorm = ((car?.nitroFuel ?: 100f) / 100f).coerceIn(0f, 1f),
+      vehicleHp = (car?.health ?: 100f).toInt().coerceIn(0, 100),
+      vehicleGearLabel =
+        when {
+          car == null -> "N"
+          car.forwardSpeed < -0.6f -> "R"
+          abs(car.forwardSpeed) < 0.6f -> "N"
+          else -> {
+            val ratio = (abs(car.forwardSpeed) / car.maxSpeed.coerceAtLeast(1f))
+            when {
+              ratio < 0.25f -> "1"
+              ratio < 0.50f -> "2"
+              ratio < 0.75f -> "3"
+              ratio < 0.98f -> "4"
+              else -> "5"
+            }
+          }
+        },
+      vehicleHornActive = (car?.hornTimerSec ?: 0f) > 0f,
       activeVehicleName = boat?.displayName ?: car?.displayName,
       nearbyVehicleName = nearbyVehicle?.displayName,
       nearbyVehicleOccupied = nearbyVehicle?.isAiTraffic == true || nearbyVehicle?.driverBotId != null,

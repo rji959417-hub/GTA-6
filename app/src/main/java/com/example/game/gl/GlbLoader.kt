@@ -192,6 +192,48 @@ data class ParsedGlbModel(
     get() = parts.sumOf { it.indices.size / 3 }
 }
 
+enum class VehiclePartRole {
+  BODY_PAINT,
+  TRIM_CARBON,
+  GLASS,
+  HEADLIGHT,
+  TAILLIGHT,
+  WHEEL_FL,
+  WHEEL_FR,
+  WHEEL_RL,
+  WHEEL_RR,
+  STEERING_WHEEL,
+  ;
+
+  val isWheel: Boolean
+    get() = this == WHEEL_FL || this == WHEEL_FR || this == WHEEL_RL || this == WHEEL_RR
+
+  val isFrontWheel: Boolean
+    get() = this == WHEEL_FL || this == WHEEL_FR
+}
+
+data class VehicleGlbPartData(
+  val vertices: FloatArray,
+  val indices: ShortArray,
+  val material: GlbMaterialData,
+  val role: VehiclePartRole,
+  val pivotX: Float = 0f,
+  val pivotY: Float = 0f,
+  val pivotZ: Float = 0f,
+  val nodeName: String = "",
+)
+
+data class ParsedVehicleGlbModel(
+  val parts: List<VehicleGlbPartData>,
+  val images: List<GlbImageData>,
+  val normalizedBounds: GlbBounds,
+  val appliedScale: Float,
+  val rotated180Y: Boolean,
+) {
+  val totalTriangles: Int
+    get() = parts.sumOf { it.indices.size / 3 }
+}
+
 /**
  * Pure-Kotlin binary glTF 2.0 (.glb) loader that parses node hierarchies, skins, meshes,
  * accessors, materials, and embedded textures, resolves full skeletal bind poses, auto-aligns
@@ -629,6 +671,471 @@ object GlbLoader {
       groundShiftY = -groundY * scale,
       rotated180Y = rotated180Y,
       animations = animations,
+    )
+  }
+
+  /**
+   * Parses a rigid multi-part vehicle GLB (such as 2019_bugatti_divo.glb), aligns its longest
+   * horizontal axis along +Z (forward), scales to [targetLengthMeters], grounds tires on y = 0,
+   * classifies paint / trim / glass / lights / wheels, and centers individual corner wheel hubs
+   * around their pivots so OpenGL can rotate & steer the wheels dynamically.
+   */
+  fun parseVehicleGlbBytes(
+    glbBytes: ByteArray,
+    targetLengthMeters: Float = 4.64f,
+  ): ParsedVehicleGlbModel {
+    require(glbBytes.size >= 20) { "GLB file too small (${glbBytes.size} bytes)" }
+    val bb = ByteBuffer.wrap(glbBytes).order(ByteOrder.LITTLE_ENDIAN)
+    val magic = bb.getInt(0)
+    val version = bb.getInt(4)
+    val totalLength = bb.getInt(8)
+    require(magic == GLB_MAGIC) { "Invalid GLB magic header: 0x${magic.toString(16)}" }
+    require(version == GLB_VERSION_2) { "Unsupported glTF version: $version" }
+    require(totalLength <= glbBytes.size) { "Truncated GLB container ($totalLength > ${glbBytes.size})" }
+
+    var jsonText: String? = null
+    var binChunk: ByteArray? = null
+
+    var offset = 12
+    while (offset + 8 <= glbBytes.size) {
+      val chunkLen = bb.getInt(offset)
+      val chunkType = bb.getInt(offset + 4)
+      val dataStart = offset + 8
+      require(chunkLen >= 0 && dataStart + chunkLen <= glbBytes.size) {
+        "Invalid GLB chunk bounds at offset=$offset len=$chunkLen"
+      }
+      when (chunkType) {
+        CHUNK_JSON -> if (jsonText == null) {
+          jsonText = String(glbBytes, dataStart, chunkLen, Charsets.UTF_8).trimEnd('\u0000', ' ')
+        }
+        CHUNK_BIN -> if (binChunk == null) {
+          binChunk = glbBytes.copyOfRange(dataStart, dataStart + chunkLen)
+        }
+      }
+      offset = dataStart + ((chunkLen + 3) and 3.inv())
+    }
+
+    val root = JsonParser(requireNotNull(jsonText) { "GLB missing JSON chunk" }).parseObject()
+    val buffers = parseBuffers(root["buffers"] as? JArr, binChunk)
+    val bufferViews = parseBufferViews(root["bufferViews"] as? JArr)
+    val accessors = parseAccessors(root["accessors"] as? JArr)
+    val images = parseImages(root["images"] as? JArr, bufferViews, buffers).toMutableList()
+    val textures = parseTextures(root["textures"] as? JArr)
+    val materialsArr = root["materials"] as? JArr
+    val materials = parseMaterials(materialsArr, textures)
+    val materialNames =
+      if (materialsArr != null) {
+        Array(materialsArr.items.size) { i -> materialsArr.objAt(i)?.str("name").orEmpty() }
+      } else {
+        emptyArray()
+      }
+    val meshesArr = root["meshes"] as? JArr ?: throw IllegalArgumentException("GLB contains no meshes")
+
+    val nodesArr = root["nodes"] as? JArr
+    val nodeCount = nodesArr?.items?.size ?: 0
+    val nodeTrs = Array(nodeCount) { idx -> parseNodeLocalTrs(nodesArr!!.objAt(idx)!!) }
+    val localMats = Array(nodeCount) { idx -> nodeTrs[idx].matrix }
+    val nodeNames = Array(nodeCount) { idx -> nodesArr!!.objAt(idx)?.str("name").orEmpty() }
+    val parentIdx = IntArray(nodeCount) { -1 }
+    val childrenList = Array(nodeCount) { IntArray(0) }
+    for (i in 0 until nodeCount) {
+      val cArr = nodesArr!!.objAt(i)?.get("children") as? JArr
+      if (cArr != null && cArr.items.isNotEmpty()) {
+        val list = ArrayList<Int>(cArr.items.size)
+        for (item in cArr.items) {
+          val ci = (item as? JNum)?.value?.toInt() ?: continue
+          if (ci in 0 until nodeCount) {
+            parentIdx[ci] = i
+            list.add(ci)
+          }
+        }
+        childrenList[i] = list.toIntArray()
+      }
+    }
+
+    val rootNodes =
+      if (nodesArr != null && nodeCount > 0) resolveRootNodes(root, nodesArr, parentIdx) else emptyList()
+    val bindWorlds = Array(nodeCount) { FloatArray(16).apply { setIdentity4(this) } }
+    val dfsOrderList = ArrayList<Int>(nodeCount)
+    val visited = BooleanArray(nodeCount)
+    fun dfs(idx: Int, parentWorld: FloatArray?) {
+      if (idx !in 0 until nodeCount || visited[idx]) return
+      visited[idx] = true
+      dfsOrderList.add(idx)
+      if (parentWorld != null) {
+        mulMat4(bindWorlds[idx], parentWorld, localMats[idx])
+      } else {
+        System.arraycopy(localMats[idx], 0, bindWorlds[idx], 0, 16)
+      }
+      for (c in childrenList[idx]) {
+        dfs(c, bindWorlds[idx])
+      }
+    }
+    val identity = FloatArray(16).apply { setIdentity4(this) }
+    for (r in rootNodes) dfs(r, identity)
+    for (i in 0 until nodeCount) if (!visited[i]) dfs(i, identity)
+    val dfsOrder = dfsOrderList.toIntArray()
+
+    data class VehicleRawPrim(
+      val prim: RawPrimitiveGeometry,
+      val label: String,
+      val materialName: String,
+    )
+
+    val collected = ArrayList<VehicleRawPrim>()
+    if (nodesArr != null && nodeCount > 0) {
+      for (nodeIdx in dfsOrder) {
+        val nodeObj = nodesArr.objAt(nodeIdx) ?: continue
+        val meshIdx = nodeObj.int("mesh", -1)
+        if (meshIdx !in meshesArr.items.indices) continue
+        val meshObj = meshesArr.objAt(meshIdx) ?: continue
+        val meshName = meshObj.str("name").orEmpty()
+        val label = "${nodeNames[nodeIdx]} $meshName".trim()
+        val tmpList = ArrayList<RawPrimitiveGeometry>()
+        extractMeshPrimitives(
+          meshObj = meshObj,
+          nodeIndex = nodeIdx,
+          skinIndex = -1,
+          buffers = buffers,
+          bufferViews = bufferViews,
+          accessors = accessors,
+          materials = materials,
+          images = images,
+          out = tmpList,
+        )
+        val primsArr = meshObj["primitives"] as? JArr
+        for ((pi, p) in tmpList.withIndex()) {
+          val matIdx = primsArr?.objAt(pi)?.int("material", -1) ?: -1
+          val mName = materialNames.getOrElse(matIdx) { "" }
+          collected.add(VehicleRawPrim(p, label, mName))
+        }
+      }
+    } else {
+      for (mIdx in meshesArr.items.indices) {
+        val meshObj = meshesArr.objAt(mIdx) ?: continue
+        val meshName = meshObj.str("name").orEmpty()
+        val tmpList = ArrayList<RawPrimitiveGeometry>()
+        extractMeshPrimitives(
+          meshObj = meshObj,
+          nodeIndex = -1,
+          skinIndex = -1,
+          buffers = buffers,
+          bufferViews = bufferViews,
+          accessors = accessors,
+          materials = materials,
+          images = images,
+          out = tmpList,
+        )
+        val primsArr = meshObj["primitives"] as? JArr
+        for ((pi, p) in tmpList.withIndex()) {
+          val matIdx = primsArr?.objAt(pi)?.int("material", -1) ?: -1
+          val mName = materialNames.getOrElse(matIdx) { "" }
+          collected.add(VehicleRawPrim(p, meshName, mName))
+        }
+      }
+    }
+    require(collected.isNotEmpty()) { "Vehicle GLB contained zero drawable triangle primitives" }
+
+    val worldPositions =
+      collected.map { item ->
+        val p = item.prim
+        val wMat = if (p.rigidNodeIndex in bindWorlds.indices) bindWorlds[p.rigidNodeIndex] else identity
+        val vCount = p.rawPositions.size / 3
+        val out = FloatArray(vCount * 3)
+        for (v in 0 until vCount) {
+          val o = v * 3
+          val px = p.rawPositions[o]; val py = p.rawPositions[o + 1]; val pz = p.rawPositions[o + 2]
+          out[o] = wMat[0] * px + wMat[4] * py + wMat[8] * pz + wMat[12]
+          out[o + 1] = wMat[1] * px + wMat[5] * py + wMat[9] * pz + wMat[13]
+          out[o + 2] = wMat[2] * px + wMat[6] * py + wMat[10] * pz + wMat[14]
+        }
+        out
+      }
+
+    var rawMinX = Float.POSITIVE_INFINITY
+    var rawMaxX = Float.NEGATIVE_INFINITY
+    var rawMinY = Float.POSITIVE_INFINITY
+    var rawMaxY = Float.NEGATIVE_INFINITY
+    var rawMinZ = Float.POSITIVE_INFINITY
+    var rawMaxZ = Float.NEGATIVE_INFINITY
+    for (pos in worldPositions) {
+      var i = 0
+      while (i + 2 < pos.size) {
+        val x = pos[i]; val y = pos[i + 1]; val z = pos[i + 2]
+        if (x < rawMinX) rawMinX = x
+        if (x > rawMaxX) rawMaxX = x
+        if (y < rawMinY) rawMinY = y
+        if (y > rawMaxY) rawMaxY = y
+        if (z < rawMinZ) rawMinZ = z
+        if (z > rawMaxZ) rawMaxZ = z
+        i += 3
+      }
+    }
+    val rawSpanX = max(rawMaxX - rawMinX, 0.001f)
+    val rawSpanY = max(rawMaxY - rawMinY, 0.001f)
+    val rawSpanZ = max(rawMaxZ - rawMinZ, 0.001f)
+
+    // Align longest horizontal dimension onto +Z (forward), and stand upright if lying on Z
+    val preRotMat = FloatArray(16).apply { setIdentity4(this) }
+    if (rawSpanZ < rawSpanY * 0.6f && rawSpanX > rawSpanZ * 1.4f) {
+      // Y-up vs Z-up check: if very flat in Z, rotate -90° X
+      setRotateX(preRotMat, -90f)
+    } else if (rawSpanX > rawSpanZ * 1.12f) {
+      val rotY90 = FloatArray(16)
+      setRotateY(rotY90, 90f)
+      System.arraycopy(rotY90, 0, preRotMat, 0, 16)
+    }
+
+    // Check headlight vs taillight Z hints after preRotMat to ensure front faces +Z
+    var headZSum = 0f
+    var headZCount = 0
+    var tailZSum = 0f
+    var tailZCount = 0
+    for ((idx, item) in collected.withIndex()) {
+      val lc = "${item.label} ${item.materialName}".lowercase()
+      val isHead = lc.contains("headlight") || lc.contains("front_light") || lc.contains("frontlight")
+      val isTail = lc.contains("taillight") || lc.contains("tail_light") || lc.contains("rear_light") || lc.contains("brakelight")
+      if (!isHead && !isTail) continue
+      val pos = worldPositions[idx]
+      var sumZ = 0f
+      val cnt = pos.size / 3
+      var k = 0
+      while (k + 2 < pos.size) {
+        val rx = pos[k]; val ry = pos[k + 1]; val rz = pos[k + 2]
+        sumZ += preRotMat[2] * rx + preRotMat[6] * ry + preRotMat[10] * rz + preRotMat[14]
+        k += 3
+      }
+      if (cnt > 0) {
+        val avgZ = sumZ / cnt
+        if (isHead) {
+          headZSum += avgZ
+          headZCount++
+        }
+        if (isTail) {
+          tailZSum += avgZ
+          tailZCount++
+        }
+      }
+    }
+    var rotated180Y = false
+    if (headZCount > 0 && tailZCount > 0 && (tailZSum / tailZCount) > (headZSum / headZCount)) {
+      rotated180Y = true
+      val rot180 = FloatArray(16)
+      setRotateY(rot180, 180f)
+      val combined = FloatArray(16)
+      mulMat4(combined, rot180, preRotMat)
+      System.arraycopy(combined, 0, preRotMat, 0, 16)
+    }
+
+    // Compute rotated bounds for exact scaling to targetLengthMeters along Z and grounding minY = 0
+    var rMinX = Float.POSITIVE_INFINITY
+    var rMaxX = Float.NEGATIVE_INFINITY
+    var rMinY = Float.POSITIVE_INFINITY
+    var rMaxY = Float.NEGATIVE_INFINITY
+    var rMinZ = Float.POSITIVE_INFINITY
+    var rMaxZ = Float.NEGATIVE_INFINITY
+    for (pos in worldPositions) {
+      var i = 0
+      while (i + 2 < pos.size) {
+        val px = pos[i]; val py = pos[i + 1]; val pz = pos[i + 2]
+        val rx = preRotMat[0] * px + preRotMat[4] * py + preRotMat[8] * pz + preRotMat[12]
+        val ry = preRotMat[1] * px + preRotMat[5] * py + preRotMat[9] * pz + preRotMat[13]
+        val rz = preRotMat[2] * px + preRotMat[6] * py + preRotMat[10] * pz + preRotMat[14]
+        if (rx < rMinX) rMinX = rx
+        if (rx > rMaxX) rMaxX = rx
+        if (ry < rMinY) rMinY = ry
+        if (ry > rMaxY) rMaxY = ry
+        if (rz < rMinZ) rMinZ = rz
+        if (rz > rMaxZ) rMaxZ = rz
+        i += 3
+      }
+    }
+
+    val rawLenZ = max(rMaxZ - rMinZ, 0.001f)
+    val scale = targetLengthMeters.coerceIn(2.0f, 8.0f) / rawLenZ
+    val centerX = (rMinX + rMaxX) * 0.5f
+    val centerZ = (rMinZ + rMaxZ) * 0.5f
+    val groundY = rMinY
+
+    val normMatrix = FloatArray(16)
+    val transScaleMat = floatArrayOf(
+      scale, 0f, 0f, 0f,
+      0f, scale, 0f, 0f,
+      0f, 0f, scale, 0f,
+      -centerX * scale, -groundY * scale, -centerZ * scale, 1f,
+    )
+    mulMat4(normMatrix, transScaleMat, preRotMat)
+
+    val normWidth = max((rMaxX - rMinX) * scale, 0.5f)
+    val normDepth = max((rMaxZ - rMinZ) * scale, 0.5f)
+
+    val finalParts = ArrayList<VehicleGlbPartData>(collected.size)
+    var nMinX = Float.POSITIVE_INFINITY
+    var nMaxX = Float.NEGATIVE_INFINITY
+    var nMinY = Float.POSITIVE_INFINITY
+    var nMaxY = Float.NEGATIVE_INFINITY
+    var nMinZ = Float.POSITIVE_INFINITY
+    var nMaxZ = Float.NEGATIVE_INFINITY
+
+    for (item in collected) {
+      val prim = item.prim
+      val vCount = prim.rawPositions.size / 3
+      val rigidMat = FloatArray(16)
+      if (prim.rigidNodeIndex in bindWorlds.indices) {
+        mulMat4(rigidMat, normMatrix, bindWorlds[prim.rigidNodeIndex])
+      } else {
+        System.arraycopy(normMatrix, 0, rigidMat, 0, 16)
+      }
+      val flipWinding = determinant3x3(rigidMat) < 0f
+      val triIndices =
+        if (flipWinding) {
+          prim.indices.copyOf().also { arr ->
+            var k = 0
+            while (k + 2 < arr.size) {
+              val tmp = arr[k + 1]
+              arr[k + 1] = arr[k + 2]
+              arr[k + 2] = tmp
+              k += 3
+            }
+          }
+        } else {
+          prim.indices
+        }
+
+      val verts = FloatArray(vCount * 8)
+      var pMinX = Float.POSITIVE_INFINITY
+      var pMaxX = Float.NEGATIVE_INFINITY
+      var pMinY = Float.POSITIVE_INFINITY
+      var pMaxY = Float.NEGATIVE_INFINITY
+      var pMinZ = Float.POSITIVE_INFINITY
+      var pMaxZ = Float.NEGATIVE_INFINITY
+
+      for (v in 0 until vCount) {
+        val pOff = v * 3
+        val uOff = v * 2
+        val oOff = v * 8
+        val px = prim.rawPositions[pOff]
+        val py = prim.rawPositions[pOff + 1]
+        val pz = prim.rawPositions[pOff + 2]
+        val nx = prim.rawNormals[pOff]
+        val ny = prim.rawNormals[pOff + 1]
+        val nz = prim.rawNormals[pOff + 2]
+
+        val wx = rigidMat[0] * px + rigidMat[4] * py + rigidMat[8] * pz + rigidMat[12]
+        val wy = rigidMat[1] * px + rigidMat[5] * py + rigidMat[9] * pz + rigidMat[13]
+        val wz = rigidMat[2] * px + rigidMat[6] * py + rigidMat[10] * pz + rigidMat[14]
+        val wnx = rigidMat[0] * nx + rigidMat[4] * ny + rigidMat[8] * nz
+        val wny = rigidMat[1] * nx + rigidMat[5] * ny + rigidMat[9] * nz
+        val wnz = rigidMat[2] * nx + rigidMat[6] * ny + rigidMat[10] * nz
+        val nLen = sqrt(wnx * wnx + wny * wny + wnz * wnz).coerceAtLeast(1e-5f)
+
+        if (wx < pMinX) pMinX = wx
+        if (wx > pMaxX) pMaxX = wx
+        if (wy < pMinY) pMinY = wy
+        if (wy > pMaxY) pMaxY = wy
+        if (wz < pMinZ) pMinZ = wz
+        if (wz > pMaxZ) pMaxZ = wz
+
+        if (wx < nMinX) nMinX = wx
+        if (wx > nMaxX) nMaxX = wx
+        if (wy < nMinY) nMinY = wy
+        if (wy > nMaxY) nMaxY = wy
+        if (wz < nMinZ) nMinZ = wz
+        if (wz > nMaxZ) nMaxZ = wz
+
+        verts[oOff] = wx
+        verts[oOff + 1] = wy
+        verts[oOff + 2] = wz
+        verts[oOff + 3] = wnx / nLen
+        verts[oOff + 4] = wny / nLen
+        verts[oOff + 5] = wnz / nLen
+        verts[oOff + 6] = prim.uvs[uOff]
+        verts[oOff + 7] = prim.uvs[uOff + 1]
+      }
+
+      val pCenterX = (pMinX + pMaxX) * 0.5f
+      val pCenterY = (pMinY + pMaxY) * 0.5f
+      val pCenterZ = (pMinZ + pMaxZ) * 0.5f
+      val pSpanX = pMaxX - pMinX
+      val pSpanZ = pMaxZ - pMinZ
+      val lc = "${item.label} ${item.materialName}".lowercase()
+
+      val isSingleWheelCandidate =
+        (lc.contains("wheel") || lc.contains("tire") || lc.contains("tyre") || lc.contains("rim") ||
+          lc.contains("alloy") || lc.contains("rotor") || lc.contains("disc") || lc.contains("caliper")) &&
+          !lc.contains("steering") &&
+          pSpanX < normWidth * 0.45f &&
+          pSpanZ < normDepth * 0.42f &&
+          abs(pCenterX) > normWidth * 0.20f
+
+      val role =
+        when {
+          lc.contains("steering") -> VehiclePartRole.STEERING_WHEEL
+          isSingleWheelCandidate -> when {
+            pCenterZ >= 0f && pCenterX <= 0f -> VehiclePartRole.WHEEL_FL
+            pCenterZ >= 0f && pCenterX > 0f -> VehiclePartRole.WHEEL_FR
+            pCenterZ < 0f && pCenterX <= 0f -> VehiclePartRole.WHEEL_RL
+            else -> VehiclePartRole.WHEEL_RR
+          }
+          lc.contains("headlight") || lc.contains("front_light") || lc.contains("drl") -> VehiclePartRole.HEADLIGHT
+          lc.contains("taillight") || lc.contains("tail_light") || lc.contains("brakelight") || lc.contains("rear_light") ->
+            VehiclePartRole.TAILLIGHT
+          lc.contains("glass") || lc.contains("window") || lc.contains("windshield") -> VehiclePartRole.GLASS
+          lc.contains("carbon") || lc.contains("grille") || lc.contains("grill") || lc.contains("diffuser") ||
+            lc.contains("exhaust") || lc.contains("trim") || lc.contains("chassis") || lc.contains("vent") ||
+            lc.contains("interior") || lc.contains("seat") || lc.contains("dash") -> VehiclePartRole.TRIM_CARBON
+          else -> VehiclePartRole.BODY_PAINT
+        }
+
+      var pivotX = 0f
+      var pivotY = 0f
+      var pivotZ = 0f
+      if (role.isWheel) {
+        pivotX = pCenterX
+        pivotY = pCenterY
+        pivotZ = pCenterZ
+        for (v in 0 until vCount) {
+          val oOff = v * 8
+          verts[oOff] -= pivotX
+          verts[oOff + 1] -= pivotY
+          verts[oOff + 2] -= pivotZ
+        }
+      }
+
+      val tmpParts = ArrayList<GlbMeshPartData>(2)
+      splitIntoEs2Parts(
+        normVertices = verts,
+        rawVertices = verts,
+        indices = triIndices,
+        material = prim.material,
+        skinIndex = -1,
+        rigidNodeIndex = -1,
+        joints = null,
+        weights = null,
+        out = tmpParts,
+      )
+      for (tp in tmpParts) {
+        finalParts.add(
+          VehicleGlbPartData(
+            vertices = tp.vertices,
+            indices = tp.indices,
+            material = tp.material,
+            role = role,
+            pivotX = pivotX,
+            pivotY = pivotY,
+            pivotZ = pivotZ,
+            nodeName = item.label,
+          ),
+        )
+      }
+    }
+
+    return ParsedVehicleGlbModel(
+      parts = finalParts,
+      images = images,
+      normalizedBounds = GlbBounds(nMinX, nMaxX, nMinY, nMaxY, nMinZ, nMaxZ),
+      appliedScale = scale,
+      rotated180Y = rotated180Y,
     )
   }
 

@@ -31,6 +31,7 @@ import androidx.compose.material.icons.filled.DirectionsCar
 import androidx.compose.material.icons.filled.EventSeat
 import androidx.compose.material.icons.filled.FlightTakeoff
 import androidx.compose.material.icons.filled.GpsFixed
+import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Paragliding
 import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.Refresh
@@ -991,13 +992,23 @@ fun DrivingControlsRight(
   onDriftChange: (Boolean) -> Unit,
   onExitCarTap: () -> Unit,
   modifier: Modifier = Modifier,
+  vehicleName: String? = null,
+  gearLabel: String = "N",
+  nitroNorm: Float = 1f,
+  isBoosting: Boolean = false,
+  vehicleHp: Int = 100,
+  onBoostChange: (Boolean) -> Unit = {},
+  onHornTap: () -> Unit = {},
   compactScale: Float = 1f,
   hudConfig: HudLayoutConfig = HudLayoutConfig.DEFAULT,
   containerWidthPx: Float = 0f,
   containerHeightPx: Float = 0f,
 ) {
   val driveScale = compactScale * hudConfig.effectiveScale(HudElementId.DRIVING_PEDALS)
-  val gap = (10f * driveScale).dp
+  val gap = (8f * driveScale).dp
+  val dashWidth = (170f * compactScale).coerceAtLeast(136f).dp
+  val clampedNitro = nitroNorm.coerceIn(0f, 1f)
+  val clampedHp = vehicleHp.coerceIn(0, 100) / 100f
   Column(
     horizontalAlignment = Alignment.End,
     verticalArrangement = Arrangement.spacedBy(gap),
@@ -1007,31 +1018,138 @@ fun DrivingControlsRight(
       verticalAlignment = Alignment.CenterVertically,
       horizontalArrangement = Arrangement.spacedBy((8f * compactScale).dp),
     ) {
-      Box(
+      // PUBG Mobile style telemetry cluster: Gear + Digital Speed + Nitro Boost Gauge + Vehicle HP
+      Column(
         modifier =
-          Modifier.clip(RoundedCornerShape(10.dp))
-            .background(ViceSurface.copy(alpha = 0.85f))
+          Modifier.width(dashWidth)
+            .clip(RoundedCornerShape(12.dp))
+            .background(ViceSurface.copy(alpha = 0.88f))
             .border(
-              1.dp,
-              if (isDrifting) NeonPink else ElectricCyan.copy(alpha = 0.5f),
-              RoundedCornerShape(10.dp),
+              width = if (isBoosting || isDrifting) 1.5.dp else 1.dp,
+              color =
+                when {
+                  isBoosting -> GoldenHour
+                  isDrifting -> NeonPink
+                  else -> ElectricCyan.copy(alpha = 0.55f)
+                },
+              shape = RoundedCornerShape(12.dp),
             )
-            .padding(horizontal = (10f * compactScale).dp, vertical = (5f * compactScale).dp)
+            .padding(horizontal = (10f * compactScale).dp, vertical = (6f * compactScale).dp),
+        verticalArrangement = Arrangement.spacedBy(3.dp),
       ) {
-        Row(verticalAlignment = Alignment.Bottom) {
-          Text(
-            text = "$speedKmh",
-            style = MaterialTheme.typography.headlineMedium.copy(fontSize = (22f * compactScale).sp),
-            color = if (isDrifting) NeonPink else ElectricCyan,
-          )
-          Spacer(modifier = Modifier.width(4.dp))
-          Text(
-            text = if (isDrifting && !isBoat) "DRIFT" else if (isBoat) "KNOTS" else "KM/H",
-            style = MaterialTheme.typography.labelSmall.copy(fontSize = (10f * compactScale).coerceAtLeast(8f).sp),
-            color = TextPrimary.copy(alpha = 0.85f),
-            modifier = Modifier.padding(bottom = 2.dp),
-          )
+        Row(
+          verticalAlignment = Alignment.Bottom,
+          horizontalArrangement = Arrangement.SpaceBetween,
+          modifier = Modifier.width(dashWidth),
+        ) {
+          Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+            if (!isBoat) {
+              Box(
+                contentAlignment = Alignment.Center,
+                modifier =
+                  Modifier.size((20f * compactScale).coerceAtLeast(16f).dp)
+                    .clip(RoundedCornerShape(5.dp))
+                    .background(if (gearLabel == "R") SunsetCoral.copy(alpha = 0.25f) else ElectricCyan.copy(alpha = 0.18f))
+                    .border(1.dp, if (gearLabel == "R") SunsetCoral else ElectricCyan.copy(alpha = 0.6f), RoundedCornerShape(5.dp)),
+              ) {
+                Text(
+                  text = gearLabel,
+                  style = MaterialTheme.typography.labelSmall.copy(
+                    fontSize = (10f * compactScale).coerceAtLeast(8.5f).sp,
+                    fontWeight = FontWeight.ExtraBold,
+                  ),
+                  color = if (gearLabel == "R") SunsetCoral else ElectricCyan,
+                )
+              }
+            }
+            Text(
+              text = "$speedKmh",
+              style = MaterialTheme.typography.headlineMedium.copy(
+                fontSize = (22f * compactScale).coerceAtLeast(17f).sp,
+                fontWeight = FontWeight.Black,
+              ),
+              color =
+                when {
+                  isBoosting -> GoldenHour
+                  isDrifting -> NeonPink
+                  else -> ElectricCyan
+                },
+            )
+            Text(
+              text =
+                when {
+                  isBoosting -> "NITRO"
+                  isDrifting && !isBoat -> "DRIFT"
+                  isBoat -> "KNOTS"
+                  else -> "KM/H"
+                },
+              style = MaterialTheme.typography.labelSmall.copy(fontSize = (9.5f * compactScale).coerceAtLeast(8f).sp),
+              color = if (isBoosting) GoldenHour else TextPrimary.copy(alpha = 0.85f),
+              modifier = Modifier.padding(bottom = 2.dp),
+            )
+          }
         }
+        if (!isBoat) {
+          if (!vehicleName.isNullOrBlank()) {
+            Text(
+              text = vehicleName.uppercase(),
+              style = MaterialTheme.typography.labelSmall.copy(
+                fontSize = (8.5f * compactScale).coerceAtLeast(7.5f).sp,
+                fontWeight = FontWeight.Bold,
+              ),
+              color = TextPrimary.copy(alpha = 0.72f),
+              maxLines = 1,
+            )
+          }
+          // Nitro Fuel Bar
+          Box(
+            modifier =
+              Modifier.width(dashWidth)
+                .height((4.5f * compactScale).coerceAtLeast(3.5f).dp)
+                .clip(RoundedCornerShape(3.dp))
+                .background(Color.White.copy(alpha = 0.14f)),
+          ) {
+            Box(
+              modifier =
+                Modifier.width(dashWidth * clampedNitro)
+                  .height((4.5f * compactScale).coerceAtLeast(3.5f).dp)
+                  .clip(RoundedCornerShape(3.dp))
+                  .background(
+                    Brush.horizontalGradient(
+                      colors = if (isBoosting) listOf(GoldenHour, SunsetCoral) else listOf(ElectricCyan, PalmMint),
+                    ),
+                  ),
+            )
+          }
+          // Vehicle Durability Bar
+          Box(
+            modifier =
+              Modifier.width(dashWidth)
+                .height((3.5f * compactScale).coerceAtLeast(3f).dp)
+                .clip(RoundedCornerShape(3.dp))
+                .background(Color.White.copy(alpha = 0.12f)),
+          ) {
+            Box(
+              modifier =
+                Modifier.width(dashWidth * clampedHp)
+                  .height((3.5f * compactScale).coerceAtLeast(3f).dp)
+                  .clip(RoundedCornerShape(3.dp))
+                  .background(if (clampedHp > 0.35f) Color.White.copy(alpha = 0.88f) else SunsetCoral),
+            )
+          }
+        }
+      }
+
+      if (!isBoat) {
+        TapControlButton(
+          label = "HORN",
+          icon = Icons.Filled.NotificationsActive,
+          accentColor = GoldenHour,
+          onClick = onHornTap,
+          width = (54f * driveScale).coerceAtLeast(48f).dp,
+          height = (52f * driveScale).coerceAtLeast(48f).dp,
+          testTagName = "horn_button",
+        )
       }
 
       TapControlButton(
@@ -1039,20 +1157,31 @@ fun DrivingControlsRight(
         icon = Icons.AutoMirrored.Filled.ExitToApp,
         accentColor = SunsetCoral,
         onClick = onExitCarTap,
-        width = (64f * driveScale).dp,
-        height = (52f * driveScale).dp,
+        width = (62f * driveScale).coerceAtLeast(48f).dp,
+        height = (52f * driveScale).coerceAtLeast(48f).dp,
         testTagName = "exit_car_button",
       )
     }
 
     Row(horizontalArrangement = Arrangement.spacedBy(gap), verticalAlignment = Alignment.Bottom) {
+      if (!isBoat) {
+        HoldControlButton(
+          label = "BOOST",
+          icon = Icons.Filled.Whatshot,
+          accentColor = if (clampedNitro > 0.08f) GoldenHour else Color.Gray,
+          onPressChange = onBoostChange,
+          width = (58f * driveScale).coerceAtLeast(48f).dp,
+          height = (60f * driveScale).coerceAtLeast(48f).dp,
+          testTagName = "boost_button",
+        )
+      }
       HoldControlButton(
         label = if (isBoat) "TURN+" else "DRIFT",
         icon = Icons.Filled.Speed,
         accentColor = GoldenHour,
         onPressChange = onDriftChange,
-        width = (62f * driveScale).dp,
-        height = (64f * driveScale).dp,
+        width = (60f * driveScale).coerceAtLeast(48f).dp,
+        height = (62f * driveScale).coerceAtLeast(48f).dp,
         testTagName = "drift_button",
       )
       HoldControlButton(
@@ -1060,8 +1189,8 @@ fun DrivingControlsRight(
         icon = Icons.Filled.ArrowUpward,
         accentColor = SunsetCoral,
         onPressChange = onBrakeChange,
-        width = (62f * driveScale).dp,
-        height = (72f * driveScale).dp,
+        width = (60f * driveScale).coerceAtLeast(48f).dp,
+        height = (70f * driveScale).coerceAtLeast(52f).dp,
         testTagName = "brake_button",
       )
       HoldControlButton(
@@ -1069,8 +1198,8 @@ fun DrivingControlsRight(
         icon = Icons.Filled.ArrowUpward,
         accentColor = if (isBoat) PalmMint else NeonPink,
         onPressChange = onGasChange,
-        width = (78f * driveScale).dp,
-        height = (92f * driveScale).dp,
+        width = (76f * driveScale).coerceAtLeast(56f).dp,
+        height = (90f * driveScale).coerceAtLeast(62f).dp,
         testTagName = "gas_button",
       )
     }

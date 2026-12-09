@@ -29,6 +29,7 @@ enum class CombatSfxEvent {
   CHARACTER_VOICE,
   EMOTE_LOCAL,
   EMOTE_OTHER,
+  HORN,
 }
 
 /**
@@ -87,11 +88,13 @@ class SoundEngine(
   private var streakTime = -1.0
   private var voiceTime = -1.0
   private var emoteTime = -1.0
+  private var hornTime = -1.0
   private var punchPhase = 0.0
   private var cashPhase = 0.0
   private var streakPhase = 0.0
   private var voicePhase = 0.0
   private var emotePhase = 0.0
+  private var hornPhase = 0.0
 
   private var audioThread: Thread? = null
 
@@ -174,6 +177,10 @@ class SoundEngine(
           emoteTime = 0.0
           emotePhase = 0.0
         }
+        CombatSfxEvent.HORN -> {
+          hornTime = 0.0
+          hornPhase = 0.0
+        }
       }
     }
   }
@@ -250,6 +257,7 @@ class SoundEngine(
             var localStreakT: Double
             var localVoiceT: Double
             var localEmoteT: Double
+            var localHornT: Double
             synchronized(sfxLock) {
               localPunchT = punchTime
               localKickT = kickTime
@@ -263,6 +271,7 @@ class SoundEngine(
               localStreakT = streakTime
               localVoiceT = voiceTime
               localEmoteT = emoteTime
+              localHornT = hornTime
             }
 
             val hasActiveBurst =
@@ -275,7 +284,8 @@ class SoundEngine(
                 localLandT >= 0.0 ||
                 localStreakT >= 0.0 ||
                 localVoiceT >= 0.0 ||
-                localEmoteT >= 0.0
+                localEmoteT >= 0.0 ||
+                localHornT >= 0.0
 
             if (isMuted || pausedInBg || (!isPlaying && musicGain <= 0.0 && !hasActiveBurst)) {
               pcm.fill(0)
@@ -484,6 +494,15 @@ class SoundEngine(
                 streakSample = (sin(streakPhase) * 0.7 + sin(streakPhase * 1.5) * 0.3) * env * streakGain
                 localStreakT += dt
               }
+              if (localHornT in 0.0..0.30) {
+                hornPhase += twoPi * 440.0 * dt
+                val secondTone = sin(hornPhase * 1.2599) // Major third F#4/A4 dual car horn
+                val attack = (localHornT / 0.02).coerceIn(0.0, 1.0)
+                val decay = ((0.30 - localHornT) / 0.08).coerceIn(0.0, 1.0)
+                val hornWave = (sin(hornPhase) * 0.55 + secondTone * 0.45)
+                sample += hornWave * 0.34 * attack * decay
+                localHornT += dt
+              }
 
               val scaledSfx = sample * (sfxGain * 1.55).coerceIn(0.0, 1.55)
               val mixed = musicSample + scaledSfx + streakSample
@@ -504,6 +523,7 @@ class SoundEngine(
               streakTime = if (localStreakT in 0.0..0.55) localStreakT else -1.0
               voiceTime = if (localVoiceT in 0.0..0.28) localVoiceT else -1.0
               emoteTime = if (localEmoteT in 0.0..0.42) localEmoteT else -1.0
+              hornTime = if (localHornT in 0.0..0.30) localHornT else -1.0
             }
 
             track.write(pcm, 0, pcm.size)

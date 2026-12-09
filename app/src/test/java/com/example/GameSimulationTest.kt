@@ -3898,6 +3898,131 @@ class GameSimulationTest {
       sim.snapshotHud(isMuted = false).selectedHeroModel,
     )
   }
+
+  @Test
+  fun bugattiDivoSpawnsAndPubgDrivingMechanicsWork() {
+    val sim = GameSimulation(WorldBuilder.buildKeyBayside())
+    val nexteraBugatti = sim.vehicles.firstOrNull { it.id == "car_bugatti_divo" }
+    assertNotNull("Bugatti Divo must spawn on Nextera", nexteraBugatti)
+    assertEquals("Bugatti Divo", nexteraBugatti!!.displayName)
+    assertEquals("/2019_bugatti_divo.glb", nexteraBugatti.modelAssetPath)
+    assertEquals(10, sim.vehicles.size)
+    assertTrue(sim.vehicles.all { it.maxSpeed <= 19.0f })
+
+    // Also verify Bugatti Divo spawns on India Map
+    sim.switchMap(GameMapId.INDIA)
+    val indiaBugatti = sim.vehicles.firstOrNull { it.id == "india_bugatti_divo" }
+    assertNotNull("Bugatti Divo must spawn on India Map", indiaBugatti)
+    assertEquals("/2019_bugatti_divo.glb", indiaBugatti!!.modelAssetPath)
+
+    // Board Bugatti Divo directly and test PUBG driving + Nitro + Horn + Chase Cam
+    sim.switchMap(GameMapId.NEXTERA)
+    sim.isPlaying = true
+    sim.dropPhase = DropPhase.GROUND
+    val bugatti = sim.vehicles.first { it.id == "car_bugatti_divo" }
+    sim.playerX = bugatti.x + 1.5f
+    sim.playerZ = bugatti.z + 1.5f
+    sim.playerY = bugatti.y
+    sim.step(0.016f)
+
+    val events = mutableListOf<com.example.game.audio.CombatSfxEvent>()
+    sim.onCombatSfx = { events += it }
+
+    assertTrue("Should enter Bugatti Divo", sim.toggleEnterExitVehicleOrBoat())
+    assertEquals("Bugatti Divo", sim.activeVehicle?.displayName)
+
+    // Honk supercar horn
+    assertTrue(sim.triggerVehicleHorn())
+    assertTrue(com.example.game.audio.CombatSfxEvent.HORN in events)
+    assertTrue(sim.snapshotHud(isMuted = false).vehicleHornActive)
+
+    // Accelerate straight on open road with PUBG Nitro Boost, then test steering + chase cam
+    bugatti.x = 0f
+    bugatti.z = 8f
+    bugatti.yawRad = 0f
+    sim.input.gasHeld = true
+    sim.input.boostHeld = true
+    repeat(100) { sim.step(0.016f) }
+    sim.input.steerLeft = true
+    repeat(20) { sim.step(0.016f) }
+    val boostHud = sim.snapshotHud(isMuted = false)
+    assertTrue("Nitro boost should accelerate beyond base maxSpeed (${bugatti.forwardSpeed})", bugatti.forwardSpeed > bugatti.maxSpeed)
+    assertTrue("Nitro fuel should consume while boosting (${bugatti.nitroFuel})", bugatti.nitroFuel < 95f)
+    assertTrue(boostHud.isVehicleBoosting)
+    assertTrue(boostHud.vehicleGearLabel in listOf("3", "4", "5"))
+    assertTrue("Boosted km/h should exceed 75 (was ${boostHud.speedKmh})", boostHud.speedKmh > 75)
+
+    // Release boost & gas -> Nitro recharges gradually
+    val nitroAfterBoost = bugatti.nitroFuel
+    sim.input.boostHeld = false
+    sim.input.steerLeft = false
+    sim.input.gasHeld = false
+    repeat(60) { sim.step(0.016f) }
+    assertTrue("Nitro fuel should recharge after releasing boost", bugatti.nitroFuel > nitroAfterBoost)
+  }
+
+  @Test
+  fun parseVehicleGlbBytesAlignsAndPivotsWheels() {
+    // Minimal valid binary GLB with a chassis box (X-long -> rotated to +Z) + 1 corner wheel node
+    val binBuf = java.nio.ByteBuffer.allocate(512).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+    // Chassis vertices: X in [-2, 2], Y in [0.2, 1.2], Z in [-0.8, 0.8] (3 verts single tri)
+    binBuf.putFloat(-2f); binBuf.putFloat(0.2f); binBuf.putFloat(-0.8f)
+    binBuf.putFloat(2f); binBuf.putFloat(1.2f); binBuf.putFloat(0.8f)
+    binBuf.putFloat(0f); binBuf.putFloat(0.6f); binBuf.putFloat(0.8f)
+    // Wheel vertices at FL quadrant: X in [-1.8, -1.2], Y in [0.0, 0.7], Z in [-0.9, -0.5]
+    binBuf.putFloat(-1.8f); binBuf.putFloat(0.0f); binBuf.putFloat(-0.9f)
+    binBuf.putFloat(-1.2f); binBuf.putFloat(0.7f); binBuf.putFloat(-0.5f)
+    binBuf.putFloat(-1.5f); binBuf.putFloat(0.35f); binBuf.putFloat(-0.7f)
+    val binLen = binBuf.position()
+    val binPaddedLen = (binLen + 3) and 3.inv()
+    val binBytes = binBuf.array().copyOf(binPaddedLen)
+
+    val json =
+      """
+      {
+        "asset":{"version":"2.0"},
+        "scenes":[{"nodes":[0,1]}],
+        "nodes":[
+          {"name":"Divo_Body","mesh":0},
+          {"name":"Wheel_FL","mesh":1}
+        ],
+        "meshes":[
+          {"name":"BodyMesh","primitives":[{"attributes":{"POSITION":0}}]},
+          {"name":"WheelMesh","primitives":[{"attributes":{"POSITION":1}}]}
+        ],
+        "buffers":[{"byteLength":$binPaddedLen}],
+        "bufferViews":[
+          {"buffer":0,"byteOffset":0,"byteLength":36},
+          {"buffer":0,"byteOffset":36,"byteLength":36}
+        ],
+        "accessors":[
+          {"bufferView":0,"componentType":5126,"count":3,"type":"VEC3"},
+          {"bufferView":1,"componentType":5126,"count":3,"type":"VEC3"}
+        ]
+      }
+      """.trimIndent()
+    val jsonRaw = json.toByteArray(Charsets.UTF_8)
+    val jsonPad = (jsonRaw.size + 3) and 3.inv()
+    val jsonChunk = ByteArray(jsonPad) { i -> if (i < jsonRaw.size) jsonRaw[i] else ' '.code.toByte() }
+    val totalSize = 12 + 8 + jsonPad + 8 + binPaddedLen
+    val out = java.nio.ByteBuffer.allocate(totalSize).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+    out.putInt(0x46546C67)
+    out.putInt(2)
+    out.putInt(totalSize)
+    out.putInt(jsonPad)
+    out.putInt(0x4E4F534A)
+    out.put(jsonChunk)
+    out.putInt(binPaddedLen)
+    out.putInt(0x004E4942)
+    out.put(binBytes)
+
+    val parsed = com.example.game.gl.GlbLoader.parseVehicleGlbBytes(out.array(), targetLengthMeters = 4.64f)
+    assertEquals(4.64f, parsed.normalizedBounds.depth, 0.05f)
+    assertEquals(0f, parsed.normalizedBounds.minY, 0.02f)
+    val wheelPart = parsed.parts.firstOrNull { it.role.isWheel }
+    assertNotNull("Wheel node should be classified as a spinning wheel part", wheelPart)
+  }
 }
+
 
 

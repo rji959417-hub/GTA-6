@@ -1596,6 +1596,17 @@ fun ViceHorizonScreen(
                   sim.toggleEnterExitVehicleOrBoat()
                   onHudForceRefresh()
                 },
+                vehicleName = hud.activeVehicleName,
+                gearLabel = hud.vehicleGearLabel,
+                nitroNorm = hud.vehicleNitroNorm,
+                isBoosting = hud.isVehicleBoosting,
+                vehicleHp = hud.vehicleHp,
+                onBoostChange = { sim.input.boostHeld = it },
+                onHornTap = {
+                  haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                  sim.triggerVehicleHorn()
+                  onHudForceRefresh()
+                },
                 compactScale = controlScale,
                 hudConfig = hudConfig,
                 containerWidthPx = containerWidthPx,

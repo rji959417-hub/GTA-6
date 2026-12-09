@@ -369,7 +369,19 @@ object IndiaWorldBuilder {
         VehicleSpawnSpec("india_car_south", "Madurai Runner", -52f, 114f, 0.2f, red, white, maxSpeed = 17f, accel = 10.5f),
         VehicleSpawnSpec("india_ai_north_1", "GT Highway Taxi", -48f, -118f, 1.57f, gold, white, maxSpeed = 16f, accel = 9.5f, isAiTraffic = false),
         VehicleSpawnSpec("india_ai_west_2", "Konkan Sedan", -126f, -10f, 0f, cyan, white, maxSpeed = 16f, accel = 9.5f, isAiTraffic = false),
-        VehicleSpawnSpec("india_ai_deccan_3", "Deccan Express", -18f, 18f, 3.14f, saffron, gold, maxSpeed = 16f, accel = 9.5f, isAiTraffic = false),
+        VehicleSpawnSpec(
+          id = "india_bugatti_divo",
+          displayName = "Bugatti Divo",
+          x = -16f,
+          z = -2f,
+          yawRad = 0.35f,
+          bodyColor = floatArrayOf(0.24f, 0.30f, 0.38f),
+          trimColor = floatArrayOf(0.06f, 0.78f, 0.96f),
+          maxSpeed = 18.8f,
+          accel = 13.8f,
+          isAiTraffic = false,
+          modelAssetPath = "/2019_bugatti_divo.glb",
+        ),
         VehicleSpawnSpec("india_ai_south_4", "Cape Cruiser", -44f, 128f, 0.5f, emerald, white, maxSpeed = 16f, accel = 9.5f, isAiTraffic = false),
       )
 
