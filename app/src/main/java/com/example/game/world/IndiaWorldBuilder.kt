@@ -125,6 +125,20 @@ object IndiaWorldBuilder {
     )
     val marketStalls = buildBharatProduceMarket(staticBoxes, aabbs, walkableFloors)
 
+    // 3b. NEW PLAYABLE 3D METRO CITY AREA (cx = 82f, cz = 44f) connected to Konark, Deccan & South Highways
+    CityAreaBuilder.build(
+      cx = 82f,
+      cz = 44f,
+      staticBoxes = staticBoxes,
+      staticCylinders = staticCylinders,
+      glassBoxes = glassBoxes,
+      aabbs = aabbs,
+      circles = circles,
+      walkableFloors = walkableFloors,
+      trees = trees,
+      streetLights = streetLights,
+    )
+
     // 4. WATERFALLS (Himalayan Valley Cascade & Kaziranga Gorge Falls)
     val waterfalls =
       listOf(
@@ -383,6 +397,8 @@ object IndiaWorldBuilder {
           modelAssetPath = "/2019_bugatti_divo.glb",
         ),
         VehicleSpawnSpec("india_ai_south_4", "Cape Cruiser", -44f, 128f, 0.5f, emerald, white, maxSpeed = 16f, accel = 9.5f, isAiTraffic = false),
+        VehicleSpawnSpec("india_city_cab", "City Yellow Cab", 96f, 41.8f, -1.57f, gold, white, maxSpeed = 17.0f, accel = 10.5f, isAiTraffic = false),
+        VehicleSpawnSpec("india_city_sport", "Metro Red GT", 79.8f, 30f, 3.14f, red, gold, maxSpeed = 18.2f, accel = 11.2f, isAiTraffic = false),
       )
 
     // 10. ARABIAN SEA & BAY OF BENGAL SPEEDBOATS (Mumbai Pier, Lakshadweep, Andaman & AI Cruisers)
@@ -411,18 +427,18 @@ object IndiaWorldBuilder {
         BoatSpawnSpec(
           id = "ai_india_bengal",
           displayName = "Bay of Bengal Cruiser",
-          x = 128f,
-          z = 56f,
+          x = 162f,
+          z = 34f,
           yawRad = 3.14f,
           hullColor = gold,
           accentColor = saffron,
           maxSpeed = 14f,
           isAiCruise = true,
-          routeRadiusX = 36f,
-          routeRadiusZ = 54f,
+          routeRadiusX = 24f,
+          routeRadiusZ = 38f,
           routePhase = 2.1f,
-          routeCenterX = 112f,
-          routeCenterZ = 58f,
+          routeCenterX = 162f,
+          routeCenterZ = 34f,
         ),
       )
 

@@ -571,6 +571,7 @@ object NexteraLandmarksBuilder {
       if (hypot(tx + 12f, tz - 44f) < 22f) return false
       if (hypot(tx + 178f, tz + 80f) < 16f || hypot(tx + 158f, tz - 168f) < 22f || hypot(tx - 24f, tz - 172f) < 18f) return false
       if (hypot(tx + 18f, tz + 180f) < 22f) return false
+      if (tx in 32f..104f && tz in 54f..126f) return false
       return true
     }
 

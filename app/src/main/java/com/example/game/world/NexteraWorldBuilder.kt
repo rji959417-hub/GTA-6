@@ -121,6 +121,20 @@ object NexteraWorldBuilder {
     )
     val marketStalls = buildFarmtopiaMarket(staticBoxes, aabbs, walkableFloors)
 
+    // 4b. NEW PLAYABLE 3D METRO CITY AREA (cx = 68f, cz = 90f) connected to Zipway, Police HQ, East & South Highways
+    CityAreaBuilder.build(
+      cx = 68f,
+      cz = 90f,
+      staticBoxes = staticBoxes,
+      staticCylinders = staticCylinders,
+      glassBoxes = glassBoxes,
+      aabbs = aabbs,
+      circles = circles,
+      walkableFloors = walkableFloors,
+      trees = trees,
+      streetLights = streetLights,
+    )
+
     // 5. WATERFALLS (Turbine Cove Cascade & Intellect Moat Cliff Jharna)
     val waterfalls =
       listOf(

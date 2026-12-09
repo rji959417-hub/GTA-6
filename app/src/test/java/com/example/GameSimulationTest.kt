@@ -4022,6 +4022,71 @@ class GameSimulationTest {
     val wheelPart = parsed.parts.firstOrNull { it.role.isWheel }
     assertNotNull("Wheel node should be classified as a spinning wheel part", wheelPart)
   }
+
+  @Test
+  fun metroCityAreaConnectedWithHospitalPoliceFountainSkylineAndCollisions() {
+    for (mapId in listOf(GameMapId.NEXTERA, GameMapId.INDIA)) {
+      val sim = GameSimulation(WorldBuilder.buildKeyBayside())
+      if (mapId == GameMapId.INDIA) sim.switchMap(GameMapId.INDIA)
+      val world = sim.world
+      val (cityCx, cityCz) = if (mapId == GameMapId.INDIA) 82f to 44f else 68f to 90f
+
+      // Existing counts & zero-police rules strictly preserved
+      assertEquals(10, world.houses.size)
+      assertEquals(19, sim.pedestrians.size)
+      assertTrue("Zero AI traffic cars on $mapId", sim.vehicles.none { it.isAiTraffic })
+      assertTrue("Zero active police cars on $mapId", sim.policeCars.isEmpty())
+      assertTrue("Zero active police officers on $mapId", sim.policeOfficers.isEmpty())
+      if (mapId == GameMapId.NEXTERA) {
+        assertEquals(10, world.vehicleSpawns.size)
+      } else {
+        assertTrue("India map includes City Area drivable cars", sim.vehicles.any { it.id == "india_city_cab" })
+      }
+
+      // Verify all City Area 3D buildings, fountain, billboard, towers & trees have colliders
+      val tags =
+        world.aabbColliders.map { it.tag }.toSet() +
+          world.circleColliders.map { it.tag }.toSet()
+      assertTrue("Missing City Hospital on $mapId", "City Hospital Main Wing" in tags)
+      assertTrue("Missing Hospital Rescue Helicopter on $mapId", "Hospital Rescue Helicopter" in tags)
+      assertTrue("Missing City Police Station on $mapId", "City Police Station" in tags)
+      assertTrue("Missing Parked City Cruiser on $mapId", "Parked City Cruiser" in tags)
+      assertTrue("Missing City Park Fountain on $mapId", "City Park Fountain" in tags)
+      assertTrue("Missing INDIA Billboard Pillar on $mapId", "INDIA Billboard Pillar" in tags)
+      assertTrue("Missing GAME ON Tower on $mapId", "GAME ON Tower" in tags)
+      assertTrue("Missing Central Glass Skyscraper on $mapId", "Central Glass Skyscraper" in tags)
+      assertTrue("Missing City Ferris Wheel on $mapId", "City Ferris Wheel" in tags)
+      assertTrue("Missing City Radio Tower on $mapId", "City Radio Tower" in tags)
+      assertTrue("Missing City Boulevard Tree on $mapId", "City Boulevard Tree" in tags)
+
+      // Entire City Area intersection & quadrants sit on dry flat land
+      assertTrue("City intersection must be on land", CollisionSolver.isOnLand(cityCx, cityCz))
+      assertEquals(0f, TerrainHeightfield.elevationAt(cityCx, cityCz), 0.05f)
+      assertTrue(
+        "Hospital helipad walkable floor must exist",
+        world.walkableFloors.any { it.tag == "Hospital Rooftop Helipad" && it.baseElevationY > 6.0f },
+      )
+
+      // Player walks along connected boulevard & HUD reports METRO CITY AREA
+      sim.startAirplaneDrop()
+      sim.dropPhase = DropPhase.GROUND
+      sim.teleportOnFootTo(cityCx, cityCz, 0f)
+      sim.step(0.05f)
+      assertTrue(sim.snapshotHud(false).zoneName.contains("METRO CITY AREA"))
+
+      // Solid collision check against City Hospital North wall
+      val hospWall = world.aabbColliders.first { it.tag == "City Hospital Main Wing" }
+      sim.teleportOnFootTo((hospWall.minX + hospWall.maxX) * 0.5f, hospWall.minZ - 0.8f, 0f)
+      sim.input.sprintHeld = true
+      repeat(25) {
+        sim.camYawRad = kotlin.math.PI.toFloat() // forward = +Z into Hospital North wall
+        sim.input.moveX = 0f
+        sim.input.moveY = -1f
+        sim.step(0.03f)
+      }
+      assertTrue("Player must stop cleanly outside City Hospital wall", sim.playerZ <= hospWall.minZ - 0.35f)
+    }
+  }
 }
 
 

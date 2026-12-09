@@ -173,6 +173,13 @@ fun MinimapRadar(
             drawCircle(color = farmSage, radius = 15f * scale, center = toRadar(-172f, 124f))
             drawCircle(color = farmSage, radius = 12f * scale, center = toRadar(166f, 134f))
             drawCircle(color = farmSage, radius = 11f * scale, center = toRadar(168f, 162f))
+            // East Bay Metro City Peninsula & Plaza (cx = 82, cz = 44)
+            drawCircle(color = shallowReef, radius = 48f * scale, center = toRadar(82f, 44f))
+            drawRect(color = oliveLand, topLeft = toRadar(42f, 6f), size = Size(80f * scale, 76f * scale))
+            drawRect(color = Color(0xFF9CA3AF).copy(alpha = 0.72f), topLeft = toRadar(50f, 12f), size = Size(64f * scale, 64f * scale))
+            drawCircle(color = ElectricCyan, radius = 4.2f * scale, center = toRadar(96.8f, 29.8f))
+            drawRect(color = Color(0xFFDC2626), topLeft = toRadar(56f, 54f), size = Size(16f * scale, 12f * scale))
+            drawRect(color = Color(0xFF2563EB), topLeft = toRadar(96f, 56f), size = Size(14f * scale, 11f * scale))
 
             // Shared India Highway Network
             for (seg in com.example.game.world.TerrainHeightfield.roadSegments) {
@@ -297,6 +304,12 @@ fun MinimapRadar(
             // Mortar Ruins crater + Rust Town cranes
             drawCircle(color = Color(0xFF5C4E38), radius = 17f * scale, center = toRadar(176f, -68f))
             drawRect(color = Color(0xFFD49830), topLeft = toRadar(168f, 16f), size = Size(34f * scale, 8f * scale))
+
+            // Metro City Area urban plaza, Hospital & Police Station (cx = 68, cz = 90)
+            drawRect(color = Color(0xFF9CA3AF).copy(alpha = 0.72f), topLeft = toRadar(36f, 58f), size = Size(64f * scale, 64f * scale))
+            drawCircle(color = ElectricCyan, radius = 4.2f * scale, center = toRadar(82.8f, 75.8f))
+            drawRect(color = Color(0xFFDC2626), topLeft = toRadar(42f, 100f), size = Size(16f * scale, 12f * scale))
+            drawRect(color = Color(0xFF2563EB), topLeft = toRadar(82f, 102f), size = Size(14f * scale, 11f * scale))
 
             // Shared Nextera Highway Network from TerrainHeightfield.roadSegments
             for (seg in com.example.game.world.TerrainHeightfield.roadSegments) {

@@ -76,6 +76,13 @@ object TerrainHeightfield {
       RoadSeg(112f, 128f, 118f, 22f, 4.4f),
       // Police Station Avenue connecting Central Highway (-12, 19) to Precinct Forecourt (-12, 34)
       RoadSeg(-12f, 18.5f, -12f, 34f, 4.8f),
+      // 38..45: Metro City Area Connected Grid & Access Highways (cx = 68f, cz = 90f)
+      RoadSeg(34f, 90f, 102f, 90f, 4.6f),     // City Area E-W Avenue
+      RoadSeg(68f, 56f, 68f, 124f, 4.6f),     // City Area N-S Avenue
+      RoadSeg(68f, 56f, 58f, 22f, 4.5f),      // North Connector -> Zipway / Central E-W Highway
+      RoadSeg(102f, 90f, 115f, 80f, 4.5f),    // East Connector -> East Coast Highway
+      RoadSeg(68f, 124f, 72f, 148f, 4.5f),    // South Connector -> Deca / Mud Highway
+      RoadSeg(34f, 90f, -12f, 44f, 4.5f),     // West Connector -> Police HQ / Central Hub
     )
 
   val indiaRoadSegments: List<RoadSeg> =
@@ -129,6 +136,12 @@ object TerrainHeightfield {
       RoadSeg(122f, -62f, 160f, -74f, 4.5f),
       RoadSeg(160f, -74f, 194f, -84f, 4.3f),
       RoadSeg(160f, -74f, 168f, -40f, 4.2f),
+      // 42..47: Metro City Area Connected Grid & Access Highways (cx = 82f, cz = 44f)
+      RoadSeg(48f, 44f, 116f, 44f, 4.6f),     // City Area E-W Boulevard
+      RoadSeg(82f, 10f, 82f, 78f, 4.6f),      // City Area N-S Boulevard
+      RoadSeg(82f, 10f, 58f, -34f, 4.5f),     // North Connector -> Konark Sun Temple
+      RoadSeg(48f, 44f, 34f, 20f, 4.5f),      // West Connector -> Deccan Highway
+      RoadSeg(82f, 78f, -6f, 68f, 4.5f),      // South-West Connector -> South Coastal Highway
     )
 
   val roadSegments: List<RoadSeg>
@@ -275,6 +288,8 @@ object TerrainHeightfield {
     // 3. East Bengal / Odisha Coast (Konark) & Siliguri Western Head
     val dEastCoast = sdEllipse(x, z, 44f, -44f, 44f, 48f)
     val dSiliguriWest = sdEllipse(x, z, 68f, -64f, 18f, 15f)
+    // 3b. East Bay Metro City Peninsula (supports connected 3D City Area at cx=82, cz=44)
+    val dMetroCity = sdRoundBox(x, z, 82f, 44f, 43f, 40f, 14f)
     // 4. South Indian Taper -> Meenakshi Temple -> Kanyakumari Cape
     val dSouthUpper = sdEllipse(x, z, -54f, 92f, 54f, 66f)
     val dSouthLower = sdEllipse(x, z, -54f, 166f, 32f, 48f)
@@ -286,7 +301,7 @@ object TerrainHeightfield {
       min(
         min(min(dKashmir, dNorthPlains), min(dThar, dGangetic)),
         min(
-          min(min(dGujaratOuter, dGujaratInner), min(dDeccan, dEastCoast)),
+          min(min(dGujaratOuter, dGujaratInner), min(dDeccan, min(dEastCoast, dMetroCity))),
           min(min(dSiliguriWest, dSouthUpper), min(min(dSouthLower, dCape), dMumbaiApproach)),
         ),
       )
@@ -371,6 +386,8 @@ object TerrainHeightfield {
     d = min(d, sdBox(x, z, -56f, 8f, 10f, 10f))
     d = min(d, sdBox(x, z, -12f, 44f, 20f, 16f))
     d = min(d, sdBox(x, z, -198f, 66f, 6f, 12f))
+    // Metro City Area flat plateau (cx = 68, cz = 90)
+    d = min(d, sdBox(x, z, 68f, 90f, 36f, 36f))
 
     for (lot in nexteraHouseLots) {
       if (abs(x - lot[0]) - lot[2] >= d || abs(z - lot[1]) - lot[3] >= d) continue
@@ -394,6 +411,8 @@ object TerrainHeightfield {
     d = min(d, sdBox(x, z, -48f, -22f, 9f, 9f))
     d = min(d, sdBox(x, z, -48f, 30f, 12f, 10f))
     d = min(d, sdBox(x, z, -12f, 42f, 20f, 16f))
+    // Metro City Area flat plateau (cx = 82, cz = 44)
+    d = min(d, sdBox(x, z, 82f, 44f, 36f, 36f))
     // Mumbai Gateway Boat Pier approach
     d = min(d, sdBox(x, z, -118f, 9.8f, 9f, 7f))
 

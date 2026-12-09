@@ -325,6 +325,7 @@ private fun DrawScope.drawPanoramaMapScene(
         Triple("KONARK", 58f, -34f),
         Triple("ASSAM", 184f, -84f),
         Triple("MEENAKSHI", -44f, 128f),
+        Triple("CITY AREA", 82f, 44f),
         Triple("ANDAMAN", 174f, 148f),
         Triple("CAPE", -54f, 200f),
       )
@@ -336,6 +337,7 @@ private fun DrawScope.drawPanoramaMapScene(
         Triple("FARMTOPIA", -72f, 6f),
         Triple("PLAZARIA", -66f, 152f),
         Triple("GRAV LABS", -158f, 168f),
+        Triple("CITY AREA", 68f, 90f),
         Triple("DECA", 24f, 172f),
         Triple("RUST TOWN", 188f, 22f),
         Triple("MORTAR", 148f, -112f),
@@ -507,6 +509,10 @@ private fun DrawScope.drawIndiaHighResLandmass(vp: PanoramaMapViewport) {
   drawCircle(Color(0xFF447849), radius = 15f * vp.ppm, center = vp.toPx(-172f, 124f)) // Lakshadweep
   drawCircle(Color(0xFF447849), radius = 12f * vp.ppm, center = vp.toPx(166f, 134f))  // Andaman N
   drawCircle(Color(0xFF447849), radius = 11f * vp.ppm, center = vp.toPx(168f, 162f))  // Andaman S
+  // East Bay Metro City Peninsula (cx = 82, cz = 44)
+  drawCircle(Color(0xFF155E75).copy(alpha = 0.85f), radius = 48f * vp.ppm, center = vp.toPx(82f, 44f))
+  drawRect(Color(0xFF284D35), topLeft = vp.toPx(40f, 4f), size = Size(84f * vp.ppm, 80f * vp.ppm))
+  drawRect(Color(0xFF94A3B8).copy(alpha = 0.55f), topLeft = vp.toPx(50f, 12f), size = Size(64f * vp.ppm, 64f * vp.ppm))
 }
 
 private fun DrawScope.drawNexteraHighResLandmass(vp: PanoramaMapViewport) {

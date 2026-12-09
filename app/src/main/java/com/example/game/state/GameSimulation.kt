@@ -7009,6 +7009,10 @@ class GameSimulation(var world: WorldData) {
     val districtName =
       if (activeMapId == GameMapId.INDIA) {
         when {
+          hypot(playerX - 63.8f, playerZ - 62.2f) < 16f -> "CITY HOSPITAL · HELIPAD"
+          hypot(playerX - 103.4f, playerZ - 65.4f) < 15f -> "CITY POLICE STATION"
+          hypot(playerX - 96.8f, playerZ - 29.8f) < 14f -> "CITY FOUNTAIN PLAZA"
+          hypot(playerX - 82f, playerZ - 44f) < 42f -> "METRO CITY AREA"
           hypot(playerX + 52f, playerZ + 196f) < 48f -> "KASHMIR (Observatory)"
           hypot(playerX + 122f, playerZ + 138f) < 42f -> "JAIPUR (Hangar)"
           hypot(playerX + 48f, playerZ + 134f) < 38f -> "TAJ MAHAL · AGRA"
@@ -7026,6 +7030,10 @@ class GameSimulation(var world: WorldData) {
         }
       } else {
         when {
+          hypot(playerX - 49.8f, playerZ - 108.2f) < 16f -> "CITY HOSPITAL · HELIPAD"
+          hypot(playerX - 89.4f, playerZ - 111.4f) < 15f -> "CITY POLICE STATION"
+          hypot(playerX - 82.8f, playerZ - 75.8f) < 14f -> "CITY FOUNTAIN PLAZA"
+          hypot(playerX - 68f, playerZ - 90f) < 42f -> "METRO CITY AREA"
           hypot(playerX + 18f, playerZ + 180f) < 76f -> "INTELLECT CENTER"
           hypot(playerX + 218f, playerZ - 6f) < 44f -> "TURBINE"
           hypot(playerX + 178f, playerZ + 80f) < 52f -> "MUSEUM"
