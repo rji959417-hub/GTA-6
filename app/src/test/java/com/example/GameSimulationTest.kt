@@ -3839,16 +3839,17 @@ class GameSimulationTest {
     ws.evaluatePose(sprintPose)
     assertTrue(ws.partAnimatedVerts.all { verts -> verts.all { it.isFinite() } })
 
-    // 2. Verify VaultCatalog contains both Classic Hero & Fast Runner posters + all outfits
+    // 2. Verify HeroCharacterModel exposes both Classic Hero & Fast Runner posters (while Vault holds outfits)
     val vaultItems = com.example.game.state.VaultCatalog.DEFAULT_ITEMS
-    val classicPoster = vaultItems.firstOrNull { it.id == "hero_char_classic" }
-    val fastRunPoster = vaultItems.firstOrNull { it.id == "hero_char_fastrun" }
-    assertNotNull("Vault must list Classic Hero poster", classicPoster)
-    assertNotNull("Vault must list Fast Runner poster", fastRunPoster)
-    assertEquals("img_char_classic_poster", classicPoster!!.drawableResName)
-    assertEquals("img_char_fastrun_poster", fastRunPoster!!.drawableResName)
-    assertEquals(com.example.game.state.VaultCategory.CHARACTER, fastRunPoster.category)
-    assertEquals(com.example.game.state.VaultSubCategory.HERO_CHARACTERS, fastRunPoster.subCategory)
+    assertTrue("Vault must not hold character posters", vaultItems.none { it.id == "hero_char_classic" || it.id == "hero_char_fastrun" })
+    assertEquals(
+      "img_char_classic_poster",
+      com.example.game.state.HeroCharacterModel.CLASSIC_GLB.posterResName,
+    )
+    assertEquals(
+      "img_char_fastrun_poster",
+      com.example.game.state.HeroCharacterModel.FAST_RUN_FBX.posterResName,
+    )
     for (cloth in ClothStyle.entries) {
       assertTrue("Vault Fashion Top must include ${cloth.name}", vaultItems.any { it.id == "cloth_${cloth.name}" })
       assertTrue("Vault Fashion Bundles must include ${cloth.name}", vaultItems.any { it.id == "bundle_${cloth.name}" })

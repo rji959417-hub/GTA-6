@@ -1,6 +1,7 @@
 package com.example.ui.hud
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -12,6 +13,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -52,6 +54,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -69,9 +72,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -79,7 +84,9 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.R
 import com.example.game.state.GameMapId
+import com.example.game.state.HeroCharacterModel
 import com.example.game.state.HudSnapshot
 import com.example.game.state.IndiaDropZone
 import com.example.game.state.LobbyDropZone
@@ -125,6 +132,7 @@ internal fun FreeFireLobbyModalHost(
   onDownloadPack: () -> Unit,
   onOpenGunShop: () -> Unit,
   onOpenStyleShop: () -> Unit,
+  onSelectHeroModel: (HeroCharacterModel) -> Unit = {},
   onCycleHeroPreset: () -> Unit,
   onCycleWeapon: () -> Unit,
   onRemotePeerIdChange: (String) -> Unit,
@@ -162,7 +170,7 @@ internal fun FreeFireLobbyModalHost(
       LobbyModalKind.MISSIONS -> "DAILY & RANKED MISSIONS"
       LobbyModalKind.EVENTS -> "FFWS PRIDE · EVENTS"
       LobbyModalKind.DOWNLOAD -> "EXPANSION DOWNLOAD"
-      LobbyModalKind.PRESET -> "CHARACTER & GUN PRESET"
+      LobbyModalKind.PRESET -> "CHARACTER"
       LobbyModalKind.LAB -> "EVO GUN LAB"
       LobbyModalKind.TEAMCODE -> "TEAMCODE & SQUAD JOIN"
       LobbyModalKind.LEADERBOARD -> "BR-RANKED LEADERBOARD"
@@ -454,23 +462,133 @@ internal fun FreeFireLobbyModalHost(
 
         LobbyModalKind.PRESET -> {
           Text(
-            text = "Current Hero: ${hud.heroPresetName} · Weapon: ${hud.equippedWeapon.shortTag}",
+            text = "Active: ${hud.selectedHeroModel.displayName} · Outfit: ${hud.equippedCloth.displayName} · Weapon: ${hud.equippedWeapon.shortTag}",
             style = MaterialTheme.typography.bodySmall,
             color = TextPrimary,
           )
+          Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+            HeroCharacterModel.entries.forEach { model ->
+              val isSelected = hud.selectedHeroModel == model
+              val posterResId =
+                when (model) {
+                  HeroCharacterModel.CLASSIC_GLB -> R.drawable.img_char_classic_poster
+                  HeroCharacterModel.FAST_RUN_FBX -> R.drawable.img_char_fastrun_poster
+                }
+              Box(
+                modifier =
+                  Modifier.weight(1f)
+                    .aspectRatio(0.80f)
+                    .minimumInteractiveComponentSize()
+                    .clip(RoundedCornerShape(8.dp))
+                    .border(
+                      width = if (isSelected) 2.dp else 1.dp,
+                      color = if (isSelected) FFGoldBright else FFBorderLight,
+                      shape = RoundedCornerShape(8.dp),
+                    )
+                    .clickable {
+                      if (outOfMatchVibration) haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                      onSelectHeroModel(model)
+                    }
+                    .testTag("character_poster_${model.id}"),
+              ) {
+                Image(
+                  painter = painterResource(id = posterResId),
+                  contentDescription = model.displayName,
+                  contentScale = ContentScale.Crop,
+                  modifier = Modifier.fillMaxSize(),
+                )
+                Box(
+                  modifier =
+                    Modifier.fillMaxSize()
+                      .background(
+                        Brush.verticalGradient(
+                          0.0f to Color.Transparent,
+                          0.52f to Color(0x330A0E17),
+                          1.0f to Color(0xF0080B12),
+                        )
+                      )
+                )
+                Box(
+                  modifier =
+                    Modifier.align(Alignment.TopEnd)
+                      .padding(6.dp)
+                      .clip(RoundedCornerShape(4.dp))
+                      .background(if (isSelected) FFGoldBright else Color(0xB3151926))
+                      .padding(horizontal = 6.dp, vertical = 2.dp),
+                ) {
+                  Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                  ) {
+                    if (isSelected) {
+                      Icon(
+                        imageVector = Icons.Filled.Check,
+                        contentDescription = "Equipped",
+                        tint = ViceVoid,
+                        modifier = Modifier.size(11.dp),
+                      )
+                    }
+                    Text(
+                      text = if (isSelected) "EQUIPPED" else "SELECT",
+                      fontFamily = TacticalCondensedFontFamily,
+                      fontWeight = FontWeight.Black,
+                      fontSize = 9.sp,
+                      color = if (isSelected) ViceVoid else Color.White,
+                    )
+                  }
+                }
+                Column(
+                  verticalArrangement = Arrangement.spacedBy(2.dp),
+                  modifier = Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(8.dp),
+                ) {
+                  Text(
+                    text = model.displayName,
+                    fontFamily = TacticalCondensedFontFamily,
+                    fontWeight = FontWeight.Black,
+                    fontSize = 14.sp,
+                    color = if (isSelected) FFGoldBright else Color.White,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                  )
+                  Text(
+                    text = model.subtitle,
+                    fontSize = 9.5.sp,
+                    lineHeight = 11.5.sp,
+                    color = Color(0xFFD7DFEE),
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                  )
+                }
+              }
+            }
+          }
           Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+            Button(
+              onClick = {
+                if (outOfMatchVibration) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                onDismiss()
+                onOpenStyleShop()
+              },
+              colors = ButtonDefaults.buttonColors(containerColor = FFGoldBright, contentColor = ViceVoid),
+              shape = RoundedCornerShape(6.dp),
+              modifier = Modifier.weight(1f).testTag("character_open_vault_clothes_button"),
+            ) {
+              Icon(Icons.Filled.Checkroom, contentDescription = null, modifier = Modifier.size(16.dp))
+              Spacer(Modifier.width(5.dp))
+              Text("CLOTHES (VAULT)", fontFamily = TacticalCondensedFontFamily, fontWeight = FontWeight.Black)
+            }
             Button(
               onClick = {
                 if (outOfMatchVibration) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                 onCycleHeroPreset()
               },
-              colors = ButtonDefaults.buttonColors(containerColor = FFGoldBright, contentColor = ViceVoid),
+              colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF283452), contentColor = TextPrimary),
               shape = RoundedCornerShape(6.dp),
               modifier = Modifier.weight(1f).testTag("preset_cycle_hero_button"),
             ) {
-              Icon(Icons.Filled.Checkroom, contentDescription = null, modifier = Modifier.size(16.dp))
-              Spacer(Modifier.width(5.dp))
-              Text("NEXT PRESET", fontFamily = TacticalCondensedFontFamily, fontWeight = FontWeight.Black)
+              Icon(Icons.Filled.SwapHoriz, contentDescription = null, modifier = Modifier.size(16.dp))
+              Spacer(Modifier.width(4.dp))
+              Text("OUTFIT STYLE", fontFamily = TacticalCondensedFontFamily, fontWeight = FontWeight.Bold)
             }
             Button(
               onClick = {
@@ -479,11 +597,11 @@ internal fun FreeFireLobbyModalHost(
               },
               colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF283452), contentColor = TextPrimary),
               shape = RoundedCornerShape(6.dp),
-              modifier = Modifier.weight(1f).testTag("preset_cycle_weapon_button"),
+              modifier = Modifier.weight(0.9f).testTag("preset_cycle_weapon_button"),
             ) {
               Icon(Icons.Filled.GpsFixed, contentDescription = null, modifier = Modifier.size(16.dp))
-              Spacer(Modifier.width(5.dp))
-              Text("SWITCH WEAPON", fontFamily = TacticalCondensedFontFamily, fontWeight = FontWeight.Bold)
+              Spacer(Modifier.width(4.dp))
+              Text("GUN", fontFamily = TacticalCondensedFontFamily, fontWeight = FontWeight.Bold)
             }
           }
         }

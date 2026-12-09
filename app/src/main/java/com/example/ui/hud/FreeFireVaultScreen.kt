@@ -3,7 +3,6 @@ package com.example.ui.hud
 import android.content.Context
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -73,11 +72,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -85,10 +82,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.R
 import com.example.game.state.ClothStyle
 import com.example.game.state.HairCustomization
-import com.example.game.state.HeroCharacterModel
 import com.example.game.state.HudSnapshot
 import com.example.game.state.PantsStyle
 import com.example.game.state.VaultCategory
@@ -109,7 +104,6 @@ fun FreeFireVaultScreen(
   notchScreenEnabled: Boolean = true,
   onRotateHero: (Float) -> Unit,
   onOpenProfile: () -> Unit = {},
-  onSelectHeroModel: (HeroCharacterModel) -> Unit = {},
   onSelectCloth: (ClothStyle) -> Boolean = { false },
   onSelectHair: (HairCustomization) -> Boolean = { false },
   onSelectPants: (PantsStyle) -> Boolean = { false },
@@ -126,9 +120,9 @@ fun FreeFireVaultScreen(
   }
 
   var vaultState by remember(vaultPrefs) { mutableStateOf(VaultStore.load(vaultPrefs)) }
-  var selectedCategory by remember { mutableStateOf(VaultCategory.CHARACTER) }
+  var selectedCategory by remember { mutableStateOf(VaultCategory.FASHION) }
   var selectedSubCategory by remember {
-    mutableStateOf(VaultSubCategory.forCategory(VaultCategory.CHARACTER).first())
+    mutableStateOf(VaultSubCategory.forCategory(VaultCategory.FASHION).first())
   }
   var rarityFilter by remember { mutableStateOf(VaultRarity.ALL) }
   var rarityMenuExpanded by remember { mutableStateOf(false) }
@@ -728,8 +722,6 @@ fun FreeFireVaultScreen(
                   items(filteredItems, key = { it.id }) { item ->
                     val isEquipped =
                       when {
-                        item.id == "hero_char_classic" -> hud.selectedHeroModel == HeroCharacterModel.CLASSIC_GLB
-                        item.id == "hero_char_fastrun" -> hud.selectedHeroModel == HeroCharacterModel.FAST_RUN_FBX
                         item.id.startsWith("cloth_") -> hud.equippedCloth.name == item.id.removePrefix("cloth_")
                         item.id.startsWith("bundle_") -> hud.equippedCloth.name == item.id.removePrefix("bundle_")
                         item.id.startsWith("outfit_") -> hud.equippedCloth.name == item.id.removePrefix("outfit_")
@@ -744,14 +736,6 @@ fun FreeFireVaultScreen(
                       canDelete = canDelete,
                       onClick = {
                         when {
-                          item.id == "hero_char_classic" -> {
-                            onSelectHeroModel(HeroCharacterModel.CLASSIC_GLB)
-                            statusToast = "Selected: ${HeroCharacterModel.CLASSIC_GLB.displayName}"
-                          }
-                          item.id == "hero_char_fastrun" -> {
-                            onSelectHeroModel(HeroCharacterModel.FAST_RUN_FBX)
-                            statusToast = "Selected: ${HeroCharacterModel.FAST_RUN_FBX.displayName}"
-                          }
                           item.id.startsWith("cloth_") || item.id.startsWith("bundle_") || item.id.startsWith("outfit_") -> {
                             val raw = item.id.substringAfter('_')
                             val style = runCatching { ClothStyle.valueOf(raw) }.getOrNull()
@@ -1073,12 +1057,6 @@ private fun VaultPopulatedItemCard(
 ) {
   val rarityColor = Color(item.rarity.barColorHex)
   val cardBgTint = Color(item.secondaryHex)
-  val posterResId =
-    when (item.drawableResName) {
-      "img_char_classic_poster" -> R.drawable.img_char_classic_poster
-      "img_char_fastrun_poster" -> R.drawable.img_char_fastrun_poster
-      else -> 0
-    }
   Box(
     modifier =
       Modifier.fillMaxWidth()
@@ -1098,35 +1076,15 @@ private fun VaultPopulatedItemCard(
         .clickable(onClick = onClick)
         .testTag("vault_item_${item.id}"),
   ) {
-    if (posterResId != 0) {
-      Image(
-        painter = painterResource(id = posterResId),
-        contentDescription = item.name,
-        contentScale = ContentScale.Crop,
-        modifier = Modifier.fillMaxSize(),
+    Box(
+      contentAlignment = Alignment.Center,
+      modifier = Modifier.align(Alignment.Center).padding(bottom = 14.dp),
+    ) {
+      VaultSubCategoryGlyph(
+        subCategory = item.subCategory,
+        tint = Color(item.accentHex).copy(alpha = 0.94f),
+        size = 30.dp,
       )
-      Box(
-        modifier =
-          Modifier.fillMaxSize()
-            .background(
-              Brush.verticalGradient(
-                0.0f to Color.Transparent,
-                0.55f to Color(0x220A0D14),
-                1.0f to Color(0xEE080B12),
-              )
-            )
-      )
-    } else {
-      Box(
-        contentAlignment = Alignment.Center,
-        modifier = Modifier.align(Alignment.Center).padding(bottom = 14.dp),
-      ) {
-        VaultSubCategoryGlyph(
-          subCategory = item.subCategory,
-          tint = Color(item.accentHex).copy(alpha = 0.94f),
-          size = 30.dp,
-        )
-      }
     }
 
     if (canDelete) {

@@ -14,12 +14,11 @@ import org.junit.Test
 class VaultCatalogTest {
 
   @Test
-  fun defaultVaultCatalogContainsBothHeroCharactersAndFashionOutfits() {
+  fun defaultVaultCatalogContainsFashionOutfitsWithoutCharacterPosters() {
     val state = VaultState()
-    assertTrue(VaultCatalog.DEFAULT_ITEMS.any { it.id == "hero_char_classic" })
-    assertTrue(VaultCatalog.DEFAULT_ITEMS.any { it.id == "hero_char_fastrun" })
-    assertTrue(state.countForSubCategory(VaultSubCategory.HERO_CHARACTERS) >= 2)
+    assertTrue(VaultCatalog.DEFAULT_ITEMS.none { it.id == "hero_char_classic" || it.id == "hero_char_fastrun" })
     assertTrue(state.countForSubCategory(VaultSubCategory.BUNDLES) >= 6)
+    assertTrue(state.countForSubCategory(VaultSubCategory.TOP) >= 6)
     assertEquals(8, VaultSubCategory.forCategory(VaultCategory.FASHION).size)
   }
 

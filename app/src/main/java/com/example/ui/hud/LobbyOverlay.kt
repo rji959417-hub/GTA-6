@@ -38,6 +38,7 @@ import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.Mail
 import androidx.compose.material.icons.filled.MarkEmailUnread
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Shield
@@ -70,6 +71,7 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.game.state.GameMapId
+import com.example.game.state.HeroCharacterModel
 import com.example.game.state.HudSnapshot
 import com.example.game.state.IndiaDropZone
 import com.example.game.state.LobbyDropZone
@@ -123,6 +125,7 @@ fun ViceLobbyOverlay(
   onRotateHero: (Float) -> Unit,
   onOpenGunShop: () -> Unit,
   onOpenStyleShop: () -> Unit = {},
+  onSelectHeroModel: (HeroCharacterModel) -> Unit = {},
   onCycleHeroPreset: () -> Unit,
   onCycleWeapon: () -> Unit,
   onEquipGunOverlay: () -> Unit = {},
@@ -649,12 +652,12 @@ fun ViceLobbyOverlay(
             )
             LobbyDockDivider()
             LobbyDockButton(
-              icon = Icons.Filled.Layers,
-              label = "PRESET",
+              icon = Icons.Filled.Person,
+              label = "CHARACTER",
               iconSize = s.bottomIconSize,
               labelSp = s.labelSp,
               onClick = { activeModal = LobbyModalKind.PRESET },
-              testTagName = "lobby_preset_button",
+              testTagName = "lobby_character_button",
             )
             LobbyDockDivider()
             LobbyDockButton(
@@ -799,6 +802,7 @@ fun ViceLobbyOverlay(
       onDownloadPack = { downloadedPacksPercent = 100 },
       onOpenGunShop = onOpenGunShop,
       onOpenStyleShop = onOpenStyleShop,
+      onSelectHeroModel = onSelectHeroModel,
       onCycleHeroPreset = onCycleHeroPreset,
       onCycleWeapon = onCycleWeapon,
       onRemotePeerIdChange = onRemotePeerIdChange,
