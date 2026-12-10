@@ -135,6 +135,7 @@ enum class LootItemKind(
   val maxDurability: Float = 0f,
   val healAmount: Float = 0f,
   val coinValue: Int = 0,
+  val modelAssetPath: String? = null,
 ) {
   COIN("GOLD COIN", "$50", LootCategory.CURRENCY, coinValue = 50),
   MEDKIT("MEDKIT", "+65 HP", LootCategory.MEDICAL, healAmount = 65f),
@@ -148,6 +149,9 @@ enum class LootItemKind(
   SHOTGUN("COMBAT SHOTGUN", "SHOTGUN", LootCategory.WEAPON, weapon = WeaponType.SHOTGUN),
   SNIPER_RIFLE("LONGSHOT .50", "SNIPER", LootCategory.WEAPON, weapon = WeaponType.SNIPER_RIFLE),
   ASSAULT_RIFLE("V-47 RIFLE", "RIFLE", LootCategory.WEAPON, weapon = WeaponType.ASSAULT_RIFLE),
+  ASSAULT_AK15("AK-15 K", "AK-15", LootCategory.WEAPON, weapon = WeaponType.ASSAULT_RIFLE, modelAssetPath = "/low-poly_ak-15_k.glb"),
+  ASSAULT_COLT_M4A1("COLT M4A1", "COLT M4", LootCategory.WEAPON, weapon = WeaponType.ASSAULT_RIFLE, modelAssetPath = "/low_poly_colt_m4a1.glb"),
+  ASSAULT_M416_ARCANE("M416 ARCANE", "ARCANE", LootCategory.WEAPON, weapon = WeaponType.ASSAULT_RIFLE, modelAssetPath = "/arcane_x_pubg_m416_gun_skin (4).glb"),
   VEST_LV3("LV.3 KEVLAR VEST", "VEST LV3", LootCategory.VEST, armorLevel = 3, maxDurability = 100f),
   VEST_LV4("LV.4 TITAN VEST", "VEST LV4", LootCategory.VEST, armorLevel = 4, maxDurability = 150f),
   HELMET_LV3("LV.3 SPEC HELMET", "HELM LV3", LootCategory.HELMET, armorLevel = 3, maxDurability = 85f),
@@ -694,6 +698,9 @@ data class HudSnapshot(
   val playerDiamonds: Int = 2,
   val showGunInLobby: Boolean = true,
   val showGunOnProfile: Boolean = true,
+  val activeEmoteType: EmoteType = EmoteType.NONE,
+  val selectedEmoteType: EmoteType = EmoteType.SALUTE,
+  val equippedWeaponModelAsset: String? = null,
 )
 
 class InputState {

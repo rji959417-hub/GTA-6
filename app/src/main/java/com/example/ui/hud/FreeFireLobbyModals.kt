@@ -5,6 +5,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -40,6 +41,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.EmojiEvents
+import androidx.compose.material.icons.filled.EmojiPeople
 import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.GpsFixed
 import androidx.compose.material.icons.filled.Group
@@ -85,6 +87,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
+import com.example.game.state.EmoteType
 import com.example.game.state.GameMapId
 import com.example.game.state.HeroCharacterModel
 import com.example.game.state.HudSnapshot
@@ -110,6 +113,7 @@ internal enum class LobbyModalKind {
   EVENTS,
   DOWNLOAD,
   PRESET,
+  EMOTE,
   LAB,
   TEAMCODE,
   LEADERBOARD,
@@ -133,6 +137,7 @@ internal fun FreeFireLobbyModalHost(
   onOpenGunShop: () -> Unit,
   onOpenStyleShop: () -> Unit,
   onSelectHeroModel: (HeroCharacterModel) -> Unit = {},
+  onTriggerEmote: (EmoteType) -> Unit = {},
   onCycleHeroPreset: () -> Unit,
   onCycleWeapon: () -> Unit,
   onRemotePeerIdChange: (String) -> Unit,
@@ -171,6 +176,7 @@ internal fun FreeFireLobbyModalHost(
       LobbyModalKind.EVENTS -> "FFWS PRIDE · EVENTS"
       LobbyModalKind.DOWNLOAD -> "EXPANSION DOWNLOAD"
       LobbyModalKind.PRESET -> "CHARACTER"
+      LobbyModalKind.EMOTE -> "EMOTES & POSES"
       LobbyModalKind.LAB -> "EVO GUN LAB"
       LobbyModalKind.TEAMCODE -> "TEAMCODE & SQUAD JOIN"
       LobbyModalKind.LEADERBOARD -> "BR-RANKED LEADERBOARD"
@@ -466,18 +472,23 @@ internal fun FreeFireLobbyModalHost(
             style = MaterialTheme.typography.bodySmall,
             color = TextPrimary,
           )
-          Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+          Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+          ) {
             HeroCharacterModel.entries.forEach { model ->
               val isSelected = hud.selectedHeroModel == model
               val posterResId =
                 when (model) {
                   HeroCharacterModel.CLASSIC_GLB -> R.drawable.img_char_classic_poster
                   HeroCharacterModel.FAST_RUN_FBX -> R.drawable.img_char_fastrun_poster
+                  HeroCharacterModel.SHIFU_FF -> R.drawable.img_char_shifu_poster
+                  HeroCharacterModel.NEYMAR_GLB -> R.drawable.img_char_neymar_poster
                 }
               Box(
                 modifier =
-                  Modifier.weight(1f)
-                    .aspectRatio(0.80f)
+                  Modifier.width(124.dp)
+                    .aspectRatio(0.74f)
                     .minimumInteractiveComponentSize()
                     .clip(RoundedCornerShape(8.dp))
                     .border(
@@ -603,6 +614,41 @@ internal fun FreeFireLobbyModalHost(
               Spacer(Modifier.width(4.dp))
               Text("GUN", fontFamily = TacticalCondensedFontFamily, fontWeight = FontWeight.Bold)
             }
+          }
+        }
+
+        LobbyModalKind.EMOTE -> {
+          Text(
+            text = "Tap an emote to play it live on your 3D character in Lobby & Map",
+            style = MaterialTheme.typography.bodySmall,
+            color = TextSecondary,
+          )
+          listOf(EmoteType.SALUTE, EmoteType.TACTICAL_SIT).forEach { emote ->
+            val isActive = hud.activeEmoteType == emote || hud.selectedEmoteType == emote
+            val badge =
+              when {
+                hud.activeEmoteType == emote -> "PLAYING"
+                hud.selectedEmoteType == emote -> "EQUIPPED"
+                else -> "PLAY"
+              }
+            LobbyFeatureTile(
+              title = emote.displayName,
+              subtitle = emote.subtitle,
+              badge = badge,
+              accent = if (emote == EmoteType.SALUTE) FFGoldBright else FFCyanDiamond,
+              onClick = {
+                if (outOfMatchVibration) haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                onTriggerEmote(emote)
+                onDismiss()
+              },
+              modifier =
+                Modifier.fillMaxWidth()
+                  .minimumInteractiveComponentSize()
+                  .testTag(
+                    if (emote == EmoteType.SALUTE) "lobby_emote_salute_card"
+                    else "lobby_emote_sit_card"
+                  ),
+            )
           }
         }
 

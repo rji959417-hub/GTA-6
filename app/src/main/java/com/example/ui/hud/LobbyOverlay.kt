@@ -33,6 +33,7 @@ import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Campaign
 import androidx.compose.material.icons.filled.Checklist
 import androidx.compose.material.icons.filled.CloudDownload
+import androidx.compose.material.icons.filled.EmojiPeople
 import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.Layers
@@ -45,6 +46,7 @@ import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.ShoppingCart
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -70,6 +72,9 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.res.stringResource
+import com.example.R
+import com.example.game.state.EmoteType
 import com.example.game.state.GameMapId
 import com.example.game.state.HeroCharacterModel
 import com.example.game.state.HudSnapshot
@@ -126,6 +131,7 @@ fun ViceLobbyOverlay(
   onOpenGunShop: () -> Unit,
   onOpenStyleShop: () -> Unit = {},
   onSelectHeroModel: (HeroCharacterModel) -> Unit = {},
+  onTriggerEmote: (EmoteType) -> Unit = {},
   onCycleHeroPreset: () -> Unit,
   onCycleWeapon: () -> Unit,
   onEquipGunOverlay: () -> Unit = {},
@@ -718,6 +724,24 @@ fun ViceLobbyOverlay(
             Box(
               contentAlignment = Alignment.Center,
               modifier =
+                Modifier.minimumInteractiveComponentSize()
+                  .size(if (s.compact) 30.dp else 36.dp)
+                  .clip(CircleShape)
+                  .background(Color(0xCC171B28))
+                  .border(1.2.dp, FFCyanDiamond.copy(alpha = 0.85f), CircleShape)
+                  .clickable { activeModal = LobbyModalKind.EMOTE }
+                  .testTag("lobby_emote_button"),
+            ) {
+              Icon(
+                Icons.Filled.EmojiPeople,
+                contentDescription = stringResource(R.string.action_emote),
+                tint = FFCyanDiamond,
+                modifier = Modifier.size(16.dp),
+              )
+            }
+            Box(
+              contentAlignment = Alignment.Center,
+              modifier =
                 Modifier.size(if (s.compact) 30.dp else 36.dp)
                   .clip(CircleShape)
                   .background(Color(0xCC171B28))
@@ -803,6 +827,7 @@ fun ViceLobbyOverlay(
       onOpenGunShop = onOpenGunShop,
       onOpenStyleShop = onOpenStyleShop,
       onSelectHeroModel = onSelectHeroModel,
+      onTriggerEmote = onTriggerEmote,
       onCycleHeroPreset = onCycleHeroPreset,
       onCycleWeapon = onCycleWeapon,
       onRemotePeerIdChange = onRemotePeerIdChange,

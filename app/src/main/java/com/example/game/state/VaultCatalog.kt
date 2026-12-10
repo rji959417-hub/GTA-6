@@ -196,6 +196,56 @@ object VaultCatalog {
         )
       )
     }
+
+    add(
+      VaultItem(
+        id = "emote_salute",
+        name = "SALUTE",
+        category = VaultCategory.EMOTE,
+        subCategory = VaultSubCategory.SOLO_EMOTE,
+        rarity = VaultRarity.MYTHIC,
+        accentHex = 0xFFFFD84A,
+        secondaryHex = 0xFF332610,
+        subtitle = "3D Military Salute (Salute.fbx)",
+      )
+    )
+    add(
+      VaultItem(
+        id = "emote_sit",
+        name = "CHILL SIT",
+        category = VaultCategory.EMOTE,
+        subCategory = VaultSubCategory.SOLO_EMOTE,
+        rarity = VaultRarity.EPIC,
+        accentHex = 0xFF3AE8FF,
+        secondaryHex = 0xFF142436,
+        subtitle = "Lobby tactical rest pose",
+      )
+    )
+
+    add(
+      VaultItem(
+        id = "vehicle_bugatti_divo",
+        name = "BUGATTI DIVO",
+        category = VaultCategory.VEHICLE,
+        subCategory = VaultSubCategory.SPORTS_CAR,
+        rarity = VaultRarity.MYTHIC,
+        accentHex = 0xFF18E6FF,
+        secondaryHex = 0xFF122338,
+        subtitle = "2019 Bugatti Divo 3D Hypercar",
+      )
+    )
+    add(
+      VaultItem(
+        id = "vehicle_nissan_gtr",
+        name = "NISSAN GT-R GT1",
+        category = VaultCategory.VEHICLE,
+        subCategory = VaultSubCategory.SPORTS_CAR,
+        rarity = VaultRarity.LEGENDARY,
+        accentHex = 0xFFFF5936,
+        secondaryHex = 0xFF2B1818,
+        subtitle = "2011 Sumo Power GT-R GT1 Race Car",
+      )
+    )
   }
 }
 

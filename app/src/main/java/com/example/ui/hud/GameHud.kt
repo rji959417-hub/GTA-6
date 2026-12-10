@@ -733,6 +733,10 @@ fun ViceHorizonScreen(
           onHudForceRefresh()
           onSyncLobbyState()
         },
+        onTriggerEmote = { emote ->
+          sim.triggerEmote(emote)
+          onHudForceRefresh()
+        },
         onCycleHeroPreset = {
           sim.cycleHeroPreset()
           onHudForceRefresh()
@@ -1109,39 +1113,81 @@ fun ViceHorizonScreen(
             !hud.isBagOpen
           ) {
             Row(
+              horizontalArrangement = Arrangement.spacedBy(6.dp),
               verticalAlignment = Alignment.CenterVertically,
-              modifier =
-                Modifier.heightIn(min = 36.dp)
-                  .clip(RoundedCornerShape(8.dp))
-                  .background(
-                    Brush.horizontalGradient(
-                      colors = listOf(Color(0xD8112238), Color(0xD813324D)),
-                    ),
-                  )
-                  .border(1.dp, ElectricCyan.copy(alpha = 0.85f), RoundedCornerShape(8.dp))
-                  .clickable {
-                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                    sim.spawnBugattiDivoNearPlayer()
-                    onHudForceRefresh()
-                  }
-                  .padding(horizontal = 9.dp, vertical = 6.dp)
-                  .testTag("spawn_bugatti_button"),
             ) {
-              Icon(
-                Icons.Filled.DirectionsCar,
-                contentDescription = stringResource(R.string.action_spawn_bugatti),
-                tint = GoldenHour,
-                modifier = Modifier.size(14.dp),
-              )
-              Spacer(modifier = Modifier.width(5.dp))
-              Text(
-                text = stringResource(R.string.action_spawn_bugatti),
-                style = MaterialTheme.typography.labelSmall.copy(
-                  fontSize = if (compactLandscape) 8.5.sp else 9.5.sp,
-                  fontWeight = FontWeight.ExtraBold,
-                ),
-                color = ElectricCyan,
-              )
+              Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier =
+                  Modifier.minimumInteractiveComponentSize()
+                    .heightIn(min = 36.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(
+                      Brush.horizontalGradient(
+                        colors = listOf(Color(0xD8112238), Color(0xD813324D)),
+                      ),
+                    )
+                    .border(1.dp, ElectricCyan.copy(alpha = 0.85f), RoundedCornerShape(8.dp))
+                    .clickable {
+                      haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                      sim.spawnBugattiDivoNearPlayer()
+                      onHudForceRefresh()
+                    }
+                    .padding(horizontal = 9.dp, vertical = 6.dp)
+                    .testTag("spawn_bugatti_button"),
+              ) {
+                Icon(
+                  Icons.Filled.DirectionsCar,
+                  contentDescription = stringResource(R.string.action_spawn_bugatti),
+                  tint = GoldenHour,
+                  modifier = Modifier.size(14.dp),
+                )
+                Spacer(modifier = Modifier.width(5.dp))
+                Text(
+                  text = stringResource(R.string.action_spawn_bugatti),
+                  style = MaterialTheme.typography.labelSmall.copy(
+                    fontSize = if (compactLandscape) 8.5.sp else 9.5.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                  ),
+                  color = ElectricCyan,
+                )
+              }
+              Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier =
+                  Modifier.minimumInteractiveComponentSize()
+                    .heightIn(min = 36.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(
+                      Brush.horizontalGradient(
+                        colors = listOf(Color(0xD8112824), Color(0xD8163D34)),
+                      ),
+                    )
+                    .border(1.dp, PalmMint.copy(alpha = 0.85f), RoundedCornerShape(8.dp))
+                    .clickable {
+                      haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                      sim.spawnNissanGtrNearPlayer()
+                      onHudForceRefresh()
+                    }
+                    .padding(horizontal = 9.dp, vertical = 6.dp)
+                    .testTag("spawn_nissan_button"),
+              ) {
+                Icon(
+                  Icons.Filled.DirectionsCar,
+                  contentDescription = stringResource(R.string.action_spawn_nissan),
+                  tint = GoldenHour,
+                  modifier = Modifier.size(14.dp),
+                )
+                Spacer(modifier = Modifier.width(5.dp))
+                Text(
+                  text = stringResource(R.string.action_spawn_nissan),
+                  style = MaterialTheme.typography.labelSmall.copy(
+                    fontSize = if (compactLandscape) 8.5.sp else 9.5.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                  ),
+                  color = PalmMint,
+                )
+              }
             }
           }
         }
@@ -2211,6 +2257,11 @@ fun ViceHorizonScreen(
           onSyncLobbyState()
           ok
         },
+        onTriggerEmote = { emote ->
+          haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+          sim.triggerEmote(emote)
+          onHudForceRefresh()
+        },
         onClose = {
           sim.closeStyleShop()
           onHudForceRefresh()
@@ -2280,6 +2331,11 @@ fun ViceHorizonScreen(
         },
         onSpawnBugatti = {
           sim.spawnBugattiDivoNearPlayer()
+          sim.isPaused = false
+          onHudForceRefresh()
+        },
+        onSpawnNissan = {
+          sim.spawnNissanGtrNearPlayer()
           sim.isPaused = false
           onHudForceRefresh()
         },

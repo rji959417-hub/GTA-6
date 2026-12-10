@@ -86,6 +86,7 @@ data class ArmorySkinDef(
   val deltas: ArmoryStatDeltas,
   val defaultOwned: Boolean = false,
   val hasHeartDecal: Boolean = false,
+  val modelAssetPath: String? = null,
 )
 
 data class ArmoryWeaponDef(
@@ -152,6 +153,7 @@ object ArmoryCatalog {
     deltas: ArmoryStatDeltas,
     defaultOwned: Boolean = false,
     hasHeartDecal: Boolean = false,
+    modelAssetPath: String? = null,
   ) =
     ArmorySkinDef(
       id = id,
@@ -167,6 +169,7 @@ object ArmoryCatalog {
       deltas = deltas,
       defaultOwned = defaultOwned,
       hasHeartDecal = hasHeartDecal,
+      modelAssetPath = modelAssetPath,
     )
 
   val weapons: List<ArmoryWeaponDef> =
@@ -185,6 +188,84 @@ object ArmoryCatalog {
             skin("m4a1_griffin", "m4a1", "M4A1 - GRIFFIN'S FURY", "Crimson feather chassis", 0, 0xFFB02235, 0xFFF2BA48, 0xFFFF595E, 0xFFFF4954, GunSkin.CRIMSON_COBRA, ArmoryStatDeltas(damage = 1, range = 1, reloadSpeed = -1), defaultOwned = true),
             skin("m4a1_gen_os", "m4a1", "M4A1 - GENOS EDITION", "Cybernetic titanium barrel", 420, 0xFF2E384D, 0xFFE3E8F2, 0xFF39E8FF, 0xFF19D4FF, GunSkin.CYBER_PULSE, ArmoryStatDeltas(rateOfFire = 2, armorPenetration = 1, movementSpeed = -1)),
             skin("m4a1_factory", "m4a1", "M4A1 - FACTORY STEEL", "Standard tactical issue", 0, 0xFF313640, 0xFF565E6E, 0xFF9EA8BA, 0xFF6B778D, GunSkin.STANDARD_STEEL, ArmoryStatDeltas(), defaultOwned = true),
+          ),
+      ),
+      ArmoryWeaponDef(
+        id = "m416",
+        name = "M416 ARCANE",
+        category = ArmoryCategory.RIFLE,
+        weaponType = WeaponType.ASSAULT_RIFLE,
+        shape = GunSilhouetteShape.M4_CARBINE,
+        baseStats = ArmoryBaseStats(56, 61, 76, 58, 66, 30, 52, 0),
+        skins =
+          listOf(
+            skin(
+              id = "m416_arcane",
+              weaponId = "m416",
+              name = "M416 - ARCANE HEX",
+              subtitle = "3D Arcane hextech M416 tactical carbine",
+              priceCoins = 0,
+              primaryHex = 0xFF2152A8,
+              secondaryHex = 0xFFE5AF34,
+              accentHex = 0xFF39ECFF,
+              auraHex = 0xFF22BFFF,
+              gunSkin3D = GunSkin.CYBER_PULSE,
+              deltas = ArmoryStatDeltas(damage = 2, rateOfFire = 1, accuracy = 1),
+              defaultOwned = true,
+              modelAssetPath = "/arcane_x_pubg_m416_gun_skin (4).glb",
+            ),
+          ),
+      ),
+      ArmoryWeaponDef(
+        id = "ak15",
+        name = "AK-15 K",
+        category = ArmoryCategory.RIFLE,
+        weaponType = WeaponType.ASSAULT_RIFLE,
+        shape = GunSilhouetteShape.AK_CLASSIC,
+        baseStats = ArmoryBaseStats(64, 54, 74, 48, 63, 30, 44, 0),
+        skins =
+          listOf(
+            skin(
+              id = "ak15_lowpoly",
+              weaponId = "ak15",
+              name = "AK-15 K - SPEC OPS",
+              subtitle = "3D polymer & copper tactical AK-15 rifle",
+              priceCoins = 0,
+              primaryHex = 0xFF2A2D36,
+              secondaryHex = 0xFFB85C24,
+              accentHex = 0xFFFF9838,
+              auraHex = 0xFFE67824,
+              gunSkin3D = GunSkin.GOLD_PLATED,
+              deltas = ArmoryStatDeltas(damage = 2, armorPenetration = 1),
+              defaultOwned = true,
+              modelAssetPath = "/low-poly_ak-15_k.glb",
+            ),
+          ),
+      ),
+      ArmoryWeaponDef(
+        id = "colt_m4a1",
+        name = "COLT M4A1",
+        category = ArmoryCategory.RIFLE,
+        weaponType = WeaponType.ASSAULT_RIFLE,
+        shape = GunSilhouetteShape.M4_CARBINE,
+        baseStats = ArmoryBaseStats(54, 60, 75, 56, 65, 30, 50, 0),
+        skins =
+          listOf(
+            skin(
+              id = "colt_m4a1_lowpoly",
+              weaponId = "colt_m4a1",
+              name = "COLT M4A1 - STEALTH",
+              subtitle = "3D black metal Colt M4A1 assault carbine",
+              priceCoins = 0,
+              primaryHex = 0xFF252A34,
+              secondaryHex = 0xFF5D6678,
+              accentHex = 0xFF42E3FF,
+              auraHex = 0xFF39B2FF,
+              gunSkin3D = GunSkin.STANDARD_STEEL,
+              deltas = ArmoryStatDeltas(rateOfFire = 2, accuracy = 1),
+              defaultOwned = true,
+              modelAssetPath = "/low_poly_colt_m4a1.glb",
+            ),
           ),
       ),
       ArmoryWeaponDef(
@@ -506,6 +587,21 @@ object ArmoryCatalog {
   fun weaponById(id: String): ArmoryWeaponDef = weaponsById[id] ?: weaponsById[DEFAULT_WEAPON_ID] ?: weapons.first()
 
   fun skinById(id: String): ArmorySkinDef = skinsById[id] ?: skinsById[DEFAULT_SKIN_ID] ?: weapons.first().skins.first()
+
+  fun modelAssetPathFor(weaponId: String, skinId: String): String? =
+    skinsById[skinId]?.modelAssetPath ?: weaponsById[weaponId]?.skins?.firstOrNull()?.modelAssetPath
+
+  fun weaponAndSkinForModelAsset(assetPath: String?): Pair<ArmoryWeaponDef, ArmorySkinDef>? {
+    if (assetPath.isNullOrBlank()) return null
+    val normalized = assetPath.trimStart('/').lowercase()
+    for (w in weapons) {
+      for (s in w.skins) {
+        val m = s.modelAssetPath?.trimStart('/')?.lowercase() ?: continue
+        if (m == normalized) return Pair(w, s)
+      }
+    }
+    return null
+  }
 
   fun weaponsForCategory(category: ArmoryCategory): List<ArmoryWeaponDef> =
     if (category == ArmoryCategory.GALLERY) weapons else weapons.filter { it.category == category }

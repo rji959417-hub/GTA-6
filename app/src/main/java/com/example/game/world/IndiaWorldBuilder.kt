@@ -399,6 +399,19 @@ object IndiaWorldBuilder {
         VehicleSpawnSpec("india_ai_south_4", "Cape Cruiser", -44f, 128f, 0.5f, emerald, white, maxSpeed = 16f, accel = 9.5f, isAiTraffic = false),
         VehicleSpawnSpec("india_city_cab", "City Yellow Cab", 96f, 41.8f, -1.57f, gold, white, maxSpeed = 17.0f, accel = 10.5f, isAiTraffic = false),
         VehicleSpawnSpec("india_city_sport", "Metro Red GT", 79.8f, 30f, 3.14f, red, gold, maxSpeed = 18.2f, accel = 11.2f, isAiTraffic = false),
+        VehicleSpawnSpec(
+          id = "india_nissan_gtr",
+          displayName = "Nissan GT-R GT1",
+          x = 88f,
+          z = 56f,
+          yawRad = -0.35f,
+          bodyColor = floatArrayOf(0.86f, 0.88f, 0.92f),
+          trimColor = floatArrayOf(0.92f, 0.18f, 0.22f),
+          maxSpeed = 18.8f,
+          accel = 13.8f,
+          isAiTraffic = false,
+          modelAssetPath = "/2011_nissan_gt-r_gt1_sumo_power_gt_21.glb",
+        ),
       )
 
     // 10. ARABIAN SEA & BAY OF BENGAL SPEEDBOATS (Mumbai Pier, Lakshadweep, Andaman & AI Cruisers)

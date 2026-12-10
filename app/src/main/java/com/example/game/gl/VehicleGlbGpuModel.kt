@@ -214,7 +214,12 @@ class VehicleGlbGpuModel private constructor(
   companion object {
     private const val TAG = "VehicleGlbGpu"
     const val BUGATTI_DIVO_GLB_ASSET = "2019_bugatti_divo.glb"
+    const val NISSAN_GTR_GLB_ASSET = "2011_nissan_gt-r_gt1_sumo_power_gt_21.glb"
     const val TARGET_BUGATTI_LENGTH_METERS = 4.64f
+    const val TARGET_NISSAN_GTR_LENGTH_METERS = 4.72f
+
+    fun normalizeKey(assetPath: String?): String =
+      assetPath?.trimStart('/')?.lowercase()?.trim().orEmpty()
 
     fun preloadFromAssets(
       context: Context?,
@@ -246,14 +251,16 @@ class VehicleGlbGpuModel private constructor(
       }
 
       if (bytes == null) {
+        val cleanLower = cleanName.lowercase()
         val assetFolders = listOf("", "assets/aistudio", "public", "public/assets/aistudio")
         for (folder in assetFolders) {
           val entries = runCatching { context.assets.list(folder).orEmpty() }.getOrElse { emptyArray() }
           val matched =
             entries.firstOrNull { entry ->
               val lower = entry.lowercase()
-              lower == cleanName.lowercase() ||
-                (lower.endsWith(".glb") && lower.contains("bugatti") && lower.contains("divo"))
+              lower == cleanLower ||
+                (cleanLower.contains("bugatti") && lower.endsWith(".glb") && lower.contains("bugatti") && lower.contains("divo")) ||
+                (cleanLower.contains("nissan") && lower.endsWith(".glb") && lower.contains("nissan") && (lower.contains("gt-r") || lower.contains("gtr")))
             } ?: continue
           val resolvedPath = if (folder.isEmpty()) matched else "$folder/$matched"
           bytes = runCatching { context.assets.open(resolvedPath).use { it.readBytes() } }.getOrNull()

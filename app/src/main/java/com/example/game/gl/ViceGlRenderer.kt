@@ -75,7 +75,8 @@ class ViceGlRenderer(
         ?: heroModels.values.firstOrNull()
   private val npcBaseGlbModel: GlbGpuModel?
     get() = heroModels[HeroCharacterModel.CLASSIC_GLB] ?: heroGlbModel
-  private var bugattiGlbModel: VehicleGlbGpuModel? = null
+  private val vehicleGlbModels = ConcurrentHashMap<String, VehicleGlbGpuModel>()
+  private val weaponGlbModels = ConcurrentHashMap<String, WeaponGlbGpuModel>()
   private var cachedHeightWorldVersion = -1
   private var cachedTreeHeights = FloatArray(0)
   private var cachedStreetLightHeights = FloatArray(0)
@@ -134,11 +135,22 @@ class ViceGlRenderer(
   @Volatile private var terrainReloadRunning = false
   @Volatile private var pendingTerrainReload: Pair<Int, List<MeshBuilder.TerrainChunkCpuData>>? = null
   private val preloadedHeroModels = ConcurrentHashMap<HeroCharacterModel, GlbGpuModel.PreloadedGlbData>()
-  @Volatile private var preloadedBugattiGlb: VehicleGlbGpuModel.PreloadedVehicleGlbData? = null
-  @Volatile private var bugattiPreloadAttempted = false
+  private val preloadedVehicleModels = ConcurrentHashMap<String, VehicleGlbGpuModel.PreloadedVehicleGlbData>()
+  private val preloadedWeaponModels = ConcurrentHashMap<String, WeaponGlbGpuModel.PreloadedWeaponGlbData>()
+  @Volatile private var extraAssetsPreloadAttempted = false
   @Volatile private var preloadRunning = false
   @Volatile private var preloadingTargetVersion = -1
   @Volatile private var glbPreloadRunning = false
+
+  private fun resolveVehicleGlbModel(modelAssetPath: String?): VehicleGlbGpuModel? {
+    val path = modelAssetPath ?: return null
+    return vehicleGlbModels[VehicleGlbGpuModel.normalizeKey(path)]
+  }
+
+  private fun resolveWeaponGlbModel(modelAssetPath: String?): WeaponGlbGpuModel? {
+    val path = modelAssetPath ?: return null
+    return weaponGlbModels[WeaponGlbGpuModel.normalizeKey(path)]
+  }
 
   private var viewWidth = 1280
   private var viewHeight = 720
@@ -182,10 +194,13 @@ class ViceGlRenderer(
     heroModels.values.forEach { it.release() }
     heroModels.clear()
     preloadedHeroModels.clear()
-    bugattiGlbModel?.release()
-    bugattiGlbModel = null
-    preloadedBugattiGlb = null
-    bugattiPreloadAttempted = false
+    vehicleGlbModels.values.forEach { it.release() }
+    vehicleGlbModels.clear()
+    preloadedVehicleModels.clear()
+    weaponGlbModels.values.forEach { it.release() }
+    weaponGlbModels.clear()
+    preloadedWeaponModels.clear()
+    extraAssetsPreloadAttempted = false
     startBackgroundPreloadIfNeeded()
     try {
       glVersionCached = GLES20.glGetString(GLES20.GL_VERSION).orEmpty()
@@ -240,15 +255,23 @@ class ViceGlRenderer(
       terrainWorker.isDaemon = true
       terrainWorker.start()
     }
-    if (!glbPreloadRunning && heroModels.size < HeroCharacterModel.entries.size) {
+    if (!glbPreloadRunning && (heroModels.size < HeroCharacterModel.entries.size || !extraAssetsPreloadAttempted)) {
       val needClassic =
         !heroModels.containsKey(HeroCharacterModel.CLASSIC_GLB) &&
           !preloadedHeroModels.containsKey(HeroCharacterModel.CLASSIC_GLB)
       val needFastRun =
         !heroModels.containsKey(HeroCharacterModel.FAST_RUN_FBX) &&
           !preloadedHeroModels.containsKey(HeroCharacterModel.FAST_RUN_FBX)
-      if (needClassic || needFastRun) {
+      val needShifu =
+        !heroModels.containsKey(HeroCharacterModel.SHIFU_FF) &&
+          !preloadedHeroModels.containsKey(HeroCharacterModel.SHIFU_FF)
+      val needNeymar =
+        !heroModels.containsKey(HeroCharacterModel.NEYMAR_GLB) &&
+          !preloadedHeroModels.containsKey(HeroCharacterModel.NEYMAR_GLB)
+      val needExtra = !extraAssetsPreloadAttempted
+      if (needClassic || needFastRun || needShifu || needNeymar || needExtra) {
         glbPreloadRunning = true
+        extraAssetsPreloadAttempted = true
         val ctx = appContext
         val glbWorker =
           Thread(
@@ -268,16 +291,55 @@ class ViceGlRenderer(
                     isPrimaryHeroAsset = false,
                   )?.let { preloadedHeroModels[HeroCharacterModel.FAST_RUN_FBX] = it }
                 }
-                if (!bugattiPreloadAttempted && bugattiGlbModel == null && preloadedBugattiGlb == null) {
-                  bugattiPreloadAttempted = true
-                  VehicleGlbGpuModel.preloadFromAssets(
+                if (needShifu) {
+                  GlbGpuModel.preloadFromAssets(
                     context = ctx,
-                    assetPath = VehicleGlbGpuModel.BUGATTI_DIVO_GLB_ASSET,
-                    targetLengthMeters = VehicleGlbGpuModel.TARGET_BUGATTI_LENGTH_METERS,
-                  )?.let { preloadedBugattiGlb = it }
+                    assetPath = GlbGpuModel.SHIFU_FF_GLB_ASSET,
+                    targetHeightMeters = GlbGpuModel.TARGET_HERO_HEIGHT_METERS,
+                    isPrimaryHeroAsset = false,
+                  )?.let { preloadedHeroModels[HeroCharacterModel.SHIFU_FF] = it }
+                }
+                if (needNeymar) {
+                  GlbGpuModel.preloadFromAssets(
+                    context = ctx,
+                    assetPath = GlbGpuModel.NEYMAR_GLB_ASSET,
+                    targetHeightMeters = GlbGpuModel.TARGET_HERO_HEIGHT_METERS,
+                    isPrimaryHeroAsset = false,
+                  )?.let { preloadedHeroModels[HeroCharacterModel.NEYMAR_GLB] = it }
+                }
+                val vehicleTargets =
+                  listOf(
+                    VehicleGlbGpuModel.BUGATTI_DIVO_GLB_ASSET to VehicleGlbGpuModel.TARGET_BUGATTI_LENGTH_METERS,
+                    VehicleGlbGpuModel.NISSAN_GTR_GLB_ASSET to VehicleGlbGpuModel.TARGET_NISSAN_GTR_LENGTH_METERS,
+                  )
+                for ((assetPath, lenMeters) in vehicleTargets) {
+                  val key = VehicleGlbGpuModel.normalizeKey(assetPath)
+                  if (!vehicleGlbModels.containsKey(key) && !preloadedVehicleModels.containsKey(key)) {
+                    VehicleGlbGpuModel.preloadFromAssets(
+                      context = ctx,
+                      assetPath = assetPath,
+                      targetLengthMeters = lenMeters,
+                    )?.let { preloadedVehicleModels[key] = it }
+                  }
+                }
+                val weaponTargets =
+                  listOf(
+                    WeaponGlbGpuModel.M416_ARCANE_GLB_ASSET,
+                    WeaponGlbGpuModel.AK15_GLB_ASSET,
+                    WeaponGlbGpuModel.COLT_M4A1_GLB_ASSET,
+                  )
+                for (assetPath in weaponTargets) {
+                  val key = WeaponGlbGpuModel.normalizeKey(assetPath)
+                  if (!weaponGlbModels.containsKey(key) && !preloadedWeaponModels.containsKey(key)) {
+                    WeaponGlbGpuModel.preloadFromAssets(
+                      context = ctx,
+                      assetPath = assetPath,
+                      targetLengthMeters = WeaponGlbGpuModel.TARGET_RIFLE_LENGTH_METERS,
+                    )?.let { preloadedWeaponModels[key] = it }
+                  }
                 }
               } catch (err: Throwable) {
-                Log.e("ViceGL", "Background Hero model preload failed", err)
+                Log.e("ViceGL", "Background Hero/Vehicle/Weapon preload failed", err)
               } finally {
                 glbPreloadRunning = false
               }
@@ -580,10 +642,21 @@ class ViceGlRenderer(
         }
       }
     }
-    val readyBugatti = preloadedBugattiGlb
-    if (readyBugatti != null && bugattiGlbModel == null) {
-      preloadedBugattiGlb = null
-      bugattiGlbModel = VehicleGlbGpuModel.uploadPreloaded(readyBugatti)
+    if (preloadedVehicleModels.isNotEmpty()) {
+      for (key in preloadedVehicleModels.keys.toList()) {
+        val readyVehicle = preloadedVehicleModels.remove(key) ?: continue
+        VehicleGlbGpuModel.uploadPreloaded(readyVehicle)?.let { uploaded ->
+          vehicleGlbModels[key] = uploaded
+        }
+      }
+    }
+    if (preloadedWeaponModels.isNotEmpty()) {
+      for (key in preloadedWeaponModels.keys.toList()) {
+        val readyWeapon = preloadedWeaponModels.remove(key) ?: continue
+        WeaponGlbGpuModel.uploadPreloaded(readyWeapon)?.let { uploaded ->
+          weaponGlbModels[key] = uploaded
+        }
+      }
     }
 
     val readyTerrainReload = pendingTerrainReload
@@ -887,15 +960,15 @@ class ViceGlRenderer(
     }
 
     GLES20.glUniform1f(uWind, 0f)
-    val glbBugattiShadow = bugattiGlbModel
     for (v in sim.vehicles) {
       Matrix.setIdentityM(modelMat, 0)
       Matrix.translateM(modelMat, 0, v.x, v.y + 0.04f, v.z)
       Matrix.rotateM(modelMat, 0, Math.toDegrees(v.yawRad.toDouble()).toFloat(), 0f, 1f, 0f)
       Matrix.rotateM(modelMat, 0, Math.toDegrees(v.pitchRad.toDouble()).toFloat(), 1f, 0f, 0f)
       Matrix.rotateM(modelMat, 0, Math.toDegrees(v.rollRad.toDouble()).toFloat(), 0f, 0f, 1f)
-      if (v.modelAssetPath != null && glbBugattiShadow != null) {
-        glbBugattiShadow.drawShadow(
+      val glbVehicleShadow = resolveVehicleGlbModel(v.modelAssetPath)
+      if (glbVehicleShadow != null) {
+        glbVehicleShadow.drawShadow(
           baseMatrix = modelMat,
           lightViewProjMat = lightViewProjMat,
           steerDeg = Math.toDegrees(v.steerAngle.toDouble()).toFloat(),
@@ -1632,9 +1705,10 @@ class ViceGlRenderer(
             recoilNorm = sim.muzzleFlashNorm,
           )
           Matrix.multiplyMM(glbGunWorldMat, 0, glbPlayerMat, 0, glbGunLocalMat, 0)
-          characterRenderer.drawWeaponModelAtMatrix(
+          drawEquippedWeapon3d(
             gunMat = glbGunWorldMat,
             weapon = sim.equippedWeapon,
+            modelAssetPath = sim.equippedWeaponModelAssetPath(),
             muzzleFlash = sim.muzzleFlashNorm,
             gunSkin = sim.equippedGunSkin,
             uModel = uModel,
@@ -1926,10 +2000,10 @@ class ViceGlRenderer(
     val headGlow =
       if (isPlayerInside || car.isAiTraffic || botDriver != null || nightFactor > 0.15f) 0.95f else 0.30f
 
-    // 1. If the user's 2019_bugatti_divo.glb is present on disk/assets, render the real 3D GLB!
-    val loadedBugattiGlb = if (car.modelAssetPath != null) bugattiGlbModel else null
-    if (loadedBugattiGlb != null) {
-      loadedBugattiGlb.drawLit(
+    // 1. If a real 3D car GLB (Bugatti Divo / Nissan GT-R GT1) is loaded for this car, render it!
+    val loadedVehicleGlb = resolveVehicleGlbModel(car.modelAssetPath)
+    if (loadedVehicleGlb != null) {
+      loadedVehicleGlb.drawLit(
         baseMatrix = base,
         steerDeg = steerDeg,
         spinDeg = spinDeg,
@@ -1960,7 +2034,7 @@ class ViceGlRenderer(
     carBodyMesh.draw()
 
     // Signature Bugatti Divo aero kit (C-line cyan intake arch, horseshoe grille, dorsal fin, rear blade wing)
-    if (car.modelAssetPath != null || car.id.contains("bugatti", ignoreCase = true)) {
+    if (car.modelAssetPath?.contains("bugatti", ignoreCase = true) == true || car.id.contains("bugatti", ignoreCase = true)) {
       val bugattiCyan = if (carSkin != com.example.game.state.CarSkin.FACTORY_DEFAULT) effectiveTrimColor else floatArrayOf(0.06f, 0.80f, 0.98f)
       val carbonDark = floatArrayOf(0.08f, 0.09f, 0.12f)
       // Carbon Lower Aero Skirts & Front Horseshoe Intake Frame
@@ -3134,18 +3208,35 @@ class ViceGlRenderer(
           boxMesh.draw()
         }
         LootCategory.WEAPON -> {
-          GLES20.glUniform1i(uMaterialType, MaterialSurface.SLATE.id)
-          GLES20.glUniform1f(uEmissive, 0.12f)
-          GLES20.glUniform1f(uMetallic, 0.80f)
-          GLES20.glUniform1f(uRoughness, 0.24f)
-          GLES20.glUniform3fv(uBaseColor, 1, gunDark, 0)
-          drawChildBox(itemBase, 0f, 0.04f, 0f, 0.12f, 0.14f, 0.56f, uModel)
-          boxMesh.draw()
-          GLES20.glUniform3fv(uBaseColor, 1, gunSteel, 0)
-          drawChildBox(itemBase, 0f, 0.06f, 0.36f, 0.055f, 0.055f, 0.30f, uModel)
-          boxMesh.draw()
-          drawChildBox(itemBase, 0f, -0.09f, 0.04f, 0.07f, 0.20f, 0.10f, uModel)
-          boxMesh.draw()
+          val customPickup = resolveWeaponGlbModel(item.kind.modelAssetPath)
+          if (customPickup != null) {
+            Matrix.scaleM(itemBase, 0, 1.18f, 1.18f, 1.18f)
+            customPickup.drawLit(
+              modelMatrix = itemBase,
+              uModel = uModel,
+              uBaseColor = uBaseColor,
+              uMaterialType = uMaterialType,
+              uEmissive = uEmissive,
+              uMetallic = uMetallic,
+              uRoughness = uRoughness,
+              uAlpha = worldShader.loc("uAlpha"),
+              uUseBaseTex = worldShader.loc("uUseBaseTex"),
+              uBaseTex = worldShader.loc("uBaseTex"),
+            )
+          } else {
+            GLES20.glUniform1i(uMaterialType, MaterialSurface.SLATE.id)
+            GLES20.glUniform1f(uEmissive, 0.12f)
+            GLES20.glUniform1f(uMetallic, 0.80f)
+            GLES20.glUniform1f(uRoughness, 0.24f)
+            GLES20.glUniform3fv(uBaseColor, 1, gunDark, 0)
+            drawChildBox(itemBase, 0f, 0.04f, 0f, 0.12f, 0.14f, 0.56f, uModel)
+            boxMesh.draw()
+            GLES20.glUniform3fv(uBaseColor, 1, gunSteel, 0)
+            drawChildBox(itemBase, 0f, 0.06f, 0.36f, 0.055f, 0.055f, 0.30f, uModel)
+            boxMesh.draw()
+            drawChildBox(itemBase, 0f, -0.09f, 0.04f, 0.07f, 0.20f, 0.10f, uModel)
+            boxMesh.draw()
+          }
         }
         LootCategory.VEST -> {
           val isLv4 = item.kind.armorLevel >= 4
@@ -3255,6 +3346,7 @@ class ViceGlRenderer(
       landingReaction = sim.activeLandingReaction,
       landingProgress = sim.landingReactionProgress,
       inLobby = !sim.isPlaying,
+      activeEmote = sim.activeEmoteType,
     )
     GlbGpuModel.computePlayerTransform(
       outMatrix = glbPlayerMat,
@@ -3398,6 +3490,57 @@ class ViceGlRenderer(
       )
     }
     return true
+  }
+
+  private fun drawEquippedWeapon3d(
+    gunMat: FloatArray,
+    weapon: WeaponType,
+    modelAssetPath: String?,
+    muzzleFlash: Float,
+    gunSkin: com.example.game.state.GunSkin,
+    uModel: Int,
+    uBaseColor: Int,
+    uMaterialType: Int,
+    uEmissive: Int,
+    uMetallic: Int,
+    uRoughness: Int,
+  ) {
+    val customModel = resolveWeaponGlbModel(modelAssetPath)
+    if (customModel != null) {
+      customModel.drawLit(
+        modelMatrix = gunMat,
+        uModel = uModel,
+        uBaseColor = uBaseColor,
+        uMaterialType = uMaterialType,
+        uEmissive = uEmissive,
+        uMetallic = uMetallic,
+        uRoughness = uRoughness,
+        uAlpha = worldShader.loc("uAlpha"),
+        uUseBaseTex = worldShader.loc("uUseBaseTex"),
+        uBaseTex = worldShader.loc("uBaseTex"),
+      )
+      if (muzzleFlash > 0.05f) {
+        GLES20.glUniform1i(uMaterialType, MaterialSurface.EMISSIVE.id)
+        GLES20.glUniform1f(uEmissive, 1.3f * muzzleFlash)
+        GLES20.glUniform3fv(uBaseColor, 1, floatArrayOf(1.0f, 0.78f, 0.28f), 0)
+        drawChildBox(gunMat, 0f, 0.04f, 0.44f, 0.09f * muzzleFlash, 0.09f * muzzleFlash, 0.14f, uModel)
+        sphereMesh.draw()
+        GLES20.glUniform1f(uEmissive, 0f)
+      }
+      return
+    }
+    characterRenderer.drawWeaponModelAtMatrix(
+      gunMat = gunMat,
+      weapon = weapon,
+      muzzleFlash = muzzleFlash,
+      gunSkin = gunSkin,
+      uModel = uModel,
+      uBaseColor = uBaseColor,
+      uMaterialType = uMaterialType,
+      uEmissive = uEmissive,
+      uMetallic = uMetallic,
+      uRoughness = uRoughness,
+    )
   }
 
   private fun drawGroundGrassTufts(

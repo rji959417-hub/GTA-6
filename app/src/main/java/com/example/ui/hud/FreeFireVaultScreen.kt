@@ -83,6 +83,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.game.state.ClothStyle
+import com.example.game.state.EmoteType
 import com.example.game.state.HairCustomization
 import com.example.game.state.HudSnapshot
 import com.example.game.state.PantsStyle
@@ -107,6 +108,7 @@ fun FreeFireVaultScreen(
   onSelectCloth: (ClothStyle) -> Boolean = { false },
   onSelectHair: (HairCustomization) -> Boolean = { false },
   onSelectPants: (PantsStyle) -> Boolean = { false },
+  onTriggerEmote: (EmoteType) -> Unit = {},
   onClose: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
@@ -727,6 +729,8 @@ fun FreeFireVaultScreen(
                         item.id.startsWith("outfit_") -> hud.equippedCloth.name == item.id.removePrefix("outfit_")
                         item.id.startsWith("hair_") -> hud.equippedHair.name == item.id.removePrefix("hair_")
                         item.id.startsWith("pants_") -> hud.equippedPants.name == item.id.removePrefix("pants_")
+                        item.id == "emote_salute" -> hud.activeEmoteType == EmoteType.SALUTE || hud.selectedEmoteType == EmoteType.SALUTE
+                        item.id == "emote_sit" -> hud.activeEmoteType == EmoteType.TACTICAL_SIT || hud.selectedEmoteType == EmoteType.TACTICAL_SIT
                         else -> vaultState.isEquipped(item)
                       }
                     val canDelete = item.id.startsWith("custom_")
@@ -760,6 +764,14 @@ fun FreeFireVaultScreen(
                                 if (onSelectPants(style)) "Equipped: ${style.displayName}"
                                 else "Need ${style.price} Coins"
                             }
+                          }
+                          item.id == "emote_salute" -> {
+                            onTriggerEmote(EmoteType.SALUTE)
+                            statusToast = "Playing Emote: Salute!"
+                          }
+                          item.id == "emote_sit" -> {
+                            onTriggerEmote(EmoteType.TACTICAL_SIT)
+                            statusToast = "Emote: Chill Sit"
                           }
                           else -> {
                             val next = vaultState.toggleEquip(item)

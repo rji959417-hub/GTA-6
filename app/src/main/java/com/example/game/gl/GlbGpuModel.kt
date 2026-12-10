@@ -8,6 +8,7 @@ import android.opengl.GLUtils
 import android.opengl.Matrix
 import android.util.Log
 import com.example.game.state.CombatMoveType
+import com.example.game.state.EmoteType
 import com.example.game.state.LandingReactionType
 import com.example.game.state.ParkourActionType
 import com.example.game.state.WeaponType
@@ -62,6 +63,13 @@ enum class FbxAnimKey(
     fallbackFileNames = listOf("Gameplay.fbx", "Gameplay%20(1).fbx", "Gunplay%20(1).fbx", "Idle.fbx"),
     remoteUrl = "https://raw.githubusercontent.com/rj959417-hub/GTA-6/main/public/assets/aistudio/Gameplay.fbx",
     poseMode = FbxPoseMode.GAMEPLAY,
+  ),
+  SALUTE(
+    key = "salute",
+    primaryFileName = "Salute.fbx",
+    fallbackFileNames = listOf("salute.fbx", "Salute%20.fbx"),
+    remoteUrl = "https://raw.githubusercontent.com/rj959417-hub/GTA-6/main/public/assets/aistudio/Salute.fbx",
+    poseMode = FbxPoseMode.SALUTE,
   ),
 }
 
@@ -136,7 +144,7 @@ class CharacterAnimationMixer(
     currentKey = key
     // Reset SHOOT one-shot/trigger phase cleanly, but preserve RUN & GAMEPLAY cycle phase
     // so brief aim/sprint/idle transitions never snap the legs backward.
-    if (key == FbxAnimKey.SHOOT || (clipTimesSec[key] ?: 0f) == 0f) {
+    if (key == FbxAnimKey.SHOOT || key == FbxAnimKey.SALUTE || (clipTimesSec[key] ?: 0f) == 0f) {
       clipTimesSec[key] = 0f
     }
     this.fadeDurationSec = fadeDurationSec.coerceAtLeast(0.01f)
@@ -153,12 +161,15 @@ class CharacterAnimationMixer(
     equippedWeapon: WeaponType,
     aimNorm: Float,
     inLobby: Boolean = false,
+    activeEmote: EmoteType = EmoteType.NONE,
   ): GlbCharacterPose {
     val safeDt = dtSec.coerceIn(0.001f, 0.1f)
+    val isSaluting = !hasSpecialOverride && !isShooting && !isMovingOnFoot && activeEmote == EmoteType.SALUTE
     val desiredKey =
       when {
         isShooting -> FbxAnimKey.SHOOT
         isMovingOnFoot -> FbxAnimKey.RUN
+        isSaluting -> FbxAnimKey.SALUTE
         else -> FbxAnimKey.GAMEPLAY
       }
 
@@ -166,6 +177,7 @@ class CharacterAnimationMixer(
       when {
         currentKey == null && desiredKey == FbxAnimKey.GAMEPLAY -> 0.10f
         desiredKey == FbxAnimKey.SHOOT -> 0.12f
+        desiredKey == FbxAnimKey.SALUTE -> 0.16f
         desiredKey == FbxAnimKey.RUN -> 0.20f
         else -> 0.20f
       }
@@ -189,6 +201,7 @@ class CharacterAnimationMixer(
           FbxAnimKey.RUN -> (clipDur * targetCycleHz).coerceIn(0.55f, 1.65f)
           FbxAnimKey.SHOOT -> 1.0f
           FbxAnimKey.GAMEPLAY -> 1.0f
+          FbxAnimKey.SALUTE -> 1.0f
         }
       clipTimesSec[activeK] = (clipTimesSec[activeK] ?: 0f) + safeDt * timeScale
     }
@@ -205,7 +218,7 @@ class CharacterAnimationMixer(
     }
 
     // Smoothly blend out to procedural straight basePose during Lobby standing and special overrides
-    val useBaseOverride = hasSpecialOverride || (inLobby && !isMovingOnFoot && !isShooting)
+    val useBaseOverride = hasSpecialOverride || (inLobby && !isMovingOnFoot && !isShooting && !isSaluting)
     val overrideStep = (safeDt / if (useBaseOverride) 0.045f else 0.14f).coerceIn(0f, 1f)
     overrideFadeWeight =
       if (useBaseOverride) (overrideFadeWeight + overrideStep).coerceIn(0f, 1f)
@@ -220,7 +233,25 @@ class CharacterAnimationMixer(
       if (key == null) return basePose
       // Keep unarmed resting idle clean rather than applying Gunplay weapon posture
       if (key == FbxAnimKey.GAMEPLAY && equippedWeapon == WeaponType.FISTS) return basePose
-      val clip = actions[key] ?: return basePose
+      val clip = actions[key]
+      if (clip == null) {
+        if (key == FbxAnimKey.SALUTE) {
+          return basePose.copy(
+            torsoLeanDeg = -2f,
+            headPitchDeg = -4f,
+            headYawDeg = 0f,
+            rightArmPitchDeg = -112f,
+            rightArmOutDeg = 34f,
+            rightArmYawDeg = 18f,
+            rightForearmBendDeg = -114f,
+            rightForearmYawDeg = -16f,
+            leftArmPitchDeg = 4f,
+            leftArmOutDeg = 6f,
+            leftForearmBendDeg = -10f,
+          )
+        }
+        return basePose
+      }
 
       if (key == FbxAnimKey.RUN) {
         val rawRun = clip.sampleAsHumanPose(clipTimesSec[key] ?: 0f, mode = FbxPoseMode.RUN)
@@ -262,6 +293,9 @@ class CharacterAnimationMixer(
       }
 
       val rawPose = clip.sampleAsHumanPose(clipTimesSec[key] ?: 0f, mode = key.poseMode)
+      if (key == FbxAnimKey.SALUTE) {
+        return rawPose
+      }
       return when {
         equippedWeapon != WeaponType.FISTS && (abs(basePose.rightForearmBendDeg) > 10f || abs(basePose.leftForearmBendDeg) > 10f) -> {
           // Keep both arms & finger curl locked into the tactical two-handed grip across chest/aim whenever ANY gun is equipped
@@ -557,6 +591,7 @@ class GlbGpuModel private constructor(
     inLobby: Boolean = false,
     isDrivingCar: Boolean = false,
     carSteerAngleRad: Float = 0f,
+    activeEmote: EmoteType = EmoteType.NONE,
   ) {
     if (!stats.rig.hasLocomotionRig && embeddedClips.isEmpty()) return
     val safeDt = dtSec.coerceIn(0.001f, 0.1f)
@@ -639,7 +674,7 @@ class GlbGpuModel private constructor(
     val desiredEmbeddedSlot =
       when {
         sitProgress >= 0.15f && embeddedClips.containsKey(EmbeddedHeroAnimSlot.SIT) -> EmbeddedHeroAnimSlot.SIT
-        hasSpecialOverride -> null
+        hasSpecialOverride || activeEmote == EmoteType.SALUTE -> null
         isShooting && embeddedClips.containsKey(EmbeddedHeroAnimSlot.SHOOT) -> EmbeddedHeroAnimSlot.SHOOT
         isMovingOnFoot && embeddedClips.containsKey(EmbeddedHeroAnimSlot.RUN) -> EmbeddedHeroAnimSlot.RUN
         !isMovingOnFoot && !isShooting && embeddedClips.containsKey(EmbeddedHeroAnimSlot.IDLE) -> EmbeddedHeroAnimSlot.IDLE
@@ -684,6 +719,7 @@ class GlbGpuModel private constructor(
           equippedWeapon = equippedWeapon,
           aimNorm = aimNorm,
           inLobby = inLobby,
+          activeEmote = activeEmote,
         )
       } else {
         basePose
@@ -908,6 +944,8 @@ class GlbGpuModel private constructor(
     private const val TAG = "ViceGlbLoader"
     const val PRIMARY_HERO_GLB_ASSET = "/freefire_3d_model_charector.glb"
     const val FAST_RUN_HERO_FBX_ASSET = "/fast run.fbx"
+    const val SHIFU_FF_GLB_ASSET = "/freefire_3d_model_shifu_ff.glb"
+    const val NEYMAR_GLB_ASSET = "/neymar_runing.glb"
     // Standard Free Fire character stature (~1.76 m tall, lean ~65 kg athletic build)
     const val TARGET_HERO_HEIGHT_METERS = 1.76f
 

@@ -44,7 +44,7 @@ class GameSimulationTest {
     val world = WorldBuilder.buildKeyBayside()
     assertEquals(10, world.houses.size) // 10 Nextera multi-story & tactical houses across POIs
     assertTrue("Expected mixed conifer, acacia & palm forests across Nextera", world.trees.size >= 55)
-    assertEquals(10, world.vehicleSpawns.size) // 10 parked player-drivable vehicles across Nextera POIs
+    assertEquals(11, world.vehicleSpawns.size) // 11 parked player-drivable vehicles across Nextera POIs (incl. Bugatti Divo & Nissan GT-R GT1)
     assertTrue("Nextera must have zero AI traffic cars", world.vehicleSpawns.none { it.isAiTraffic })
     assertEquals(3, world.boatSpawns.size) // 2 marina pier boats + 1 offshore cruise yacht
     assertEquals(19, world.pedestrianSpawns.size) // 19 BR bots + 1 player = 20 total
@@ -1047,7 +1047,7 @@ class GameSimulationTest {
 
     // Core baseline spawns preserved (with all AI traffic cars removed)
     assertEquals(10, world.houses.size)
-    assertEquals(10, world.vehicleSpawns.size)
+    assertEquals(11, world.vehicleSpawns.size)
     assertTrue("Zero AI traffic cars on Nextera", world.vehicleSpawns.none { it.isAiTraffic })
     assertEquals(3, world.boatSpawns.size)
 
@@ -1223,8 +1223,9 @@ class GameSimulationTest {
     botB.botGlooWalls = 0
     botB.botMedkits = 0
 
+    sim.worldTimeSec = 3.0f
     val initialLootCount = sim.worldLootItems.size
-    repeat(80) {
+    repeat(100) {
       sim.step(0.05f)
     }
 
@@ -1576,7 +1577,7 @@ class GameSimulationTest {
   fun policeStationExistsWithCruisersAndDispatchesOnFightUntilHandCatchAndGunKill() {
     val world = WorldBuilder.buildKeyBayside()
     assertEquals(10, world.houses.size)
-    assertEquals(10, world.vehicleSpawns.size)
+    assertEquals(11, world.vehicleSpawns.size)
 
     val sim = GameSimulation(world)
     assertTrue("Police cruisers must be removed", sim.policeCars.isEmpty())
@@ -3906,7 +3907,7 @@ class GameSimulationTest {
     assertNotNull("Bugatti Divo must spawn on Nextera", nexteraBugatti)
     assertEquals("Bugatti Divo", nexteraBugatti!!.displayName)
     assertEquals("/2019_bugatti_divo.glb", nexteraBugatti.modelAssetPath)
-    assertEquals(10, sim.vehicles.size)
+    assertEquals(11, sim.vehicles.size)
     assertTrue(sim.vehicles.all { it.maxSpeed <= 19.0f })
 
     // Also verify Bugatti Divo spawns on India Map
@@ -4038,7 +4039,7 @@ class GameSimulationTest {
       assertTrue("Zero active police cars on $mapId", sim.policeCars.isEmpty())
       assertTrue("Zero active police officers on $mapId", sim.policeOfficers.isEmpty())
       if (mapId == GameMapId.NEXTERA) {
-        assertEquals(10, world.vehicleSpawns.size)
+        assertEquals(11, world.vehicleSpawns.size)
       } else {
         assertTrue("India map includes City Area drivable cars", sim.vehicles.any { it.id == "india_city_cab" })
       }
@@ -4140,6 +4141,143 @@ class GameSimulationTest {
     assertTrue(kb.onKeyDown(sim, android.view.KeyEvent.KEYCODE_ENTER, repeatCount = 0) { hudRefreshed++ })
     assertNull("Should exit Bugatti Divo on Enter", sim.activeVehicle)
     assertEquals(2, hudRefreshed)
+  }
+
+  @Test
+  fun newCustomGlbAndFbxAssetsIntegrateIntoLobbyMapArmoryAndVault() {
+    fun resolveAsset(name: String): java.io.File? =
+      listOf(
+        java.io.File("public/assets/aistudio/$name"),
+        java.io.File("../public/assets/aistudio/$name"),
+      ).firstOrNull { it.isFile }
+
+    // 1. Shifu GLB character model loads and switches cleanly in Lobby/Character modal
+    val shifuFile = resolveAsset("freefire_3d_model_shifu_ff.glb")
+    assertNotNull("Expected Shifu GLB on disk", shifuFile)
+    val shifuParsed = com.example.game.gl.GlbLoader.parseGlbBytes(shifuFile!!.readBytes(), targetHeightMeters = 1.76f)
+    assertTrue("Shifu GLB must produce drawable meshes", shifuParsed.parts.isNotEmpty())
+
+    // 2. Salute.fbx parses with SALUTE pose mode
+    val saluteFile = resolveAsset("Salute.fbx")
+    assertNotNull("Expected Salute.fbx on disk", saluteFile)
+    val saluteClip =
+      com.example.game.gl.FbxAnimLoader.parseFbxBytes(
+        bytes = saluteFile!!.readBytes(),
+        fallbackName = "SALUTE",
+      )
+    assertTrue("Salute clip duration must be > 0", saluteClip.durationSec > 0f)
+    val salutePose = saluteClip.sampleAsHumanPose(0.6f, mode = com.example.game.gl.FbxPoseMode.SALUTE)
+    assertTrue("Salute pose must remain finite", salutePose.torsoYawDeg.isFinite() && salutePose.headYawDeg.isFinite())
+
+    // 3. Nissan GT-R GT1 vehicle GLB parses cleanly
+    val nissanFile = resolveAsset("2011_nissan_gt-r_gt1_sumo_power_gt_21.glb")
+    assertNotNull("Expected Nissan GT-R GT1 GLB on disk", nissanFile)
+    val nissanParsed = com.example.game.gl.GlbLoader.parseVehicleGlbBytes(nissanFile!!.readBytes(), targetLengthMeters = 4.68f)
+    assertTrue("Nissan GT-R GT1 must produce car parts", nissanParsed.parts.isNotEmpty())
+
+    // 4. All 3 weapon GLBs parse cleanly with normalized orientation
+    for (gunName in listOf("low-poly_ak-15_k.glb", "low_poly_colt_m4a1.glb", "arcane_x_pubg_m416_gun_skin (4).glb")) {
+      val gunFile = resolveAsset(gunName)
+      assertNotNull("Expected weapon GLB $gunName on disk", gunFile)
+      val gunParsed = com.example.game.gl.GlbLoader.parseWeaponGlbBytes(gunFile!!.readBytes(), targetLengthMeters = 0.84f)
+      assertTrue("Weapon GLB $gunName must produce parts", gunParsed.parts.isNotEmpty())
+    }
+
+    // 5. Verify Simulation, Armory, Vault, and World Loot wiring
+    val sim = GameSimulation(WorldBuilder.buildKeyBayside())
+    sim.selectHeroCharacterModel(com.example.game.state.HeroCharacterModel.SHIFU_FF)
+    assertEquals(com.example.game.state.HeroCharacterModel.SHIFU_FF, sim.snapshotHud(false).selectedHeroModel)
+    assertEquals("img_char_shifu_poster", com.example.game.state.HeroCharacterModel.SHIFU_FF.posterResName)
+
+    assertTrue(sim.triggerEmote(com.example.game.state.EmoteType.SALUTE))
+    assertEquals(com.example.game.state.EmoteType.SALUTE, sim.snapshotHud(false).activeEmoteType)
+
+    // Armory has AK-15 K, Colt M4A1, and M416 Arcane owned by default
+    sim.selectArmoryWeaponAndSkin("m416", "m416_arcane")
+    assertEquals("/arcane_x_pubg_m416_gun_skin (4).glb", sim.snapshotHud(false).equippedWeaponModelAsset)
+    sim.selectArmoryWeaponAndSkin("ak15", "ak15_k")
+    assertEquals("/low-poly_ak-15_k.glb", sim.snapshotHud(false).equippedWeaponModelAsset)
+    sim.selectArmoryWeaponAndSkin("colt_m4a1", "colt_m4a1_tactical")
+    assertEquals("/low_poly_colt_m4a1.glb", sim.snapshotHud(false).equippedWeaponModelAsset)
+
+    // Map pickups include all 3 custom 3D rifles
+    val pickupKinds = sim.worldLootItems.map { it.kind }.toSet()
+    assertTrue(LootItemKind.ASSAULT_AK15 in pickupKinds)
+    assertTrue(LootItemKind.ASSAULT_COLT_M4A1 in pickupKinds)
+    assertTrue(LootItemKind.ASSAULT_M416_ARCANE in pickupKinds)
+
+    // Nissan GT-R GT1 spawns on map & via spawnNissanGtrNearPlayer()
+    assertNotNull(sim.vehicles.firstOrNull { it.id == "car_nissan_gtr" })
+    sim.isPlaying = true
+    sim.dropPhase = DropPhase.GROUND
+    sim.teleportOnFootTo(0f, 8f, 0f)
+    val spawnedNissan = sim.spawnNissanGtrNearPlayer()
+    assertNotNull("Nissan GT-R GT1 should spawn near player", spawnedNissan)
+    assertEquals("/2011_nissan_gt-r_gt1_sumo_power_gt_21.glb", spawnedNissan!!.modelAssetPath)
+
+    // Vault includes Salute emote and both Bugatti + Nissan GT-R cars
+    val vaultIds = com.example.game.state.VaultCatalog.DEFAULT_ITEMS.map { it.id }.toSet()
+    assertTrue("emote_salute" in vaultIds)
+    assertTrue("vehicle_bugatti_divo" in vaultIds)
+    assertTrue("vehicle_nissan_gtr" in vaultIds)
+
+    // 6. Neymar GLB character model parses with humanoid rig + embedded animation & switches cleanly
+    val neymarFile = resolveAsset("neymar_runing.glb")
+    assertNotNull("Expected neymar_runing.glb on disk", neymarFile)
+    val neymarParsed = com.example.game.gl.GlbLoader.parseGlbBytes(neymarFile!!.readBytes(), targetHeightMeters = 1.76f)
+    assertTrue("Neymar GLB must produce drawable meshes", neymarParsed.parts.isNotEmpty())
+    assertTrue("Neymar GLB should detect Mixamo locomotion rig", neymarParsed.rig.hasLocomotionRig)
+    assertTrue(
+      "Neymar GLB must detect wide bind-pose arm splay so standing lowers T/A-pose arms (armAdductDeg=${neymarParsed.rig.armAdductDeg})",
+      neymarParsed.rig.armAdductDeg > 25f,
+    )
+    assertTrue("Neymar GLB should preserve embedded animation clip", neymarParsed.animations.isNotEmpty())
+    val neymarPoseWs = com.example.game.gl.GlbLoader.PoseWorkspace(neymarParsed)
+
+    // Standing idle pose lowers arms naturally alongside torso (no wide T-pose)
+    val standingIdlePose =
+      com.example.game.gl.GlbGpuModel.buildHumanoidPose(
+        walkCycle = 0f,
+        speedNorm = 0f,
+        isSprinting = false,
+        isSwimming = false,
+        fallProgress = 0f,
+        worldTimeSec = 0.5f,
+      )
+    neymarPoseWs.evaluatePose(standingIdlePose)
+    assertTrue(
+      "Standing Neymar right hand should lower cleanly near side (x=${neymarPoseWs.rightHandPos[0]}, y=${neymarPoseWs.rightHandPos[1]})",
+      kotlin.math.abs(neymarPoseWs.rightHandPos[0]) < 0.36f && neymarPoseWs.rightHandPos[1] < 1.10f,
+    )
+    assertTrue(
+      "Standing Neymar left hand should lower cleanly near side (x=${neymarPoseWs.leftHandPos[0]}, y=${neymarPoseWs.leftHandPos[1]})",
+      kotlin.math.abs(neymarPoseWs.leftHandPos[0]) < 0.36f && neymarPoseWs.leftHandPos[1] < 1.10f,
+    )
+
+    // Embedded Mixamo running animation plays natively and keeps lowest foot near ground y = 0
+    neymarPoseWs.evaluatePoseWithEmbeddedClip(
+      pose = standingIdlePose,
+      embeddedClip = neymarParsed.animations.first(),
+      embeddedTimeSec = 0.25f,
+      embeddedWeight = 1f,
+    )
+    var runMinY = Float.POSITIVE_INFINITY
+    for (arr in neymarPoseWs.partAnimatedVerts) {
+      var o = 0
+      while (o + 7 < arr.size) {
+        assertTrue(arr[o].isFinite() && arr[o + 1].isFinite() && arr[o + 2].isFinite())
+        if (arr[o + 1] < runMinY) runMinY = arr[o + 1]
+        o += 8
+      }
+    }
+    assertTrue(
+      "Neymar embedded Mixamo run should remain grounded near y=0 (runMinY=$runMinY)",
+      runMinY in -0.14f..0.16f,
+    )
+    sim.selectHeroCharacterModel(com.example.game.state.HeroCharacterModel.NEYMAR_GLB)
+    assertEquals(com.example.game.state.HeroCharacterModel.NEYMAR_GLB, sim.snapshotHud(false).selectedHeroModel)
+    assertEquals("img_char_neymar_poster", com.example.game.state.HeroCharacterModel.NEYMAR_GLB.posterResName)
+    assertEquals("/neymar_runing.glb", com.example.game.state.HeroCharacterModel.NEYMAR_GLB.assetPath)
   }
 }
 

@@ -54,6 +54,7 @@ enum class FbxPoseMode {
   RUN,
   SHOOT,
   GAMEPLAY,
+  SALUTE,
 }
 
 data class FbxAnimationClip(
@@ -317,7 +318,37 @@ data class FbxAnimationClip(
         lAnklePitch = (lFoot[0] * 0.2f).coerceIn(-8f, 8f)
         rAnklePitch = (rFoot[0] * 0.2f).coerceIn(-8f, 8f)
       }
+      FbxPoseMode.SALUTE -> {
+        // Upright proud military salute driven by Salute.fbx curves + clean right-arm brow salute clamp
+        val rawRArmPitch = armPitchDeg(rArmDir, rArm[0] + rArm[1] * 0.35f)
+        val rawRArmFlex = jointFlexDeg(rArmDir, rForeDir, 108f)
+        val fbxWave = sin((t / dur) * PI.toFloat()).coerceIn(0f, 1f)
+        val saluteEnvelope = (0.35f + 0.65f * fbxWave).coerceIn(0f, 1f)
+        lThighX = (lThigh[0] * 0.08f).coerceIn(-4f, 4f)
+        rThighX = (rThigh[0] * 0.08f).coerceIn(-4f, 4f)
+        lKneeX = max(2f, lKnee[0] * 0.12f).coerceIn(2f, 6f)
+        rKneeX = max(2f, rKnee[0] * 0.12f).coerceIn(2f, 6f)
+        lArmSwing = (lArm[0] * 0.10f).coerceIn(-8f, 6f)
+        rArmSwing = ((rawRArmPitch * 0.35f - 58f) * saluteEnvelope).coerceIn(-94f, -24f)
+        lElbow = -14f
+        rElbow = (-(rawRArmFlex.coerceIn(85f, 122f) * saluteEnvelope + 16f * (1f - saluteEnvelope))).coerceIn(-124f, -16f)
+        lArmOut = 3.5f
+        rArmOut = (28f * saluteEnvelope + 4f * (1f - saluteEnvelope)).coerceIn(4f, 36f)
+        torsoLean = ((spine1[0] + spine2[0]) * 0.10f - 2.0f * saluteEnvelope).coerceIn(-6f, 4f)
+        strideBounce = 0f
+        pelvisSwayX = 0f
+        pelvisYawDeg = (hips[1] * 0.10f).coerceIn(-4f, 4f)
+        pelvisRollDeg = 0f
+        torsoYawDeg = ((spine1[1] + spine2[1]) * 0.14f).coerceIn(-8f, 8f)
+        headPitchDeg = ((neck[0] + head[0]) * 0.16f - 2.5f * saluteEnvelope).coerceIn(-8f, 6f)
+        headYawDeg = ((neck[1] + head[1]) * 0.16f).coerceIn(-8f, 8f)
+        lAnklePitch = (lFoot[0] * 0.15f).coerceIn(-6f, 6f)
+        rAnklePitch = (rFoot[0] * 0.15f).coerceIn(-6f, 6f)
+      }
     }
+
+    val saluteBlend =
+      if (mode == FbxPoseMode.SALUTE) sin((t / dur) * PI.toFloat()).coerceIn(0f, 1f) else 0f
 
     return GlbCharacterPose(
       pelvisBounceY = strideBounce,
@@ -333,7 +364,7 @@ data class FbxAnimationClip(
       leftKneeBendDeg = lKneeX,
       leftAnklePitchDeg = lAnklePitch,
       rightThighPitchDeg = rThighX,
-      thighAdductDeg = if (mode == FbxPoseMode.RUN) 3.4f else 0f,
+      thighAdductDeg = if (mode == FbxPoseMode.RUN) 3.4f else 1.5f,
       rightKneeBendDeg = rKneeX,
       rightAnklePitchDeg = rAnklePitch,
       leftArmPitchDeg = lArmSwing,
@@ -341,7 +372,9 @@ data class FbxAnimationClip(
       leftForearmBendDeg = lElbow,
       rightArmPitchDeg = rArmSwing,
       rightArmOutDeg = rArmOut,
+      rightArmYawDeg = if (mode == FbxPoseMode.SALUTE) -22f * saluteBlend else 0f,
       rightForearmBendDeg = rElbow,
+      rightForearmYawDeg = if (mode == FbxPoseMode.SALUTE) -34f * saluteBlend else 0f,
     )
   }
 

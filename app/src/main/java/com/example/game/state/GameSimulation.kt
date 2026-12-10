@@ -77,6 +77,9 @@ class GameSimulation(var world: WorldData) {
   var isProne: Boolean = false
   var proneProgress: Float = 0f
   var isScoped: Boolean = false
+  var activeEmoteType: EmoteType = EmoteType.NONE
+  var activeEmoteTimerSec: Float = 0f
+  var selectedEmoteType: EmoteType = EmoteType.SALUTE
 
   var heroPresetIndex: Int = 0
   @Volatile var selectedHeroModel: HeroCharacterModel = HeroCharacterModel.CLASSIC_GLB
@@ -612,6 +615,12 @@ class GameSimulation(var world: WorldData) {
       isSwimming = false
       val targetSit = if (isSitting) 1f else 0f
       sitProgress += (targetSit - sitProgress) * min(1f, dt * 8.5f)
+      if (activeEmoteTimerSec > 0f) {
+        activeEmoteTimerSec = max(0f, activeEmoteTimerSec - dt)
+        if (activeEmoteTimerSec <= 0f) {
+          activeEmoteType = EmoteType.NONE
+        }
+      }
       if (hitBannerTimerSec > 0f) {
         hitBannerTimerSec = max(0f, hitBannerTimerSec - dt)
         if (hitBannerTimerSec <= 0f) lastHitBanner = null
@@ -869,6 +878,16 @@ class GameSimulation(var world: WorldData) {
     }
 
     stepCombatEffects(dt)
+    if (activeEmoteTimerSec > 0f) {
+      activeEmoteTimerSec = max(0f, activeEmoteTimerSec - dt)
+      if (activeEmoteTimerSec <= 0f) {
+        activeEmoteType = EmoteType.NONE
+      }
+    }
+    if (activeVehicle != null || activeBoat != null || isPlayerKnockedDown || isPlayerEliminated || dropPhase != DropPhase.GROUND) {
+      activeEmoteType = EmoteType.NONE
+      activeEmoteTimerSec = 0f
+    }
     stepGlooWalls(dt)
     stepFragGrenades(dt)
     stepLootRespawn(dt)
@@ -1970,8 +1989,9 @@ class GameSimulation(var world: WorldData) {
         val weapon = item.kind.weapon ?: return false
         ownedWeapons += weapon
         equippedWeapon = weapon
+        applyWorldWeaponModelToArmory(item.kind.modelAssetPath)
         onCombatSfx?.invoke(CombatSfxEvent.CASH)
-        showBanner("EQUIPPED ${weapon.displayName}")
+        showBanner("EQUIPPED ${item.kind.displayName}")
         true
       }
       LootCategory.VEST -> {
@@ -2485,9 +2505,38 @@ class GameSimulation(var world: WorldData) {
     if (isPlaying) return false
     isSitting = !isSitting
     if (isSitting) {
+      activeEmoteType = EmoteType.NONE
+      activeEmoteTimerSec = 0f
       onCombatSfx?.invoke(CombatSfxEvent.EMOTE_LOCAL)
     }
     return isSitting
+  }
+
+  @Synchronized
+  fun equippedWeaponModelAssetPath(): String? {
+    if (equippedWeapon == WeaponType.FISTS) return null
+    val activeW = ArmoryCatalog.weaponById(armoryState.activeWeaponId)
+    if (activeW.weaponType != equippedWeapon) return null
+    val activeSkinId =
+      armoryState.activeSkinByWeapon[activeW.id]
+        ?: activeW.skins.firstOrNull()?.id
+        ?: return null
+    return ArmoryCatalog.modelAssetPathFor(activeW.id, activeSkinId)
+  }
+
+  private fun applyWorldWeaponModelToArmory(modelPath: String?) {
+    val clean = modelPath ?: return
+    val (wDef, sDef) = ArmoryCatalog.weaponAndSkinForModelAsset(clean) ?: return
+    val nextSkinMap = armoryState.activeSkinByWeapon.toMutableMap()
+    nextSkinMap[wDef.id] = sDef.id
+    armoryState =
+      armoryState.copy(
+        activeWeaponId = wDef.id,
+        activeSkinByWeapon = nextSkinMap,
+        ownedSkinIds = armoryState.ownedSkinIds + sDef.id,
+      )
+    activeArmoryModifiers = ArmoryCatalog.computeModifiers(sDef, armoryState.activeGunsmithMods)
+    equippedGunSkin = sDef.gunSkin3D
   }
 
   @Synchronized
@@ -2831,12 +2880,25 @@ class GameSimulation(var world: WorldData) {
   }
 
   @Synchronized
-  fun triggerEmote(): Boolean {
+  @JvmOverloads
+  fun triggerEmote(emote: EmoteType = selectedEmoteType): Boolean {
+    val resolved = if (emote == EmoteType.NONE) EmoteType.SALUTE else emote
     onCombatSfx?.invoke(CombatSfxEvent.EMOTE_LOCAL)
-    if (!isPlaying) {
+    selectedEmoteType = resolved
+    if (resolved == EmoteType.TACTICAL_SIT) {
+      activeEmoteType = EmoteType.NONE
+      activeEmoteTimerSec = 0f
       isSitting = !isSitting
+      if (isSitting) isProne = false
+      showBanner(if (isSitting) "EMOTE · TACTICAL SIT" else "EMOTE · STAND")
+    } else {
+      isSitting = false
+      isProne = false
+      isScoped = false
+      activeEmoteType = resolved
+      activeEmoteTimerSec = resolved.durationSec.coerceAtLeast(1.8f)
+      showBanner("EMOTE · ${resolved.displayName.uppercase()}!")
     }
-    showBanner("EMOTE · VICTORY WAVE!")
     return true
   }
 
@@ -4636,6 +4698,8 @@ class GameSimulation(var world: WorldData) {
 
     if (inWater || mag > 0.14f || input.jumpQueued || input.climbQueued || input.punchQueued || input.kickQueued) {
       isSitting = false
+      activeEmoteType = EmoteType.NONE
+      activeEmoteTimerSec = 0f
       if (inWater) isScoped = false
     }
     if (inWater || input.jumpQueued || input.climbQueued || input.punchQueued || input.kickQueued || input.autoSprint || input.sprintHeld || hasMapSteerDir) {
@@ -4643,6 +4707,8 @@ class GameSimulation(var world: WorldData) {
     }
     if (input.fireHeld || input.fireQueued) {
       isSitting = false
+      activeEmoteType = EmoteType.NONE
+      activeEmoteTimerSec = 0f
     }
 
     sitProgress =
@@ -6217,6 +6283,84 @@ class GameSimulation(var world: WorldData) {
   }
 
   @Synchronized
+  fun spawnNissanGtrNearPlayer(): VehicleRuntimeState? {
+    if (!isPlaying || isPlayerEliminated || activeCarjack != null) return null
+    if (dropPhase != DropPhase.GROUND) {
+      showBanner("LAND FIRST TO SPAWN NISSAN GT-R")
+      return null
+    }
+    if (activeVehicle != null || activeBoat != null) {
+      showBanner("EXIT VEHICLE TO SPAWN NISSAN GT-R")
+      return null
+    }
+    val fwdX = -sin(camYawRad)
+    val fwdZ = -cos(camYawRad)
+    val spawnX = playerX + fwdX * 5.0f
+    val spawnZ = playerZ + fwdZ * 5.0f
+    val (rx, rz, _) =
+      CollisionSolver.resolveAll(
+        spawnX,
+        spawnZ,
+        1.65f,
+        world.aabbColliders,
+        world.circleColliders,
+        orientedBoxes = world.orientedBoxColliders,
+      )
+    val clamped = CollisionSolver.clampCarToIsland(rx, rz, margin = 2.4f)
+    val groundY = computeGroundHeight(clamped.first, clamped.second, playerY + 0.8f).coerceAtLeast(0f)
+    val targetYaw = normalizeAngleRad(playerYawRad + (PI / 2.0).toFloat())
+
+    val existingNissan =
+      vehicles.firstOrNull {
+        (it.id.contains("nissan", ignoreCase = true) ||
+          it.id.contains("gtr", ignoreCase = true) ||
+          it.modelAssetPath?.contains("nissan", ignoreCase = true) == true) &&
+          it.driverBotId == null
+      }
+    val gtr =
+      if (existingNissan != null) {
+        existingNissan.isAiTraffic = false
+        existingNissan.x = clamped.first
+        existingNissan.z = clamped.second
+        existingNissan.y = groundY
+        existingNissan.yawRad = targetYaw
+        existingNissan.pitchRad = 0f
+        existingNissan.rollRad = 0f
+        existingNissan.steerAngle = 0f
+        existingNissan.forwardSpeed = 0f
+        existingNissan.lateralSpeed = 0f
+        existingNissan.isBraking = false
+        existingNissan.isDrifting = false
+        existingNissan.isBoosting = false
+        existingNissan.health = 100f
+        existingNissan.nitroFuel = 100f
+        existingNissan
+      } else {
+        VehicleRuntimeState(
+          id = "spawned_nissan_gtr",
+          displayName = "Nissan GT-R GT1",
+          x = clamped.first,
+          z = clamped.second,
+          y = groundY,
+          yawRad = targetYaw,
+          bodyColor = floatArrayOf(0.86f, 0.88f, 0.92f),
+          trimColor = floatArrayOf(0.92f, 0.18f, 0.22f),
+          maxSpeed = 18.8f,
+          accel = 22.5f,
+          isAiTraffic = false,
+          waypointIndex = 0,
+          driverShirtColor = floatArrayOf(0.92f, 0.20f, 0.24f),
+          modelAssetPath = "/2011_nissan_gt-r_gt1_sumo_power_gt_21.glb",
+        ).also { created ->
+          vehicles = vehicles + created
+        }
+      }
+    nearbyVehicle = gtr
+    showBanner("NISSAN GT-R GT1 SPAWNED · PRESS E OR DRIVE")
+    return gtr
+  }
+
+  @Synchronized
   fun teleportToHouse(houseIndex: Int) {
     val h = world.houses.getOrNull(houseIndex) ?: return
     dropPhase = DropPhase.GROUND
@@ -6540,10 +6684,12 @@ class GameSimulation(var world: WorldData) {
     worldLootItems.clear()
     val gunCycle =
       listOf(
+        LootItemKind.ASSAULT_AK15,
         LootItemKind.PISTOL_9MM,
+        LootItemKind.ASSAULT_COLT_M4A1,
         LootItemKind.SMG_MICRO,
+        LootItemKind.ASSAULT_M416_ARCANE,
         LootItemKind.SHOTGUN,
-        LootItemKind.ASSAULT_RIFLE,
         LootItemKind.SNIPER_RIFLE,
       )
     val vestCycle = listOf(LootItemKind.VEST_LV3, LootItemKind.VEST_LV4)
@@ -6568,7 +6714,13 @@ class GameSimulation(var world: WorldData) {
 
       // 2F & Rooftop premium loot for multi-story houses
       if (h.floors >= 2) {
-        val rareGun = if (idx % 2 == 0) LootItemKind.ASSAULT_RIFLE else LootItemKind.SNIPER_RIFLE
+        val rareGun =
+          when (idx % 4) {
+            0 -> LootItemKind.ASSAULT_M416_ARCANE
+            1 -> LootItemKind.ASSAULT_AK15
+            2 -> LootItemKind.ASSAULT_COLT_M4A1
+            else -> LootItemKind.SNIPER_RIFLE
+          }
         spawnLootSafely(rareGun, cx - 0.8f, cz - 2.4f, 3.8f, h.id)
         spawnLootSafely(LootItemKind.VEST_LV4, cx - 1.2f, cz + 2.2f, 3.8f, h.id)
         spawnLootSafely(LootItemKind.COIN, cx - 2.8f, cz + 1.8f, 3.8f, h.id)
@@ -6580,6 +6732,10 @@ class GameSimulation(var world: WorldData) {
         }
       }
     }
+    // High-visibility outdoor showcase pickups near central plaza / City Area so 3D guns are spotted quickly
+    spawnLootSafely(LootItemKind.ASSAULT_M416_ARCANE, -6f, 12f, 0.5f, null)
+    spawnLootSafely(LootItemKind.ASSAULT_AK15, 6f, 12f, 0.5f, null)
+    spawnLootSafely(LootItemKind.ASSAULT_COLT_M4A1, 0f, 15f, 0.5f, null)
   }
 
   private fun spawnLootSafely(
@@ -6821,12 +6977,13 @@ class GameSimulation(var world: WorldData) {
           if (bagItems.size < MAX_BAG_SLOTS && weapon != null) {
             bagItems.add(BagItem("bag_${++lootUidSeq}", item.kind))
             ownedWeapons += weapon
-            if (equippedWeapon == WeaponType.FISTS) {
+            if (equippedWeapon == WeaponType.FISTS || item.kind.modelAssetPath != null) {
               equippedWeapon = weapon
+              applyWorldWeaponModelToArmory(item.kind.modelAssetPath)
             }
             hitSparks += HitSparkState(item.x, item.y + 0.45f, item.z, floatArrayOf(0.28f, 0.92f, 0.72f))
             onCombatSfx?.invoke(CombatSfxEvent.CASH)
-            showBanner("AUTO-LOOT: ${weapon.displayName} (${bagItems.size}/$MAX_BAG_SLOTS)")
+            showBanner("AUTO-LOOT: ${item.kind.displayName} (${bagItems.size}/$MAX_BAG_SLOTS)")
             picked = true
           }
         }
@@ -7439,6 +7596,9 @@ class GameSimulation(var world: WorldData) {
       playerDiamonds = armoryState.playerDiamonds,
       showGunInLobby = armoryState.showGunInLobby,
       showGunOnProfile = armoryState.showGunOnProfile,
+      activeEmoteType = activeEmoteType,
+      selectedEmoteType = selectedEmoteType,
+      equippedWeaponModelAsset = equippedWeaponModelAssetPath(),
     )
   }
 

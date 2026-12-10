@@ -22,6 +22,20 @@ enum class HeroCharacterModel(
     subtitle = "Cyber Sprinter Character Wearing Classic Clothes",
     assetPath = "/fast run.fbx",
     posterResName = "img_char_fastrun_poster",
+  ),
+  SHIFU_FF(
+    id = "shifu_ff",
+    displayName = "SHIFU",
+    subtitle = "Crimson & Gold Martial Master Hero",
+    assetPath = "/freefire_3d_model_shifu_ff.glb",
+    posterResName = "img_char_shifu_poster",
+  ),
+  NEYMAR_GLB(
+    id = "neymar_glb",
+    displayName = "NEYMAR JR",
+    subtitle = "Brazilian Striker · Pro Sprint Legend",
+    assetPath = "/neymar_runing.glb",
+    posterResName = "img_char_neymar_poster",
   );
 
   companion object {
@@ -44,6 +58,17 @@ enum class HeroCharacterModel(
     fun fromId(raw: String?): HeroCharacterModel =
       entries.firstOrNull { it.id == raw || it.name == raw } ?: CLASSIC_GLB
   }
+}
+
+enum class EmoteType(
+  val displayName: String,
+  val subtitle: String,
+  val assetPath: String?,
+  val durationSec: Float,
+) {
+  NONE("NONE", "Default stance", null, 0f),
+  SALUTE("SALUTE", "Tactical Military Salute", "/Salute.fbx", 2.8f),
+  TACTICAL_SIT("CHILL SIT", "Lobby Rest Pose", null, 0f),
 }
 
 enum class StyleCategory(val label: String) {
