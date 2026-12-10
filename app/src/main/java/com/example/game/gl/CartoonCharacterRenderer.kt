@@ -233,9 +233,17 @@ internal class CartoonCharacterRenderer(
     val sitDropY = sitProgress * sitDropHeight * (1f - fallProgress)
     val reactDropY = staggerCurve * 0.45f + softLandCurve * 0.06f + rollCurve * 0.28f
 
+    val compactScale = 1.52f / 1.76f
     Matrix.setIdentityM(rootMat, 0)
-    Matrix.translateM(rootMat, 0, x, y + bounceY + fallDropY - sitDropY - reactDropY, z)
+    Matrix.translateM(
+      rootMat,
+      0,
+      x,
+      y + (bounceY + fallDropY - sitDropY - reactDropY) * compactScale,
+      z,
+    )
     Matrix.rotateM(rootMat, 0, yawDeg, 0f, 1f, 0f)
+    Matrix.scaleM(rootMat, 0, compactScale, compactScale, compactScale)
 
     val legSpacing = if (isChubby) 0.165f else if (isTall) 0.105f else 0.108f
     val thighWidth = if (isChubby) 0.21f else if (isTall) 0.132f else 0.138f

@@ -259,7 +259,7 @@ object GlbLoader {
 
   fun parseGlbBytes(
     glbBytes: ByteArray,
-    targetHeightMeters: Float = 1.76f,
+    targetHeightMeters: Float = 1.52f,
   ): ParsedGlbModel {
     require(glbBytes.size >= 20) { "GLB file too small (${glbBytes.size} bytes)" }
     val bb = ByteBuffer.wrap(glbBytes).order(ByteOrder.LITTLE_ENDIAN)

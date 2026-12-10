@@ -39,7 +39,7 @@ class GlbLoaderTest {
   @Test
   fun freefireCharacterGlbNormalizesScaleAndGroundsToZeroY() {
     assertEquals("/freefire_3d_model_charector.glb", GlbGpuModel.PRIMARY_HERO_GLB_ASSET)
-    assertEquals(1.76f, GlbGpuModel.TARGET_HERO_HEIGHT_METERS, 0.001f)
+    assertEquals(1.52f, GlbGpuModel.TARGET_HERO_HEIGHT_METERS, 0.001f)
 
     val file =
       listOf(
@@ -50,7 +50,7 @@ class GlbLoaderTest {
     val parsed = GlbLoader.parseGlbBytes(file.readBytes(), targetHeightMeters = GlbGpuModel.TARGET_HERO_HEIGHT_METERS)
 
     assertEquals(0f, parsed.normalizedBounds.minY, 0.01f)
-    assertEquals(1.76f, parsed.normalizedBounds.maxY, 0.01f)
+    assertEquals(1.52f, parsed.normalizedBounds.maxY, 0.01f)
     assertEquals(0f, (parsed.normalizedBounds.minX + parsed.normalizedBounds.maxX) * 0.5f, 0.02f)
     assertEquals(0f, (parsed.normalizedBounds.minZ + parsed.normalizedBounds.maxZ) * 0.5f, 0.02f)
     assertTrue("Height must clearly exceed Z depth so character stands upright", parsed.normalizedBounds.height > parsed.normalizedBounds.depth * 1.5f)
@@ -78,7 +78,7 @@ class GlbLoaderTest {
     assertTrue("Running phase A must separate left/right feet in Z (L=$lFootZ_A R=$rFootZ_A)", kotlin.math.abs(lFootZ_A - rFootZ_A) > 0.30f)
     assertTrue("Running phase A must swing arms opposite to legs (LHand=$lHandZ_A RHand=$rHandZ_A)", kotlin.math.abs(lHandZ_A - rHandZ_A) > 0.22f)
     assertTrue("Left hand and left foot must swing opposite during run", lFootZ_A * lHandZ_A < 0f)
-    assertTrue("Right hand position should sit at arm height (${ws.rightHandPos[1]})", ws.rightHandPos[1] in 0.70f..1.30f)
+    assertTrue("Right hand position should sit at arm height (${ws.rightHandPos[1]})", ws.rightHandPos[1] in 0.58f..1.20f)
 
     val runPoseB =
       GlbGpuModel.buildHumanoidPose(
@@ -199,7 +199,7 @@ class GlbLoaderTest {
       val aimDz = ws.leftHandPos[2] - ws.rightHandPos[2]
       val aimSep = kotlin.math.sqrt(aimDx * aimDx + aimDy * aimDy + aimDz * aimDz)
       val aimDot = (aimDx * aimFx + aimDy * aimFy + aimDz * aimFz) / aimSep.coerceAtLeast(1e-4f)
-      assertTrue("$weapon firing stance must keep front hand ahead of rear hand ($aimSep m, dz=$aimDz)", aimSep in 0.14f..0.42f && aimDz > 0.12f)
+      assertTrue("$weapon firing stance must keep front hand ahead of rear hand ($aimSep m, dz=$aimDz)", aimSep in 0.11f..0.38f && aimDz > 0.10f)
       assertTrue("$weapon firing barrel must stay tightly attached to BOTH rear & front hands ($aimDot, L=${ws.leftHandPos.contentToString()} R=${ws.rightHandPos.contentToString()})", aimDot > 0.92f)
     }
   }

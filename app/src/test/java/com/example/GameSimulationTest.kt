@@ -1535,25 +1535,50 @@ class GameSimulationTest {
 
   @Test
   fun closeUpCameraFramingHugsHeroInLobbyAndGameplay() {
+    assertEquals(1.52f, com.example.game.gl.GlbGpuModel.TARGET_HERO_HEIGHT_METERS, 0.001f)
     val sim = GameSimulation(WorldBuilder.buildKeyBayside())
-    // Lobby close-up framing
-    sim.step(0.03f)
-    val lobbyCamDist = CollisionSolver.distXZ(sim.playerX, sim.playerZ, sim.camPos.x, sim.camPos.z)
-    assertTrue("Lobby camera should frame hero closely (dist=$lobbyCamDist)", lobbyCamDist <= 3.1f)
 
-    // Gameplay wide-standard framing and close-up mode framing when running
-    sim.isPlaying = true
-    sim.dropPhase = DropPhase.GROUND
-    sim.teleportOnFootTo(0f, 0f, 0f)
-    sim.input.moveY = -1f
-    repeat(40) { sim.step(0.03f) }
-    val stdFootCamDist = CollisionSolver.distXZ(sim.playerX, sim.playerZ, sim.camPos.x, sim.camPos.z)
-    assertTrue("Default wide-standard camera should frame hero comfortably (dist=$stdFootCamDist)", stdFootCamDist <= 3.85f)
+    // Verify Lobby & Gameplay standing + running close-up framing across EVERY selectable character
+    for (hero in com.example.game.state.HeroCharacterModel.entries) {
+      sim.returnToLobby()
+      sim.selectHeroCharacterModel(hero)
+      sim.step(0.03f)
+      val lobbyCamDist = CollisionSolver.distXZ(sim.playerX, sim.playerZ, sim.camPos.x, sim.camPos.z)
+      assertTrue(
+        "Lobby camera should frame $hero closely (dist=$lobbyCamDist)",
+        lobbyCamDist <= 2.30f,
+      )
 
-    sim.cameraMode = com.example.game.state.CameraDistanceMode.CLOSE
-    repeat(40) { sim.step(0.03f) }
-    val footCamDist = CollisionSolver.distXZ(sim.playerX, sim.playerZ, sim.camPos.x, sim.camPos.z)
-    assertTrue("Close camera mode should stay close to hero screen-side (dist=$footCamDist)", footCamDist <= 3.1f)
+      sim.isPlaying = true
+      sim.dropPhase = DropPhase.GROUND
+      sim.cameraMode = com.example.game.state.CameraDistanceMode.STANDARD
+      sim.teleportOnFootTo(0f, 0f, 0f)
+      // Standing close-up
+      repeat(40) { sim.step(0.03f) }
+      val standCamDist = CollisionSolver.distXZ(sim.playerX, sim.playerZ, sim.camPos.x, sim.camPos.z)
+      assertTrue(
+        "Standing default camera should hug $hero closely (dist=$standCamDist)",
+        standCamDist <= 2.35f,
+      )
+
+      // Running close-up
+      sim.input.moveY = -1f
+      repeat(40) { sim.step(0.03f) }
+      val runCamDist = CollisionSolver.distXZ(sim.playerX, sim.playerZ, sim.camPos.x, sim.camPos.z)
+      assertTrue(
+        "Running default camera should hug $hero closely (dist=$runCamDist)",
+        runCamDist <= 2.35f,
+      )
+
+      sim.cameraMode = com.example.game.state.CameraDistanceMode.CLOSE
+      repeat(40) { sim.step(0.03f) }
+      val closeCamDist = CollisionSolver.distXZ(sim.playerX, sim.playerZ, sim.camPos.x, sim.camPos.z)
+      assertTrue(
+        "Close camera mode should stay tight to $hero screen-side (dist=$closeCamDist)",
+        closeCamDist <= 1.95f,
+      )
+      sim.input.moveY = 0f
+    }
   }
 
   @Test
@@ -1564,13 +1589,13 @@ class GameSimulationTest {
     assertEquals(DropPhase.FREEFALL, sim.dropPhase)
     repeat(40) { sim.step(0.03f) }
     val freefallDist = CollisionSolver.distXZ(sim.playerX, sim.playerZ, sim.camPos.x, sim.camPos.z)
-    assertTrue("Freefall camera must stay close to hero (dist=$freefallDist)", freefallDist <= 4.1f)
+    assertTrue("Freefall camera must stay close to hero (dist=$freefallDist)", freefallDist <= 3.35f)
 
     assertTrue(sim.deployParachute())
     assertEquals(DropPhase.PARACHUTE, sim.dropPhase)
     repeat(40) { sim.step(0.03f) }
     val chuteDist = CollisionSolver.distXZ(sim.playerX, sim.playerZ, sim.camPos.x, sim.camPos.z)
-    assertTrue("Parachute camera must stay close to hero (dist=$chuteDist)", chuteDist <= 4.1f)
+    assertTrue("Parachute camera must stay close to hero (dist=$chuteDist)", chuteDist <= 3.55f)
   }
 
   @Test
@@ -3680,7 +3705,11 @@ class GameSimulationTest {
         java.io.File("../public/assets/aistudio/freefire_3d_model_charector.glb"),
       ).firstOrNull { it.isFile }
     if (glbFile != null) {
-      val parsed = com.example.game.gl.GlbLoader.parseGlbBytes(glbFile.readBytes(), targetHeightMeters = 1.76f)
+      val parsed =
+        com.example.game.gl.GlbLoader.parseGlbBytes(
+          glbFile.readBytes(),
+          targetHeightMeters = com.example.game.gl.GlbGpuModel.TARGET_HERO_HEIGHT_METERS,
+        )
       val ws = com.example.game.gl.GlbLoader.PoseWorkspace(parsed)
       val matOffset = FloatArray(16)
       for (step in 0 until 16) {
@@ -3811,7 +3840,12 @@ class GameSimulationTest {
     val fbxBytes = fbxFile!!.readBytes()
     assertTrue("Should recognize binary FBX header", com.example.game.gl.FbxMeshLoader.isFbxBytes(fbxBytes))
 
-    val parsed = com.example.game.gl.FbxMeshLoader.parseFbxSkinnedModel(fbxBytes, targetHeightMeters = 1.76f)
+    val parsed =
+      com.example.game.gl.FbxMeshLoader.parseFbxSkinnedModel(
+        fbxBytes,
+        targetHeightMeters = com.example.game.gl.GlbGpuModel.TARGET_HERO_HEIGHT_METERS,
+      )
+    assertEquals(1.52f, parsed.normalizedBounds.height, 0.02f)
     assertTrue("FBX character must produce GPU parts", parsed.parts.isNotEmpty())
     assertTrue("FBX character must expose full humanoid locomotion rig", parsed.rig.hasLocomotionRig)
     assertTrue("FBX rig must map left/right shin bones", parsed.rig.leftShin >= 0 && parsed.rig.rightShin >= 0)
@@ -4154,7 +4188,12 @@ class GameSimulationTest {
     // 1. Shifu GLB character model loads and switches cleanly in Lobby/Character modal
     val shifuFile = resolveAsset("freefire_3d_model_shifu_ff.glb")
     assertNotNull("Expected Shifu GLB on disk", shifuFile)
-    val shifuParsed = com.example.game.gl.GlbLoader.parseGlbBytes(shifuFile!!.readBytes(), targetHeightMeters = 1.76f)
+    val shifuParsed =
+      com.example.game.gl.GlbLoader.parseGlbBytes(
+        shifuFile!!.readBytes(),
+        targetHeightMeters = com.example.game.gl.GlbGpuModel.TARGET_HERO_HEIGHT_METERS,
+      )
+    assertEquals(1.52f, shifuParsed.normalizedBounds.height, 0.02f)
     assertTrue("Shifu GLB must produce drawable meshes", shifuParsed.parts.isNotEmpty())
 
     // 2. Salute.fbx parses with SALUTE pose mode
@@ -4224,7 +4263,12 @@ class GameSimulationTest {
     // 6. Neymar GLB character model parses with humanoid rig + embedded animation & switches cleanly
     val neymarFile = resolveAsset("neymar_runing.glb")
     assertNotNull("Expected neymar_runing.glb on disk", neymarFile)
-    val neymarParsed = com.example.game.gl.GlbLoader.parseGlbBytes(neymarFile!!.readBytes(), targetHeightMeters = 1.76f)
+    val neymarParsed =
+      com.example.game.gl.GlbLoader.parseGlbBytes(
+        neymarFile!!.readBytes(),
+        targetHeightMeters = com.example.game.gl.GlbGpuModel.TARGET_HERO_HEIGHT_METERS,
+      )
+    assertEquals(1.52f, neymarParsed.normalizedBounds.height, 0.02f)
     assertTrue("Neymar GLB must produce drawable meshes", neymarParsed.parts.isNotEmpty())
     assertTrue("Neymar GLB should detect Mixamo locomotion rig", neymarParsed.rig.hasLocomotionRig)
     assertTrue(

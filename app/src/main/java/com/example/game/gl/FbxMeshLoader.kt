@@ -31,7 +31,7 @@ object FbxMeshLoader {
 
   fun parseFbxSkinnedModel(
     fbxBytes: ByteArray,
-    targetHeightMeters: Float = 1.76f,
+    targetHeightMeters: Float = 1.52f,
   ): ParsedGlbModel {
     require(fbxBytes.size >= 32) { "FBX file too small (${fbxBytes.size} bytes)" }
     val headerStr = String(fbxBytes, 0, min(fbxBytes.size, 20), Charsets.US_ASCII)
@@ -446,7 +446,14 @@ object FbxMeshLoader {
                 if (isJointsSubMesh) {
                   GlbOutfitSlot.UNDERSUIT
                 } else {
-                  classifySurfaceTriangleSlot(geom.vertices, normMatrix, v0, v1, v2)
+                  classifySurfaceTriangleSlot(
+                    geom.vertices,
+                    normMatrix,
+                    v0,
+                    v1,
+                    v2,
+                    refHeightScale = 1.76f / targetHeightMeters.coerceAtLeast(0.5f),
+                  )
                 }
               val builder = bucketFor(slot)
               val idx0 = builder.getOrAddVertex(v0, c0, geom, normMatrix, normDetSign, cpJoints, cpWeights, skinMatsForBind, identity16)
@@ -572,6 +579,7 @@ object FbxMeshLoader {
     v0: Int,
     v1: Int,
     v2: Int,
+    refHeightScale: Float = 1f,
   ): GlbOutfitSlot {
     var sx = 0f
     var sy = 0f
@@ -586,9 +594,9 @@ object FbxMeshLoader {
       sy += normMatrix[1] * px + normMatrix[5] * py + normMatrix[9] * pz + normMatrix[13]
       sz += normMatrix[2] * px + normMatrix[6] * py + normMatrix[10] * pz + normMatrix[14]
     }
-    val cx = sx / 3f
-    val cy = sy / 3f
-    val cz = sz / 3f
+    val cx = (sx / 3f) * refHeightScale
+    val cy = (sy / 3f) * refHeightScale
+    val cz = (sz / 3f) * refHeightScale
 
     return when {
       cy < 0.135f -> GlbOutfitSlot.SHOES

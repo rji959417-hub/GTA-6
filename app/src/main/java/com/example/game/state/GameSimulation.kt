@@ -636,19 +636,19 @@ class GameSimulation(var world: WorldData) {
         input.consumeOrbitDelta()
       }
 
-      val camDist = if (isProfileScreenOpen) 2.78f else 2.55f
-      val camShiftX = if (isProfileScreenOpen) 0.34f else 0f
-      val dynSwayX = if (input.lobbyStyleDynamic && !isProfileScreenOpen) sin(worldTimeSec * 0.72f) * 0.16f else 0f
-      val dynSwayY = if (input.lobbyStyleDynamic && !isProfileScreenOpen) cos(worldTimeSec * 1.05f) * 0.05f else 0f
-      val dynZoom = if (input.lobbyStyleDynamic && !isProfileScreenOpen) sin(worldTimeSec * 0.58f) * 0.12f else 0f
+      val camDist = if (isProfileScreenOpen) 2.15f else 1.92f
+      val camShiftX = if (isProfileScreenOpen) 0.28f else 0f
+      val dynSwayX = if (input.lobbyStyleDynamic && !isProfileScreenOpen) sin(worldTimeSec * 0.72f) * 0.12f else 0f
+      val dynSwayY = if (input.lobbyStyleDynamic && !isProfileScreenOpen) cos(worldTimeSec * 1.05f) * 0.04f else 0f
+      val dynZoom = if (input.lobbyStyleDynamic && !isProfileScreenOpen) sin(worldTimeSec * 0.58f) * 0.09f else 0f
       val gyroX = if (input.gyroscopeEffectInLobby && !isProfileScreenOpen) input.lobbyGyroYawOffset.coerceIn(-0.42f, 0.42f) else 0f
       val gyroY = if (input.gyroscopeEffectInLobby && !isProfileScreenOpen) input.lobbyGyroPitchOffset.coerceIn(-0.22f, 0.22f) else 0f
       val camX = lobbyStageX + camShiftX + dynSwayX + gyroX
-      val camY = lobbyGroundY + (if (isProfileScreenOpen) 1.15f else 1.22f) + dynSwayY + gyroY
+      val camY = lobbyGroundY + (if (isProfileScreenOpen) 0.96f else 1.00f) + dynSwayY + gyroY
       val camZ = lobbyStageZ + camDist + dynZoom
       camPos = Vec3(camX, camY, camZ)
-      camLookAt = Vec3(lobbyStageX + camShiftX + dynSwayX * 0.25f + gyroX * 0.20f, lobbyGroundY + 0.94f + gyroY * 0.14f, lobbyStageZ - 1.5f)
-      camFovDeg = 48f
+      camLookAt = Vec3(lobbyStageX + camShiftX + dynSwayX * 0.25f + gyroX * 0.20f, lobbyGroundY + 0.76f + gyroY * 0.14f, lobbyStageZ - 1.2f)
+      camFovDeg = 50f
       return
     }
 
@@ -818,9 +818,9 @@ class GameSimulation(var world: WorldData) {
       if (input.aimPrecisionMode != "Full Control") {
         val lockTarget = findBestCrosshairTarget(maxDist = equippedWeapon.range, requireInFront = true, minDot = 0.78f)
         if (lockTarget != null) {
-          val muzzleY = playerY + (if (isScoped) 1.38f else 1.12f)
+          val muzzleY = playerY + (if (isScoped) 1.22f else 1.00f)
           val distXZ = hypot(lockTarget.x - playerX, lockTarget.z - playerZ).coerceAtLeast(0.5f)
-          val desiredHeadElev = atan2((lockTarget.y + 1.56f) - muzzleY, distXZ).coerceIn(-0.42f, 1.15f)
+          val desiredHeadElev = atan2((lockTarget.y + 1.36f) - muzzleY, distXZ).coerceIn(-0.42f, 1.15f)
           val targetCamPitch = -desiredHeadElev
           val assistAlpha = (0.38f * fireDragUpIntensity).coerceIn(0f, 0.55f)
           camPitchRad = (camPitchRad + (targetCamPitch - camPitchRad) * assistAlpha).coerceIn(minPitch, maxPitch)
@@ -1438,7 +1438,7 @@ class GameSimulation(var world: WorldData) {
           if (tHit != null) {
             val distAlong = tHit * segLenXZ
             val hitY = b.prevY + (b.y - b.prevY) * tHit
-            if (distAlong < bestHitDist && hitY in playerY..(playerY + 1.90f)) {
+            if (distAlong < bestHitDist && hitY in playerY..(playerY + 1.68f)) {
               bestHitDist = distAlong
               playerHitY = hitY
               hitPlayer = true
@@ -1454,7 +1454,7 @@ class GameSimulation(var world: WorldData) {
           if (tHit != null) {
             val distAlong = tHit * segLenXZ
             val hitY = b.prevY + (b.y - b.prevY) * tHit
-            if (distAlong < bestHitDist && hitY in ped.y..(ped.y + 2.0f)) {
+            if (distAlong < bestHitDist && hitY in ped.y..(ped.y + 1.75f)) {
               bestHitDist = distAlong
               bestBot = ped
               bestBotHitY = hitY
@@ -1464,7 +1464,7 @@ class GameSimulation(var world: WorldData) {
         }
 
         if (hitPlayer && !isPlayerEliminated) {
-          val zone = if (playerHitY - playerY >= 1.28f) HitZone.HEAD else HitZone.TORSO
+          val zone = if (playerHitY - playerY >= 1.12f) HitZone.HEAD else HitZone.TORSO
           applyIncomingDamageToPlayer(
             rawDamage = b.damage,
             hitZone = zone,
@@ -1481,8 +1481,8 @@ class GameSimulation(var world: WorldData) {
           val localHitY = bestBotHitY - bestBot.y
           val zone =
             when {
-              localHitY >= 1.28f -> HitZone.HEAD
-              localHitY >= 0.58f -> HitZone.TORSO
+              localHitY >= 1.12f -> HitZone.HEAD
+              localHitY >= 0.50f -> HitZone.TORSO
               else -> HitZone.LEGS
             }
           val attackerPed = b.attackerId?.let { id -> pedestrians.firstOrNull { it.id == id } }
@@ -1521,7 +1521,7 @@ class GameSimulation(var world: WorldData) {
           if (tHit != null) {
             val distAlong = tHit * segLenXZ
             val hitY = b.prevY + (b.y - b.prevY) * tHit
-            if (distAlong < bestHitDist && hitY in ped.y..(ped.y + 2.05f)) {
+            if (distAlong < bestHitDist && hitY in ped.y..(ped.y + 1.75f)) {
               bestHitDist = distAlong
               bestPed = ped
               bestEjected = null
@@ -1535,7 +1535,7 @@ class GameSimulation(var world: WorldData) {
           if (tHit != null) {
             val distAlong = tHit * segLenXZ
             val hitY = b.prevY + (b.y - b.prevY) * tHit
-            if (distAlong < bestHitDist && hitY in ped.y..(ped.y + 2.05f)) {
+            if (distAlong < bestHitDist && hitY in ped.y..(ped.y + 1.75f)) {
               bestHitDist = distAlong
               bestPed = ped
               bestEjected = null
@@ -1550,7 +1550,7 @@ class GameSimulation(var world: WorldData) {
           if (tHit != null) {
             val distAlong = tHit * segLenXZ
             val hitY = b.prevY + (b.y - b.prevY) * tHit
-            if (distAlong < bestHitDist && hitY in npc.y..(npc.y + 2.0f)) {
+            if (distAlong < bestHitDist && hitY in npc.y..(npc.y + 1.75f)) {
               bestHitDist = distAlong
               bestEjected = npc
               bestPed = null
@@ -1564,8 +1564,8 @@ class GameSimulation(var world: WorldData) {
             val localHitY = bestHitY - bestPed.y
             val zone =
               when {
-                localHitY >= 1.28f -> HitZone.HEAD
-                localHitY >= 0.58f -> HitZone.TORSO
+                localHitY >= 1.12f -> HitZone.HEAD
+                localHitY >= 0.50f -> HitZone.TORSO
                 else -> HitZone.LEGS
               }
             val zoneDamage =
@@ -1593,8 +1593,8 @@ class GameSimulation(var world: WorldData) {
           bestEjected != null -> {
             val zone =
               when {
-                bestHitY - bestEjected.y >= 1.28f -> HitZone.HEAD
-                bestHitY - bestEjected.y >= 0.58f -> HitZone.TORSO
+                bestHitY - bestEjected.y >= 1.12f -> HitZone.HEAD
+                bestHitY - bestEjected.y >= 0.50f -> HitZone.TORSO
                 else -> HitZone.LEGS
               }
             val zoneDamage = if (zone == HitZone.HEAD) b.damage * 2.2f else b.damage
@@ -3604,14 +3604,14 @@ class GameSimulation(var world: WorldData) {
     val aimX = sin(aimYaw) * cosE
     val aimY = sin(elev)
     val aimZ = cos(aimYaw) * cosE
-    val eyeY = playerY + (if (isScoped) 1.44f else 1.22f)
+    val eyeY = playerY + (if (isScoped) 1.26f else 1.08f)
 
     var bestScore = Float.POSITIVE_INFINITY
     var best: CrosshairTargetHit? = null
 
     fun consider(tx: Float, ty: Float, tz: Float) {
       val dx = tx - playerX
-      val dy = (ty + 1.26f) - eyeY
+      val dy = (ty + 1.10f) - eyeY
       val dz = tz - playerZ
       val d3 = hypot(hypot(dx, dz), dy)
       if (d3 > maxDist) return
@@ -5831,10 +5831,10 @@ class GameSimulation(var world: WorldData) {
         camFovDeg += (planeFov - camFovDeg) * (dt * 8f).coerceAtMost(1f)
       }
       dropPhase == DropPhase.FREEFALL || dropPhase == DropPhase.PARACHUTE -> {
-        val dist = if (dropPhase == DropPhase.PARACHUTE) 3.95f else 3.65f
-        val liftY = if (dropPhase == DropPhase.PARACHUTE) 1.62f else 1.15f
-        val shoulderRightX = cos(camYawRad) * 0.18f
-        val shoulderRightZ = -sin(camYawRad) * 0.18f
+        val dist = if (dropPhase == DropPhase.PARACHUTE) 3.15f else 2.85f
+        val liftY = if (dropPhase == DropPhase.PARACHUTE) 1.38f else 0.98f
+        val shoulderRightX = cos(camYawRad) * 0.16f
+        val shoulderRightZ = -sin(camYawRad) * 0.16f
         val targetLook = Vec3(playerX + shoulderRightX, playerY + liftY, playerZ + shoulderRightZ)
         val pitch = camPitchRad.coerceIn(-0.65f, 0.85f)
         val camX = targetLook.x + sin(camYawRad) * cos(pitch) * dist
@@ -5843,15 +5843,15 @@ class GameSimulation(var world: WorldData) {
         val smooth = (dt * 14f).coerceAtMost(1f)
         camPos = Vec3.lerp(camPos, Vec3(camX, camY, camZ), smooth)
         camLookAt = Vec3.lerp(camLookAt, targetLook, smooth)
-        val goalFov = ((if (dropPhase == DropPhase.FREEFALL) 5f else 3f) + cameraMode.baseFovDeg).coerceIn(58f, 84f)
+        val goalFov = ((if (dropPhase == DropPhase.FREEFALL) 5f else 3f) + cameraMode.baseFovDeg).coerceIn(54f, 84f)
         camFovDeg += (goalFov - camFovDeg) * (dt * 10f).coerceAtMost(1f)
       }
       activePoliceCapture != null -> {
         val officer = policeOfficers.firstOrNull { it.id == activePoliceCapture?.officerId }
         val midX = if (officer != null) (playerX + officer.x) * 0.5f else playerX
         val midZ = if (officer != null) (playerZ + officer.z) * 0.5f else playerZ
-        val targetLook = Vec3(midX, playerY + 1.28f, midZ)
-        val dist = 3.25f
+        val targetLook = Vec3(midX, playerY + 1.08f, midZ)
+        val dist = 2.65f
         val camX = targetLook.x + sin(camYawRad) * cos(0.22f) * dist
         val camZ = targetLook.z + cos(camYawRad) * cos(0.22f) * dist
         val camY = targetLook.y + sin(0.22f) * dist + 0.25f
@@ -5927,9 +5927,9 @@ class GameSimulation(var world: WorldData) {
         val fwdZ = cos(aimYaw)
         val rightX = cos(aimYaw)
         val rightZ = -sin(aimYaw)
-        val shoulderRight = if (equippedWeapon == WeaponType.SNIPER_RIFLE) 0.32f else 0.40f
-        val backDist = if (equippedWeapon == WeaponType.SNIPER_RIFLE) 1.00f else 1.48f
-        val eyeY = playerY + 1.44f
+        val shoulderRight = if (equippedWeapon == WeaponType.SNIPER_RIFLE) 0.28f else 0.34f
+        val backDist = if (equippedWeapon == WeaponType.SNIPER_RIFLE) 0.92f else 1.34f
+        val eyeY = playerY + 1.26f
 
         val goalPosY = (eyeY + sin(camPitchRad) * 0.45f).coerceAtLeast(playerY + 0.55f)
         val goalPos = Vec3(playerX - fwdX * backDist + rightX * shoulderRight, goalPosY, playerZ - fwdZ * backDist + rightZ * shoulderRight)
@@ -5943,11 +5943,11 @@ class GameSimulation(var world: WorldData) {
       }
       else -> {
         val insideEnclosed = currentInsideHouse != null && playerY < 6.4f && activeParkour == null
-        val dist = if (insideEnclosed) min(cameraMode.footDist, 2.25f) else cameraMode.footDist
+        val dist = if (insideEnclosed) min(cameraMode.footDist, 1.75f) else cameraMode.footDist
         val viewYaw = camYawRad + freeLookOffsetYawRad
         val basePitch = camPitchRad + freeLookOffsetPitchRad
         val pitch = if (insideEnclosed) basePitch.coerceIn(-0.82f, 0.42f) else basePitch.coerceIn(-1.20f, 1.08f)
-        val sitLookDrop = sitProgress * 0.34f + proneProgress * 0.86f
+        val sitLookDrop = sitProgress * 0.29f + proneProgress * 0.74f
         val dy = abs(playerY - smoothedCamGroundY)
         if (dy > 5.0f) {
           smoothedCamGroundY = playerY
@@ -5957,20 +5957,20 @@ class GameSimulation(var world: WorldData) {
         }
         val shakeX = if (camImpactShake > 0.08f) sin(worldTimeSec * 40f) * camImpactShake * 0.14f else 0f
         val shakeY = if (camImpactShake > 0.08f) cos(worldTimeSec * 46f) * camImpactShake * 0.10f else 0f
-        val shoulderRightX = cos(viewYaw) * 0.18f
-        val shoulderRightZ = -sin(viewYaw) * 0.18f
+        val shoulderRightX = cos(viewYaw) * 0.17f
+        val shoulderRightZ = -sin(viewYaw) * 0.17f
         val shoulderPivot = Vec3(
           playerX + shoulderRightX + shakeX,
-          smoothedCamGroundY + 1.28f - sitLookDrop + camLandingDipY * 0.65f + shakeY,
+          smoothedCamGroundY + 1.00f - sitLookDrop + camLandingDipY * 0.65f + shakeY,
           playerZ + shoulderRightZ,
         )
         val upFrac = if (pitch < 0f) (-pitch / 1.20f).coerceIn(0f, 1f) else 0f
-        val effectiveDist = dist * (1f - 0.34f * upFrac)
+        val effectiveDist = dist * (1f - 0.30f * upFrac)
         val camX = shoulderPivot.x + sin(viewYaw) * cos(pitch) * effectiveDist
         val camZ = shoulderPivot.z + cos(viewYaw) * cos(pitch) * effectiveDist
-        val terrainClearY = TerrainHeightfield.elevationAt(camX, camZ) + 0.56f
-        val minH = max(smoothedCamGroundY + 0.46f + camLandingDipY * 0.35f, terrainClearY)
-        val maxH = if (insideEnclosed) smoothedCamGroundY + 3.25f else smoothedCamGroundY + 26f
+        val terrainClearY = TerrainHeightfield.elevationAt(camX, camZ) + 0.52f
+        val minH = max(smoothedCamGroundY + 0.38f + camLandingDipY * 0.35f, terrainClearY)
+        val maxH = if (insideEnclosed) smoothedCamGroundY + 3.05f else smoothedCamGroundY + 26f
         val camY = (shoulderPivot.y + sin(pitch) * effectiveDist).coerceIn(minH, max(minH, maxH))
 
         // When pitching upward (pitch < 0), project look target along the true skyward elevation ray
@@ -5996,7 +5996,7 @@ class GameSimulation(var world: WorldData) {
         camPos = Vec3.lerp(camPos, Vec3(camX, camY, camZ), posSmooth)
         camLookAt = Vec3.lerp(camLookAt, targetLook, lookSmooth)
         val targetFov =
-          (cameraMode.baseFovDeg + (if (airborneFallNorm > 0.15f) airborneFallNorm * 6f else 0f)).coerceIn(52f, 84f)
+          (cameraMode.baseFovDeg + (if (airborneFallNorm > 0.15f) airborneFallNorm * 6f else 0f)).coerceIn(48f, 84f)
         camFovDeg += (targetFov - camFovDeg) * (1f - exp(-8f * dt))
       }
     }

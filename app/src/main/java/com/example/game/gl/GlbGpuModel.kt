@@ -946,8 +946,8 @@ class GlbGpuModel private constructor(
     const val FAST_RUN_HERO_FBX_ASSET = "/fast run.fbx"
     const val SHIFU_FF_GLB_ASSET = "/freefire_3d_model_shifu_ff.glb"
     const val NEYMAR_GLB_ASSET = "/neymar_runing.glb"
-    // Standard Free Fire character stature (~1.76 m tall, lean ~65 kg athletic build)
-    const val TARGET_HERO_HEIGHT_METERS = 1.76f
+    // Compact Free Fire character stature (~1.52 m tall) across all selectable heroes
+    const val TARGET_HERO_HEIGHT_METERS = 1.52f
 
     fun classifyEmbeddedAnimations(clips: List<GlbAnimationClip>): Map<EmbeddedHeroAnimSlot, GlbAnimationClip> {
       if (clips.isEmpty()) return emptyMap()
@@ -1104,15 +1104,17 @@ class GlbGpuModel private constructor(
       yy /= yLen
       yz /= yLen
 
+      val compactBodyScale = TARGET_HERO_HEIGHT_METERS / 1.76f
       val gunScale =
-        when (weapon) {
-          WeaponType.PISTOL_9MM -> 0.96f
-          WeaponType.SMG_MICRO -> 0.93f
-          WeaponType.SHOTGUN -> 0.92f
-          WeaponType.SNIPER_RIFLE -> 0.90f
-          WeaponType.ASSAULT_RIFLE -> 0.93f
-          WeaponType.FISTS -> 1.0f
-        }
+        compactBodyScale *
+          when (weapon) {
+            WeaponType.PISTOL_9MM -> 0.96f
+            WeaponType.SMG_MICRO -> 0.93f
+            WeaponType.SHOTGUN -> 0.92f
+            WeaponType.SNIPER_RIFLE -> 0.90f
+            WeaponType.ASSAULT_RIFLE -> 0.93f
+            WeaponType.FISTS -> 1.0f
+          }
 
       // Anchor gun-local rear pistol grip (0, rearGripY, rearGripZ) directly inside rightHandPos palm center
       val rearGripZ = if (weapon == WeaponType.PISTOL_9MM) 0.022f else 0.014f
@@ -1158,12 +1160,12 @@ class GlbGpuModel private constructor(
       Matrix.rotateM(outMatrix, 0, pitchDeg, 1f, 0f, 0f)
       Matrix.rotateM(outMatrix, 0, rollDeg, 0f, 0f, 1f)
       if (hasSkeletalRig) {
-        // Bucket seat cushion top is at local (-0.35f, 0.88f, -0.18f); hero pelvis sits ~0.83*scale above model y=0
-        Matrix.translateM(outMatrix, 0, -0.35f, 0.14f, -0.18f)
-        Matrix.scaleM(outMatrix, 0, 0.90f, 0.90f, 0.90f)
+        // Bucket seat cushion top is at local (-0.35f, 0.88f, -0.18f); scale driver up slightly for compact 1.52m heroes
+        Matrix.translateM(outMatrix, 0, -0.35f, 0.16f, -0.18f)
+        Matrix.scaleM(outMatrix, 0, 0.98f, 0.98f, 0.98f)
       } else {
         Matrix.translateM(outMatrix, 0, -0.35f, 0.28f, -0.18f)
-        Matrix.scaleM(outMatrix, 0, 0.72f, 0.72f, 0.72f)
+        Matrix.scaleM(outMatrix, 0, 0.80f, 0.80f, 0.80f)
       }
     }
 
@@ -1682,10 +1684,10 @@ class GlbGpuModel private constructor(
       val landP = landingProgress.coerceIn(0f, 1f)
       val rollCurve = if (isCombatRoll) sin(landP * PI.toFloat()) else 0f
       val softLandDropY = if (isSoftLand) sin(landP * PI.toFloat()) * 0.055f else 0f
-      val sitDropY = sitProgress * 0.32f * (1f - fallProgress)
-      val proneDropY = proneProgress.coerceIn(0f, 1f) * 0.70f * (1f - fallProgress)
-      val rollDropY = rollCurve * 0.25f
-      val fallOffsetY = fallProgress * 0.14f
+      val sitDropY = sitProgress * 0.28f * (1f - fallProgress)
+      val proneDropY = proneProgress.coerceIn(0f, 1f) * 0.61f * (1f - fallProgress)
+      val rollDropY = rollCurve * 0.22f
+      val fallOffsetY = fallProgress * 0.12f
       val sprintDropMix = if (isSprinting) ((speedNorm - 0.45f) / 0.55f).coerceIn(0f, 1f) else 0f
       val strikeWave = 0.5f - 0.5f * cos(walkCycle * 2f - 0.30f)
       val groundPlantDropY =
@@ -1738,9 +1740,9 @@ class GlbGpuModel private constructor(
       Matrix.translateM(outMatrix, 0, x, y + offsetY, z)
       Matrix.rotateM(outMatrix, 0, yawDeg, 0f, 1f, 0f)
       if (isCombatRoll) {
-        Matrix.translateM(outMatrix, 0, 0f, 0.64f, 0f)
+        Matrix.translateM(outMatrix, 0, 0f, 0.55f, 0f)
         Matrix.rotateM(outMatrix, 0, landP * 360f, 1f, 0f, 0f)
-        Matrix.translateM(outMatrix, 0, 0f, -0.64f, 0f)
+        Matrix.translateM(outMatrix, 0, 0f, -0.55f, 0f)
       }
       if (!hasSkeletalRig && fallProgress > 0.05f) {
         Matrix.rotateM(outMatrix, 0, -fallProgress * 86f, 1f, 0f, 0f)

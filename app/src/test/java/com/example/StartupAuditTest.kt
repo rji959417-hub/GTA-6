@@ -76,7 +76,11 @@ class StartupAuditTest {
       ).firstOrNull { it.isFile }
     assertNotNull("Hero GLB must exist", glbFile)
     val t4 = System.nanoTime()
-    val parsedGlb = GlbLoader.parseGlbBytes(glbFile!!.readBytes(), targetHeightMeters = 1.76f)
+    val parsedGlb =
+      GlbLoader.parseGlbBytes(
+        glbFile!!.readBytes(),
+        targetHeightMeters = com.example.game.gl.GlbGpuModel.TARGET_HERO_HEIGHT_METERS,
+      )
     val tGlb = (System.nanoTime() - t4) / 1_000_000L
     assertTrue("Hero GLB must parse parts", parsedGlb.parts.isNotEmpty())
 
