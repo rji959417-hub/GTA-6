@@ -244,6 +244,17 @@ data class ParsedWeaponGlbModel(
     get() = parts.sumOf { it.indices.size / 3 }
 }
 
+data class ParsedBuildingGlbModel(
+  val parts: List<GlbMeshPartData>,
+  val images: List<GlbImageData>,
+  val usedImageIndices: Set<Int>,
+  val normalizedBounds: GlbBounds,
+  val appliedScale: Float,
+) {
+  val totalTriangles: Int
+    get() = parts.sumOf { it.indices.size / 3 }
+}
+
 /**
  * Pure-Kotlin binary glTF 2.0 (.glb) loader that parses node hierarchies, skins, meshes,
  * accessors, materials, and embedded textures, resolves full skeletal bind poses, auto-aligns
@@ -1545,6 +1556,299 @@ object GlbLoader {
     return ParsedWeaponGlbModel(
       parts = finalParts,
       images = images,
+      normalizedBounds = GlbBounds(nMinX, nMaxX, nMinY, nMaxY, nMinZ, nMaxZ),
+      appliedScale = scale,
+    )
+  }
+
+  /**
+   * Parses a rigid multi-material architectural `.glb` building (such as `abandoned_factory.glb`
+   * or `sewing_factory.glb`), resolves node hierarchy transforms, ensures +Y up, centers X/Z
+   * at (0, 0), grounds minY = 0f, and scales uniformly so max(spanX, spanZ) == [targetMaxHorizontalMeters].
+   */
+  fun parseBuildingGlbBytes(
+    glbBytes: ByteArray,
+    targetMaxHorizontalMeters: Float = 26f,
+  ): ParsedBuildingGlbModel {
+    require(glbBytes.size >= 20) { "Building GLB file too small (${glbBytes.size} bytes)" }
+    val bb = ByteBuffer.wrap(glbBytes).order(ByteOrder.LITTLE_ENDIAN)
+    val magic = bb.getInt(0)
+    val version = bb.getInt(4)
+    val totalLength = bb.getInt(8)
+    require(magic == GLB_MAGIC) { "Invalid GLB magic header: 0x${magic.toString(16)}" }
+    require(version == GLB_VERSION_2) { "Unsupported glTF version: $version" }
+    require(totalLength <= glbBytes.size) { "Truncated GLB container ($totalLength > ${glbBytes.size})" }
+
+    var jsonText: String? = null
+    var binChunk: ByteArray? = null
+    var offset = 12
+    while (offset + 8 <= glbBytes.size) {
+      val chunkLen = bb.getInt(offset)
+      val chunkType = bb.getInt(offset + 4)
+      val dataStart = offset + 8
+      require(chunkLen >= 0 && dataStart + chunkLen <= glbBytes.size) {
+        "Invalid GLB chunk bounds at offset=$offset len=$chunkLen"
+      }
+      when (chunkType) {
+        CHUNK_JSON -> if (jsonText == null) {
+          jsonText = String(glbBytes, dataStart, chunkLen, Charsets.UTF_8).trimEnd('\u0000', ' ')
+        }
+        CHUNK_BIN -> if (binChunk == null) {
+          binChunk = glbBytes.copyOfRange(dataStart, dataStart + chunkLen)
+        }
+      }
+      offset = dataStart + ((chunkLen + 3) and 3.inv())
+    }
+
+    val root = JsonParser(requireNotNull(jsonText) { "Building GLB missing JSON chunk" }).parseObject()
+    val buffers = parseBuffers(root["buffers"] as? JArr, binChunk)
+    val bufferViews = parseBufferViews(root["bufferViews"] as? JArr)
+    val accessors = parseAccessors(root["accessors"] as? JArr)
+    val images = parseImages(root["images"] as? JArr, bufferViews, buffers).toMutableList()
+    val textures = parseTextures(root["textures"] as? JArr)
+    val materials = parseMaterials(root["materials"] as? JArr, textures)
+    val meshesArr = root["meshes"] as? JArr ?: throw IllegalArgumentException("Building GLB contains no meshes")
+
+    val nodesArr = root["nodes"] as? JArr
+    val nodeCount = nodesArr?.items?.size ?: 0
+    val nodeTrs = Array(nodeCount) { idx -> parseNodeLocalTrs(nodesArr!!.objAt(idx)!!) }
+    val localMats = Array(nodeCount) { idx -> nodeTrs[idx].matrix }
+    val parentIdx = IntArray(nodeCount) { -1 }
+    val childrenList = Array(nodeCount) { IntArray(0) }
+    for (i in 0 until nodeCount) {
+      val cArr = nodesArr!!.objAt(i)?.get("children") as? JArr
+      if (cArr != null && cArr.items.isNotEmpty()) {
+        val list = ArrayList<Int>(cArr.items.size)
+        for (item in cArr.items) {
+          val ci = (item as? JNum)?.value?.toInt() ?: continue
+          if (ci in 0 until nodeCount) {
+            parentIdx[ci] = i
+            list.add(ci)
+          }
+        }
+        childrenList[i] = list.toIntArray()
+      }
+    }
+
+    val rootNodes =
+      if (nodesArr != null && nodeCount > 0) resolveRootNodes(root, nodesArr, parentIdx) else emptyList()
+    val bindWorlds = Array(nodeCount) { FloatArray(16).apply { setIdentity4(this) } }
+    val dfsOrderList = ArrayList<Int>(nodeCount)
+    val visited = BooleanArray(nodeCount)
+    fun dfs(idx: Int, parentWorld: FloatArray?) {
+      if (idx !in 0 until nodeCount || visited[idx]) return
+      visited[idx] = true
+      dfsOrderList.add(idx)
+      if (parentWorld != null) {
+        mulMat4(bindWorlds[idx], parentWorld, localMats[idx])
+      } else {
+        System.arraycopy(localMats[idx], 0, bindWorlds[idx], 0, 16)
+      }
+      for (c in childrenList[idx]) {
+        dfs(c, bindWorlds[idx])
+      }
+    }
+    val identity = FloatArray(16).apply { setIdentity4(this) }
+    for (r in rootNodes) dfs(r, identity)
+    for (i in 0 until nodeCount) if (!visited[i]) dfs(i, identity)
+    val dfsOrder = dfsOrderList.toIntArray()
+
+    val collected = ArrayList<RawPrimitiveGeometry>()
+    if (nodesArr != null && nodeCount > 0) {
+      for (nodeIdx in dfsOrder) {
+        val nodeObj = nodesArr.objAt(nodeIdx) ?: continue
+        val meshIdx = nodeObj.int("mesh", -1)
+        if (meshIdx !in meshesArr.items.indices) continue
+        val meshObj = meshesArr.objAt(meshIdx) ?: continue
+        extractMeshPrimitives(
+          meshObj = meshObj,
+          nodeIndex = nodeIdx,
+          skinIndex = -1,
+          buffers = buffers,
+          bufferViews = bufferViews,
+          accessors = accessors,
+          materials = materials,
+          images = images,
+          out = collected,
+        )
+      }
+    } else {
+      for (mIdx in meshesArr.items.indices) {
+        val meshObj = meshesArr.objAt(mIdx) ?: continue
+        extractMeshPrimitives(
+          meshObj = meshObj,
+          nodeIndex = -1,
+          skinIndex = -1,
+          buffers = buffers,
+          bufferViews = bufferViews,
+          accessors = accessors,
+          materials = materials,
+          images = images,
+          out = collected,
+        )
+      }
+    }
+    require(collected.isNotEmpty()) { "Building GLB contained zero drawable triangle primitives" }
+
+    val worldPositions =
+      collected.map { p ->
+        val wMat = if (p.rigidNodeIndex in bindWorlds.indices) bindWorlds[p.rigidNodeIndex] else identity
+        val vCount = p.rawPositions.size / 3
+        val out = FloatArray(vCount * 3)
+        for (v in 0 until vCount) {
+          val o = v * 3
+          val px = p.rawPositions[o]; val py = p.rawPositions[o + 1]; val pz = p.rawPositions[o + 2]
+          out[o] = wMat[0] * px + wMat[4] * py + wMat[8] * pz + wMat[12]
+          out[o + 1] = wMat[1] * px + wMat[5] * py + wMat[9] * pz + wMat[13]
+          out[o + 2] = wMat[2] * px + wMat[6] * py + wMat[10] * pz + wMat[14]
+        }
+        out
+      }
+
+    var rawMinX = Float.POSITIVE_INFINITY; var rawMaxX = Float.NEGATIVE_INFINITY
+    var rawMinY = Float.POSITIVE_INFINITY; var rawMaxY = Float.NEGATIVE_INFINITY
+    var rawMinZ = Float.POSITIVE_INFINITY; var rawMaxZ = Float.NEGATIVE_INFINITY
+    for (pos in worldPositions) {
+      var i = 0
+      while (i + 2 < pos.size) {
+        val x = pos[i]; val y = pos[i + 1]; val z = pos[i + 2]
+        if (x < rawMinX) rawMinX = x; if (x > rawMaxX) rawMaxX = x
+        if (y < rawMinY) rawMinY = y; if (y > rawMaxY) rawMaxY = y
+        if (z < rawMinZ) rawMinZ = z; if (z > rawMaxZ) rawMaxZ = z
+        i += 3
+      }
+    }
+    val rawSpanX = max(rawMaxX - rawMinX, 0.001f)
+    val rawSpanY = max(rawMaxY - rawMinY, 0.001f)
+    val rawSpanZ = max(rawMaxZ - rawMinZ, 0.001f)
+
+    // Safeguard if a building export uses Z-up flat coords; preserve already +Y upright buildings
+    val preRotMat = FloatArray(16).apply { setIdentity4(this) }
+    if (rawSpanZ > rawSpanX * 0.4f && rawSpanY < min(rawSpanX, rawSpanZ) * 0.14f) {
+      setRotateX(preRotMat, -90f)
+    }
+
+    var rotMinX = Float.POSITIVE_INFINITY; var rotMaxX = Float.NEGATIVE_INFINITY
+    var rotMinY = Float.POSITIVE_INFINITY; var rotMaxY = Float.NEGATIVE_INFINITY
+    var rotMinZ = Float.POSITIVE_INFINITY; var rotMaxZ = Float.NEGATIVE_INFINITY
+    for (pos in worldPositions) {
+      var i = 0
+      while (i + 2 < pos.size) {
+        val px = pos[i]; val py = pos[i + 1]; val pz = pos[i + 2]
+        val rx = preRotMat[0] * px + preRotMat[4] * py + preRotMat[8] * pz + preRotMat[12]
+        val ry = preRotMat[1] * px + preRotMat[5] * py + preRotMat[9] * pz + preRotMat[13]
+        val rz = preRotMat[2] * px + preRotMat[6] * py + preRotMat[10] * pz + preRotMat[14]
+        if (rx < rotMinX) rotMinX = rx; if (rx > rotMaxX) rotMaxX = rx
+        if (ry < rotMinY) rotMinY = ry; if (ry > rotMaxY) rotMaxY = ry
+        if (rz < rotMinZ) rotMinZ = rz; if (rz > rotMaxZ) rotMaxZ = rz
+        i += 3
+      }
+    }
+
+    val maxHorizSpan = max(rotMaxX - rotMinX, rotMaxZ - rotMinZ).coerceAtLeast(0.001f)
+    val scale = targetMaxHorizontalMeters / maxHorizSpan
+    val cx = (rotMinX + rotMaxX) * 0.5f
+    val groundY = rotMinY
+    val cz = (rotMinZ + rotMaxZ) * 0.5f
+
+    var nMinX = Float.POSITIVE_INFINITY; var nMaxX = Float.NEGATIVE_INFINITY
+    var nMinY = Float.POSITIVE_INFINITY; var nMaxY = Float.NEGATIVE_INFINITY
+    var nMinZ = Float.POSITIVE_INFINITY; var nMaxZ = Float.NEGATIVE_INFINITY
+
+    val finalParts = ArrayList<GlbMeshPartData>(collected.size)
+    for ((idx, prim) in collected.withIndex()) {
+      val pos = worldPositions[idx]
+      val wMat = if (prim.rigidNodeIndex in bindWorlds.indices) bindWorlds[prim.rigidNodeIndex] else identity
+      val rotMat = FloatArray(16)
+      mulMat4(rotMat, preRotMat, wMat)
+      val vCount = pos.size / 3
+      val flipWinding = determinant3x3(rotMat) < 0f
+      val triIndices =
+        if (flipWinding) {
+          prim.indices.copyOf().also { arr ->
+            var k = 0
+            while (k + 2 < arr.size) {
+              val tmp = arr[k + 1]
+              arr[k + 1] = arr[k + 2]
+              arr[k + 2] = tmp
+              k += 3
+            }
+          }
+        } else {
+          prim.indices
+        }
+      if (triIndices.size < 3) continue
+      val norms = prim.rawNormals
+      val uvs = prim.uvs
+
+      val verts = FloatArray(vCount * 8)
+      for (v in 0 until vCount) {
+        val pOff = v * 3
+        val px = pos[pOff]; val py = pos[pOff + 1]; val pz = pos[pOff + 2]
+        val rx = preRotMat[0] * px + preRotMat[4] * py + preRotMat[8] * pz + preRotMat[12]
+        val ry = preRotMat[1] * px + preRotMat[5] * py + preRotMat[9] * pz + preRotMat[13]
+        val rz = preRotMat[2] * px + preRotMat[6] * py + preRotMat[10] * pz + preRotMat[14]
+
+        val nx = rotMat[0] * norms[pOff] + rotMat[4] * norms[pOff + 1] + rotMat[8] * norms[pOff + 2]
+        val ny = rotMat[1] * norms[pOff] + rotMat[5] * norms[pOff + 1] + rotMat[9] * norms[pOff + 2]
+        val nz = rotMat[2] * norms[pOff] + rotMat[6] * norms[pOff + 1] + rotMat[10] * norms[pOff + 2]
+        val nLen = sqrt(nx * nx + ny * ny + nz * nz).coerceAtLeast(1e-5f)
+
+        val sx = (rx - cx) * scale
+        val sy = (ry - groundY) * scale
+        val sz = (rz - cz) * scale
+        if (sx < nMinX) nMinX = sx; if (sx > nMaxX) nMaxX = sx
+        if (sy < nMinY) nMinY = sy; if (sy > nMaxY) nMaxY = sy
+        if (sz < nMinZ) nMinZ = sz; if (sz > nMaxZ) nMaxZ = sz
+
+        val o = v * 8
+        verts[o] = sx
+        verts[o + 1] = sy
+        verts[o + 2] = sz
+        verts[o + 3] = nx / nLen
+        verts[o + 4] = ny / nLen
+        verts[o + 5] = nz / nLen
+        verts[o + 6] = if (uvs != null && v * 2 + 1 < uvs.size) uvs[v * 2] else 0f
+        verts[o + 7] = if (uvs != null && v * 2 + 1 < uvs.size) uvs[v * 2 + 1] else 0f
+      }
+
+      // Gently lift near-black un-textured industrial steel so beams/trusses read clearly outdoors
+      val srcMat = prim.material
+      val matForBuilding =
+        if (srcMat.baseColorImageIndex < 0 &&
+          max(srcMat.baseColor[0], max(srcMat.baseColor[1], srcMat.baseColor[2])) < 0.08f
+        ) {
+          srcMat.copy(
+            baseColor = floatArrayOf(0.13f, 0.14f, 0.16f, srcMat.baseColor[3]),
+            metallic = max(srcMat.metallic, 0.48f),
+            roughness = min(srcMat.roughness, 0.45f),
+          )
+        } else {
+          srcMat
+        }
+
+      splitIntoEs2Parts(
+        normVertices = verts,
+        rawVertices = verts,
+        indices = triIndices,
+        material = matForBuilding,
+        skinIndex = -1,
+        rigidNodeIndex = -1,
+        joints = null,
+        weights = null,
+        out = finalParts,
+      )
+    }
+
+    val usedImageIndices =
+      finalParts
+        .mapNotNull { part -> part.material.baseColorImageIndex.takeIf { it in images.indices } }
+        .toSet()
+
+    return ParsedBuildingGlbModel(
+      parts = finalParts,
+      images = images,
+      usedImageIndices = usedImageIndices,
       normalizedBounds = GlbBounds(nMinX, nMaxX, nMinY, nMaxY, nMinZ, nMaxZ),
       appliedScale = scale,
     )

@@ -326,6 +326,7 @@ private fun DrawScope.drawPanoramaMapScene(
         Triple("ASSAM", 184f, -84f),
         Triple("MEENAKSHI", -44f, 128f),
         Triple("CITY AREA", 82f, 44f),
+        Triple("FACTORY", 84f, 102f),
         Triple("ANDAMAN", 174f, 148f),
         Triple("CAPE", -54f, 200f),
       )
@@ -338,6 +339,7 @@ private fun DrawScope.drawPanoramaMapScene(
         Triple("PLAZARIA", -66f, 152f),
         Triple("GRAV LABS", -158f, 168f),
         Triple("CITY AREA", 68f, 90f),
+        Triple("FACTORY", 129f, -21f),
         Triple("DECA", 24f, 172f),
         Triple("RUST TOWN", 188f, 22f),
         Triple("MORTAR", 148f, -112f),
@@ -513,6 +515,13 @@ private fun DrawScope.drawIndiaHighResLandmass(vp: PanoramaMapViewport) {
   drawCircle(Color(0xFF155E75).copy(alpha = 0.85f), radius = 48f * vp.ppm, center = vp.toPx(82f, 44f))
   drawRect(Color(0xFF284D35), topLeft = vp.toPx(40f, 4f), size = Size(84f * vp.ppm, 80f * vp.ppm))
   drawRect(Color(0xFF94A3B8).copy(alpha = 0.55f), topLeft = vp.toPx(50f, 12f), size = Size(64f * vp.ppm, 64f * vp.ppm))
+  // Industrial Factory District Peninsula (Sewing x=63, Abandoned x=105, z=102)
+  drawCircle(Color(0xFF155E75).copy(alpha = 0.85f), radius = 48f * vp.ppm, center = vp.toPx(86f, 108f))
+  drawRect(Color(0xFF284D35), topLeft = vp.toPx(42f, 82f), size = Size(86f * vp.ppm, 54f * vp.ppm))
+  drawRect(Color(0xFF94A3B8).copy(alpha = 0.72f), topLeft = vp.toPx(50.8f, 92.2f), size = Size(24.4f * vp.ppm, 19.6f * vp.ppm))
+  drawRect(Color(0xFF94A3B8).copy(alpha = 0.72f), topLeft = vp.toPx(88.8f, 94.7f), size = Size(32.4f * vp.ppm, 14.6f * vp.ppm))
+  drawRect(Color(0xFFF59E0B).copy(alpha = 0.86f), topLeft = vp.toPx(52.4f, 94.1f), size = Size(21.2f * vp.ppm, 15.8f * vp.ppm))
+  drawRect(Color(0xFFD97706).copy(alpha = 0.86f), topLeft = vp.toPx(90.2f, 96.5f), size = Size(29.6f * vp.ppm, 11.0f * vp.ppm))
 }
 
 private fun DrawScope.drawNexteraHighResLandmass(vp: PanoramaMapViewport) {
@@ -550,4 +559,9 @@ private fun DrawScope.drawNexteraHighResLandmass(vp: PanoramaMapViewport) {
   drawCircle(Color(0xFF8C5332).copy(alpha = 0.65f), radius = 22f * vp.ppm, center = vp.toPx(-56f, 22f))
   drawCircle(Color(0xFF6B5D44).copy(alpha = 0.75f), radius = 26f * vp.ppm, center = vp.toPx(156f, -158f))
   drawCircle(Color(0xFF8E7A56).copy(alpha = 0.55f), radius = 20f * vp.ppm, center = vp.toPx(176f, -68f))
+  // Industrial Factory District (Sewing x=113, Abandoned x=144, z=-21)
+  drawRect(Color(0xFF94A3B8).copy(alpha = 0.72f), topLeft = vp.toPx(100.8f, -30.8f), size = Size(24.4f * vp.ppm, 19.6f * vp.ppm))
+  drawRect(Color(0xFF94A3B8).copy(alpha = 0.72f), topLeft = vp.toPx(127.8f, -28.3f), size = Size(32.4f * vp.ppm, 14.6f * vp.ppm))
+  drawRect(Color(0xFFF59E0B).copy(alpha = 0.86f), topLeft = vp.toPx(102.4f, -28.9f), size = Size(21.2f * vp.ppm, 15.8f * vp.ppm))
+  drawRect(Color(0xFFD97706).copy(alpha = 0.86f), topLeft = vp.toPx(129.2f, -26.5f), size = Size(29.6f * vp.ppm, 11.0f * vp.ppm))
 }

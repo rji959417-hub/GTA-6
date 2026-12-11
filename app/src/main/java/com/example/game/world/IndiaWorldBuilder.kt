@@ -38,6 +38,7 @@ object IndiaWorldBuilder {
     val boulders = mutableListOf<BoulderSpec>()
     val windTurbines = mutableListOf<WindTurbineSpec>()
     val domes = mutableListOf<DomeSpec>()
+    val glbBuildings = mutableListOf<GlbBuildingSpec>()
 
     // 1. INDIA HIGHWAY NETWORK (Asphalt ribbons + dashed lane markings)
     val roadColor = floatArrayOf(0.24f, 0.25f, 0.28f)
@@ -132,6 +133,21 @@ object IndiaWorldBuilder {
       staticBoxes = staticBoxes,
       staticCylinders = staticCylinders,
       glassBoxes = glassBoxes,
+      aabbs = aabbs,
+      circles = circles,
+      walkableFloors = walkableFloors,
+      trees = trees,
+      streetLights = streetLights,
+    )
+
+    // 3c. PLAYABLE INDUSTRIAL FACTORY DISTRICT (Sewing Factory & Abandoned Factory GLB landmarks)
+    FactoryDistrictBuilder.build(
+      sewingX = 63f,
+      abandonedX = 105f,
+      buildingZ = 102f,
+      glbBuildings = glbBuildings,
+      staticBoxes = staticBoxes,
+      staticCylinders = staticCylinders,
       aabbs = aabbs,
       circles = circles,
       walkableFloors = walkableFloors,
@@ -528,6 +544,7 @@ object IndiaWorldBuilder {
       domes = domes,
       policeStationCenter = Pair(-12f, 42f),
       policeStationSpawnPos = Pair(-12f, 27f),
+      glbBuildings = glbBuildings,
     )
   }
 

@@ -72,6 +72,31 @@ class KeyboardInputController {
       return true
     }
 
+    if (repeatCount == 0 && sim.dropPhase == DropPhase.GROUND && !sim.isPlayerKnockedDown) {
+      when (keyCode) {
+        KeyEvent.KEYCODE_1 -> {
+          sim.equipWeaponSlot(0)
+          onHudRefresh?.invoke()
+          return true
+        }
+        KeyEvent.KEYCODE_2 -> {
+          sim.equipWeaponSlot(1)
+          onHudRefresh?.invoke()
+          return true
+        }
+        KeyEvent.KEYCODE_3 -> {
+          sim.equipWeaponSlot(2)
+          onHudRefresh?.invoke()
+          return true
+        }
+        KeyEvent.KEYCODE_Q -> {
+          sim.swapPrimarySecondaryWeapons()
+          onHudRefresh?.invoke()
+          return true
+        }
+      }
+    }
+
     val isDirectionalKey = isMovementDirectionKey(keyCode)
     val isShiftKey = keyCode == KeyEvent.KEYCODE_SHIFT_LEFT || keyCode == KeyEvent.KEYCODE_SHIFT_RIGHT
     val isSpaceKey = keyCode == KeyEvent.KEYCODE_SPACE

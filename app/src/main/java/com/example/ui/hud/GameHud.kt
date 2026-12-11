@@ -1297,7 +1297,7 @@ fun ViceHorizonScreen(
           }
         }
 
-        // Row 2: Free Fire Weapon Panel + 4 Item Quick-Use Slots (independent anchor)
+        // Row 2: Shop Pill + 4 Item Quick-Use Slots (Medkit, Frag, Gloo, Bag)
         val panelScale = (if (compactLandscape) 0.86f else 1f) * actionPillScale
         val panelTopBase =
           if (settingsData.smartMessageSuggestions && !hud.isPaused && !hud.isGunShopOpen) {
@@ -1310,117 +1310,28 @@ fun ViceHorizonScreen(
           verticalArrangement = Arrangement.spacedBy((2f * panelScale).dp),
           modifier =
             Modifier.align(Alignment.TopEnd)
-              .padding(top = panelTopBase)
-              .hudElementOffset(HudElementId.ACTION_PILLS, hudConfig, containerWidthPx, containerHeightPx),
+              .padding(top = panelTopBase),
         ) {
-          // Primary weapon box (tap to cycle gun or open Gun Shop)
           Box(
+            contentAlignment = Alignment.Center,
             modifier =
-              Modifier.width((148f * panelScale).dp)
-                .height((32f * panelScale).dp)
+              Modifier.width((64f * panelScale).dp)
+                .height((20f * panelScale).dp)
                 .clip(RoundedCornerShape(3.dp))
-                .background(Color(0xA61D222B))
-                .border(1.dp, Color.White.copy(alpha = 0.40f), RoundedCornerShape(3.dp))
+                .background(Color(0xB4262318))
+                .border(0.8.dp, Color(0xFFFFB400).copy(alpha = 0.65f), RoundedCornerShape(3.dp))
                 .clickable {
-                  if (hud.ownedWeapons.size > 1) {
-                    sim.cycleWeapon()
-                  } else {
-                    sim.openGunShop()
-                  }
+                  sim.openGunShop()
                   onHudForceRefresh()
                 }
-                .padding(horizontal = 6.dp, vertical = 2.dp)
-                .testTag("cycle_weapon_button"),
+                .testTag("gun_shop_hud_button"),
           ) {
-            val ammoStr =
-              if (hud.equippedWeapon == WeaponType.FISTS || hud.magazineMax <= 0) "∞"
-              else "${hud.magazineAmmo}/${hud.magazineMax}"
             Text(
-              text = ammoStr,
-              fontSize = (10f * panelScale).coerceIn(7f, 15f).sp,
+              text = "ARMORY",
+              fontSize = (7.5f * panelScale).coerceIn(6f, 11f).sp,
               fontWeight = FontWeight.ExtraBold,
-              color = if (hud.isReloading) GoldenHour else Color.White,
-              modifier = Modifier.align(Alignment.TopStart),
-            )
-            Text(
-              text = hud.equippedWeapon.shortTag,
-              fontSize = (9f * panelScale).coerceIn(6.5f, 14f).sp,
-              fontWeight = FontWeight.Bold,
               color = Color(0xFFFFB400),
-              modifier = Modifier.align(Alignment.BottomEnd),
             )
-          }
-
-          // 3 Secondary / Fists / Gun Shop mini cards
-          Row(horizontalArrangement = Arrangement.spacedBy((2f * panelScale).dp)) {
-            val ownedFirearms = hud.ownedWeapons.filter { it != WeaponType.FISTS }
-            val altGun = ownedFirearms.firstOrNull { it != hud.equippedWeapon } ?: ownedFirearms.firstOrNull()
-            Box(
-              contentAlignment = Alignment.Center,
-              modifier =
-                Modifier.width((48f * panelScale).dp)
-                  .height((20f * panelScale).dp)
-                  .clip(RoundedCornerShape(2.dp))
-                  .background(Color(0x9E222832))
-                  .border(0.7.dp, Color.White.copy(alpha = 0.25f), RoundedCornerShape(2.dp))
-                  .clickable {
-                    if (altGun != null) {
-                      sim.quickSwapFirearm()
-                    } else {
-                      sim.openGunShop()
-                    }
-                    onHudForceRefresh()
-                  },
-            ) {
-              Text(
-                text = altGun?.shortTag ?: "GUN",
-                fontSize = (7.5f * panelScale).coerceIn(6f, 11f).sp,
-                fontWeight = FontWeight.Bold,
-                color = Color.White,
-              )
-            }
-            Box(
-              contentAlignment = Alignment.Center,
-              modifier =
-                Modifier.width((48f * panelScale).dp)
-                  .height((20f * panelScale).dp)
-                  .clip(RoundedCornerShape(2.dp))
-                  .background(Color(0x9E222832))
-                  .border(0.7.dp, Color.White.copy(alpha = 0.25f), RoundedCornerShape(2.dp))
-                  .clickable {
-                    sim.triggerEquipGunOverlay()
-                    onHudForceRefresh()
-                    onSyncLobbyState()
-                  },
-            ) {
-              Text(
-                text = "∞ FIST",
-                fontSize = (7.5f * panelScale).coerceIn(6f, 11f).sp,
-                fontWeight = FontWeight.Bold,
-                color = Color.White,
-              )
-            }
-            Box(
-              contentAlignment = Alignment.Center,
-              modifier =
-                Modifier.width((48f * panelScale).dp)
-                  .height((20f * panelScale).dp)
-                  .clip(RoundedCornerShape(2.dp))
-                  .background(Color(0x9E262318))
-                  .border(0.7.dp, Color(0xFFFFB400).copy(alpha = 0.55f), RoundedCornerShape(2.dp))
-                  .clickable {
-                    sim.openGunShop()
-                    onHudForceRefresh()
-                  }
-                  .testTag("gun_shop_hud_button"),
-            ) {
-              Text(
-                text = "SHOP",
-                fontSize = (7.5f * panelScale).coerceIn(6f, 11f).sp,
-                fontWeight = FontWeight.ExtraBold,
-                color = Color(0xFFFFB400),
-              )
-            }
           }
 
           // 4 Quick Item Slots (Medkit, Frag, Gloo, Bag)
@@ -2039,7 +1950,7 @@ fun ViceHorizonScreen(
                   diameter = (44f * eyeScale).coerceIn(30f, 68f).dp,
                   modifier =
                     Modifier.align(Alignment.CenterEnd)
-                      .padding(end = 10.dp, bottom = 54.dp)
+                      .padding(end = 10.dp, bottom = 86.dp)
                       .hudElementOffset(HudElementId.FREE_LOOK, hudConfig, containerWidthPx, containerHeightPx),
                 )
               }
@@ -2078,6 +1989,7 @@ fun ViceHorizonScreen(
               isScoped = hud.isScoped,
               equippedWeapon = hud.equippedWeapon,
               glooWallCount = hud.glooWallCount,
+              isHoldingGlooWall = hud.isHoldingGlooWall,
               fragGrenadeCount = hud.fragGrenadeCount,
               throwableSlotMode = settingsData.throwableSlotMode,
               selectedSingleThrowableIsFrag = hud.selectedSingleThrowableIsFrag,
@@ -2145,7 +2057,7 @@ fun ViceHorizonScreen(
               },
               onDeployGlooWallTap = {
                 haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                sim.deployPlayerGlooWall()
+                sim.toggleArmGlooWall()
                 onHudForceRefresh()
               },
               onThrowFragTap = {
@@ -2164,6 +2076,59 @@ fun ViceHorizonScreen(
               containerHeightPx = containerHeightPx,
               modifier = Modifier.fillMaxSize().padding(bottom = 4.dp),
             )
+
+              val gunSwitchScale =
+                ((if (compactLandscape) 0.80f else if (maxWidth >= 900.dp) 1.08f else 0.94f) * actionPillScale)
+                  .coerceIn(0.66f, 1.38f)
+              val gunSwitchBottomPad =
+                if (compactLandscape) (134f * controlScale).dp
+                else if (maxWidth >= 900.dp) (154f * controlScale).dp
+                else (142f * controlScale).dp
+              NeonWeaponSwitchHud(
+                primaryWeapon = hud.primarySlotWeapon,
+                primaryAmmo = hud.primarySlotAmmo,
+                primaryMaxAmmo = hud.primarySlotMaxAmmo,
+                secondaryWeapon = hud.secondarySlotWeapon,
+                secondaryAmmo = hud.secondarySlotAmmo,
+                secondaryMaxAmmo = hud.secondarySlotMaxAmmo,
+                reserveAmmo = hud.reserveAmmo,
+                activeSlotIndex = hud.activeWeaponSlotIndex,
+                isReloading = hud.isReloading,
+                reloadProgress = hud.reloadProgress,
+                onSelectPrimary = {
+                  haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                  if (hud.primarySlotWeapon != null) {
+                    sim.equipWeaponSlot(0)
+                  } else {
+                    sim.openGunShop()
+                  }
+                  onHudForceRefresh()
+                },
+                onSelectSecondary = {
+                  haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                  if (hud.secondarySlotWeapon != null) {
+                    sim.equipWeaponSlot(1)
+                  } else {
+                    sim.openGunShop()
+                  }
+                  onHudForceRefresh()
+                },
+                onSelectFist = {
+                  haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                  sim.equipWeaponSlot(2)
+                  onHudForceRefresh()
+                },
+                onQuickSwap = {
+                  haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                  sim.swapPrimarySecondaryWeapons()
+                  onHudForceRefresh()
+                },
+                uiScale = gunSwitchScale,
+                modifier =
+                  Modifier.align(Alignment.BottomEnd)
+                    .padding(end = (8f * controlScale).dp, bottom = gunSwitchBottomPad)
+                    .hudElementOffset(HudElementId.ACTION_PILLS, hudConfig, containerWidthPx, containerHeightPx),
+              )
             }
             }
           }
@@ -2574,6 +2539,7 @@ fun ViceHorizonScreen(
       HudCustomizeOverlay(
         initialConfig = hudConfig,
         selectedSlot = settingsData.selectedHudSlot,
+        throwableSlotMode = settingsData.throwableSlotMode,
         onSelectSlot = { slot -> HudLayoutStore.loadSlot(hudPrefs, slot) },
         onCloudUpload = { slot, cfg ->
           val nextData = settingsData.copy(selectedHudSlot = slot)

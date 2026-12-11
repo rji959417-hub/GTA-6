@@ -81,6 +81,7 @@ internal class CartoonCharacterRenderer(
     vestLevel: Int = 0,
     helmetLevel: Int = 0,
     gunSkin: GunSkin = GunSkin.STANDARD_STEEL,
+    isHoldingGlooWall: Boolean = false,
   ) {
     val yawDeg = Math.toDegrees(yawRad.toDouble()).toFloat()
     val isClimbing = parkourType == ParkourActionType.CLIMB_LEDGE
@@ -454,7 +455,8 @@ internal class CartoonCharacterRenderer(
 
     // 3. Articulated 2-Joint Arms + Hit-Zone Reactions + Held 3D Weapons
     val holdingGun =
-      equippedWeapon != WeaponType.FISTS &&
+      !isHoldingGlooWall &&
+        equippedWeapon != WeaponType.FISTS &&
         fallProgress < 0.25f &&
         !isSwimming &&
         !isSkydiving &&
@@ -582,6 +584,14 @@ internal class CartoonCharacterRenderer(
               }
           }
         }
+        isHoldingGlooWall && armSign < 0f -> {
+          // Hold glowing cyan Gloo capsule forward in right hand ready to deploy
+          val idleBob = sin(worldTimeSec * 3.0f) * 2.5f
+          shoulderPitch = -56f + idleBob
+          elbowBend = -64f
+          armOutDeg = 12f
+          shoulderYawDeg = 12f
+        }
         holdingGun && armSign < 0f -> {
           // Right hand on trigger/grip across chest with energetic gun-running pump while sprinting
           val aimBlend = aimNorm.coerceIn(0f, 1f)
@@ -661,6 +671,7 @@ internal class CartoonCharacterRenderer(
         uRoughness = uRoughness,
         heldWeapon = if (armSign < 0f && holdingGun) equippedWeapon else WeaponType.FISTS,
         isGrippingGun = holdingGun,
+        holdingGlooInHand = armSign < 0f && isHoldingGlooWall,
         muzzleFlash = if (armSign < 0f && holdingGun) muzzleFlash else 0f,
         aimNorm = aimNorm,
         uEmissive = uEmissive,
@@ -897,6 +908,7 @@ internal class CartoonCharacterRenderer(
     uRoughness: Int,
     heldWeapon: WeaponType,
     isGrippingGun: Boolean = false,
+    holdingGlooInHand: Boolean = false,
     muzzleFlash: Float,
     uEmissive: Int,
     uMetallic: Int,
@@ -976,7 +988,18 @@ internal class CartoonCharacterRenderer(
       )
     }
 
-    if (heldWeapon != WeaponType.FISTS) {
+    if (holdingGlooInHand) {
+      // Glowing cyan Gloo capsule held cleanly in right palm
+      GLES20.glUniform1i(uMaterialType, MaterialSurface.EMISSIVE.id)
+      GLES20.glUniform1f(uEmissive, 0.85f)
+      GLES20.glUniform1f(uMetallic, 0.35f)
+      GLES20.glUniform1f(uRoughness, 0.16f)
+      GLES20.glUniform3fv(uBaseColor, 1, floatArrayOf(0.24f, 0.92f, 1.0f), 0)
+      drawPart(wristMat, 0f, -0.045f, 0.045f, 0.088f, 0.125f, 0.088f, uModel, meshes.capsuleMesh)
+      GLES20.glUniform3fv(uBaseColor, 1, floatArrayOf(0.84f, 0.98f, 1.0f), 0)
+      drawPart(wristMat, 0f, -0.045f, 0.045f, 0.102f, 0.026f, 0.102f, uModel, meshes.boxMesh)
+      GLES20.glUniform1f(uEmissive, 0f)
+    } else if (heldWeapon != WeaponType.FISTS) {
       drawHeldWeapon(
         wrist = wristMat,
         weapon = heldWeapon,

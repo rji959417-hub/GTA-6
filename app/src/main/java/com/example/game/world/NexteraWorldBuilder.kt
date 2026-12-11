@@ -32,6 +32,7 @@ object NexteraWorldBuilder {
     val boulders = mutableListOf<BoulderSpec>()
     val windTurbines = mutableListOf<WindTurbineSpec>()
     val domes = mutableListOf<DomeSpec>()
+    val glbBuildings = mutableListOf<GlbBuildingSpec>()
 
     // 1. ROAD NETWORK (matching Nextera winding highways & cross-roads)
     val roadColor = floatArrayOf(0.24f, 0.25f, 0.28f)
@@ -128,6 +129,21 @@ object NexteraWorldBuilder {
       staticBoxes = staticBoxes,
       staticCylinders = staticCylinders,
       glassBoxes = glassBoxes,
+      aabbs = aabbs,
+      circles = circles,
+      walkableFloors = walkableFloors,
+      trees = trees,
+      streetLights = streetLights,
+    )
+
+    // 4c. PLAYABLE INDUSTRIAL FACTORY DISTRICT (Sewing Factory & Abandoned Factory GLB landmarks)
+    FactoryDistrictBuilder.build(
+      sewingX = 113f,
+      abandonedX = 144f,
+      buildingZ = -21f,
+      glbBuildings = glbBuildings,
+      staticBoxes = staticBoxes,
+      staticCylinders = staticCylinders,
       aabbs = aabbs,
       circles = circles,
       walkableFloors = walkableFloors,
@@ -811,6 +827,7 @@ object NexteraWorldBuilder {
       domes = domes,
       policeStationCenter = Pair(-12f, 44f),
       policeStationSpawnPos = Pair(-12f, 29f),
+      glbBuildings = glbBuildings,
     )
   }
 

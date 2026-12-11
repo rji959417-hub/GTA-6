@@ -83,6 +83,10 @@ object TerrainHeightfield {
       RoadSeg(102f, 90f, 115f, 80f, 4.5f),    // East Connector -> East Coast Highway
       RoadSeg(68f, 124f, 72f, 148f, 4.5f),    // South Connector -> Deca / Mud Highway
       RoadSeg(34f, 90f, -12f, 44f, 4.5f),     // West Connector -> Police HQ / Central Hub
+      // 44..46: Industrial Factory District (Sewing Factory + Abandoned Factory, center ~128.5, -18)
+      RoadSeg(102f, -2f, 168f, -2f, 4.5f),    // East-West Factory Service Boulevard
+      RoadSeg(130f, 22f, 130f, -2f, 4.5f),    // South Connector -> Central E-W Highway
+      RoadSeg(88f, -18f, 102f, -2f, 4.5f),    // West Connector -> Zipway / Mortar Highway
     )
 
   val indiaRoadSegments: List<RoadSeg> =
@@ -142,6 +146,9 @@ object TerrainHeightfield {
       RoadSeg(82f, 10f, 58f, -34f, 4.5f),     // North Connector -> Konark Sun Temple
       RoadSeg(48f, 44f, 34f, 20f, 4.5f),      // West Connector -> Deccan Highway
       RoadSeg(82f, 78f, -6f, 68f, 4.5f),      // South-West Connector -> South Coastal Highway
+      // 47..48: Industrial Factory District (Sewing Factory + Abandoned Factory, z ~ 102, road z = 122)
+      RoadSeg(82f, 78f, 82f, 122f, 4.5f),     // North-South Connector from Metro City Boulevard
+      RoadSeg(52f, 122f, 122f, 122f, 4.5f),   // East-West Factory Service Boulevard
     )
 
   val roadSegments: List<RoadSeg>
@@ -290,6 +297,8 @@ object TerrainHeightfield {
     val dSiliguriWest = sdEllipse(x, z, 68f, -64f, 18f, 15f)
     // 3b. East Bay Metro City Peninsula (supports connected 3D City Area at cx=82, cz=44)
     val dMetroCity = sdRoundBox(x, z, 82f, 44f, 43f, 40f, 14f)
+    // 3c. East Bay Industrial Factory Peninsula (Sewing Factory + Abandoned Factory at cx=86, cz=108)
+    val dFactoryDistrict = sdRoundBox(x, z, 86f, 108f, 44f, 30f, 12f)
     // 4. South Indian Taper -> Meenakshi Temple -> Kanyakumari Cape
     val dSouthUpper = sdEllipse(x, z, -54f, 92f, 54f, 66f)
     val dSouthLower = sdEllipse(x, z, -54f, 166f, 32f, 48f)
@@ -301,7 +310,7 @@ object TerrainHeightfield {
       min(
         min(min(dKashmir, dNorthPlains), min(dThar, dGangetic)),
         min(
-          min(min(dGujaratOuter, dGujaratInner), min(dDeccan, min(dEastCoast, dMetroCity))),
+          min(min(dGujaratOuter, dGujaratInner), min(dDeccan, min(dEastCoast, min(dMetroCity, dFactoryDistrict)))),
           min(min(dSiliguriWest, dSouthUpper), min(min(dSouthLower, dCape), dMumbaiApproach)),
         ),
       )
@@ -388,6 +397,8 @@ object TerrainHeightfield {
     d = min(d, sdBox(x, z, -198f, 66f, 6f, 12f))
     // Metro City Area flat plateau (cx = 68, cz = 90)
     d = min(d, sdBox(x, z, 68f, 90f, 36f, 36f))
+    // Industrial Factory District flat plateau (Sewing + Abandoned Factory)
+    d = min(d, sdBox(x, z, 130f, -18f, 34f, 18f))
 
     for (lot in nexteraHouseLots) {
       if (abs(x - lot[0]) - lot[2] >= d || abs(z - lot[1]) - lot[3] >= d) continue
@@ -413,6 +424,8 @@ object TerrainHeightfield {
     d = min(d, sdBox(x, z, -12f, 42f, 20f, 16f))
     // Metro City Area flat plateau (cx = 82, cz = 44)
     d = min(d, sdBox(x, z, 82f, 44f, 36f, 36f))
+    // Industrial Factory District flat plateau (cx = 86, cz = 108)
+    d = min(d, sdBox(x, z, 86f, 108f, 39f, 24f))
     // Mumbai Gateway Boat Pier approach
     d = min(d, sdBox(x, z, -118f, 9.8f, 9f, 7f))
 

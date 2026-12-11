@@ -77,6 +77,7 @@ class ViceGlRenderer(
     get() = heroModels[HeroCharacterModel.CLASSIC_GLB] ?: heroGlbModel
   private val vehicleGlbModels = ConcurrentHashMap<String, VehicleGlbGpuModel>()
   private val weaponGlbModels = ConcurrentHashMap<String, WeaponGlbGpuModel>()
+  private val buildingGlbModels = ConcurrentHashMap<String, BuildingGlbGpuModel>()
   private var cachedHeightWorldVersion = -1
   private var cachedTreeHeights = FloatArray(0)
   private var cachedStreetLightHeights = FloatArray(0)
@@ -137,6 +138,7 @@ class ViceGlRenderer(
   private val preloadedHeroModels = ConcurrentHashMap<HeroCharacterModel, GlbGpuModel.PreloadedGlbData>()
   private val preloadedVehicleModels = ConcurrentHashMap<String, VehicleGlbGpuModel.PreloadedVehicleGlbData>()
   private val preloadedWeaponModels = ConcurrentHashMap<String, WeaponGlbGpuModel.PreloadedWeaponGlbData>()
+  private val preloadedBuildingModels = ConcurrentHashMap<String, BuildingGlbGpuModel.PreloadedBuildingGlbData>()
   @Volatile private var extraAssetsPreloadAttempted = false
   @Volatile private var preloadRunning = false
   @Volatile private var preloadingTargetVersion = -1
@@ -150,6 +152,11 @@ class ViceGlRenderer(
   private fun resolveWeaponGlbModel(modelAssetPath: String?): WeaponGlbGpuModel? {
     val path = modelAssetPath ?: return null
     return weaponGlbModels[WeaponGlbGpuModel.normalizeKey(path)]
+  }
+
+  private fun resolveBuildingGlbModel(modelAssetPath: String?): BuildingGlbGpuModel? {
+    val path = modelAssetPath ?: return null
+    return buildingGlbModels[BuildingGlbGpuModel.normalizeKey(path)]
   }
 
   private var viewWidth = 1280
@@ -200,6 +207,9 @@ class ViceGlRenderer(
     weaponGlbModels.values.forEach { it.release() }
     weaponGlbModels.clear()
     preloadedWeaponModels.clear()
+    buildingGlbModels.values.forEach { it.release() }
+    buildingGlbModels.clear()
+    preloadedBuildingModels.clear()
     extraAssetsPreloadAttempted = false
     startBackgroundPreloadIfNeeded()
     try {
@@ -338,8 +348,23 @@ class ViceGlRenderer(
                     )?.let { preloadedWeaponModels[key] = it }
                   }
                 }
+                val buildingTargets =
+                  listOf(
+                    BuildingGlbGpuModel.SEWING_FACTORY_GLB_ASSET to 22f,
+                    BuildingGlbGpuModel.ABANDONED_FACTORY_GLB_ASSET to 30f,
+                  )
+                for ((assetPath, maxHorizMeters) in buildingTargets) {
+                  val key = BuildingGlbGpuModel.normalizeKey(assetPath)
+                  if (!buildingGlbModels.containsKey(key) && !preloadedBuildingModels.containsKey(key)) {
+                    BuildingGlbGpuModel.preloadFromAssets(
+                      context = ctx,
+                      assetPath = assetPath,
+                      targetMaxHorizontalMeters = maxHorizMeters,
+                    )?.let { preloadedBuildingModels[key] = it }
+                  }
+                }
               } catch (err: Throwable) {
-                Log.e("ViceGL", "Background Hero/Vehicle/Weapon preload failed", err)
+                Log.e("ViceGL", "Background Hero/Vehicle/Weapon/Building preload failed", err)
               } finally {
                 glbPreloadRunning = false
               }
@@ -658,6 +683,14 @@ class ViceGlRenderer(
         }
       }
     }
+    if (preloadedBuildingModels.isNotEmpty()) {
+      for (key in preloadedBuildingModels.keys.toList()) {
+        val readyBuilding = preloadedBuildingModels.remove(key) ?: continue
+        BuildingGlbGpuModel.uploadPreloaded(readyBuilding)?.let { uploaded ->
+          buildingGlbModels[key] = uploaded
+        }
+      }
+    }
 
     val readyTerrainReload = pendingTerrainReload
     if (readyTerrainReload != null) {
@@ -907,6 +940,17 @@ class ViceGlRenderer(
       GLES20.glUniformMatrix4fv(uLightMvp, 1, false, mvpMat, 0)
       boulderMesh.draw()
     }
+    for (b in sim.world.glbBuildings) {
+      val buildingModel = resolveBuildingGlbModel(b.assetPath) ?: continue
+      Matrix.setIdentityM(modelMat, 0)
+      Matrix.translateM(modelMat, 0, b.x, b.y, b.z)
+      Matrix.rotateM(modelMat, 0, b.yawDeg, 0f, 1f, 0f)
+      buildingModel.drawShadow(
+        modelMatrix = modelMat,
+        lightViewProjMat = lightViewProjMat,
+        uLightMvp = uLightMvp,
+      )
+    }
 
     ensureStaticGroundHeightCache()
     for ((treeIdx, tree) in sim.world.trees.withIndex()) {
@@ -1070,6 +1114,27 @@ class ViceGlRenderer(
       GLES20.glUniform1i(uMaterialType, roof.surface.id)
       gabledRoofMesh.draw()
     }
+
+    // 1B-2. Real 3D .GLB Architectural Complexes (Sewing Factory & Abandoned Factory)
+    for (b in sim.world.glbBuildings) {
+      val buildingModel = resolveBuildingGlbModel(b.assetPath) ?: continue
+      Matrix.setIdentityM(modelMat, 0)
+      Matrix.translateM(modelMat, 0, b.x, b.y, b.z)
+      Matrix.rotateM(modelMat, 0, b.yawDeg, 0f, 1f, 0f)
+      buildingModel.drawLit(
+        modelMatrix = modelMat,
+        uModel = uModel,
+        uBaseColor = uBaseColor,
+        uMaterialType = uMaterialType,
+        uEmissive = uEmissive,
+        uMetallic = uMetallic,
+        uRoughness = uRoughness,
+        uAlpha = uAlpha,
+        uUseBaseTex = worldShader.loc("uUseBaseTex"),
+        uBaseTex = worldShader.loc("uBaseTex"),
+      )
+    }
+    GLES20.glUniform1f(uEmissive, 0f)
 
     // 1C. Rugged Rocky Boulder Outcrops
     GLES20.glUniform1i(uMaterialType, MaterialSurface.SLATE.id)
@@ -1689,8 +1754,40 @@ class ViceGlRenderer(
             uBaseTex = worldShader.loc("uBaseTex"),
           )
         }
-        val showWeaponIn3d = sim.equippedWeapon != WeaponType.FISTS && (sim.isPlaying || sim.showGunInLobby)
-        if (
+        val holdingGloo3d =
+          sim.isHoldingGlooWall &&
+            sim.activeVehicle == null &&
+            sim.dropPhase == DropPhase.GROUND &&
+            !sim.isPlayerEliminated
+        val showWeaponIn3d =
+          !holdingGloo3d &&
+            sim.equippedWeapon != WeaponType.FISTS &&
+            (sim.isPlaying || sim.showGunInLobby)
+        if (holdingGloo3d) {
+          Matrix.setIdentityM(glbGunLocalMat, 0)
+          Matrix.translateM(
+            glbGunLocalMat,
+            0,
+            glbHero.rightHandLocalPos[0],
+            glbHero.rightHandLocalPos[1] - 0.02f,
+            glbHero.rightHandLocalPos[2] + 0.05f,
+          )
+          Matrix.multiplyMM(glbGunWorldMat, 0, glbPlayerMat, 0, glbGunLocalMat, 0)
+          GLES20.glUniform1i(worldShader.loc("uUseBaseTex"), 0)
+          GLES20.glUniform1i(uMaterialType, MaterialSurface.EMISSIVE.id)
+          GLES20.glUniform1f(uEmissive, 0.90f)
+          GLES20.glUniform1f(uMetallic, 0.35f)
+          GLES20.glUniform1f(uRoughness, 0.16f)
+          GLES20.glUniform3fv(uBaseColor, 1, floatArrayOf(0.24f, 0.92f, 1.0f), 0)
+          Matrix.scaleM(tmpMat, 0, glbGunWorldMat, 0, 0.095f, 0.135f, 0.095f)
+          GLES20.glUniformMatrix4fv(uModel, 1, false, tmpMat, 0)
+          cylinderMesh.draw()
+          GLES20.glUniform3fv(uBaseColor, 1, floatArrayOf(0.84f, 0.98f, 1.0f), 0)
+          Matrix.scaleM(tmpMat, 0, glbGunWorldMat, 0, 0.110f, 0.030f, 0.110f)
+          GLES20.glUniformMatrix4fv(uModel, 1, false, tmpMat, 0)
+          boxMesh.draw()
+          GLES20.glUniform1f(uEmissive, 0f)
+        } else if (
           sim.activeVehicle == null &&
             showWeaponIn3d &&
             sim.dropPhase == DropPhase.GROUND &&
@@ -1759,6 +1856,7 @@ class ViceGlRenderer(
           vestLevel = sim.playerVestLevel,
           helmetLevel = sim.playerHelmetLevel,
           gunSkin = sim.equippedGunSkin,
+          isHoldingGlooWall = sim.isHoldingGlooWall && sim.dropPhase == DropPhase.GROUND && !sim.isPlayerEliminated,
         )
       }
     }
@@ -2553,6 +2651,29 @@ class ViceGlRenderer(
       domeMesh.draw()
     }
 
+    // Factory .GLB translucent glass panes (e.g., Dusty_glass windows)
+    val uUseBaseTexGlass = worldShader.loc("uUseBaseTex")
+    val uBaseTexGlass = worldShader.loc("uBaseTex")
+    for (b in sim.world.glbBuildings) {
+      val buildingModel = resolveBuildingGlbModel(b.assetPath) ?: continue
+      if (!buildingModel.hasTranslucentParts) continue
+      Matrix.setIdentityM(modelMat, 0)
+      Matrix.translateM(modelMat, 0, b.x, b.y, b.z)
+      Matrix.rotateM(modelMat, 0, b.yawDeg, 0f, 1f, 0f)
+      buildingModel.drawTranslucent(
+        modelMatrix = modelMat,
+        uModel = uModel,
+        uBaseColor = uBaseColor,
+        uMaterialType = uMaterialType,
+        uEmissive = uEmissive,
+        uMetallic = uMetallic,
+        uRoughness = uRoughness,
+        uAlpha = uAlpha,
+        uUseBaseTex = uUseBaseTexGlass,
+        uBaseTex = uBaseTexGlass,
+      )
+    }
+
     // Translucent boat windshields
     for (boat in sim.boats) {
       val yawDeg = Math.toDegrees(boat.yawRad.toDouble()).toFloat()
@@ -2596,6 +2717,33 @@ class ViceGlRenderer(
       boxMesh.draw()
 
       setBoxModel(gw.x, gw.y + 1.05f, gw.z, 0.22f, 2.05f, 0.30f, yawDeg)
+      GLES20.glUniformMatrix4fv(uModel, 1, false, modelMat, 0)
+      boxMesh.draw()
+    }
+
+    // Translucent ghost Gloo Wall placement preview when holding Gloo Wall in hand
+    val glooPreview = synchronized(sim) { sim.computeGlooWallPreviewPose() }
+    if (glooPreview != null) {
+      val previewYawDeg = Math.toDegrees(glooPreview.yawRad.toDouble()).toFloat()
+      val pulse = 0.5f + 0.5f * kotlin.math.sin(sim.worldTimeSec * 4.8f)
+      GLES20.glUniform1i(uMaterialType, MaterialSurface.GLASS.id)
+      GLES20.glUniform1f(uEmissive, 0.35f + 0.25f * pulse)
+      GLES20.glUniform1f(uMetallic, 0.25f)
+      GLES20.glUniform1f(uRoughness, 0.18f)
+      GLES20.glUniform1f(uAlpha, 0.24f + 0.06f * pulse)
+      GLES20.glUniform3fv(uBaseColor, 1, floatArrayOf(0.24f, 0.94f, 1.0f), 0)
+      setBoxModel(glooPreview.x, glooPreview.y + 1.075f, glooPreview.z, 3.30f, 2.15f, 0.24f, previewYawDeg)
+      GLES20.glUniformMatrix4fv(uModel, 1, false, modelMat, 0)
+      boxMesh.draw()
+
+      // Soft glowing top & base placement outline
+      GLES20.glUniform1f(uEmissive, 0.72f)
+      GLES20.glUniform1f(uAlpha, 0.52f)
+      GLES20.glUniform3fv(uBaseColor, 1, floatArrayOf(0.76f, 0.99f, 1.0f), 0)
+      setBoxModel(glooPreview.x, glooPreview.y + 2.12f, glooPreview.z, 3.34f, 0.08f, 0.28f, previewYawDeg)
+      GLES20.glUniformMatrix4fv(uModel, 1, false, modelMat, 0)
+      boxMesh.draw()
+      setBoxModel(glooPreview.x, glooPreview.y + 0.05f, glooPreview.z, 3.36f, 0.08f, 0.32f, previewYawDeg)
       GLES20.glUniformMatrix4fv(uModel, 1, false, modelMat, 0)
       boxMesh.draw()
     }

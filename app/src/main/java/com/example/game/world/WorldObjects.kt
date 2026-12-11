@@ -227,6 +227,17 @@ data class PedestrianSpawnSpec(
   val helmetLevel: Int = 0,
 )
 
+data class GlbBuildingSpec(
+  val id: String,
+  val name: String,
+  val assetPath: String,
+  val x: Float,
+  val y: Float,
+  val z: Float,
+  val yawDeg: Float = 0f,
+  val targetMaxHorizontalMeters: Float = 26f,
+)
+
 data class WorldData(
   val houses: List<HouseSpec>,
   val trees: List<TreeSpec>,
@@ -261,6 +272,7 @@ data class WorldData(
   val boulders: List<BoulderSpec> = emptyList(),
   val windTurbines: List<WindTurbineSpec> = emptyList(),
   val domes: List<DomeSpec> = emptyList(),
+  val glbBuildings: List<GlbBuildingSpec> = emptyList(),
   val policeStationCenter: Pair<Float, Float> = Pair(-12f, 44f),
   val policeStationSpawnPos: Pair<Float, Float> = Pair(-12f, 29f),
 )

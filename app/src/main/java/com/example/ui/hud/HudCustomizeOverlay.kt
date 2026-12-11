@@ -45,8 +45,10 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.ThumbUp
 import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material3.Icon
@@ -104,11 +106,12 @@ private fun rememberDraggableHudModifier(
   containerHeightPx: Float,
   smartAdjust: Boolean,
   onSelect: () -> Unit,
-  onDragNormDelta: (Float, Float, Boolean) -> Unit,
+  onDragNormTarget: (Float, Float, Boolean) -> Unit,
 ): Modifier {
   var nodeCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
+  val latestDraft by rememberUpdatedState(draft)
   val latestOnSelect by rememberUpdatedState(onSelect)
-  val latestOnDrag by rememberUpdatedState(onDragNormDelta)
+  val latestOnDragTarget by rememberUpdatedState(onDragNormTarget)
   val latestSmart by rememberUpdatedState(smartAdjust)
 
   return Modifier
@@ -119,18 +122,22 @@ private fun rememberDraggableHudModifier(
         val down = awaitFirstDown(requireUnconsumed = false)
         down.consume()
         latestOnSelect()
-        var lastWin = nodeCoords?.localToWindow(down.position) ?: down.position
+        val startOffset = latestDraft.offsetOf(id)
+        val startWin = nodeCoords?.localToWindow(down.position) ?: down.position
         while (true) {
           val event = awaitPointerEvent()
           val change = event.changes.firstOrNull { it.id == down.id }
           if (change == null || !change.pressed) break
           change.consume()
           val curWin = nodeCoords?.localToWindow(change.position) ?: change.position
-          val dx = curWin.x - lastWin.x
-          val dy = curWin.y - lastWin.y
-          lastWin = curWin
-          if (containerWidthPx > 1f && containerHeightPx > 1f && (dx != 0f || dy != 0f)) {
-            latestOnDrag(dx / containerWidthPx, dy / containerHeightPx, latestSmart)
+          val totalDx = curWin.x - startWin.x
+          val totalDy = curWin.y - startWin.y
+          if (containerWidthPx > 1f && containerHeightPx > 1f && (totalDx != 0f || totalDy != 0f)) {
+            latestOnDragTarget(
+              startOffset.normX + totalDx / containerWidthPx,
+              startOffset.normY + totalDy / containerHeightPx,
+              latestSmart,
+            )
           }
         }
       }
@@ -141,6 +148,7 @@ private fun rememberDraggableHudModifier(
 fun HudCustomizeOverlay(
   initialConfig: HudLayoutConfig,
   selectedSlot: Int = 1,
+  throwableSlotMode: String = "Single Slot",
   onSelectSlot: (Int) -> HudLayoutConfig = { initialConfig },
   onCloudUpload: (Int, HudLayoutConfig) -> Unit = { _, _ -> },
   onSave: (Int, HudLayoutConfig) -> Unit,
@@ -159,14 +167,9 @@ fun HudCustomizeOverlay(
 
   BackHandler(onBack = onCancel)
 
-  fun applyDragDelta(id: HudElementId, dx: Float, dy: Float, snap: Boolean) {
-    val cur = draft.offsetOf(id)
-    var nx = cur.normX + dx
-    var ny = cur.normY + dy
-    if (snap) {
-      nx = round(nx * 50f) / 50f
-      ny = round(ny * 50f) / 50f
-    }
+  fun applyDragTarget(id: HudElementId, targetNormX: Float, targetNormY: Float, snap: Boolean) {
+    val nx = if (snap) round(targetNormX * 50f) / 50f else targetNormX
+    val ny = if (snap) round(targetNormY * 50f) / 50f else targetNormY
     draft = draft.withElementOffset(id, nx, ny)
   }
 
@@ -217,7 +220,7 @@ fun HudCustomizeOverlay(
         containerHeightPx = containerH,
         smartAdjust = smartAdjust,
         onSelect = { select(id) },
-        onDragNormDelta = { dx, dy, snap -> applyDragDelta(id, dx, dy, snap) },
+        onDragNormTarget = { nx, ny, snap -> applyDragTarget(id, nx, ny, snap) },
       )
 
     // =========================================================================
@@ -627,62 +630,33 @@ fun HudCustomizeOverlay(
       }
     }
 
-    // Weapon panel preview (independent anchor)
-    val wpnS = scaleUnit * draft.effectiveScale(HudElementId.ACTION_PILLS)
+    // Bottom-right 3-slot Weapon Switch HUD preview (independent anchor)
+    val wpnS = (if (compact) 0.80f else 0.94f) * draft.effectiveScale(HudElementId.ACTION_PILLS)
     HudPreviewSelectable(
       selected = isSel(HudElementId.ACTION_PILLS),
       tag = "hud_preview_action_pills",
       modifier =
-        Modifier.align(Alignment.TopEnd)
-          .padding(top = (if (compact) 58f else 66f).dp)
+        Modifier.align(Alignment.BottomEnd)
+          .padding(end = (8f * scaleUnit).dp, bottom = ((if (compact) 134f else 142f) * scaleUnit).dp)
           .then(dragMod(HudElementId.ACTION_PILLS)),
     ) {
-      Column(
-        horizontalAlignment = Alignment.End,
-        verticalArrangement = Arrangement.spacedBy(2.dp),
-      ) {
-        Box(
-          modifier =
-            Modifier.width((158f * wpnS).dp)
-              .height((34f * wpnS).dp)
-              .clip(RoundedCornerShape(3.dp))
-              .background(Color(0x9E262B34))
-              .border(1.dp, Color.White.copy(alpha = 0.35f), RoundedCornerShape(3.dp))
-              .padding(horizontal = 6.dp, vertical = 2.dp),
-        ) {
-          Text("20/100", fontSize = (10.5f * wpnS).sp, fontWeight = FontWeight.ExtraBold, color = Color.White, modifier = Modifier.align(Alignment.TopStart))
-          Text("AK47", fontSize = (8f * wpnS).sp, fontWeight = FontWeight.Bold, color = FfSaveGold, modifier = Modifier.align(Alignment.BottomEnd))
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-          listOf("80", "50", "∞").forEach { ammo ->
-            Box(
-              contentAlignment = Alignment.BottomStart,
-              modifier =
-                Modifier.width((51f * wpnS).dp)
-                  .height((22f * wpnS).dp)
-                  .clip(RoundedCornerShape(2.dp))
-                  .background(Color(0x9E262B34))
-                  .padding(horizontal = 4.dp, vertical = 1.dp),
-            ) {
-              Text(ammo, fontSize = (8.5f * wpnS).sp, fontWeight = FontWeight.Bold, color = Color.White)
-            }
-          }
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-          repeat(4) {
-            Box(
-              contentAlignment = Alignment.BottomCenter,
-              modifier =
-                Modifier.size((32f * wpnS).dp)
-                  .clip(RoundedCornerShape(2.dp))
-                  .background(Color(0x88181D26))
-                  .border(0.7.dp, Color.White.copy(alpha = 0.30f), RoundedCornerShape(2.dp)),
-            ) {
-              Text("Item", fontSize = (6.5f * wpnS).sp, color = Color.White.copy(alpha = 0.78f))
-            }
-          }
-        }
-      }
+      NeonWeaponSwitchHud(
+        primaryWeapon = com.example.game.state.WeaponType.ASSAULT_RIFLE,
+        primaryAmmo = 30,
+        primaryMaxAmmo = 30,
+        secondaryWeapon = com.example.game.state.WeaponType.SHOTGUN,
+        secondaryAmmo = 6,
+        secondaryMaxAmmo = 6,
+        reserveAmmo = 120,
+        activeSlotIndex = 0,
+        isReloading = false,
+        reloadProgress = 0f,
+        onSelectPrimary = {},
+        onSelectSecondary = {},
+        onSelectFist = {},
+        onQuickSwap = {},
+        uiScale = wpnS,
+      )
     }
 
     // =========================================================================
@@ -723,20 +697,67 @@ fun HudCustomizeOverlay(
         FreeFireHudCircleGlyph(FreeFireHudGlyph.FREE_LOOK_EYE, diameter = eyeD)
       }
 
-      val grenadeS = scaleUnit * draft.effectiveScale(HudElementId.GLOO_WALL)
-      val grenadeD = (48f * grenadeS).dp
+      val glooS = scaleUnit * draft.effectiveScale(HudElementId.GLOO_WALL)
+      val glooD = (48f * glooS).dp
       HudPreviewSelectable(
         selected = isSel(HudElementId.GLOO_WALL),
         tag = "hud_preview_gloo",
         modifier =
           Modifier.align(Alignment.BottomEnd)
             .offset(
-              x = -((98f * scaleUnit).dp - (grenadeD + 6.dp) * 0.5f),
-              y = -((104f * scaleUnit).dp - (grenadeD + 6.dp) * 0.5f),
+              x = -((98f * scaleUnit).dp - (glooD + 6.dp) * 0.5f),
+              y = -((104f * scaleUnit).dp - (glooD + 6.dp) * 0.5f),
             )
             .then(dragMod(HudElementId.GLOO_WALL)),
       ) {
-        FreeFireHudCircleGlyph(FreeFireHudGlyph.GRENADE_PINEAPPLE, diameter = grenadeD)
+        Box(
+          contentAlignment = Alignment.Center,
+          modifier =
+            Modifier.size(glooD)
+              .clip(CircleShape)
+              .background(Color(0xB8141820))
+              .border(1.3.dp, ElectricCyan.copy(alpha = 0.85f), CircleShape),
+        ) {
+          Icon(
+            imageVector = Icons.Filled.Shield,
+            contentDescription = "Gloo Wall",
+            tint = Color.White,
+            modifier = Modifier.size(glooD * 0.52f),
+          )
+          Text(
+            text = "2",
+            fontSize = (9f * glooS).sp,
+            fontWeight = FontWeight.ExtraBold,
+            color = ElectricCyan,
+            modifier = Modifier.align(Alignment.BottomEnd).padding(end = 4.dp, bottom = 2.dp),
+          )
+          if (throwableSlotMode != "Double Slot") {
+            Icon(
+              imageVector = Icons.Filled.SwapHoriz,
+              contentDescription = null,
+              tint = Color.White.copy(alpha = 0.80f),
+              modifier = Modifier.align(Alignment.TopEnd).padding(top = 3.dp, end = 3.dp).size((10f * glooS).dp),
+            )
+          }
+        }
+      }
+
+      if (throwableSlotMode == "Double Slot") {
+        val fragS = scaleUnit * draft.effectiveScale(HudElementId.FRAG_GRENADE)
+        val fragD = (44f * fragS).dp
+        HudPreviewSelectable(
+          selected = isSel(HudElementId.FRAG_GRENADE),
+          tag = "hud_preview_frag",
+          modifier =
+            Modifier.align(Alignment.BottomEnd)
+              .offset(
+                x = -((282f * scaleUnit).dp - (fragD + 6.dp) * 0.5f),
+                y = -((92f * scaleUnit).dp - (fragD + 6.dp) * 0.5f),
+              )
+              .then(dragMod(HudElementId.FRAG_GRENADE)),
+        ) {
+          FreeFireHudCircleGlyph(FreeFireHudGlyph.GRENADE_PINEAPPLE, diameter = fragD)
+        }
       }
 
       val reloadS = scaleUnit * draft.effectiveScale(HudElementId.RELOAD)
@@ -1207,38 +1228,38 @@ fun HudCustomizeOverlay(
 
         // 4-Way Black/White Nudge D-Pad
         Row(
-          horizontalArrangement = Arrangement.spacedBy(2.dp),
+          horizontalArrangement = Arrangement.spacedBy(3.dp),
           verticalAlignment = Alignment.CenterVertically,
-          modifier = Modifier.height(58.dp),
+          modifier = Modifier.height(62.dp),
         ) {
           NudgeArrowKey(
-            modifier = Modifier.width(18.dp).fillMaxHeight().testTag("hud_nudge_left"),
-            onClick = { draft = draft.nudgeElementOffset(selectedId, -0.014f, 0f) },
+            modifier = Modifier.width(28.dp).fillMaxHeight().testTag("hud_nudge_left"),
+            onClick = { draft = draft.nudgeElementOffset(selectedId, -0.022f, 0f) },
           ) {
-            Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, contentDescription = "Move Left", tint = Color.White, modifier = Modifier.size(16.dp))
+            Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, contentDescription = "Move Left", tint = Color.White, modifier = Modifier.size(19.dp))
           }
           Column(
             verticalArrangement = Arrangement.spacedBy(2.dp),
-            modifier = Modifier.width(34.dp).fillMaxHeight(),
+            modifier = Modifier.width(32.dp).fillMaxHeight(),
           ) {
             NudgeArrowKey(
               modifier = Modifier.fillMaxWidth().weight(1f).testTag("hud_nudge_up"),
-              onClick = { draft = draft.nudgeElementOffset(selectedId, 0f, -0.018f) },
+              onClick = { draft = draft.nudgeElementOffset(selectedId, 0f, -0.022f) },
             ) {
               Icon(Icons.Filled.ArrowDropUp, contentDescription = "Move Up", tint = Color.White, modifier = Modifier.size(18.dp))
             }
             NudgeArrowKey(
               modifier = Modifier.fillMaxWidth().weight(1f).testTag("hud_nudge_down"),
-              onClick = { draft = draft.nudgeElementOffset(selectedId, 0f, 0.018f) },
+              onClick = { draft = draft.nudgeElementOffset(selectedId, 0f, 0.022f) },
             ) {
               Icon(Icons.Filled.ArrowDropDown, contentDescription = "Move Down", tint = Color.White, modifier = Modifier.size(18.dp))
             }
           }
           NudgeArrowKey(
-            modifier = Modifier.width(18.dp).fillMaxHeight().testTag("hud_nudge_right"),
-            onClick = { draft = draft.nudgeElementOffset(selectedId, 0.014f, 0f) },
+            modifier = Modifier.width(28.dp).fillMaxHeight().testTag("hud_nudge_right"),
+            onClick = { draft = draft.nudgeElementOffset(selectedId, 0.022f, 0f) },
           ) {
-            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = "Move Right", tint = Color.White, modifier = Modifier.size(16.dp))
+            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = "Move Right", tint = Color.White, modifier = Modifier.size(19.dp))
           }
         }
       }

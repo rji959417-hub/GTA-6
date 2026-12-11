@@ -92,6 +92,10 @@ class GameSimulation(var world: WorldData) {
   var equippedWeapon: WeaponType = WeaponType.FISTS
   val ownedWeapons = linkedSetOf(WeaponType.FISTS)
   private val purchasedWeapons = linkedSetOf(WeaponType.FISTS)
+  private val matchStarterWeapons = linkedSetOf<WeaponType>()
+  var primarySlotWeapon: WeaponType? = null
+  var secondarySlotWeapon: WeaponType? = null
+  private var lastActiveFirearmSlotIndex: Int = 0
   var nearbyGunShop: Boolean = false
   var nearbyFriendCandidate: PedestrianRuntimeState? = null
 
@@ -101,6 +105,7 @@ class GameSimulation(var world: WorldData) {
   val bagItems = mutableListOf<BagItem>()
   val glooWalls = mutableListOf<GlooWallState>()
   var playerReserveGlooWalls: Int = 2
+  var isHoldingGlooWall: Boolean = false
   var playerVestLevel: Int = 0
   var playerVestDurability: Float = 0f
   var playerHelmetLevel: Int = 0
@@ -1047,6 +1052,16 @@ class GameSimulation(var world: WorldData) {
     gunshotAlertMarkers.clear()
     vehicles.forEach { it.driverBotId = null }
     nearbyLootLabel = null
+    matchStarterWeapons.clear()
+    recomputeOwnedWeaponsFromPurchasedAndBag()
+    val ownedFirearmsCount = ownedWeapons.count { it != WeaponType.FISTS }
+    if (ownedFirearmsCount == 0) {
+      matchStarterWeapons += WeaponType.ASSAULT_RIFLE
+      matchStarterWeapons += WeaponType.SHOTGUN
+    } else if (ownedFirearmsCount == 1) {
+      val backup = if (WeaponType.SHOTGUN in ownedWeapons) WeaponType.ASSAULT_RIFLE else WeaponType.SHOTGUN
+      matchStarterWeapons += backup
+    }
     recomputeOwnedWeaponsFromPurchasedAndBag()
     populateHouseLoot()
     resetRivalFightersForMatch()
@@ -1232,7 +1247,7 @@ class GameSimulation(var world: WorldData) {
       camLandingDipY = -0.18f
       smoothedCamGroundY = playerY
       dropPhase = DropPhase.GROUND
-      camPitchRad = 0.16f
+      camPitchRad = 0.04f
       for (friend in pedestrians) {
         if (friend.isFriend && friend.reactionState != NpcReactionState.KNOCKED_DOWN) {
           val offsetA = playerYawRad + (if (friend.friendSlot == 0) -2.2f else if (friend.friendSlot == 1) 2.2f else 3.14f)
@@ -1254,7 +1269,7 @@ class GameSimulation(var world: WorldData) {
       airPeakY = playerY
       airStartY = playerY
       dropPhase = DropPhase.GROUND
-      camPitchRad = 0.18f
+      camPitchRad = 0.05f
       showBanner("SPLASH LANDING! SWIM TO SHORE OR BOATS")
     }
   }
@@ -1632,6 +1647,7 @@ class GameSimulation(var world: WorldData) {
     isSitting = !isSitting
     if (isSitting) {
       isProne = false
+      isHoldingGlooWall = false
       input.autoSprint = false
       isScoped = false
       activeAttackMove = null
@@ -1652,6 +1668,7 @@ class GameSimulation(var world: WorldData) {
     isProne = !isProne
     if (isProne) {
       isSitting = false
+      isHoldingGlooWall = false
       input.autoSprint = false
       isScoped = false
       activeAttackMove = null
@@ -1697,6 +1714,7 @@ class GameSimulation(var world: WorldData) {
       isScoped = false
       return false
     }
+    isHoldingGlooWall = false
     isSitting = false
     isScoped = !isScoped
     if (isScoped) {
@@ -1705,7 +1723,7 @@ class GameSimulation(var world: WorldData) {
       camYawRad = normalizeAngleRad(playerYawRad + PI.toFloat())
       camPitchRad = camPitchRad.coerceIn(-1.08f, 0.14f)
     } else if (camPitchRad >= -0.02f) {
-      camPitchRad = 0.16f
+      camPitchRad = 0.04f
     }
     return isScoped
   }
@@ -1819,8 +1837,74 @@ class GameSimulation(var world: WorldData) {
     return true
   }
 
+  fun currentGlooWallCount(): Int =
+    playerReserveGlooWalls + bagItems.count { it.kind == LootItemKind.GLOO_WALL }
+
+  @Synchronized
+  fun computeGlooWallPreviewPose(): GlooWallPreviewPose? {
+    if (!isHoldingGlooWall || !canActOnFootCombat() || isSwimming || currentGlooWallCount() <= 0) {
+      return null
+    }
+    val aimYaw = normalizeAngleRad(camYawRad + PI.toFloat())
+    val rawX = playerX + sin(aimYaw) * 2.25f
+    val rawZ = playerZ + cos(aimYaw) * 2.25f
+    val clamped = CollisionSolver.clampSwimmerToWorld(rawX, rawZ)
+    val previewY = computeGroundHeight(clamped.first, clamped.second, playerY + 0.4f)
+    return GlooWallPreviewPose(
+      x = clamped.first,
+      y = previewY,
+      z = clamped.second,
+      yawRad = aimYaw,
+    )
+  }
+
+  @Synchronized
+  fun toggleArmGlooWall(): Boolean {
+    if (!canActOnFootCombat() || isSwimming) {
+      isHoldingGlooWall = false
+      return false
+    }
+    if (isHoldingGlooWall) {
+      isHoldingGlooWall = false
+      showBanner("GLOO WALL STOWED")
+      return false
+    }
+    if (currentGlooWallCount() <= 0) {
+      showBanner("NO GLOO WALLS LEFT")
+      return false
+    }
+    isHoldingGlooWall = true
+    selectedSingleThrowableIsFrag = false
+    isSitting = false
+    isProne = false
+    isScoped = false
+    sniperHoldScoping = false
+    isReloading = false
+    reloadElapsedSec = 0f
+    activeEmoteType = EmoteType.NONE
+    activeEmoteTimerSec = 0f
+    activeAttackMove = null
+    attackTimerSec = 0f
+    playerYawRad = normalizeAngleRad(camYawRad + PI.toFloat())
+    showBanner("GLOO IN HAND · AIM & TAP FIRE TO PLACE")
+    return true
+  }
+
+  @Synchronized
+  fun deployPlayerGlooWallAtAim(): Boolean {
+    val aimYaw = normalizeAngleRad(camYawRad + PI.toFloat())
+    playerYawRad = aimYaw
+    isHoldingGlooWall = false
+    return deployPlayerGlooWallInternal(aimYaw)
+  }
+
   @Synchronized
   fun deployPlayerGlooWall(): Boolean {
+    isHoldingGlooWall = false
+    return deployPlayerGlooWallInternal(playerYawRad)
+  }
+
+  private fun deployPlayerGlooWallInternal(aimYawRad: Float): Boolean {
     if (!canActOnFootCombat()) return false
     val bagGlooIdx = bagItems.indexOfFirst { it.kind == LootItemKind.GLOO_WALL }
     when {
@@ -1831,8 +1915,11 @@ class GameSimulation(var world: WorldData) {
         return false
       }
     }
-    val wallX = playerX + sin(playerYawRad) * 2.15f
-    val wallZ = playerZ + cos(playerYawRad) * 2.15f
+    val rawX = playerX + sin(aimYawRad) * 2.25f
+    val rawZ = playerZ + cos(aimYawRad) * 2.25f
+    val clamped = CollisionSolver.clampSwimmerToWorld(rawX, rawZ)
+    val wallX = clamped.first
+    val wallZ = clamped.second
     val wallY = computeGroundHeight(wallX, wallZ, playerY)
     glooWalls +=
       GlooWallState(
@@ -1841,7 +1928,7 @@ class GameSimulation(var world: WorldData) {
         x = wallX,
         y = wallY,
         z = wallZ,
-        yawRad = playerYawRad,
+        yawRad = aimYawRad,
         isPlayerOwned = true,
       )
     hitSparks += HitSparkState(wallX, wallY + 1.0f, wallZ, floatArrayOf(0.24f, 0.90f, 1.0f), durationSec = 0.35f)
@@ -1853,13 +1940,16 @@ class GameSimulation(var world: WorldData) {
   @Synchronized
   fun toggleSingleThrowableType(): Boolean {
     selectedSingleThrowableIsFrag = !selectedSingleThrowableIsFrag
+    if (selectedSingleThrowableIsFrag) {
+      isHoldingGlooWall = false
+    }
     showBanner(if (selectedSingleThrowableIsFrag) "THROWABLE: FRAG GRENADE" else "THROWABLE: GLOO WALL")
     return selectedSingleThrowableIsFrag
   }
 
   @Synchronized
   fun deployActiveSingleThrowable(): Boolean =
-    if (selectedSingleThrowableIsFrag) throwFragGrenade() else deployPlayerGlooWall()
+    if (selectedSingleThrowableIsFrag) throwFragGrenade() else toggleArmGlooWall()
 
   @Synchronized
   fun throwFragGrenade(): Boolean {
@@ -1868,6 +1958,7 @@ class GameSimulation(var world: WorldData) {
       showBanner("NO FRAG GRENADES LEFT")
       return false
     }
+    isHoldingGlooWall = false
     playerReserveFragGrenades--
     isSitting = false
     isProne = false
@@ -1989,6 +2080,7 @@ class GameSimulation(var world: WorldData) {
         val weapon = item.kind.weapon ?: return false
         ownedWeapons += weapon
         equippedWeapon = weapon
+        syncWeaponSlots(weapon)
         applyWorldWeaponModelToArmory(item.kind.modelAssetPath)
         onCombatSfx?.invoke(CombatSfxEvent.CASH)
         showBanner("EQUIPPED ${item.kind.displayName}")
@@ -2116,6 +2208,7 @@ class GameSimulation(var world: WorldData) {
     isSitting = false
     isProne = false
     isScoped = false
+    isHoldingGlooWall = false
     input.sprintHeld = false
     input.autoSprint = false
     mapAutoSprintTarget = null
@@ -2136,6 +2229,8 @@ class GameSimulation(var world: WorldData) {
     gunshotAlertMarkers.clear()
     resetRivalFightersForMatch()
     resetPoliceSystem()
+    matchStarterWeapons.clear()
+    recomputeOwnedWeaponsFromPurchasedAndBag()
     onEconomyChanged?.invoke()
   }
 
@@ -2412,6 +2507,7 @@ class GameSimulation(var world: WorldData) {
     purchasedWeapons += weaponDef.weaponType
     ownedWeapons += weaponDef.weaponType
     equippedWeapon = weaponDef.weaponType
+    syncWeaponSlots(weaponDef.weaponType)
     ownedGunSkins += skinDef.gunSkin3D
     equippedGunSkin = skinDef.gunSkin3D
     weaponMagAmmo[weaponDef.weaponType] = effectiveMagazineSize(weaponDef.weaponType)
@@ -2652,6 +2748,7 @@ class GameSimulation(var world: WorldData) {
     purchasedWeapons += owned
     recomputeOwnedWeaponsFromPurchasedAndBag()
     equippedWeapon = if (equipped in ownedWeapons) equipped else WeaponType.FISTS
+    syncWeaponSlots(equippedWeapon.takeIf { it != WeaponType.FISTS })
     playerCash = cash.coerceAtLeast(0)
     npcDefeatedCount = koCount.coerceAtLeast(0)
   }
@@ -2716,6 +2813,7 @@ class GameSimulation(var world: WorldData) {
   fun buyOrEquipWeapon(weapon: WeaponType): Boolean {
     if (weapon in ownedWeapons) {
       equippedWeapon = weapon
+      syncWeaponSlots(weapon)
       isReloading = false
       reloadElapsedSec = 0f
       sniperHoldScoping = false
@@ -2729,6 +2827,7 @@ class GameSimulation(var world: WorldData) {
       purchasedWeapons += weapon
       ownedWeapons += weapon
       equippedWeapon = weapon
+      syncWeaponSlots(weapon)
       weaponMagAmmo[weapon] = effectiveMagazineSize(weapon)
       isReloading = false
       reloadElapsedSec = 0f
@@ -2743,6 +2842,7 @@ class GameSimulation(var world: WorldData) {
   private fun recomputeOwnedWeaponsFromPurchasedAndBag() {
     ownedWeapons.clear()
     ownedWeapons += purchasedWeapons
+    ownedWeapons += matchStarterWeapons
     for (item in bagItems) {
       item.kind.weapon?.let { ownedWeapons += it }
     }
@@ -2756,6 +2856,134 @@ class GameSimulation(var world: WorldData) {
         weaponAimTimerSec = 0f
       }
     }
+    syncWeaponSlots(equippedWeapon.takeIf { it != WeaponType.FISTS })
+  }
+
+  private fun syncWeaponSlots(preferredNewWeapon: WeaponType? = null) {
+    if (primarySlotWeapon !in ownedWeapons || primarySlotWeapon == WeaponType.FISTS) {
+      primarySlotWeapon = null
+    }
+    if (secondarySlotWeapon !in ownedWeapons || secondarySlotWeapon == WeaponType.FISTS) {
+      secondarySlotWeapon = null
+    }
+    if (secondarySlotWeapon == primarySlotWeapon) {
+      secondarySlotWeapon = null
+    }
+    val pref = preferredNewWeapon?.takeIf { it != WeaponType.FISTS && it in ownedWeapons }
+    if (pref != null && pref != primarySlotWeapon && pref != secondarySlotWeapon) {
+      when {
+        primarySlotWeapon == null -> primarySlotWeapon = pref
+        secondarySlotWeapon == null -> secondarySlotWeapon = pref
+        equippedWeapon == secondarySlotWeapon -> secondarySlotWeapon = pref
+        equippedWeapon == primarySlotWeapon -> primarySlotWeapon = pref
+        else -> secondarySlotWeapon = pref
+      }
+    }
+    for (w in ownedWeapons) {
+      if (w == WeaponType.FISTS) continue
+      if (w == primarySlotWeapon || w == secondarySlotWeapon) continue
+      if (primarySlotWeapon == null) {
+        primarySlotWeapon = w
+      } else if (secondarySlotWeapon == null) {
+        secondarySlotWeapon = w
+      }
+    }
+    if (equippedWeapon != WeaponType.FISTS) {
+      when (equippedWeapon) {
+        primarySlotWeapon -> lastActiveFirearmSlotIndex = 0
+        secondarySlotWeapon -> lastActiveFirearmSlotIndex = 1
+        else -> Unit
+      }
+    }
+  }
+
+  fun activeWeaponSlotIndex(): Int =
+    when {
+      equippedWeapon == WeaponType.FISTS -> 2
+      equippedWeapon == primarySlotWeapon -> 0
+      equippedWeapon == secondarySlotWeapon -> 1
+      else -> 0
+    }
+
+  @Synchronized
+  fun equipWeaponSlot(slotIndex: Int): WeaponType {
+    syncWeaponSlots()
+    return when (slotIndex) {
+      0 -> {
+        val w = primarySlotWeapon ?: return equippedWeapon
+        equipFirearmInternal(w, slotIdx = 0)
+      }
+      1 -> {
+        val w = secondarySlotWeapon ?: return equippedWeapon
+        equipFirearmInternal(w, slotIdx = 1)
+      }
+      else -> equipFistsInternal()
+    }
+  }
+
+  @Synchronized
+  fun swapPrimarySecondaryWeapons(): WeaponType {
+    syncWeaponSlots()
+    val p = primarySlotWeapon
+    val s = secondarySlotWeapon
+    return when {
+      p != null && s != null -> {
+        when (activeWeaponSlotIndex()) {
+          0 -> equipFirearmInternal(s, slotIdx = 1, bannerPrefix = "SWITCHED")
+          1 -> equipFirearmInternal(p, slotIdx = 0, bannerPrefix = "SWITCHED")
+          else -> {
+            val targetIdx = if (lastActiveFirearmSlotIndex == 1) 1 else 0
+            val target = if (targetIdx == 1) s else p
+            equipFirearmInternal(target, slotIdx = targetIdx, bannerPrefix = "EQUIPPED")
+          }
+        }
+      }
+      p != null -> {
+        if (equippedWeapon == p) equipFistsInternal() else equipFirearmInternal(p, slotIdx = 0, bannerPrefix = "EQUIPPED")
+      }
+      s != null -> {
+        if (equippedWeapon == s) equipFistsInternal() else equipFirearmInternal(s, slotIdx = 1, bannerPrefix = "EQUIPPED")
+      }
+      else -> equipFistsInternal()
+    }
+  }
+
+  private fun equipFirearmInternal(
+    weapon: WeaponType,
+    slotIdx: Int,
+    bannerPrefix: String = "EQUIPPED",
+  ): WeaponType {
+    if (weapon == WeaponType.FISTS || weapon !in ownedWeapons) return equipFistsInternal()
+    val changed = equippedWeapon != weapon
+    equippedWeapon = weapon
+    lastActiveFirearmSlotIndex = slotIdx
+    isHoldingGlooWall = false
+    isReloading = false
+    reloadElapsedSec = 0f
+    sniperHoldScoping = false
+    isScoped = false
+    weaponAimTimerSec = 0.9f
+    if (changed) {
+      onCombatSfx?.invoke(CombatSfxEvent.CASH)
+      showBanner("$bannerPrefix · ${weapon.shortTag}")
+    }
+    return weapon
+  }
+
+  private fun equipFistsInternal(): WeaponType {
+    val changed = equippedWeapon != WeaponType.FISTS
+    equippedWeapon = WeaponType.FISTS
+    isHoldingGlooWall = false
+    isReloading = false
+    reloadElapsedSec = 0f
+    sniperHoldScoping = false
+    isScoped = false
+    weaponAimTimerSec = 0f
+    if (changed) {
+      onCombatSfx?.invoke(CombatSfxEvent.KICK)
+      showBanner("EQUIPPED · FISTS")
+    }
+    return WeaponType.FISTS
   }
 
   @Synchronized
@@ -2764,6 +2992,8 @@ class GameSimulation(var world: WorldData) {
     if (ownedList.isEmpty()) return WeaponType.FISTS
     val curIdx = ownedList.indexOf(equippedWeapon).coerceAtLeast(0)
     equippedWeapon = ownedList[(curIdx + 1) % ownedList.size]
+    syncWeaponSlots(equippedWeapon.takeIf { it != WeaponType.FISTS })
+    isHoldingGlooWall = false
     isReloading = false
     reloadElapsedSec = 0f
     sniperHoldScoping = false
@@ -2777,21 +3007,7 @@ class GameSimulation(var world: WorldData) {
   }
 
   @Synchronized
-  fun quickSwapFirearm(): WeaponType {
-    val firearms = WeaponType.entries.filter { it != WeaponType.FISTS && it in ownedWeapons }
-    if (firearms.size >= 2) {
-      val curIdx = firearms.indexOf(equippedWeapon).coerceAtLeast(0)
-      equippedWeapon = firearms[(curIdx + 1) % firearms.size]
-      isReloading = false
-      reloadElapsedSec = 0f
-      sniperHoldScoping = false
-      isScoped = false
-      weaponAimTimerSec = 0.9f
-      showBanner("SWITCHED · ${equippedWeapon.shortTag}")
-      return equippedWeapon
-    }
-    return cycleWeapon()
-  }
+  fun quickSwapFirearm(): WeaponType = swapPrimarySecondaryWeapons()
 
   /**
    * Triggered by the UI 'Equip' overlay button: ensures the player equips a firearm
@@ -2811,6 +3027,8 @@ class GameSimulation(var world: WorldData) {
       ownedWeapons += targetWeapon
     }
     equippedWeapon = targetWeapon
+    syncWeaponSlots(targetWeapon)
+    isHoldingGlooWall = false
     isSitting = false
     isProne = false
     isScoped = false
@@ -2831,6 +3049,7 @@ class GameSimulation(var world: WorldData) {
     activeVehicle = null
     activeBoat = null
     activeCarjack = null
+    isHoldingGlooWall = false
     isSwimming = false
     isSitting = false
     isProne = false
@@ -2851,7 +3070,7 @@ class GameSimulation(var world: WorldData) {
     airStartY = playerY
     playerYawRad = PI.toFloat()
     camYawRad = normalizeAngleRad(playerYawRad + PI.toFloat())
-    camPitchRad = 0.16f
+    camPitchRad = 0.04f
     updateGunShopProximity()
   }
 
@@ -3057,6 +3276,7 @@ class GameSimulation(var world: WorldData) {
           WeaponType.entries.firstOrNull { it != WeaponType.FISTS && it != weapon && it in ownedWeapons && currentMagAmmo(it) > 0 }
         if (nextReady != null) {
           equippedWeapon = nextReady
+          syncWeaponSlots(nextReady)
           isScoped = false
           sniperHoldScoping = false
           showBanner("AUTO SWITCH · ${nextReady.shortTag}")
@@ -3115,7 +3335,7 @@ class GameSimulation(var world: WorldData) {
     val rightX = cos(playerYawRad)
     val rightZ = -sin(playerYawRad)
     val muzzleX = playerX + fwdX * 0.65f + rightX * 0.24f
-    val muzzleY = playerY + (if (isScoped) 1.38f else 1.12f)
+    val muzzleY = playerY + (if (isScoped) 1.36f else 1.14f)
     val muzzleZ = playerZ + fwdZ * 0.65f + rightZ * 0.24f
 
     // Muzzle flash spark
@@ -3126,7 +3346,7 @@ class GameSimulation(var world: WorldData) {
     val baseElevRad =
       when {
         isScoped -> (-camPitchRad).coerceIn(-0.42f, 1.08f)
-        camPitchRad <= 0.04f -> (-camPitchRad).coerceIn(0f, 1.20f)
+        camPitchRad <= -0.02f -> (-camPitchRad).coerceIn(0f, 1.20f)
         camPitchRad > 0.28f -> -((camPitchRad - 0.28f) * 0.85f).coerceIn(0f, 0.72f)
         else -> 0.0f
       }
@@ -3167,7 +3387,7 @@ class GameSimulation(var world: WorldData) {
     val spreadMult = (if (isScoped) 0.15f else 1.0f) * attachSpreadMult * activeArmoryModifiers.spreadMult
 
     val count = max(1, weapon.pelletCount)
-    val steerThroughCrosshair = (isScoped || camPitchRad <= 0.04f || camPitchRad > 0.28f) && lockTarget == null && count == 1
+    val steerThroughCrosshair = (isScoped || camPitchRad <= -0.02f || camPitchRad > 0.28f) && lockTarget == null && count == 1
     for (i in 0 until count) {
       val offsetFactor = if (count == 1) 0f else (i.toFloat() / (count - 1).toFloat()) - 0.5f
       val jitter = sin(worldTimeSec * 43f + i * 2.1f) * 0.25f
@@ -3229,6 +3449,7 @@ class GameSimulation(var world: WorldData) {
           WeaponType.entries.firstOrNull { it != WeaponType.FISTS && it != weapon && it in ownedWeapons && currentMagAmmo(it) > 0 }
         if (nextReady != null) {
           equippedWeapon = nextReady
+          syncWeaponSlots(nextReady)
           isScoped = false
           sniperHoldScoping = false
           showBanner("AUTO SWITCH · ${nextReady.shortTag}")
@@ -3604,7 +3825,7 @@ class GameSimulation(var world: WorldData) {
     val aimX = sin(aimYaw) * cosE
     val aimY = sin(elev)
     val aimZ = cos(aimYaw) * cosE
-    val eyeY = playerY + (if (isScoped) 1.26f else 1.08f)
+    val eyeY = playerY + (if (isScoped) 1.34f else 1.22f)
 
     var bestScore = Float.POSITIVE_INFINITY
     var best: CrosshairTargetHit? = null
@@ -3670,7 +3891,7 @@ class GameSimulation(var world: WorldData) {
         camPitchRad > 0.28f -> -((camPitchRad - 0.28f) * 0.85f).coerceIn(0f, 0.72f)
         else -> 0f
       }
-    val muzzleY = playerY + (if (isScoped) 1.38f else 1.12f)
+    val muzzleY = playerY + (if (isScoped) 1.36f else 1.14f)
     val horiz = hypot(hit.x - playerX, hit.z - playerZ).coerceAtLeast(0.4f)
     val rayY = muzzleY + tan(elev) * horiz
     crosshairOnHead = (rayY - hit.y) in 1.24f..1.92f
@@ -4740,7 +4961,20 @@ class GameSimulation(var world: WorldData) {
       }
     }
 
-    if (equippedWeapon == WeaponType.FISTS) {
+    if (isHoldingGlooWall && (inWater || !canActOnFootCombat() || currentGlooWallCount() <= 0)) {
+      isHoldingGlooWall = false
+    }
+
+    if (isHoldingGlooWall && !inWater) {
+      sniperHoldScoping = false
+      if (input.fireQueued) {
+        input.fireQueued = false
+        input.fireHeld = false
+        deployPlayerGlooWallAtAim()
+      } else {
+        input.fireQueued = false
+      }
+    } else if (equippedWeapon == WeaponType.FISTS) {
       sniperHoldScoping = false
       if (input.fireQueued || input.fireHeld) {
         input.fireQueued = false
@@ -4768,7 +5002,7 @@ class GameSimulation(var world: WorldData) {
         fireEquippedGun()
         isScoped = false
         if (camPitchRad >= -0.02f) {
-          camPitchRad = 0.16f
+          camPitchRad = 0.04f
         }
       } else if (input.fireQueued) {
         input.fireQueued = false
@@ -4796,6 +5030,7 @@ class GameSimulation(var world: WorldData) {
     }
 
     if (isPlayerKnockedDown) {
+      isHoldingGlooWall = false
       isSitting = false
       isProne = false
       sitProgress = 0f
@@ -4904,6 +5139,10 @@ class GameSimulation(var world: WorldData) {
       candX += dirX * speed * rampScale * dt
       candZ += dirZ * speed * rampScale * dt
     } else {
+      if (isHoldingGlooWall && !isSitting && !isPlayerKnockedDown) {
+        val aimYaw = normalizeAngleRad(camYawRad + PI.toFloat())
+        playerYawRad = lerpAngleRad(playerYawRad, aimYaw, (dt * 14f).coerceAtMost(1f))
+      }
       turnBankNorm += (0f - turnBankNorm) * (1f - exp(-10f * dt))
       if (abs(turnBankNorm) < 0.01f) turnBankNorm = 0f
     }
@@ -5921,17 +6160,20 @@ class GameSimulation(var world: WorldData) {
         camFovDeg += (carFov - camFovDeg) * (dt * 7f).coerceAtMost(1f)
       }
       isScoped && equippedWeapon != WeaponType.FISTS -> {
-        // Precision Long-Range Scope / Over-the-Shoulder ADS view (supports steep upward sky/rooftop aim)
+        // Right-shoulder eye-level ADS / Scope view (beside head & above shoulder, supports upward rooftop aim)
         val aimYaw = playerYawRad
         val fwdX = sin(aimYaw)
         val fwdZ = cos(aimYaw)
-        val rightX = cos(aimYaw)
-        val rightZ = -sin(aimYaw)
-        val shoulderRight = if (equippedWeapon == WeaponType.SNIPER_RIFLE) 0.28f else 0.34f
+        val rightX = -cos(aimYaw)
+        val rightZ = sin(aimYaw)
+        val shoulderRight = if (equippedWeapon == WeaponType.SNIPER_RIFLE) 0.34f else 0.38f
         val backDist = if (equippedWeapon == WeaponType.SNIPER_RIFLE) 0.92f else 1.34f
-        val eyeY = playerY + 1.26f
+        val eyeY = playerY + 1.34f
 
-        val goalPosY = (eyeY + sin(camPitchRad) * 0.45f).coerceAtLeast(playerY + 0.55f)
+        val rawGoalPosY = (eyeY + sin(camPitchRad) * 0.28f).coerceAtLeast(playerY + 0.55f)
+        val goalPosY =
+          if (camPitchRad >= -0.05f) rawGoalPosY.coerceAtMost(playerY + 1.44f)
+          else rawGoalPosY
         val goalPos = Vec3(playerX - fwdX * backDist + rightX * shoulderRight, goalPosY, playerZ - fwdZ * backDist + rightZ * shoulderRight)
         val elev = (-camPitchRad).coerceIn(-0.42f, 1.08f)
         val goalLook = Vec3(goalPos.x + fwdX * cos(elev) * 28f, goalPos.y + sin(elev) * 28f, goalPos.z + fwdZ * cos(elev) * 28f)
@@ -5957,11 +6199,14 @@ class GameSimulation(var world: WorldData) {
         }
         val shakeX = if (camImpactShake > 0.08f) sin(worldTimeSec * 40f) * camImpactShake * 0.14f else 0f
         val shakeY = if (camImpactShake > 0.08f) cos(worldTimeSec * 46f) * camImpactShake * 0.10f else 0f
-        val shoulderRightX = cos(viewYaw) * 0.17f
-        val shoulderRightZ = -sin(viewYaw) * 0.17f
+        // Frame gun & tactical throwable aim right beside the head, just above the right shoulder
+        val hasShoulderAimOffset = equippedWeapon != WeaponType.FISTS || isHoldingGlooWall
+        val shoulderRight = if (hasShoulderAimOffset) 0.36f else 0.28f
+        val shoulderRightX = cos(viewYaw) * shoulderRight
+        val shoulderRightZ = -sin(viewYaw) * shoulderRight
         val shoulderPivot = Vec3(
           playerX + shoulderRightX + shakeX,
-          smoothedCamGroundY + 1.00f - sitLookDrop + camLandingDipY * 0.65f + shakeY,
+          smoothedCamGroundY + 1.30f - sitLookDrop + camLandingDipY * 0.65f + shakeY,
           playerZ + shoulderRightZ,
         )
         val upFrac = if (pitch < 0f) (-pitch / 1.20f).coerceIn(0f, 1f) else 0f
@@ -5969,9 +6214,19 @@ class GameSimulation(var world: WorldData) {
         val camX = shoulderPivot.x + sin(viewYaw) * cos(pitch) * effectiveDist
         val camZ = shoulderPivot.z + cos(viewYaw) * cos(pitch) * effectiveDist
         val terrainClearY = TerrainHeightfield.elevationAt(camX, camZ) + 0.52f
-        val minH = max(smoothedCamGroundY + 0.38f + camLandingDipY * 0.35f, terrainClearY)
+        val minH = max(smoothedCamGroundY + 0.42f + camLandingDipY * 0.35f, terrainClearY)
         val maxH = if (insideEnclosed) smoothedCamGroundY + 3.05f else smoothedCamGroundY + 26f
-        val camY = (shoulderPivot.y + sin(pitch) * effectiveDist).coerceIn(minH, max(minH, maxH))
+        val pitchLiftGain =
+          when {
+            pitch <= 0.16f -> 0.45f
+            pitch <= 0.42f -> 0.45f + ((pitch - 0.16f) / 0.26f) * 0.55f
+            else -> 1.0f
+          }
+        val rawCamY = shoulderPivot.y + sin(pitch) * effectiveDist * pitchLiftGain
+        val neutralShoulderCap = smoothedCamGroundY + 1.44f - sitLookDrop
+        val camY =
+          (if (pitch in -0.04f..0.18f) rawCamY.coerceAtMost(neutralShoulderCap) else rawCamY)
+            .coerceIn(minH, max(minH, maxH))
 
         // When pitching upward (pitch < 0), project look target along the true skyward elevation ray
         // so ground clearance clamp never flattens upward visibility!
@@ -6068,6 +6323,7 @@ class GameSimulation(var world: WorldData) {
       return false
     }
 
+    isHoldingGlooWall = false
     isSitting = false
     isScoped = false
     input.autoSprint = false
@@ -6401,6 +6657,7 @@ class GameSimulation(var world: WorldData) {
     activeVehicle = null
     activeBoat = null
     activeCarjack = null
+    isHoldingGlooWall = false
     isSwimming = false
     isSitting = false
     isScoped = false
@@ -6411,14 +6668,14 @@ class GameSimulation(var world: WorldData) {
       playerY = 0.34f
       playerYawRad = (-PI / 2.0).toFloat()
       camYawRad = (PI / 2.0).toFloat()
-      camPitchRad = 0.24f
+      camPitchRad = 0.04f
     } else {
       playerX = -198f
       playerZ = 90.0f
       playerY = 0.24f
       playerYawRad = 0f
       camYawRad = PI.toFloat()
-      camPitchRad = 0.24f
+      camPitchRad = 0.04f
     }
   }
 
@@ -6448,6 +6705,7 @@ class GameSimulation(var world: WorldData) {
     activeVehicle = null
     activeBoat = null
     activeCarjack = null
+    isHoldingGlooWall = false
     isSwimming = false
     isSitting = false
     isScoped = false
@@ -6462,7 +6720,7 @@ class GameSimulation(var world: WorldData) {
     airPeakY = playerY
     airStartY = playerY
     camYawRad = normalizeAngleRad(playerYawRad + PI.toFloat())
-    camPitchRad = 0.24f
+    camPitchRad = 0.04f
   }
 
   @Synchronized
@@ -6522,6 +6780,7 @@ class GameSimulation(var world: WorldData) {
     glooWalls.clear()
     resetPoliceSystem()
     playerReserveGlooWalls = 2
+    isHoldingGlooWall = false
     isSwimming = false
     isSitting = false
     isScoped = false
@@ -6553,7 +6812,7 @@ class GameSimulation(var world: WorldData) {
     airStartY = playerY
     playerYawRad = world.playerSpawnYaw
     camYawRad = normalizeAngleRad(playerYawRad + PI.toFloat())
-    camPitchRad = 0.28f
+    camPitchRad = 0.04f
     vehicles.forEachIndexed { idx, v ->
       val sp = world.vehicleSpawns[idx]
       v.x = sp.x
@@ -6587,6 +6846,7 @@ class GameSimulation(var world: WorldData) {
     playerAttachmentTier = 0
     autoPickupCooldownSec = 0f
     nearbyLootLabel = null
+    matchStarterWeapons.clear()
     recomputeOwnedWeaponsFromPurchasedAndBag()
     populateHouseLoot()
     pedestrians.forEachIndexed { idx, p ->
@@ -6981,6 +7241,7 @@ class GameSimulation(var world: WorldData) {
               equippedWeapon = weapon
               applyWorldWeaponModelToArmory(item.kind.modelAssetPath)
             }
+            syncWeaponSlots(weapon)
             hitSparks += HitSparkState(item.x, item.y + 0.45f, item.z, floatArrayOf(0.28f, 0.92f, 0.72f))
             onCombatSfx?.invoke(CombatSfxEvent.CASH)
             showBanner("AUTO-LOOT: ${item.kind.displayName} (${bagItems.size}/$MAX_BAG_SLOTS)")
@@ -7251,6 +7512,9 @@ class GameSimulation(var world: WorldData) {
     val districtName =
       if (activeMapId == GameMapId.INDIA) {
         when {
+          hypot(playerX - 63f, playerZ - 102f) < 16f -> "SEWING FACTORY"
+          hypot(playerX - 105f, playerZ - 102f) < 18f -> "ABANDONED FACTORY"
+          playerX in 44f..128f && playerZ in 84f..136f -> "FACTORY INDUSTRIAL ZONE"
           hypot(playerX - 63.8f, playerZ - 62.2f) < 16f -> "CITY HOSPITAL · HELIPAD"
           hypot(playerX - 103.4f, playerZ - 65.4f) < 15f -> "CITY POLICE STATION"
           hypot(playerX - 96.8f, playerZ - 29.8f) < 14f -> "CITY FOUNTAIN PLAZA"
@@ -7272,6 +7536,9 @@ class GameSimulation(var world: WorldData) {
         }
       } else {
         when {
+          hypot(playerX - 113f, playerZ + 21f) < 16f -> "SEWING FACTORY"
+          hypot(playerX - 144f, playerZ + 21f) < 18f -> "ABANDONED FACTORY"
+          playerX in 96f..164f && playerZ in -36f..2f -> "FACTORY INDUSTRIAL ZONE"
           hypot(playerX - 49.8f, playerZ - 108.2f) < 16f -> "CITY HOSPITAL · HELIPAD"
           hypot(playerX - 89.4f, playerZ - 111.4f) < 15f -> "CITY POLICE STATION"
           hypot(playerX - 82.8f, playerZ - 75.8f) < 14f -> "CITY FOUNTAIN PLAZA"
@@ -7392,6 +7659,14 @@ class GameSimulation(var world: WorldData) {
       wantedLevel = wantedLevel,
       equippedWeapon = equippedWeapon,
       ownedWeapons = ownedWeapons.toSet(),
+      primarySlotWeapon = primarySlotWeapon,
+      primarySlotAmmo = primarySlotWeapon?.let { currentMagAmmo(it) } ?: 0,
+      primarySlotMaxAmmo = primarySlotWeapon?.let { effectiveMagazineSize(it) } ?: 0,
+      secondarySlotWeapon = secondarySlotWeapon,
+      secondarySlotAmmo = secondarySlotWeapon?.let { currentMagAmmo(it) } ?: 0,
+      secondarySlotMaxAmmo = secondarySlotWeapon?.let { effectiveMagazineSize(it) } ?: 0,
+      reserveAmmo = playerReserveAmmo,
+      activeWeaponSlotIndex = activeWeaponSlotIndex(),
       activeAttackMove = activeAttackMove,
       activeParkourType = activeParkour?.type,
       nearbyParkourLabel = nearbyParkourLabel,
@@ -7505,7 +7780,8 @@ class GameSimulation(var world: WorldData) {
       marketMapPos = world.marketCenter,
       waterfallMapPos = world.waterfallCenter,
       atollMapPos = world.atollCenter,
-      glooWallCount = playerReserveGlooWalls + bagItems.count { it.kind == LootItemKind.GLOO_WALL },
+      glooWallCount = currentGlooWallCount(),
+      isHoldingGlooWall = isHoldingGlooWall && currentGlooWallCount() > 0 && canActOnFootCombat() && !isSwimming,
       glooWallsMapPos = glooWalls.map { Pair(it.x, it.z) },
       aliveBotsCount = pedestrians.count { !it.isFriend && it.reactionState != NpcReactionState.KNOCKED_DOWN },
       policeStationMapPos = world.policeStationCenter,

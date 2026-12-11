@@ -4323,6 +4323,277 @@ class GameSimulationTest {
     assertEquals("img_char_neymar_poster", com.example.game.state.HeroCharacterModel.NEYMAR_GLB.posterResName)
     assertEquals("/neymar_runing.glb", com.example.game.state.HeroCharacterModel.NEYMAR_GLB.assetPath)
   }
+
+  @Test
+  fun factoryIndustrialZoneAndBothGlbBuildingsWorkOnBothMaps() {
+    fun resolveAsset(name: String): java.io.File? =
+      listOf(
+        java.io.File("public/assets/aistudio/$name"),
+        java.io.File("../public/assets/aistudio/$name"),
+      ).firstOrNull { it.isFile }
+
+    // 1. Parse Sewing Factory & Abandoned Factory architectural GLBs directly
+    val sewingFile = resolveAsset(com.example.game.gl.BuildingGlbGpuModel.SEWING_FACTORY_GLB_ASSET)
+    assertNotNull("Expected sewing_factory.glb in public/assets/aistudio/", sewingFile)
+    val sewingParsed = com.example.game.gl.GlbLoader.parseBuildingGlbBytes(sewingFile!!.readBytes(), targetMaxHorizontalMeters = 22f)
+    assertTrue("Sewing factory GLB must produce geometry parts", sewingParsed.parts.isNotEmpty())
+    assertTrue("Sewing factory triangle count must be substantial", sewingParsed.totalTriangles > 100)
+    assertTrue("Sewing factory must reference embedded textures", sewingParsed.usedImageIndices.isNotEmpty())
+    assertEquals(0f, sewingParsed.normalizedBounds.minY, 0.02f)
+    assertEquals(22f, maxOf(sewingParsed.normalizedBounds.width, sewingParsed.normalizedBounds.depth), 0.1f)
+
+    val abandonedFile = resolveAsset(com.example.game.gl.BuildingGlbGpuModel.ABANDONED_FACTORY_GLB_ASSET)
+    assertNotNull("Expected abandoned_factory.glb in public/assets/aistudio/", abandonedFile)
+    val abandonedParsed = com.example.game.gl.GlbLoader.parseBuildingGlbBytes(abandonedFile!!.readBytes(), targetMaxHorizontalMeters = 30f)
+    assertTrue("Abandoned factory GLB must produce geometry parts", abandonedParsed.parts.isNotEmpty())
+    assertTrue("Abandoned factory triangle count must be substantial", abandonedParsed.totalTriangles > 1000)
+    assertTrue("Abandoned factory must reference embedded textures", abandonedParsed.usedImageIndices.isNotEmpty())
+    assertEquals(0f, abandonedParsed.normalizedBounds.minY, 0.02f)
+    assertEquals(30f, maxOf(abandonedParsed.normalizedBounds.width, abandonedParsed.normalizedBounds.depth), 0.1f)
+    assertTrue(
+      "Abandoned factory should preserve translucent window glass materials",
+      abandonedParsed.parts.any { (it.material.baseColor.getOrElse(3) { 1f }) < 0.85f },
+    )
+
+    // 2. Verify Factory Industrial Zone across both Nextera & India 3D maps
+    for (mapId in listOf(GameMapId.NEXTERA, GameMapId.INDIA)) {
+      val sim = GameSimulation(WorldBuilder.buildKeyBayside())
+      if (mapId == GameMapId.INDIA) {
+        sim.switchMap(GameMapId.INDIA)
+      }
+      assertEquals(mapId, sim.activeMapId)
+      assertEquals(10, sim.world.houses.size)
+      assertEquals(19, sim.pedestrians.size)
+      assertTrue("$mapId must keep zero AI traffic", sim.vehicles.none { it.isAiTraffic })
+      if (mapId == GameMapId.NEXTERA) {
+        assertEquals(11, sim.world.vehicleSpawns.size)
+      }
+
+      val sewingSpec = sim.world.glbBuildings.firstOrNull { it.id == "factory_sewing" }
+      val abandonedSpec = sim.world.glbBuildings.firstOrNull { it.id == "factory_abandoned" }
+      assertNotNull("$mapId missing Sewing Factory GlbBuildingSpec", sewingSpec)
+      assertNotNull("$mapId missing Abandoned Factory GlbBuildingSpec", abandonedSpec)
+
+      for (spec in listOf(sewingSpec!!, abandonedSpec!!)) {
+        assertTrue("$mapId ${spec.name} must sit on dry land", CollisionSolver.isOnLand(spec.x, spec.z))
+        assertEquals("$mapId ${spec.name} plateau terrain must be flat", 0f, TerrainHeightfield.elevationAt(spec.x, spec.z), 0.05f)
+        assertTrue(
+          "$mapId ${spec.name} must rest on walkable concrete pad",
+          sim.computeGroundHeight(spec.x, spec.z, 0.2f) >= 0.13f,
+        )
+      }
+
+      sim.isPlaying = true
+      sim.dropPhase = DropPhase.GROUND
+      sim.teleportOnFootTo(sewingSpec.x, sewingSpec.z, 0f)
+      assertEquals("SEWING FACTORY", sim.snapshotHud(false).zoneName)
+
+      sim.teleportOnFootTo(abandonedSpec.x, abandonedSpec.z, 0f)
+      assertEquals("ABANDONED FACTORY", sim.snapshotHud(false).zoneName)
+
+      // Solid AABB collision stops sprinting player outside Sewing Factory & Abandoned Factory walls
+      val sewingBox = sim.world.aabbColliders.first { it.tag == "Sewing Factory" }
+      sim.teleportOnFootTo(sewingBox.minX - 1.0f, (sewingBox.minZ + sewingBox.maxZ) * 0.5f, 0f)
+      sim.input.sprintHeld = true
+      repeat(30) {
+        sim.camYawRad = (-kotlin.math.PI / 2.0).toFloat() // forward = +X into Sewing Factory west wall
+        sim.input.moveX = 0f
+        sim.input.moveY = -1f
+        sim.step(0.03f)
+      }
+      assertTrue(
+        "$mapId Sewing Factory collider must block player (playerX=${sim.playerX}, minX=${sewingBox.minX})",
+        sim.playerX <= sewingBox.minX - 0.35f,
+      )
+
+      val abandonedBox = sim.world.aabbColliders.first { it.tag == "Abandoned Factory" }
+      sim.teleportOnFootTo((abandonedBox.minX + abandonedBox.maxX) * 0.5f, abandonedBox.minZ - 1.0f, 0f)
+      repeat(30) {
+        sim.camYawRad = kotlin.math.PI.toFloat() // forward = +Z into Abandoned Factory north wall
+        sim.input.moveX = 0f
+        sim.input.moveY = -1f
+        sim.step(0.03f)
+      }
+      assertTrue(
+        "$mapId Abandoned Factory collider must block player (playerZ=${sim.playerZ}, minZ=${abandonedBox.minZ})",
+        sim.playerZ <= abandonedBox.minZ - 0.35f,
+      )
+    }
+  }
+
+  @Test
+  fun threeSlotWeaponSwitchHudWorksForPrimarySecondaryAndFist() {
+    val sim = GameSimulation(WorldBuilder.buildKeyBayside())
+    sim.startAirplaneDrop()
+    sim.dropPhase = DropPhase.GROUND
+    sim.playerY = sim.computeGroundHeight(sim.playerX, sim.playerZ, 0f)
+
+    // Starting a match seeds Primary (Assault Rifle) + Secondary (Shotgun) + Fist (Slot 3)
+    var hud = sim.snapshotHud(false)
+    assertEquals(WeaponType.ASSAULT_RIFLE, hud.primarySlotWeapon)
+    assertEquals(WeaponType.SHOTGUN, hud.secondarySlotWeapon)
+    assertEquals(30, hud.primarySlotAmmo)
+    assertEquals(30, hud.primarySlotMaxAmmo)
+    assertEquals(6, hud.secondarySlotAmmo)
+    assertEquals(6, hud.secondarySlotMaxAmmo)
+    assertEquals(WeaponType.FISTS, hud.equippedWeapon)
+    assertEquals(2, hud.activeWeaponSlotIndex)
+
+    // Clicking Slot 1 equips Primary Gun
+    assertEquals(WeaponType.ASSAULT_RIFLE, sim.equipWeaponSlot(0))
+    hud = sim.snapshotHud(false)
+    assertEquals(0, hud.activeWeaponSlotIndex)
+    assertEquals(WeaponType.ASSAULT_RIFLE, hud.equippedWeapon)
+
+    // Clicking Slot 2 switches to Secondary Gun and clears any active scope
+    sim.isScoped = true
+    assertEquals(WeaponType.SHOTGUN, sim.equipWeaponSlot(1))
+    hud = sim.snapshotHud(false)
+    assertEquals(1, hud.activeWeaponSlotIndex)
+    assertEquals(WeaponType.SHOTGUN, hud.equippedWeapon)
+    assertFalse("Switching weapon slot must unscope cleanly", hud.isScoped)
+
+    // Clicking Swap button toggles cleanly back to Primary Gun and then Secondary Gun
+    assertEquals(WeaponType.ASSAULT_RIFLE, sim.swapPrimarySecondaryWeapons())
+    assertEquals(0, sim.snapshotHud(false).activeWeaponSlotIndex)
+    assertEquals(WeaponType.SHOTGUN, sim.swapPrimarySecondaryWeapons())
+    assertEquals(1, sim.snapshotHud(false).activeWeaponSlotIndex)
+
+    // Clicking Fist (Slot 3) removes gun from character hand and highlights Fist
+    sim.isScoped = true
+    assertEquals(WeaponType.FISTS, sim.equipWeaponSlot(2))
+    hud = sim.snapshotHud(false)
+    assertEquals(WeaponType.FISTS, hud.equippedWeapon)
+    assertEquals(2, hud.activeWeaponSlotIndex)
+    assertFalse("Equipping Fists must clear ADS scope", hud.isScoped)
+
+    // Swap from Fists restores last active firearm slot (Secondary)
+    assertEquals(WeaponType.SHOTGUN, sim.swapPrimarySecondaryWeapons())
+    assertEquals(1, sim.snapshotHud(false).activeWeaponSlotIndex)
+
+    // Keyboard shortcuts 1 / 2 / 3 / Q work on desktop & emulator
+    val kbd = com.example.game.state.KeyboardInputController()
+    assertTrue(kbd.onKeyDown(sim, android.view.KeyEvent.KEYCODE_1, 0))
+    assertEquals(WeaponType.ASSAULT_RIFLE, sim.equippedWeapon)
+    assertTrue(kbd.onKeyDown(sim, android.view.KeyEvent.KEYCODE_2, 0))
+    assertEquals(WeaponType.SHOTGUN, sim.equippedWeapon)
+    assertTrue(kbd.onKeyDown(sim, android.view.KeyEvent.KEYCODE_3, 0))
+    assertEquals(WeaponType.FISTS, sim.equippedWeapon)
+    assertTrue(kbd.onKeyDown(sim, android.view.KeyEvent.KEYCODE_Q, 0))
+    assertEquals(WeaponType.SHOTGUN, sim.equippedWeapon)
+  }
+
+  @Test
+  fun glooWallTwoStepHoldAimAndPlaceWorksWithoutInstantDeploy() {
+    val sim = GameSimulation(WorldBuilder.buildKeyBayside())
+    sim.startAirplaneDrop()
+    sim.dropPhase = DropPhase.GROUND
+    sim.teleportOnFootTo(0f, 0f, 0f)
+    sim.glooWalls.clear()
+    sim.playerReserveGlooWalls = 3
+    sim.equipWeaponSlot(0)
+    val startCount = sim.snapshotHud(false).glooWallCount
+    assertEquals(3, startCount)
+
+    // First tap on Gloo Wall icon arms it in hand without deploying or spending a Gloo Wall
+    assertTrue("First Gloo tap must arm Gloo in hand", sim.toggleArmGlooWall())
+    var hud = sim.snapshotHud(false)
+    assertTrue("HUD should report Gloo Wall held in hand", hud.isHoldingGlooWall)
+    assertEquals("Arming Gloo must not consume count before placing", 3, hud.glooWallCount)
+    assertTrue("Arming Gloo must not instantly spawn a Gloo Wall", sim.glooWalls.isEmpty())
+
+    // Aim to +X direction (camYawRad = -PI/2 -> character/aim faces +X, yaw ~ +PI/2)
+    sim.camYawRad = (-kotlin.math.PI / 2.0).toFloat()
+    repeat(6) { sim.step(0.02f) }
+    val previewRight = sim.computeGlooWallPreviewPose()
+    assertNotNull("Ghost Gloo Wall preview pose must exist while holding", previewRight)
+    assertTrue("Preview must project in front along aimed +X side (x=${previewRight!!.x})", previewRight.x > sim.playerX + 1.5f)
+
+    // Aim to -X direction (camYawRad = +PI/2 -> aim faces -X)
+    sim.camYawRad = (kotlin.math.PI / 2.0).toFloat()
+    repeat(6) { sim.step(0.02f) }
+    val previewLeft = sim.computeGlooWallPreviewPose()
+    assertNotNull(previewLeft)
+    assertTrue("Preview must rotate with camera aim to -X side (x=${previewLeft!!.x})", previewLeft.x < sim.playerX - 1.5f)
+
+    // Pressing Fire places the Gloo Wall in the aimed direction and clears hand state
+    sim.input.fireQueued = true
+    sim.step(0.02f)
+    hud = sim.snapshotHud(false)
+    assertFalse("Placing Gloo should clear holding state", hud.isHoldingGlooWall)
+    assertEquals("Placing Gloo should consume 1 charge", 2, hud.glooWallCount)
+    assertEquals("One Gloo Wall should be spawned in world", 1, sim.glooWalls.size)
+    assertTrue("Spawned Gloo Wall must appear on aimed -X side", sim.glooWalls.first().x < sim.playerX - 1.5f)
+
+    // Re-tapping Gloo icon stows it cleanly, and switching weapon also cancels holding
+    assertTrue(sim.toggleArmGlooWall())
+    assertTrue(sim.snapshotHud(false).isHoldingGlooWall)
+    assertFalse("Second tap should stow Gloo without placing", sim.toggleArmGlooWall())
+    assertFalse(sim.snapshotHud(false).isHoldingGlooWall)
+    assertEquals(1, sim.glooWalls.size)
+
+    assertTrue(sim.toggleArmGlooWall())
+    sim.equipWeaponSlot(1)
+    assertFalse("Equipping a gun must cancel held Gloo Wall cleanly", sim.snapshotHud(false).isHoldingGlooWall)
+  }
+
+  @Test
+  fun gunAimCameraSitsAtRightShoulderEyeLevelBelowHeadTop() {
+    val sim = GameSimulation(WorldBuilder.buildKeyBayside())
+    sim.startAirplaneDrop()
+    sim.dropPhase = DropPhase.GROUND
+    sim.teleportOnFootTo(0f, 0f, kotlin.math.PI.toFloat()) // facing -Z, camera at +Z
+    sim.camYawRad = 0f
+    sim.camPitchRad = 0.04f
+    sim.equipWeaponSlot(0)
+    repeat(30) { sim.step(0.02f) }
+
+    // Camera Y must sit above shoulder (~1.20m) and strictly below hero head top (1.52m)
+    assertTrue(
+      "Hip-fire eye-level camera must stay above shoulder (camY=${sim.camPos.y}, playerY=${sim.playerY})",
+      sim.camPos.y >= sim.playerY + 1.20f,
+    )
+    assertTrue(
+      "Hip-fire eye-level camera must stay below head top (camY=${sim.camPos.y}, playerY=${sim.playerY})",
+      sim.camPos.y <= sim.playerY + 1.48f,
+    )
+    // Facing -Z with camYawRad = 0 -> right side of head is +X
+    assertTrue(
+      "Camera must sit on right side of character head (camX=${sim.camPos.x}, playerX=${sim.playerX})",
+      sim.camPos.x >= sim.playerX + 0.25f,
+    )
+
+    // Scoped ADS camera also aligns over the right shoulder at eye level
+    sim.toggleScope()
+    repeat(30) { sim.step(0.02f) }
+    assertTrue(
+      "Scoped camera must stay at eye level below head top (camY=${sim.camPos.y})",
+      sim.camPos.y in (sim.playerY + 1.22f)..(sim.playerY + 1.48f),
+    )
+    assertTrue(
+      "Scoped camera must also sit on character right side (+X when facing -Z, camX=${sim.camPos.x})",
+      sim.camPos.x >= sim.playerX + 0.25f,
+    )
+  }
+
+  @Test
+  fun glooWallAndFragHudLayoutSupportLeftRightOffsetsAndPersistence() {
+    assertEquals("Gloo Wall", HudElementId.GLOO_WALL.displayName)
+    assertEquals("Frag Grenade", HudElementId.FRAG_GRENADE.displayName)
+
+    var cfg = com.example.game.state.HudLayoutConfig.DEFAULT
+    cfg = cfg.nudgeElementOffset(HudElementId.GLOO_WALL, -0.022f, 0f)
+    assertTrue("Left nudge must decrease normX", cfg.offsetOf(HudElementId.GLOO_WALL).normX < -0.02f)
+
+    cfg = cfg.nudgeElementOffset(HudElementId.GLOO_WALL, 0.044f, 0f)
+    assertTrue("Right nudge must move normX right", cfg.offsetOf(HudElementId.GLOO_WALL).normX > 0.02f)
+
+    cfg = cfg.withElementOffset(HudElementId.FRAG_GRENADE, -0.14f, 0.06f)
+    val roundTripped = com.example.game.state.HudLayoutConfig.deserialize(cfg.serialize())
+    assertEquals(cfg.offsetOf(HudElementId.GLOO_WALL).normX, roundTripped.offsetOf(HudElementId.GLOO_WALL).normX, 0.001f)
+    assertEquals(cfg.offsetOf(HudElementId.FRAG_GRENADE).normX, roundTripped.offsetOf(HudElementId.FRAG_GRENADE).normX, 0.001f)
+    assertEquals(cfg.offsetOf(HudElementId.FRAG_GRENADE).normY, roundTripped.offsetOf(HudElementId.FRAG_GRENADE).normY, 0.001f)
+  }
 }
 
 

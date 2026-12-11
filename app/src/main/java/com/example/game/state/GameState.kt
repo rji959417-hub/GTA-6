@@ -239,6 +239,13 @@ data class FloatingDamagePopup(
   val progress: Float,
 )
 
+data class GlooWallPreviewPose(
+  val x: Float,
+  val y: Float,
+  val z: Float,
+  val yawRad: Float,
+)
+
 data class FragGrenadeState(
   var x: Float,
   var y: Float,
@@ -544,6 +551,14 @@ data class HudSnapshot(
   val wantedLevel: Int = 0,
   val equippedWeapon: WeaponType = WeaponType.FISTS,
   val ownedWeapons: Set<WeaponType> = setOf(WeaponType.FISTS),
+  val primarySlotWeapon: WeaponType? = null,
+  val primarySlotAmmo: Int = 0,
+  val primarySlotMaxAmmo: Int = 0,
+  val secondarySlotWeapon: WeaponType? = null,
+  val secondarySlotAmmo: Int = 0,
+  val secondarySlotMaxAmmo: Int = 0,
+  val reserveAmmo: Int = 60,
+  val activeWeaponSlotIndex: Int = 2,
   val activeAttackMove: CombatMoveType? = null,
   val activeParkourType: ParkourActionType? = null,
   val nearbyParkourLabel: String? = null,
@@ -629,6 +644,7 @@ data class HudSnapshot(
   val waterfallMapPos: Pair<Float, Float> = Pair(-48f, -104f),
   val atollMapPos: Pair<Float, Float> = Pair(-218f, 6f),
   val glooWallCount: Int = 0,
+  val isHoldingGlooWall: Boolean = false,
   val glooWallsMapPos: List<Pair<Float, Float>> = emptyList(),
   val aliveBotsCount: Int = 0,
   val policeStationMapPos: Pair<Float, Float> = Pair(-12f, 44f),

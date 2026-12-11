@@ -381,6 +381,7 @@ fun OnFootActionPad(
   isScoped: Boolean,
   equippedWeapon: WeaponType,
   glooWallCount: Int = 0,
+  isHoldingGlooWall: Boolean = false,
   fragGrenadeCount: Int = 0,
   throwableSlotMode: String = "Single Slot",
   selectedSingleThrowableIsFrag: Boolean = false,
@@ -413,6 +414,7 @@ fun OnFootActionPad(
 ) {
   val ctxScale = compactScale * hudConfig.effectiveScale(HudElementId.CONTEXT_ACTION)
   val glooScale = compactScale * hudConfig.effectiveScale(HudElementId.GLOO_WALL)
+  val fragScale = compactScale * hudConfig.effectiveScale(HudElementId.FRAG_GRENADE)
   val sitScale = compactScale * hudConfig.effectiveScale(HudElementId.SIT)
   val sleepScale = compactScale * hudConfig.effectiveScale(HudElementId.SLEEP)
   val scopeScale = compactScale * hudConfig.effectiveScale(HudElementId.SCOPE)
@@ -427,7 +429,7 @@ fun OnFootActionPad(
       horizontalArrangement = Arrangement.spacedBy((7f * compactScale).dp),
       modifier =
         Modifier.align(Alignment.BottomEnd)
-          .offset(x = -(8f * compactScale).dp, y = -(136f * compactScale).dp)
+          .offset(x = -(8f * compactScale).dp, y = -(206f * compactScale).dp)
           .hudElementOffset(HudElementId.CONTEXT_ACTION, hudConfig, containerWidthPx, containerHeightPx),
     ) {
       if (nearbyParkourLabel != null) {
@@ -540,15 +542,52 @@ fun OnFootActionPad(
       )
     }
 
-    if (glooWallCount > 0 || fragGrenadeCount > 0) {
+    if (throwableSlotMode == "Double Slot") {
+      if (fragGrenadeCount > 0) {
+        val fragD = (44f * fragScale).dp
+        FreeFireGlyphTapCircle(
+          glyph = FreeFireHudGlyph.GRENADE_PINEAPPLE,
+          contentDesc = "Frag Grenade",
+          onClick = onThrowFragTap,
+          diameter = fragD,
+          badgeText = "$fragGrenadeCount",
+          modifier =
+            Modifier.align(Alignment.BottomEnd)
+              .offset(
+                x = -((282f * compactScale).dp - fragD * 0.5f),
+                y = -((92f * compactScale).dp - fragD * 0.5f),
+              )
+              .hudElementOffset(HudElementId.FRAG_GRENADE, hudConfig, containerWidthPx, containerHeightPx),
+          testTagName = "frag_grenade_button",
+        )
+      }
+      if (glooWallCount > 0) {
+        val glooD = (48f * glooScale).dp
+        FreeFireCircleCountButton(
+          icon = Icons.Filled.Shield,
+          contentDesc = if (isHoldingGlooWall) "Stow Gloo Wall" else "Hold Gloo Wall",
+          count = glooWallCount,
+          onClick = onDeployGlooWallTap,
+          diameter = glooD,
+          isActive = isHoldingGlooWall,
+          activeAccent = ElectricCyan,
+          modifier =
+            Modifier.align(Alignment.BottomEnd)
+              .offset(
+                x = -((98f * compactScale).dp - glooD * 0.5f),
+                y = -((104f * compactScale).dp - glooD * 0.5f),
+              )
+              .hudElementOffset(HudElementId.GLOO_WALL, hudConfig, containerWidthPx, containerHeightPx),
+          testTagName = "gloo_wall_button",
+        )
+      }
+    } else if (glooWallCount > 0 || fragGrenadeCount > 0) {
       val itemD = (48f * glooScale).dp
-      val groupEstW =
-        if (throwableSlotMode == "Double Slot" && glooWallCount > 0 && fragGrenadeCount > 0) itemD * 2f + (7f * glooScale).dp
-        else if (glooWallCount > 0 && fragGrenadeCount > 0) itemD + (25f * glooScale).dp
-        else itemD
+      val hasBoth = glooWallCount > 0 && fragGrenadeCount > 0
+      val groupEstW = if (hasBoth) itemD + (25f * glooScale).dp else itemD
       Row(
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(if (throwableSlotMode == "Double Slot") (7f * glooScale).dp else (3f * glooScale).dp),
+        horizontalArrangement = Arrangement.spacedBy((3f * glooScale).dp),
         modifier =
           Modifier.align(Alignment.BottomEnd)
             .offset(
@@ -557,66 +596,45 @@ fun OnFootActionPad(
             )
             .hudElementOffset(HudElementId.GLOO_WALL, hudConfig, containerWidthPx, containerHeightPx),
       ) {
-        if (throwableSlotMode == "Double Slot") {
-          if (fragGrenadeCount > 0) {
-            FreeFireGlyphTapCircle(
-              glyph = FreeFireHudGlyph.GRENADE_PINEAPPLE,
-              contentDesc = "Frag Grenade",
-              onClick = onThrowFragTap,
-              diameter = itemD,
-              badgeText = "$fragGrenadeCount",
-              testTagName = "frag_grenade_button",
-            )
-          }
-          if (glooWallCount > 0) {
-            FreeFireCircleCountButton(
-              icon = Icons.Filled.Shield,
-              contentDesc = "Gloo Wall",
-              count = glooWallCount,
-              onClick = onDeployGlooWallTap,
-              diameter = itemD,
-              testTagName = "gloo_wall_button",
-            )
-          }
+        val activeFrag = !isHoldingGlooWall && ((selectedSingleThrowableIsFrag && fragGrenadeCount > 0) || glooWallCount <= 0)
+        if (activeFrag) {
+          FreeFireGlyphTapCircle(
+            glyph = FreeFireHudGlyph.GRENADE_PINEAPPLE,
+            contentDesc = "Frag Grenade",
+            onClick = onThrowFragTap,
+            diameter = itemD,
+            badgeText = "$fragGrenadeCount",
+            testTagName = "frag_grenade_button",
+          )
         } else {
-          val activeFrag = (selectedSingleThrowableIsFrag && fragGrenadeCount > 0) || glooWallCount <= 0
-          if (activeFrag) {
-            FreeFireGlyphTapCircle(
-              glyph = FreeFireHudGlyph.GRENADE_PINEAPPLE,
-              contentDesc = "Frag Grenade",
-              onClick = onThrowFragTap,
-              diameter = itemD,
-              badgeText = "$fragGrenadeCount",
-              testTagName = "frag_grenade_button",
+          FreeFireCircleCountButton(
+            icon = Icons.Filled.Shield,
+            contentDesc = if (isHoldingGlooWall) "Stow Gloo Wall" else "Hold Gloo Wall",
+            count = glooWallCount,
+            onClick = onDeployGlooWallTap,
+            diameter = itemD,
+            isActive = isHoldingGlooWall,
+            activeAccent = ElectricCyan,
+            testTagName = "gloo_wall_button",
+          )
+        }
+        if (hasBoth) {
+          Box(
+            contentAlignment = Alignment.Center,
+            modifier =
+              Modifier.size((22f * glooScale).dp)
+                .clip(CircleShape)
+                .background(Color(0xFF141820).copy(alpha = 0.72f))
+                .border(1.dp, Color.White.copy(alpha = 0.45f), CircleShape)
+                .clickable(onClick = onToggleSingleThrowableTap)
+                .testTag("toggle_single_throwable_button"),
+          ) {
+            Icon(
+              imageVector = Icons.Filled.SwapHoriz,
+              contentDescription = "Switch Throwable",
+              tint = Color.White,
+              modifier = Modifier.size((13f * glooScale).dp),
             )
-          } else {
-            FreeFireCircleCountButton(
-              icon = Icons.Filled.Shield,
-              contentDesc = "Gloo Wall",
-              count = glooWallCount,
-              onClick = onDeployGlooWallTap,
-              diameter = itemD,
-              testTagName = "gloo_wall_button",
-            )
-          }
-          if (glooWallCount > 0 && fragGrenadeCount > 0) {
-            Box(
-              contentAlignment = Alignment.Center,
-              modifier =
-                Modifier.size((22f * glooScale).dp)
-                  .clip(CircleShape)
-                  .background(Color(0xFF141820).copy(alpha = 0.72f))
-                  .border(1.dp, Color.White.copy(alpha = 0.45f), CircleShape)
-                  .clickable(onClick = onToggleSingleThrowableTap)
-                  .testTag("toggle_single_throwable_button"),
-            ) {
-              Icon(
-                imageVector = Icons.Filled.SwapHoriz,
-                contentDescription = "Switch Throwable",
-                tint = Color.White,
-                modifier = Modifier.size((13f * glooScale).dp),
-              )
-            }
           }
         }
       }
@@ -664,6 +682,7 @@ fun OnFootActionPad(
       onDragDelta = onFireDragDelta,
       diameter = shootD,
       isFistMode = (equippedWeapon == WeaponType.FISTS),
+      isGlooPlaceMode = isHoldingGlooWall,
       modifier =
         Modifier.align(Alignment.BottomEnd)
           .offset(
@@ -791,19 +810,28 @@ fun FreeFireCircleCountButton(
   onClick: () -> Unit,
   modifier: Modifier = Modifier,
   diameter: Dp = 48.dp,
+  isActive: Boolean = false,
+  activeAccent: Color = ElectricCyan,
   testTagName: String = "",
 ) {
   var pressed by remember { mutableStateOf(false) }
+  val lit = pressed || isActive
   Box(
     contentAlignment = Alignment.Center,
     modifier =
       modifier
         .size(diameter)
         .clip(CircleShape)
-        .background(if (pressed) Color.White.copy(alpha = 0.24f) else Color(0xFF141820).copy(alpha = 0.62f))
+        .background(
+          when {
+            isActive -> activeAccent.copy(alpha = 0.34f)
+            pressed -> Color.White.copy(alpha = 0.24f)
+            else -> Color(0xFF141820).copy(alpha = 0.62f)
+          }
+        )
         .border(
-          width = if (pressed) 1.7.dp else 1.1.dp,
-          color = Color.White.copy(alpha = 0.42f),
+          width = if (lit) 1.9.dp else 1.1.dp,
+          color = if (isActive) activeAccent else Color.White.copy(alpha = 0.42f),
           shape = CircleShape,
         )
         .then(if (testTagName.isNotEmpty()) Modifier.testTag(testTagName) else Modifier)
@@ -830,7 +858,7 @@ fun FreeFireCircleCountButton(
     Icon(
       imageVector = icon,
       contentDescription = contentDesc,
-      tint = Color.White,
+      tint = if (isActive) Color.White else Color.White,
       modifier = Modifier.size(diameter * 0.52f),
     )
     Text(
@@ -839,7 +867,7 @@ fun FreeFireCircleCountButton(
         fontSize = (diameter.value * 0.20f).coerceIn(7.5f, 12f).sp,
         fontWeight = FontWeight.ExtraBold,
       ),
-      color = Color.White,
+      color = if (isActive) ElectricCyan else Color.White,
       modifier = Modifier.align(Alignment.BottomEnd).padding(end = 4.dp, bottom = 2.dp),
     )
   }
@@ -851,6 +879,7 @@ fun FreeFireFireHoldCircle(
   modifier: Modifier = Modifier,
   diameter: Dp = 74.dp,
   isFistMode: Boolean = false,
+  isGlooPlaceMode: Boolean = false,
   onDragDelta: (Float, Float) -> Unit = { _, _ -> },
   testTagName: String = "fire_button",
 ) {
@@ -858,6 +887,7 @@ fun FreeFireFireHoldCircle(
   val latestOnPressChange by rememberUpdatedState(onPressChange)
   val latestOnDragDelta by rememberUpdatedState(onDragDelta)
   val latestIsFist by rememberUpdatedState(isFistMode)
+  val latestGlooMode by rememberUpdatedState(isGlooPlaceMode)
   Box(
     contentAlignment = Alignment.Center,
     modifier =
@@ -865,12 +895,21 @@ fun FreeFireFireHoldCircle(
         .size(diameter)
         .clip(CircleShape)
         .background(
-          if (pressed) Color(0xFFFFA52C).copy(alpha = 0.36f)
-          else Color(0xFF141820).copy(alpha = 0.58f)
+          when {
+            isGlooPlaceMode && pressed -> ElectricCyan.copy(alpha = 0.46f)
+            isGlooPlaceMode -> ElectricCyan.copy(alpha = 0.24f)
+            pressed -> Color(0xFFFFA52C).copy(alpha = 0.36f)
+            else -> Color(0xFF141820).copy(alpha = 0.58f)
+          }
         )
         .border(
-          width = if (pressed) 2.2.dp else 1.4.dp,
-          color = if (pressed) Color(0xFFFFB400) else Color.White.copy(alpha = 0.46f),
+          width = if (pressed || isGlooPlaceMode) 2.2.dp else 1.4.dp,
+          color =
+            when {
+              isGlooPlaceMode -> ElectricCyan
+              pressed -> Color(0xFFFFB400)
+              else -> Color.White.copy(alpha = 0.46f)
+            },
           shape = CircleShape,
         )
         .then(if (testTagName.isNotEmpty()) Modifier.testTag(testTagName) else Modifier)
@@ -886,7 +925,7 @@ fun FreeFireFireHoldCircle(
               val change = event.changes.firstOrNull { it.id == down.id }
               if (change == null || !change.pressed) break
               val delta = change.position - lastPos
-              if (!latestIsFist && delta != Offset.Zero) {
+              if ((!latestIsFist || latestGlooMode) && delta != Offset.Zero) {
                 latestOnDragDelta(delta.x, delta.y)
               }
               lastPos = change.position
@@ -902,22 +941,33 @@ fun FreeFireFireHoldCircle(
       modifier =
         Modifier.size(diameter * 0.74f)
           .clip(CircleShape)
-          .background(Color(0xFF1C212A).copy(alpha = 0.70f))
-          .border(1.dp, Color.White.copy(alpha = 0.25f), CircleShape),
+          .background(if (isGlooPlaceMode) Color(0xFF102A36).copy(alpha = 0.84f) else Color(0xFF1C212A).copy(alpha = 0.70f))
+          .border(1.dp, if (isGlooPlaceMode) ElectricCyan.copy(alpha = 0.75f) else Color.White.copy(alpha = 0.25f), CircleShape),
     ) {
-      if (isFistMode) {
-        Icon(
-          imageVector = Icons.Filled.SportsMma,
-          contentDescription = "Punch",
-          tint = Color.White,
-          modifier = Modifier.size(diameter * 0.44f),
-        )
-      } else {
-        FreeFireHudGlyphIcon(
-          glyph = FreeFireHudGlyph.FIRE_BLAST,
-          tint = Color.White,
-          modifier = Modifier.size(diameter * 0.46f),
-        )
+      when {
+        isGlooPlaceMode -> {
+          Icon(
+            imageVector = Icons.Filled.Shield,
+            contentDescription = "Place Gloo Wall",
+            tint = ElectricCyan,
+            modifier = Modifier.size(diameter * 0.44f),
+          )
+        }
+        isFistMode -> {
+          Icon(
+            imageVector = Icons.Filled.SportsMma,
+            contentDescription = "Punch",
+            tint = Color.White,
+            modifier = Modifier.size(diameter * 0.44f),
+          )
+        }
+        else -> {
+          FreeFireHudGlyphIcon(
+            glyph = FreeFireHudGlyph.FIRE_BLAST,
+            tint = Color.White,
+            modifier = Modifier.size(diameter * 0.46f),
+          )
+        }
       }
     }
   }

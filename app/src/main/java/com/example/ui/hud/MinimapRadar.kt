@@ -181,6 +181,14 @@ fun MinimapRadar(
             drawRect(color = Color(0xFFDC2626), topLeft = toRadar(56f, 54f), size = Size(16f * scale, 12f * scale))
             drawRect(color = Color(0xFF2563EB), topLeft = toRadar(96f, 56f), size = Size(14f * scale, 11f * scale))
 
+            // Industrial Factory District Peninsula (Sewing x=63, Abandoned x=105, z=102)
+            drawCircle(color = shallowReef, radius = 48f * scale, center = toRadar(86f, 108f))
+            drawRect(color = oliveLand, topLeft = toRadar(42f, 82f), size = Size(86f * scale, 54f * scale))
+            drawRect(color = Color(0xFF9CA3AF).copy(alpha = 0.78f), topLeft = toRadar(50.8f, 92.2f), size = Size(24.4f * scale, 19.6f * scale))
+            drawRect(color = Color(0xFF9CA3AF).copy(alpha = 0.78f), topLeft = toRadar(88.8f, 94.7f), size = Size(32.4f * scale, 14.6f * scale))
+            drawRect(color = Color(0xFFF59E0B), topLeft = toRadar(52.4f, 94.1f), size = Size(21.2f * scale, 15.8f * scale))
+            drawRect(color = Color(0xFFD97706), topLeft = toRadar(90.2f, 96.5f), size = Size(29.6f * scale, 11.0f * scale))
+
             // Shared India Highway Network
             for (seg in com.example.game.world.TerrainHeightfield.roadSegments) {
               drawLine(
@@ -310,6 +318,12 @@ fun MinimapRadar(
             drawCircle(color = ElectricCyan, radius = 4.2f * scale, center = toRadar(82.8f, 75.8f))
             drawRect(color = Color(0xFFDC2626), topLeft = toRadar(42f, 100f), size = Size(16f * scale, 12f * scale))
             drawRect(color = Color(0xFF2563EB), topLeft = toRadar(82f, 102f), size = Size(14f * scale, 11f * scale))
+
+            // Industrial Factory District (Sewing x=113, Abandoned x=144, z=-21)
+            drawRect(color = Color(0xFF9CA3AF).copy(alpha = 0.78f), topLeft = toRadar(100.8f, -30.8f), size = Size(24.4f * scale, 19.6f * scale))
+            drawRect(color = Color(0xFF9CA3AF).copy(alpha = 0.78f), topLeft = toRadar(127.8f, -28.3f), size = Size(32.4f * scale, 14.6f * scale))
+            drawRect(color = Color(0xFFF59E0B), topLeft = toRadar(102.4f, -28.9f), size = Size(21.2f * scale, 15.8f * scale))
+            drawRect(color = Color(0xFFD97706), topLeft = toRadar(129.2f, -26.5f), size = Size(29.6f * scale, 11.0f * scale))
 
             // Shared Nextera Highway Network from TerrainHeightfield.roadSegments
             for (seg in com.example.game.world.TerrainHeightfield.roadSegments) {
