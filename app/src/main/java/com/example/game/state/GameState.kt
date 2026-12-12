@@ -657,7 +657,7 @@ data class HudSnapshot(
   val wantedDispatchRemainingSec: Int = 0,
   val wantedStarsBlinking: Boolean = false,
   val speedMps: Float = 0f,
-  val maxSprintSpeedMps: Float = 6.2f,
+  val maxSprintSpeedMps: Float = 5.0f,
   val distanceRunMeters: Int = 0,
   val gridCoordLabel: String = "D4",
   val skillKellyEnabled: Boolean = false,

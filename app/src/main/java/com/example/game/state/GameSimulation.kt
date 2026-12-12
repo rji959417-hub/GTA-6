@@ -357,9 +357,9 @@ class GameSimulation(var world: WorldData) {
     return bonus
   }
 
-  fun currentBaseSprintSpeedMps(): Float = 6.2f * currentSpeedBonusMultiplier()
+  fun currentBaseSprintSpeedMps(): Float = 5.0f * currentSpeedBonusMultiplier()
 
-  fun currentWalkSpeedMps(): Float = 3.8f * currentSpeedBonusMultiplier()
+  fun currentWalkSpeedMps(): Float = 3.1f * currentSpeedBonusMultiplier()
 
   fun currentGridCellLabel(wx: Float = playerX, wz: Float = playerZ): String {
     val colIdx = (((wx + 240f) / 480f) * 8f).toInt().coerceIn(0, 7)
@@ -649,10 +649,10 @@ class GameSimulation(var world: WorldData) {
       val gyroX = if (input.gyroscopeEffectInLobby && !isProfileScreenOpen) input.lobbyGyroYawOffset.coerceIn(-0.42f, 0.42f) else 0f
       val gyroY = if (input.gyroscopeEffectInLobby && !isProfileScreenOpen) input.lobbyGyroPitchOffset.coerceIn(-0.22f, 0.22f) else 0f
       val camX = lobbyStageX + camShiftX + dynSwayX + gyroX
-      val camY = lobbyGroundY + (if (isProfileScreenOpen) 0.96f else 1.00f) + dynSwayY + gyroY
+      val camY = lobbyGroundY + (if (isProfileScreenOpen) 0.86f else 0.90f) + dynSwayY + gyroY
       val camZ = lobbyStageZ + camDist + dynZoom
       camPos = Vec3(camX, camY, camZ)
-      camLookAt = Vec3(lobbyStageX + camShiftX + dynSwayX * 0.25f + gyroX * 0.20f, lobbyGroundY + 0.76f + gyroY * 0.14f, lobbyStageZ - 1.2f)
+      camLookAt = Vec3(lobbyStageX + camShiftX + dynSwayX * 0.25f + gyroX * 0.20f, lobbyGroundY + 0.68f + gyroY * 0.14f, lobbyStageZ - 1.2f)
       camFovDeg = 50f
       return
     }
@@ -5200,8 +5200,9 @@ class GameSimulation(var world: WorldData) {
       val strideCycleMeters =
         when {
           isCrawlingProne -> 0.95f
-          isScoped -> 1.48f
-          else -> 2.18f + sprintBlend * 0.64f
+          isScoped -> 1.44f
+          // At 5.0 m/s sprint speed, 2.75m per cycle = exact 0.55s per full cycle (1.82 cycles/s)
+          else -> 2.25f + sprintBlend * 0.50f
         }
       playerWalkCycle += (stepMoved / strideCycleMeters) * (2f * PI.toFloat())
     }
@@ -6169,11 +6170,11 @@ class GameSimulation(var world: WorldData) {
         val rightZ = sin(aimYaw)
         val shoulderRight = if (equippedWeapon == WeaponType.SNIPER_RIFLE) 0.34f else 0.38f
         val backDist = if (equippedWeapon == WeaponType.SNIPER_RIFLE) 0.92f else 1.34f
-        val eyeY = playerY + 1.34f
+        val eyeY = playerY + 1.18f
 
         val rawGoalPosY = (eyeY + sin(camPitchRad) * 0.28f).coerceAtLeast(playerY + 0.55f)
         val goalPosY =
-          if (camPitchRad >= -0.05f) rawGoalPosY.coerceAtMost(playerY + 1.44f)
+          if (camPitchRad >= -0.05f) rawGoalPosY.coerceAtMost(playerY + 1.28f)
           else rawGoalPosY
         val goalPos = Vec3(playerX - fwdX * backDist + rightX * shoulderRight, goalPosY, playerZ - fwdZ * backDist + rightZ * shoulderRight)
         val elev = (-camPitchRad).coerceIn(-0.42f, 1.08f)
@@ -6207,7 +6208,7 @@ class GameSimulation(var world: WorldData) {
         val shoulderRightZ = -sin(viewYaw) * shoulderRight
         val shoulderPivot = Vec3(
           playerX + shoulderRightX + shakeX,
-          smoothedCamGroundY + 1.30f - sitLookDrop + camLandingDipY * 0.65f + shakeY,
+          smoothedCamGroundY + 1.15f - sitLookDrop + camLandingDipY * 0.65f + shakeY,
           playerZ + shoulderRightZ,
         )
         val upFrac = if (pitch < 0f) (-pitch / 1.20f).coerceIn(0f, 1f) else 0f
@@ -6224,7 +6225,7 @@ class GameSimulation(var world: WorldData) {
             else -> 1.0f
           }
         val rawCamY = shoulderPivot.y + sin(pitch) * effectiveDist * pitchLiftGain
-        val neutralShoulderCap = smoothedCamGroundY + 1.44f - sitLookDrop
+        val neutralShoulderCap = smoothedCamGroundY + 1.28f - sitLookDrop
         val camY =
           (if (pitch in -0.04f..0.18f) rawCamY.coerceAtMost(neutralShoulderCap) else rawCamY)
             .coerceIn(minH, max(minH, maxH))

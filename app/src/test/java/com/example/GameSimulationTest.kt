@@ -1535,7 +1535,7 @@ class GameSimulationTest {
 
   @Test
   fun closeUpCameraFramingHugsHeroInLobbyAndGameplay() {
-    assertEquals(1.52f, com.example.game.gl.GlbGpuModel.TARGET_HERO_HEIGHT_METERS, 0.001f)
+    assertEquals(1.34f, com.example.game.gl.GlbGpuModel.TARGET_HERO_HEIGHT_METERS, 0.001f)
     val sim = GameSimulation(WorldBuilder.buildKeyBayside())
 
     // Verify Lobby & Gameplay standing + running close-up framing across EVERY selectable character
@@ -1928,17 +1928,17 @@ class GameSimulationTest {
     sim.isPlaying = true
     sim.dropPhase = DropPhase.GROUND
 
-    // Base Free Fire sprint speed is 6.20 m/s
-    assertEquals(6.20f, sim.currentBaseSprintSpeedMps(), 0.01f)
+    // Base running speed is 5.00 m/s
+    assertEquals(5.00f, sim.currentBaseSprintSpeedMps(), 0.01f)
 
-    // Kelly (+6%) -> 6.572 m/s
+    // Kelly (+6%) -> 5.30 m/s
     sim.toggleSkillKelly()
-    assertEquals(6.20f * 1.06f, sim.currentBaseSprintSpeedMps(), 0.02f)
+    assertEquals(5.00f * 1.06f, sim.currentBaseSprintSpeedMps(), 0.02f)
 
-    // Stack DJ Alok (+15%) and Joseph (+15%) -> 6.20 * 1.36 = 8.432 m/s
+    // Stack DJ Alok (+15%) and Joseph (+15%) -> 5.00 * 1.36 = 6.80 m/s
     sim.toggleSkillAlok()
     sim.toggleSkillJoseph()
-    assertEquals(8.432f, sim.currentBaseSprintSpeedMps(), 0.02f)
+    assertEquals(6.80f, sim.currentBaseSprintSpeedMps(), 0.02f)
 
     // 8x8 Grid coordinates A1..H8
     assertEquals("A1", sim.currentGridCellLabel(-220f, -220f))
@@ -3845,7 +3845,7 @@ class GameSimulationTest {
         fbxBytes,
         targetHeightMeters = com.example.game.gl.GlbGpuModel.TARGET_HERO_HEIGHT_METERS,
       )
-    assertEquals(1.52f, parsed.normalizedBounds.height, 0.02f)
+    assertEquals(1.34f, parsed.normalizedBounds.height, 0.02f)
     assertTrue("FBX character must produce GPU parts", parsed.parts.isNotEmpty())
     assertTrue("FBX character must expose full humanoid locomotion rig", parsed.rig.hasLocomotionRig)
     assertTrue("FBX rig must map left/right shin bones", parsed.rig.leftShin >= 0 && parsed.rig.rightShin >= 0)
@@ -4193,7 +4193,7 @@ class GameSimulationTest {
         shifuFile!!.readBytes(),
         targetHeightMeters = com.example.game.gl.GlbGpuModel.TARGET_HERO_HEIGHT_METERS,
       )
-    assertEquals(1.52f, shifuParsed.normalizedBounds.height, 0.02f)
+    assertEquals(1.34f, shifuParsed.normalizedBounds.height, 0.02f)
     assertTrue("Shifu GLB must produce drawable meshes", shifuParsed.parts.isNotEmpty())
 
     // 2. Salute.fbx parses with SALUTE pose mode
@@ -4268,7 +4268,7 @@ class GameSimulationTest {
         neymarFile!!.readBytes(),
         targetHeightMeters = com.example.game.gl.GlbGpuModel.TARGET_HERO_HEIGHT_METERS,
       )
-    assertEquals(1.52f, neymarParsed.normalizedBounds.height, 0.02f)
+    assertEquals(1.34f, neymarParsed.normalizedBounds.height, 0.02f)
     assertTrue("Neymar GLB must produce drawable meshes", neymarParsed.parts.isNotEmpty())
     assertTrue("Neymar GLB should detect Mixamo locomotion rig", neymarParsed.rig.hasLocomotionRig)
     assertTrue(
@@ -4548,14 +4548,14 @@ class GameSimulationTest {
     sim.equipWeaponSlot(0)
     repeat(30) { sim.step(0.02f) }
 
-    // Camera Y must sit above shoulder (~1.20m) and strictly below hero head top (1.52m)
+    // Camera Y must sit above shoulder (~1.05m) and strictly below hero head top (1.34m)
     assertTrue(
       "Hip-fire eye-level camera must stay above shoulder (camY=${sim.camPos.y}, playerY=${sim.playerY})",
-      sim.camPos.y >= sim.playerY + 1.20f,
+      sim.camPos.y >= sim.playerY + 1.05f,
     )
     assertTrue(
       "Hip-fire eye-level camera must stay below head top (camY=${sim.camPos.y}, playerY=${sim.playerY})",
-      sim.camPos.y <= sim.playerY + 1.48f,
+      sim.camPos.y <= sim.playerY + 1.32f,
     )
     // Facing -Z with camYawRad = 0 -> right side of head is +X
     assertTrue(
@@ -4568,7 +4568,7 @@ class GameSimulationTest {
     repeat(30) { sim.step(0.02f) }
     assertTrue(
       "Scoped camera must stay at eye level below head top (camY=${sim.camPos.y})",
-      sim.camPos.y in (sim.playerY + 1.22f)..(sim.playerY + 1.48f),
+      sim.camPos.y in (sim.playerY + 1.06f)..(sim.playerY + 1.32f),
     )
     assertTrue(
       "Scoped camera must also sit on character right side (+X when facing -Z, camX=${sim.camPos.x})",

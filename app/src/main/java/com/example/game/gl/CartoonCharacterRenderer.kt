@@ -349,9 +349,11 @@ internal class CartoonCharacterRenderer(
           baseKneeBend = max(6f, 38f * (1f - strikeCurve * 0.85f))
         }
         else -> {
-          val baseThighBias = -2.2f * (1f - runStyle) - 5.5f * runStyle
-          val thighAmp = 23.0f * (1f - runStyle) + 12.5f * runStyle
-          val runThigh = (baseThighBias - sin(phase) * thighAmp - pelvisRunPitchDeg * 0.65f) * runAmp
+          val baseThighBias = -1.6f * (1f - runStyle) + 1.8f * runStyle
+          val thighAmp = 22.0f + (GlbGpuModel.RUN_LEG_SWING_ANGLE_DEG - 22.0f) * runStyle
+          val runThigh =
+            ((baseThighBias - sin(phase) * thighAmp - pelvisRunPitchDeg * 0.40f) * runAmp)
+              .coerceIn(-GlbGpuModel.RUN_LEG_SWING_ANGLE_DEG, GlbGpuModel.RUN_LEG_SWING_ANGLE_DEG)
           val swingLift = ((cos(phase) + 0.25f) / 1.25f).coerceIn(0f, 1f)
           val swingKnee = (30.0f + 38.0f * runStyle) * (swingLift * swingLift * 0.35f + swingLift * 0.65f)
           val pushPrep = max(0f, -sin(phase)) * (14.0f * (1f - runStyle) + 26.0f * runStyle)
@@ -621,11 +623,14 @@ internal class CartoonCharacterRenderer(
           elbowBend = -38f - cos(phase) * 24f
         }
         else -> {
-          val armSwingAmp = 22.0f + 18.0f * runStyle
-          val walkPitch = ((-0.5f * (1f - runStyle) - 1.0f * runStyle) + sin(phase) * armSwingAmp) * runAmp + breath * 1.2f * idleFactor
+          val armSwingAmp = 18.0f + (GlbGpuModel.RUN_ARM_SWING_ANGLE_DEG - 18.0f) * runStyle
+          val walkPitch =
+            ((sin(phase) * armSwingAmp) * runAmp)
+              .coerceIn(-GlbGpuModel.RUN_ARM_SWING_ANGLE_DEG, GlbGpuModel.RUN_ARM_SWING_ANGLE_DEG) + breath * 1.2f * idleFactor
           val fwdSwing = max(0f, -sin(phase))
-          val walkElbow =
-            -(10.0f + 2.0f * runStyle) - (16.0f + 22.0f * runStyle) * runAmp - fwdSwing * (14.0f + 28.0f * runStyle) * runAmp - breath * 1.4f * idleFactor
+          val walkOnlyElbow = -10.0f - 26.0f * runAmp - fwdSwing * 10.0f * runAmp - breath * 1.4f * idleFactor
+          val sprintElbow = -10.0f * (1f - runAmp) + (-GlbGpuModel.RUN_ELBOW_BEND_DEG) * runAmp
+          val walkElbow = walkOnlyElbow * (1f - runStyle) + sprintElbow * runStyle
           val walkOut = 4.2f + 2.5f * runAmp
           val walkYaw = -armSign * ((5.0f + 4.0f * runStyle) + fwdSwing * (4.0f + 4.0f * runStyle)) * runAmp
           val walkForeYaw = -armSign * ((5.0f + 4.0f * runStyle) + fwdSwing * (5.0f + 6.0f * runStyle)) * runAmp
