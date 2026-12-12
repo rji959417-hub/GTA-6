@@ -3813,11 +3813,11 @@ class GameSimulation(var world: WorldData) {
     requireInFront: Boolean,
     minDot: Float = 0.72f,
   ): CrosshairTargetHit? {
-    val aimYaw = if (isScoped || camPitchRad <= 0.04f) normalizeAngleRad(camYawRad + PI.toFloat()) else playerYawRad
+    val aimYaw = if (isScoped || camPitchRad <= -0.02f) normalizeAngleRad(camYawRad + PI.toFloat()) else playerYawRad
     val elev =
       when {
         isScoped -> (-camPitchRad).coerceIn(-0.42f, 1.08f)
-        camPitchRad <= 0.04f -> (-camPitchRad).coerceIn(0f, 1.20f)
+        camPitchRad <= -0.02f -> (-camPitchRad).coerceIn(0f, 1.20f)
         camPitchRad > 0.28f -> -((camPitchRad - 0.28f) * 0.85f).coerceIn(0f, 0.72f)
         else -> 0f
       }
@@ -3887,7 +3887,7 @@ class GameSimulation(var world: WorldData) {
     val elev =
       when {
         isScoped -> (-camPitchRad).coerceIn(-0.42f, 1.08f)
-        camPitchRad <= 0.04f -> (-camPitchRad).coerceIn(0f, 1.20f)
+        camPitchRad <= -0.02f -> (-camPitchRad).coerceIn(0f, 1.20f)
         camPitchRad > 0.28f -> -((camPitchRad - 0.28f) * 0.85f).coerceIn(0f, 0.72f)
         else -> 0f
       }
