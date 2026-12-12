@@ -73,9 +73,17 @@ enum class FbxAnimKey(
   ),
 }
 
+enum class LocomotionAnimState {
+  IDLE,
+  WALK,
+  RUN,
+  TURN_LEFT,
+  TURN_RIGHT,
+}
+
 /**
- * Multi-clip FBX animation mixer matching Three.js AnimationMixer cross-fade semantics
- * for `run` (Fast Run.fbx), `shoot` (Shooting (1).fbx), and `gameplay` (Gameplay.fbx).
+ * Multi-clip & multi-state locomotion animation mixer matching Three.js AnimationMixer
+ * cross-fade semantics across Idle, Walk, Run, Turn Left/Right, Shoot, Gunplay, and Salute.
  */
 class CharacterAnimationMixer(
   initialClips: Map<FbxAnimKey, FbxAnimationClip> = emptyMap(),
@@ -88,11 +96,27 @@ class CharacterAnimationMixer(
 
   var currentKey: FbxAnimKey? = null
     private set
+  var locomotionState: LocomotionAnimState = LocomotionAnimState.IDLE
+    private set
+  var idleWeight: Float = 1f
+    private set
+  var walkWeight: Float = 0f
+    private set
+  var runWeight: Float = 0f
+    private set
+  var turnLeftWeight: Float = 0f
+    private set
+  var turnRightWeight: Float = 0f
+    private set
+
   private var previousKey: FbxAnimKey? = null
   private var fadeElapsedSec = 0f
   private var fadeDurationSec = 0.2f
   private var overrideFadeWeight = 0f
-  private var smoothedIdlePose: GlbCharacterPose? = null
+  private var smoothedLocomotionPose: GlbCharacterPose? = null
+  private var startTransitionPose: GlbCharacterPose? = null
+  private var startTransitionElapsedSec = 0f
+  private var smoothedTurnBank = 0f
   private var idleTransitionActive = false
   private var wasMovingOnFoot = false
 
@@ -162,8 +186,44 @@ class CharacterAnimationMixer(
     aimNorm: Float,
     inLobby: Boolean = false,
     activeEmote: EmoteType = EmoteType.NONE,
+    turnBankNorm: Float = 0f,
   ): GlbCharacterPose {
     val safeDt = dtSec.coerceIn(0.001f, 0.1f)
+    val clampedTurn = turnBankNorm.coerceIn(-1f, 1f)
+    val turnSmoothAlpha = (1f - exp(-14.0f * safeDt)).coerceIn(0f, 1f)
+    smoothedTurnBank += (clampedTurn - smoothedTurnBank) * turnSmoothAlpha
+    if (abs(clampedTurn) < 0.005f && abs(smoothedTurnBank) < 0.005f) {
+      smoothedTurnBank = 0f
+    }
+
+    // Smooth Three.js-style multi-state weights for Idle <-> Walk <-> Run <-> Turn Left/Right
+    val spd = speedNorm.coerceIn(0f, 1.35f)
+    val walkTier = if (!isMovingOnFoot || hasSpecialOverride) 0f else ((spd - 0.06f) / 0.34f).coerceIn(0f, 1f)
+    val runTierRaw = if (!isMovingOnFoot || hasSpecialOverride) 0f else ((spd - 0.42f) / 0.38f).coerceIn(0f, 1f)
+    val runTier = runTierRaw * runTierRaw * (3f - 2f * runTierRaw)
+    val targetIdleW = if (!isMovingOnFoot || hasSpecialOverride) 1f else (1f - walkTier).coerceIn(0f, 1f)
+    val targetWalkW = if (!isMovingOnFoot || hasSpecialOverride) 0f else (walkTier * (1f - runTier)).coerceIn(0f, 1f)
+    val targetRunW = if (!isMovingOnFoot || hasSpecialOverride) 0f else runTier.coerceIn(0f, 1f)
+    val turnMag = abs(smoothedTurnBank)
+    val targetTurnLeftW = if (hasSpecialOverride || smoothedTurnBank <= 0.05f) 0f else ((smoothedTurnBank - 0.05f) / 0.65f).coerceIn(0f, 1f)
+    val targetTurnRightW = if (hasSpecialOverride || smoothedTurnBank >= -0.05f) 0f else ((-smoothedTurnBank - 0.05f) / 0.65f).coerceIn(0f, 1f)
+
+    val weightAlpha = (1f - exp(-12.5f * safeDt)).coerceIn(0f, 1f)
+    idleWeight += (targetIdleW - idleWeight) * weightAlpha
+    walkWeight += (targetWalkW - walkWeight) * weightAlpha
+    runWeight += (targetRunW - runWeight) * weightAlpha
+    turnLeftWeight += (targetTurnLeftW - turnLeftWeight) * weightAlpha
+    turnRightWeight += (targetTurnRightW - turnRightWeight) * weightAlpha
+
+    locomotionState =
+      when {
+        !isMovingOnFoot || hasSpecialOverride -> LocomotionAnimState.IDLE
+        turnMag > 0.38f && smoothedTurnBank > 0f -> LocomotionAnimState.TURN_LEFT
+        turnMag > 0.38f && smoothedTurnBank < 0f -> LocomotionAnimState.TURN_RIGHT
+        runTier >= 0.45f -> LocomotionAnimState.RUN
+        else -> LocomotionAnimState.WALK
+      }
+
     val isSaluting = !hasSpecialOverride && !isShooting && !isMovingOnFoot && activeEmote == EmoteType.SALUTE
     val desiredKey =
       when {
@@ -259,35 +319,64 @@ class CharacterAnimationMixer(
         val legSpreadNorm = (abs(rawRun.leftThighPitchDeg - rawRun.rightThighPitchDeg) / 72f).coerceIn(0f, 1f)
         val lockedPelvisY = (0.004f - 0.026f * legSpreadNorm) * strideScale
         val isHoldingGun = equippedWeapon != WeaponType.FISTS
+        // Smoothly tighten stride slightly on sharp joystick turns to prevent lateral foot-skate
+        val turnStrideDamp = 1f - abs(smoothedTurnBank) * 0.07f
+        val effStrideScale = strideScale * turnStrideDamp
+        // Phase-locked Free Fire inward sprinter arm tuck derived directly from rawRun's own arm swing
+        // (zero phase cancellation between Fast Run.fbx and procedural walkCycle!)
+        val lFwdSwing = ((-rawRun.leftArmPitchDeg) / 42f).coerceIn(0f, 1f)
+        val rFwdSwing = ((-rawRun.rightArmPitchDeg) / 42f).coerceIn(0f, 1f)
+        val lInwardArmYaw = -((4.5f + 5.5f * runTier) + lFwdSwing * (3.5f + 5.5f * runTier)) * effStrideScale
+        val rInwardArmYaw = ((4.5f + 5.5f * runTier) + rFwdSwing * (3.5f + 5.5f * runTier)) * effStrideScale
+        val lInwardForeYaw = -((4.5f + 5.5f * runTier) + lFwdSwing * (4.5f + 6.5f * runTier)) * effStrideScale
+        val rInwardForeYaw = ((4.5f + 5.5f * runTier) + rFwdSwing * (4.5f + 6.5f * runTier)) * effStrideScale
+        // Relaxed elbows during Walk (runTier ~ 0), athletic tucked Free Fire pump during Run (runTier ~ 1)
+        val walkToRunElbowScale = 0.42f + 0.58f * runTier
+        val turnArmFlareL = if (!isHoldingGun && smoothedTurnBank < 0f) (-smoothedTurnBank) * 7.5f else 0f
+        val turnArmFlareR = if (!isHoldingGun && smoothedTurnBank > 0f) smoothedTurnBank * 7.5f else 0f
+        // Phase-locked subtle lateral hip weight shift + Free Fire turning bank lean
+        val strideBalanceSwayX =
+          ((rawRun.leftThighPitchDeg - rawRun.rightThighPitchDeg) / 72f) * 0.010f * effStrideScale -
+            smoothedTurnBank * 0.018f
+        val turnPelvisRoll = -smoothedTurnBank * 11.5f
+        val turnTorsoRoll = -smoothedTurnBank * 4.5f
+        val turnTorsoYaw = smoothedTurnBank * 8.5f
+        val turnHeadYaw = smoothedTurnBank * 11.5f
+        val targetTorsoLean = max(rawRun.torsoLeanDeg * torsoLeanScale, basePose.torsoLeanDeg * (0.62f + 0.28f * runTier))
+        val targetRootPitch = max(rawRun.rootPitchDeg * torsoLeanScale, basePose.rootPitchDeg * (0.55f + 0.30f * runTier))
+
         return rawRun.copy(
           pelvisBounceY = lockedPelvisY,
+          pelvisSwayX = strideBalanceSwayX,
           pelvisSurgeZ = basePose.pelvisSurgeZ,
-          pelvisYawDeg = rawRun.pelvisYawDeg * strideScale,
-          pelvisRollDeg = (rawRun.pelvisRollDeg * 0.45f * strideScale + basePose.pelvisRollDeg * 0.72f).coerceIn(-12f, 12f),
-          rootPitchDeg = max(rawRun.rootPitchDeg * torsoLeanScale, basePose.rootPitchDeg * 0.65f),
-          torsoYawDeg = if (isHoldingGun) basePose.torsoYawDeg * 0.55f + rawRun.torsoYawDeg * 0.35f else rawRun.torsoYawDeg * strideScale + basePose.torsoYawDeg * 0.25f,
-          torsoLeanDeg = max(rawRun.torsoLeanDeg * torsoLeanScale, basePose.torsoLeanDeg * 0.72f),
-          torsoRollDeg = basePose.torsoRollDeg * 0.65f,
-          headPitchDeg = min(rawRun.headPitchDeg * torsoLeanScale, basePose.headPitchDeg * 0.70f),
-          headYawDeg = (rawRun.headYawDeg * 0.35f + basePose.headYawDeg * 0.70f).coerceIn(-16f, 16f),
-          headRollDeg = basePose.headRollDeg * 0.65f,
-          leftThighPitchDeg = rawRun.leftThighPitchDeg * strideScale,
-          leftKneeBendDeg = 4.5f + (rawRun.leftKneeBendDeg - 4.5f) * strideScale,
-          leftAnklePitchDeg = rawRun.leftAnklePitchDeg * strideScale,
-          rightThighPitchDeg = rawRun.rightThighPitchDeg * strideScale,
+          pelvisYawDeg = rawRun.pelvisYawDeg * effStrideScale,
+          pelvisRollDeg = (rawRun.pelvisRollDeg * 0.35f * effStrideScale + turnPelvisRoll).coerceIn(-14f, 14f),
+          rootPitchDeg = targetRootPitch,
+          torsoYawDeg =
+            if (isHoldingGun) basePose.torsoYawDeg * 0.60f + rawRun.torsoYawDeg * 0.30f
+            else (rawRun.torsoYawDeg * effStrideScale * 1.15f + turnTorsoYaw).coerceIn(-20f, 20f),
+          torsoLeanDeg = targetTorsoLean,
+          torsoRollDeg = (turnTorsoRoll - rawRun.pelvisRollDeg * 0.25f * effStrideScale).coerceIn(-10f, 10f),
+          headPitchDeg = min(rawRun.headPitchDeg * torsoLeanScale, -(targetTorsoLean + targetRootPitch * 0.8f) * 0.68f),
+          headYawDeg = (rawRun.headYawDeg * 0.25f + turnHeadYaw).coerceIn(-20f, 20f),
+          headRollDeg = -(turnPelvisRoll + turnTorsoRoll) * 0.42f,
+          leftThighPitchDeg = rawRun.leftThighPitchDeg * effStrideScale,
+          leftKneeBendDeg = 4.5f + (rawRun.leftKneeBendDeg - 4.5f) * effStrideScale,
+          leftAnklePitchDeg = rawRun.leftAnklePitchDeg * effStrideScale,
+          rightThighPitchDeg = rawRun.rightThighPitchDeg * effStrideScale,
           thighAdductDeg = max(rawRun.thighAdductDeg, basePose.thighAdductDeg),
-          rightKneeBendDeg = 4.5f + (rawRun.rightKneeBendDeg - 4.5f) * strideScale,
-          rightAnklePitchDeg = rawRun.rightAnklePitchDeg * strideScale,
-          leftArmPitchDeg = if (isHoldingGun) basePose.leftArmPitchDeg else rawRun.leftArmPitchDeg * strideScale,
-          leftArmOutDeg = if (isHoldingGun) basePose.leftArmOutDeg else rawRun.leftArmOutDeg,
-          leftArmYawDeg = if (isHoldingGun) basePose.leftArmYawDeg else rawRun.leftArmYawDeg,
-          leftForearmBendDeg = if (isHoldingGun) basePose.leftForearmBendDeg else rawRun.leftForearmBendDeg * (0.65f + 0.35f * strideScale),
-          leftForearmYawDeg = if (isHoldingGun) basePose.leftForearmYawDeg else rawRun.leftForearmYawDeg,
-          rightArmPitchDeg = if (isHoldingGun) basePose.rightArmPitchDeg else rawRun.rightArmPitchDeg * strideScale,
-          rightArmOutDeg = if (isHoldingGun) basePose.rightArmOutDeg else rawRun.rightArmOutDeg,
-          rightArmYawDeg = if (isHoldingGun) basePose.rightArmYawDeg else rawRun.rightArmYawDeg,
-          rightForearmBendDeg = if (isHoldingGun) basePose.rightForearmBendDeg else rawRun.rightForearmBendDeg * (0.65f + 0.35f * strideScale),
-          rightForearmYawDeg = if (isHoldingGun) basePose.rightForearmYawDeg else rawRun.rightForearmYawDeg,
+          rightKneeBendDeg = 4.5f + (rawRun.rightKneeBendDeg - 4.5f) * effStrideScale,
+          rightAnklePitchDeg = rawRun.rightAnklePitchDeg * effStrideScale,
+          leftArmPitchDeg = if (isHoldingGun) basePose.leftArmPitchDeg else rawRun.leftArmPitchDeg * effStrideScale,
+          leftArmOutDeg = if (isHoldingGun) basePose.leftArmOutDeg else (rawRun.leftArmOutDeg + turnArmFlareL),
+          leftArmYawDeg = if (isHoldingGun) basePose.leftArmYawDeg else lInwardArmYaw,
+          leftForearmBendDeg = if (isHoldingGun) basePose.leftForearmBendDeg else rawRun.leftForearmBendDeg * walkToRunElbowScale,
+          leftForearmYawDeg = if (isHoldingGun) basePose.leftForearmYawDeg else lInwardForeYaw,
+          rightArmPitchDeg = if (isHoldingGun) basePose.rightArmPitchDeg else rawRun.rightArmPitchDeg * effStrideScale,
+          rightArmOutDeg = if (isHoldingGun) basePose.rightArmOutDeg else (rawRun.rightArmOutDeg + turnArmFlareR),
+          rightArmYawDeg = if (isHoldingGun) basePose.rightArmYawDeg else rInwardArmYaw,
+          rightForearmBendDeg = if (isHoldingGun) basePose.rightForearmBendDeg else rawRun.rightForearmBendDeg * walkToRunElbowScale,
+          rightForearmYawDeg = if (isHoldingGun) basePose.rightForearmYawDeg else rInwardForeYaw,
           handGripCurlNorm = if (isHoldingGun) basePose.handGripCurlNorm else 0f,
         )
       }
@@ -333,35 +422,56 @@ class CharacterAnimationMixer(
         FbxAnimationClip.lerpPose(mixedFbxPose, basePose, overrideFadeWeight)
       }
 
-    // Smoothly lerp all limbs back to resting idle rotation when the player stops moving
-    if (isMovingOnFoot && !hasSpecialOverride) {
-      idleTransitionActive = false
-      wasMovingOnFoot = true
-      smoothedIdlePose = targetPose
-      return targetPose
-    }
-
+    // Smoothly blend ALL locomotion transitions (Idle <-> Walk <-> Run <-> Turn Left/Right)
+    // without attenuating cyclic stride peaks during steady running.
     if (hasSpecialOverride || isShooting) {
       idleTransitionActive = false
       wasMovingOnFoot = false
-      smoothedIdlePose = targetPose
+      startTransitionPose = null
+      startTransitionElapsedSec = 0f
+      smoothedLocomotionPose = targetPose
       return targetPose
     }
 
+    val prevSmoothed = smoothedLocomotionPose
+    if (isMovingOnFoot) {
+      val startingFromIdle = !wasMovingOnFoot && prevSmoothed != null
+      idleTransitionActive = false
+      wasMovingOnFoot = true
+      if (startingFromIdle) {
+        startTransitionPose = prevSmoothed
+        startTransitionElapsedSec = 0f
+      }
+      val startPose = startTransitionPose
+      if (startPose != null) {
+        startTransitionElapsedSec += safeDt
+        val rawT = (startTransitionElapsedSec / 0.16f).coerceIn(0f, 1f)
+        val smoothT = rawT * rawT * (3f - 2f * rawT)
+        val blendedStart = FbxAnimationClip.lerpPose(startPose, targetPose, smoothT)
+        if (rawT >= 1f) {
+          startTransitionPose = null
+        }
+        smoothedLocomotionPose = blendedStart
+        return blendedStart
+      }
+      smoothedLocomotionPose = targetPose
+      return targetPose
+    }
+
+    startTransitionPose = null
     if (wasMovingOnFoot) {
       wasMovingOnFoot = false
       idleTransitionActive = true
     }
 
-    val prevSmoothed = smoothedIdlePose
     if (!idleTransitionActive || prevSmoothed == null) {
-      smoothedIdlePose = targetPose
+      smoothedLocomotionPose = targetPose
       return targetPose
     }
 
     val idleLerpAlpha = (1f - exp(-10.0f * safeDt)).coerceIn(0f, 1f)
     val lerped = FbxAnimationClip.lerpPose(prevSmoothed, targetPose, idleLerpAlpha)
-    smoothedIdlePose = lerped
+    smoothedLocomotionPose = lerped
     val settled =
       abs(lerped.leftThighPitchDeg - targetPose.leftThighPitchDeg) < 0.25f &&
         abs(lerped.rightThighPitchDeg - targetPose.rightThighPitchDeg) < 0.25f &&
@@ -371,7 +481,7 @@ class CharacterAnimationMixer(
         abs(lerped.pelvisBounceY - targetPose.pelvisBounceY) < 0.002f
     if (settled) {
       idleTransitionActive = false
-      smoothedIdlePose = targetPose
+      smoothedLocomotionPose = targetPose
       return targetPose
     }
     return lerped
@@ -720,6 +830,7 @@ class GlbGpuModel private constructor(
           aimNorm = aimNorm,
           inLobby = inLobby,
           activeEmote = activeEmote,
+          turnBankNorm = turnBankNorm,
         )
       } else {
         basePose
@@ -1244,14 +1355,16 @@ class GlbGpuModel private constructor(
         else (flightWave * bounceAmp - bounceBase) * runAmp * (1f - jumpP) + breath * 0.0035f * idleFactor
       val bounceY = runBounceY + 0.038f * jumpP * (1f - descentPrepare * 0.65f) - 0.050f * softLandCurve
       val pelvisSwayX =
-        cos(walkCycle + 0.18f) * (0.012f + 0.005f * runStyle) * runAmp * (1f - jumpP) + sin(worldTimeSec * 0.9f) * 0.004f * idleFactor
+        cos(walkCycle + 0.18f) * (0.012f + 0.005f * runStyle) * runAmp * (1f - jumpP) -
+          turnBank * 0.018f * (1f - jumpP * 0.6f) +
+          sin(worldTimeSec * 0.9f) * 0.004f * idleFactor
       val pelvisSurgeZ =
         if (isSwimming || fallProgress > 0.1f || sitProgress > 0.1f || activeOverride || airborneFallNorm > 0.1f) 0f
         else sin(stridePhase2 - 0.30f) * (0.012f + 0.012f * runStyle) * runAmp * (1f - jumpP)
       val pelvisRollDeg =
         cos(walkCycle + 0.15f) * (2.6f + 1.8f * runStyle) * runAmp * (1f - jumpP) +
           sin(worldTimeSec * 0.9f) * 0.45f * idleFactor -
-          turnBank * 10.5f * (1f - jumpP * 0.6f) +
+          turnBank * 11.5f * (1f - jumpP * 0.6f) +
           (if (isVaulting) 20f * vaultCurve else 0f) +
           (if (attackMove == CombatMoveType.KICK_ROUNDHOUSE) -16f * strikeCurve else 0f)
       val pelvisYawDeg =
@@ -1274,12 +1387,12 @@ class GlbGpuModel private constructor(
       val gunYawDamp = if (equippedWeapon != WeaponType.FISTS && aimBlendGlobal < 0.15f) 0.62f else 1.0f
       val torsoYawDeg =
         sin(walkCycle) * (8.2f + 5.8f * runStyle) * runAmp * (1f - jumpP * 0.7f) * gunYawDamp +
-          turnBank * 7.5f * (1f - jumpP * 0.5f) +
+          turnBank * 8.5f * (1f - jumpP * 0.5f) +
           attackTorsoYaw +
           aimTorsoYaw
       val torsoRollDeg =
         (-cos(walkCycle + 0.15f) * (2.2f + 1.6f * runStyle) * runAmp * (1f - jumpP) -
-          turnBank * 4.0f * (1f - jumpP * 0.5f)) *
+          turnBank * 4.5f * (1f - jumpP * 0.5f)) *
           (1f - sitProgress * 0.8f) *
           (1f - fallProgress)
 
@@ -1519,10 +1632,11 @@ class GlbGpuModel private constructor(
             forearmBend = -68f * strikeCurve
           }
           else -> {
-            // Smoothly blends relaxed walking arm swing into athletic PUBG/Free Fire sprinter elbow pump
+            // Smoothly blends relaxed walking arm swing into athletic Free Fire sprinter elbow pump
             val armSwingAmp = 22.0f + 18.0f * runStyle
+            val outsideTurnFlare = max(0f, sideSign * turnBank) * 7.5f * (1f - jumpP)
             val runPitch = ((-0.5f * (1f - runStyle) - 1.0f * runStyle) + sin(legPhase) * armSwingAmp) * runAmp + breath * 1.1f * idleFactor
-            val runOut = 2.2f + 1.4f * runAmp
+            val runOut = 2.2f + 1.4f * runAmp + outsideTurnFlare
             val runYaw = sideSign * ((5.0f + 6.0f * runStyle) + forwardArmSwing * (4.0f + 6.0f * runStyle)) * runAmp
             val runForearmBend = -(10.0f + 8.0f * runStyle) - (16.0f + 22.0f * runStyle) * runAmp - forwardArmSwing * (14.0f + 26.0f * runStyle) * runAmp
             val runForearmYaw = sideSign * ((5.0f + 6.0f * runStyle) + forwardArmSwing * (5.0f + 7.0f * runStyle)) * runAmp
@@ -1638,7 +1752,7 @@ class GlbGpuModel private constructor(
             muzzleFlash.coerceIn(0f, 1f) * 2.2f * aimBlendGlobal -
             (if (isSkydiving) 45f else 0f)
           ) * (1f - proneP) + (-54f * proneP),
-        headYawDeg = (-torsoYawDeg * 0.68f + turnBank * 9.5f * (1f - jumpP * 0.5f)) * (1f - proneP),
+        headYawDeg = (-torsoYawDeg * 0.68f + turnBank * 11.5f * (1f - jumpP * 0.5f)) * (1f - proneP),
         headRollDeg = -(pelvisRollDeg + torsoRollDeg) * 0.45f * (1f - proneP),
         leftThighPitchDeg = lThigh,
         leftKneeBendDeg = lKnee,

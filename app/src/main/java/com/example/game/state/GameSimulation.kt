@@ -5120,8 +5120,9 @@ class GameSimulation(var world: WorldData) {
         val yawRate = if (sprinting) 13.5f else 11.5f
         val yawAlpha = 1f - exp(-yawRate * dt)
         playerYawRad = lerpAngleRad(playerYawRad, targetYaw, yawAlpha)
+        val turnSpeedFactor = max(preBlendSpeedNorm, mag * 0.55f).coerceIn(0f, 1f)
         val targetBank =
-          if (isGrounded) (yawDelta / 0.68f).coerceIn(-1f, 1f) * preBlendSpeedNorm.coerceIn(0f, 1f)
+          if (isGrounded) (yawDelta / 0.68f).coerceIn(-1f, 1f) * turnSpeedFactor
           else 0f
         turnBankNorm += (targetBank - turnBankNorm) * (1f - exp(-12f * dt))
         if (hasMapSteerDir && userLookCooldown <= 0f) {

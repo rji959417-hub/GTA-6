@@ -452,6 +452,156 @@ class GlbLoaderTest {
     )
   }
 
+  @Test
+  fun freeFireLocomotionMixerBlendsIdleWalkRunAndLeftRightTurningSmoothly() {
+    val mixer = com.example.game.gl.CharacterAnimationMixer()
+
+    val idlePose =
+      GlbGpuModel.buildHumanoidPose(
+        walkCycle = 0f,
+        speedNorm = 0f,
+        isSprinting = false,
+        isSwimming = false,
+        fallProgress = 0f,
+        worldTimeSec = 0.5f,
+      )
+    val idleOut =
+      mixer.updateAndEvaluatePose(
+        dtSec = 0.016f,
+        basePose = idlePose,
+        speedNorm = 0f,
+        isMovingOnFoot = false,
+        isShooting = false,
+        hasSpecialOverride = false,
+        equippedWeapon = WeaponType.FISTS,
+        aimNorm = 0f,
+        turnBankNorm = 0f,
+      )
+    assertEquals(com.example.game.gl.LocomotionAnimState.IDLE, mixer.locomotionState)
+    assertTrue("Idle weight must dominate at rest", mixer.idleWeight > 0.9f)
+    assertEquals(0f, idleOut.leftThighPitchDeg, 0.5f)
+
+    // Smoothly start Walking from Idle (must cross-fade smoothly on frame 1 instead of snapping)
+    val walkBase =
+      GlbGpuModel.buildHumanoidPose(
+        walkCycle = 1.4f,
+        speedNorm = 0.36f,
+        isSprinting = false,
+        isSwimming = false,
+        fallProgress = 0f,
+        worldTimeSec = 0.6f,
+      )
+    val walkStartFrame =
+      mixer.updateAndEvaluatePose(
+        dtSec = 0.016f,
+        basePose = walkBase,
+        speedNorm = 0.36f,
+        isMovingOnFoot = true,
+        isShooting = false,
+        hasSpecialOverride = false,
+        equippedWeapon = WeaponType.FISTS,
+        aimNorm = 0f,
+        turnBankNorm = 0f,
+      )
+    assertEquals(com.example.game.gl.LocomotionAnimState.WALK, mixer.locomotionState)
+    assertTrue(
+      "Idle -> Walk must blend smoothly instead of jumping straight to full thigh angle (got ${walkStartFrame.leftThighPitchDeg} vs ${walkBase.leftThighPitchDeg})",
+      kotlin.math.abs(walkStartFrame.leftThighPitchDeg) < kotlin.math.abs(walkBase.leftThighPitchDeg) * 0.6f,
+    )
+
+    // Accelerate smoothly into Free Fire Running
+    var runOut = walkStartFrame
+    repeat(25) { i ->
+      val t = 0.7f + i * 0.016f
+      val runBase =
+        GlbGpuModel.buildHumanoidPose(
+          walkCycle = t * 11f,
+          speedNorm = 1.0f,
+          isSprinting = true,
+          isSwimming = false,
+          fallProgress = 0f,
+          worldTimeSec = t,
+        )
+      runOut =
+        mixer.updateAndEvaluatePose(
+          dtSec = 0.016f,
+          basePose = runBase,
+          speedNorm = 1.0f,
+          isMovingOnFoot = true,
+          isShooting = false,
+          hasSpecialOverride = false,
+          equippedWeapon = WeaponType.FISTS,
+          aimNorm = 0f,
+          turnBankNorm = 0f,
+        )
+    }
+    assertEquals(com.example.game.gl.LocomotionAnimState.RUN, mixer.locomotionState)
+    assertTrue("Run weight must dominate at full sprint (got ${mixer.runWeight})", mixer.runWeight > 0.85f)
+    assertTrue("Running must keep natural forward lean (${runOut.torsoLeanDeg})", runOut.torsoLeanDeg in 13f..21f)
+
+    // Turn Left while running -> smooth left bank & head/torso lead
+    var leftTurnOut = runOut
+    repeat(20) { i ->
+      val t = 1.2f + i * 0.016f
+      val base =
+        GlbGpuModel.buildHumanoidPose(
+          walkCycle = t * 11f,
+          speedNorm = 1.0f,
+          isSprinting = true,
+          isSwimming = false,
+          fallProgress = 0f,
+          worldTimeSec = t,
+          turnBankNorm = 0.85f,
+        )
+      leftTurnOut =
+        mixer.updateAndEvaluatePose(
+          dtSec = 0.016f,
+          basePose = base,
+          speedNorm = 1.0f,
+          isMovingOnFoot = true,
+          isShooting = false,
+          hasSpecialOverride = false,
+          equippedWeapon = WeaponType.FISTS,
+          aimNorm = 0f,
+          turnBankNorm = 0.85f,
+        )
+    }
+    assertEquals(com.example.game.gl.LocomotionAnimState.TURN_LEFT, mixer.locomotionState)
+    assertTrue("Turn Left weight must be active (${mixer.turnLeftWeight})", mixer.turnLeftWeight > 0.7f)
+    assertTrue("Turning left should bank pelvis smoothly (${leftTurnOut.pelvisRollDeg})", leftTurnOut.pelvisRollDeg < -4.0f)
+
+    // Turn Right while running -> opposite smooth bank & weight transfer
+    var rightTurnOut = leftTurnOut
+    repeat(25) { i ->
+      val t = 1.6f + i * 0.016f
+      val base =
+        GlbGpuModel.buildHumanoidPose(
+          walkCycle = t * 11f,
+          speedNorm = 1.0f,
+          isSprinting = true,
+          isSwimming = false,
+          fallProgress = 0f,
+          worldTimeSec = t,
+          turnBankNorm = -0.85f,
+        )
+      rightTurnOut =
+        mixer.updateAndEvaluatePose(
+          dtSec = 0.016f,
+          basePose = base,
+          speedNorm = 1.0f,
+          isMovingOnFoot = true,
+          isShooting = false,
+          hasSpecialOverride = false,
+          equippedWeapon = WeaponType.FISTS,
+          aimNorm = 0f,
+          turnBankNorm = -0.85f,
+        )
+    }
+    assertEquals(com.example.game.gl.LocomotionAnimState.TURN_RIGHT, mixer.locomotionState)
+    assertTrue("Turn Right weight must be active (${mixer.turnRightWeight})", mixer.turnRightWeight > 0.7f)
+    assertTrue("Turning right should bank pelvis in opposite direction (${rightTurnOut.pelvisRollDeg})", rightTurnOut.pelvisRollDeg > 4.0f)
+  }
+
   private fun buildAnimatedRiggedGlb(
     clipName: String,
     rootDriftX: Float,
