@@ -109,19 +109,24 @@ class VehicleGlbGpuModel private constructor(
         }
         VehiclePartRole.GLASS -> {
           matType = MaterialSurface.WATER.id
-          metallicVal = 0.85f
+          metallicVal = 0.72f
           roughnessVal = 0.08f
           alphaVal = 0.88f
         }
         VehiclePartRole.TRIM_CARBON -> {
           matType = MaterialSurface.SLATE.id
-          metallicVal = if (hasCustomSkin) carSkin.metallic else 0.45f
-          roughnessVal = if (hasCustomSkin) carSkin.roughness else 0.32f
+          metallicVal = if (hasCustomSkin) carSkin.metallic else mat.metallic.coerceIn(0.12f, 0.65f)
+          roughnessVal = if (hasCustomSkin) carSkin.roughness else mat.roughness.coerceIn(0.18f, 0.58f)
         }
         VehiclePartRole.BODY_PAINT -> {
           matType = MaterialSurface.CAR_PAINT.id
-          metallicVal = if (hasCustomSkin) carSkin.metallic else maxOf(mat.metallic, 0.55f)
-          roughnessVal = if (hasCustomSkin) carSkin.roughness else minOf(mat.roughness, 0.28f)
+          metallicVal =
+            if (hasCustomSkin) carSkin.metallic
+            else if (part.textureId != 0) mat.metallic.coerceIn(0.08f, 0.55f)
+            else mat.metallic.coerceIn(0.18f, 0.72f)
+          roughnessVal =
+            if (hasCustomSkin) carSkin.roughness
+            else mat.roughness.coerceIn(0.14f, 0.45f)
         }
         VehiclePartRole.WHEEL_FL,
         VehiclePartRole.WHEEL_FR,
@@ -129,6 +134,8 @@ class VehicleGlbGpuModel private constructor(
         VehiclePartRole.WHEEL_RR,
         VehiclePartRole.STEERING_WHEEL -> {
           matType = MaterialSurface.SLATE.id
+          metallicVal = mat.metallic.coerceIn(0.10f, 0.80f)
+          roughnessVal = mat.roughness.coerceIn(0.18f, 0.75f)
         }
       }
 
@@ -138,9 +145,9 @@ class VehicleGlbGpuModel private constructor(
           GLES20.glActiveTexture(GLES20.GL_TEXTURE1)
           GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, part.textureId)
           GLES20.glUniform1i(uBaseTex, 1)
-          GLES20.glUniform1i(uUseBaseTex, 1)
+          GLES20.glUniform1f(uUseBaseTex, 1f)
         } else {
-          GLES20.glUniform1i(uUseBaseTex, 0)
+          GLES20.glUniform1f(uUseBaseTex, 0f)
         }
       }
 
@@ -163,7 +170,7 @@ class VehicleGlbGpuModel private constructor(
     }
 
     if (uUseBaseTex >= 0) {
-      GLES20.glUniform1i(uUseBaseTex, 0)
+      GLES20.glUniform1f(uUseBaseTex, 0f)
       GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
     }
     if (uAlpha >= 0) {

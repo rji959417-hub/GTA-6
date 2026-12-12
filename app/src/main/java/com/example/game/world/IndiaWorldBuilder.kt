@@ -140,7 +140,8 @@ object IndiaWorldBuilder {
       streetLights = streetLights,
     )
 
-    // 3c. PLAYABLE INDUSTRIAL FACTORY DISTRICT (Sewing Factory & Abandoned Factory GLB landmarks)
+    // 3c. PLAYABLE INDUSTRIAL FACTORY DISTRICT (Enterable Sewing Factory & Abandoned Factory with doors & upper floors)
+    val interactiveDoors = mutableListOf<InteractiveDoorSpec>()
     FactoryDistrictBuilder.build(
       sewingX = 63f,
       abandonedX = 105f,
@@ -153,6 +154,7 @@ object IndiaWorldBuilder {
       walkableFloors = walkableFloors,
       trees = trees,
       streetLights = streetLights,
+      interactiveDoors = interactiveDoors,
     )
 
     // 4. WATERFALLS (Himalayan Valley Cascade & Kaziranga Gorge Falls)
@@ -387,46 +389,53 @@ object IndiaWorldBuilder {
     val white = floatArrayOf(0.94f, 0.95f, 0.97f)
     val emerald = floatArrayOf(0.18f, 0.78f, 0.46f)
 
+    val bugattiBody = floatArrayOf(0.86f, 0.86f, 0.88f)
+    val bugattiTrim = floatArrayOf(0.06f, 0.78f, 0.96f)
+    val nissanBody = floatArrayOf(0.92f, 0.92f, 0.94f)
+    val nissanTrim = floatArrayOf(0.92f, 0.18f, 0.22f)
+    val bugattiGlb = "/2019_bugatti_divo.glb"
+    val nissanGlb = "/2011_nissan_gt-r_gt1_sumo_power_gt_21.glb"
+
     val vehicleSpawns =
       listOf(
-        VehicleSpawnSpec("india_car_central", "Bharat GT", -24f, 2f, 0.12f, saffron, white, maxSpeed = 17f, accel = 10.5f),
-        VehicleSpawnSpec("india_car_taj", "Taj Cruiser", -36f, -106f, 1.4f, white, gold, maxSpeed = 16.5f, accel = 10f),
-        VehicleSpawnSpec("india_car_gate", "Delhi Interceptor", 10f, -78f, -0.4f, red, gold, maxSpeed = 18f, accel = 11f),
-        VehicleSpawnSpec("india_car_mumbai", "Mumbai Banshee", -114f, 22f, 0.3f, cyan, white, maxSpeed = 17.5f, accel = 11f),
-        VehicleSpawnSpec("india_car_gujarat", "Unity SUV", -152f, -28f, 0.8f, emerald, gold, maxSpeed = 15.5f, accel = 9.5f),
-        VehicleSpawnSpec("india_car_konark", "Kalinga Sport", 48f, -24f, -0.6f, gold, red, maxSpeed = 16.5f, accel = 10f),
-        VehicleSpawnSpec("india_car_assam", "Kaziranga Jeep", 150f, -68f, 1.1f, emerald, white, maxSpeed = 15.5f, accel = 9.5f),
-        VehicleSpawnSpec("india_car_south", "Madurai Runner", -52f, 114f, 0.2f, red, white, maxSpeed = 17f, accel = 10.5f),
-        VehicleSpawnSpec("india_ai_north_1", "GT Highway Taxi", -48f, -118f, 1.57f, gold, white, maxSpeed = 16f, accel = 9.5f, isAiTraffic = false),
-        VehicleSpawnSpec("india_ai_west_2", "Konkan Sedan", -126f, -10f, 0f, cyan, white, maxSpeed = 16f, accel = 9.5f, isAiTraffic = false),
+        VehicleSpawnSpec("india_car_central", "Bugatti Divo", -24f, 2f, 0.12f, bugattiBody, bugattiTrim, maxSpeed = 18.8f, accel = 13.8f, isAiTraffic = false, modelAssetPath = bugattiGlb),
+        VehicleSpawnSpec("india_car_taj", "Nissan GT-R GT1", -36f, -106f, 1.4f, nissanBody, nissanTrim, maxSpeed = 18.8f, accel = 13.8f, isAiTraffic = false, modelAssetPath = nissanGlb),
+        VehicleSpawnSpec("india_car_gate", "Bugatti Divo", 10f, -78f, -0.4f, bugattiBody, bugattiTrim, maxSpeed = 18.8f, accel = 13.8f, isAiTraffic = false, modelAssetPath = bugattiGlb),
+        VehicleSpawnSpec("india_car_mumbai", "Nissan GT-R GT1", -114f, 22f, 0.3f, nissanBody, nissanTrim, maxSpeed = 18.8f, accel = 13.8f, isAiTraffic = false, modelAssetPath = nissanGlb),
+        VehicleSpawnSpec("india_car_gujarat", "Bugatti Divo", -152f, -28f, 0.8f, bugattiBody, bugattiTrim, maxSpeed = 18.8f, accel = 13.8f, isAiTraffic = false, modelAssetPath = bugattiGlb),
+        VehicleSpawnSpec("india_car_konark", "Nissan GT-R GT1", 48f, -24f, -0.6f, nissanBody, nissanTrim, maxSpeed = 18.8f, accel = 13.8f, isAiTraffic = false, modelAssetPath = nissanGlb),
+        VehicleSpawnSpec("india_car_assam", "Bugatti Divo", 150f, -68f, 1.1f, bugattiBody, bugattiTrim, maxSpeed = 18.8f, accel = 13.8f, isAiTraffic = false, modelAssetPath = bugattiGlb),
+        VehicleSpawnSpec("india_car_south", "Nissan GT-R GT1", -52f, 114f, 0.2f, nissanBody, nissanTrim, maxSpeed = 18.8f, accel = 13.8f, isAiTraffic = false, modelAssetPath = nissanGlb),
+        VehicleSpawnSpec("india_ai_north_1", "Bugatti Divo", -48f, -118f, 1.57f, bugattiBody, bugattiTrim, maxSpeed = 18.8f, accel = 13.8f, isAiTraffic = false, modelAssetPath = bugattiGlb),
+        VehicleSpawnSpec("india_ai_west_2", "Nissan GT-R GT1", -126f, -10f, 0f, nissanBody, nissanTrim, maxSpeed = 18.8f, accel = 13.8f, isAiTraffic = false, modelAssetPath = nissanGlb),
         VehicleSpawnSpec(
           id = "india_bugatti_divo",
           displayName = "Bugatti Divo",
           x = -16f,
           z = -2f,
           yawRad = 0.35f,
-          bodyColor = floatArrayOf(0.24f, 0.30f, 0.38f),
-          trimColor = floatArrayOf(0.06f, 0.78f, 0.96f),
+          bodyColor = bugattiBody,
+          trimColor = bugattiTrim,
           maxSpeed = 18.8f,
           accel = 13.8f,
           isAiTraffic = false,
-          modelAssetPath = "/2019_bugatti_divo.glb",
+          modelAssetPath = bugattiGlb,
         ),
-        VehicleSpawnSpec("india_ai_south_4", "Cape Cruiser", -44f, 128f, 0.5f, emerald, white, maxSpeed = 16f, accel = 9.5f, isAiTraffic = false),
-        VehicleSpawnSpec("india_city_cab", "City Yellow Cab", 96f, 41.8f, -1.57f, gold, white, maxSpeed = 17.0f, accel = 10.5f, isAiTraffic = false),
-        VehicleSpawnSpec("india_city_sport", "Metro Red GT", 79.8f, 30f, 3.14f, red, gold, maxSpeed = 18.2f, accel = 11.2f, isAiTraffic = false),
+        VehicleSpawnSpec("india_ai_south_4", "Nissan GT-R GT1", -44f, 128f, 0.5f, nissanBody, nissanTrim, maxSpeed = 18.8f, accel = 13.8f, isAiTraffic = false, modelAssetPath = nissanGlb),
+        VehicleSpawnSpec("india_city_cab", "Bugatti Divo", 96f, 41.8f, -1.57f, bugattiBody, bugattiTrim, maxSpeed = 18.8f, accel = 13.8f, isAiTraffic = false, modelAssetPath = bugattiGlb),
+        VehicleSpawnSpec("india_city_sport", "Nissan GT-R GT1", 72f, 114.5f, 1.57f, nissanBody, nissanTrim, maxSpeed = 18.8f, accel = 13.8f, isAiTraffic = false, modelAssetPath = nissanGlb),
         VehicleSpawnSpec(
           id = "india_nissan_gtr",
           displayName = "Nissan GT-R GT1",
           x = 88f,
           z = 56f,
           yawRad = -0.35f,
-          bodyColor = floatArrayOf(0.86f, 0.88f, 0.92f),
-          trimColor = floatArrayOf(0.92f, 0.18f, 0.22f),
+          bodyColor = nissanBody,
+          trimColor = nissanTrim,
           maxSpeed = 18.8f,
           accel = 13.8f,
           isAiTraffic = false,
-          modelAssetPath = "/2011_nissan_gt-r_gt1_sumo_power_gt_21.glb",
+          modelAssetPath = nissanGlb,
         ),
       )
 
@@ -543,6 +552,7 @@ object IndiaWorldBuilder {
       windTurbines = windTurbines,
       domes = domes,
       policeStationCenter = Pair(-12f, 42f),
+      interactiveDoors = interactiveDoors,
       policeStationSpawnPos = Pair(-12f, 27f),
       glbBuildings = glbBuildings,
     )

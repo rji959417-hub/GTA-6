@@ -117,6 +117,9 @@ val syncPublicGlbAssets =
       fileTree("${rootDir}/public") {
         include("**/*.glb", "**/*.gltf", "**/*.fbx", "**/*.mp3", "**/*.mpeg", "**/*.wav", "**/*.ogg", "**/*.m4a", "**/*.aac")
       },
+      fileTree(rootDir) {
+        include("air_force_one.glb")
+      },
     )
     mainAssetFiles.from(
       fileTree("src/main/assets") {

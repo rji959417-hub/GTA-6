@@ -238,6 +238,22 @@ data class GlbBuildingSpec(
   val targetMaxHorizontalMeters: Float = 26f,
 )
 
+data class InteractiveDoorSpec(
+  val id: String,
+  val buildingTag: String,
+  val label: String,
+  val hingeX: Float,
+  val hingeY: Float,
+  val hingeZ: Float,
+  val width: Float = 2.8f,
+  val height: Float = 2.65f,
+  val thickness: Float = 0.22f,
+  val closedYawDeg: Float = 0f,
+  val openYawDeg: Float = 95f,
+  val doorColor: FloatArray = floatArrayOf(0.24f, 0.34f, 0.44f),
+  val frameColor: FloatArray = floatArrayOf(0.88f, 0.64f, 0.16f),
+)
+
 data class WorldData(
   val houses: List<HouseSpec>,
   val trees: List<TreeSpec>,
@@ -273,6 +289,7 @@ data class WorldData(
   val windTurbines: List<WindTurbineSpec> = emptyList(),
   val domes: List<DomeSpec> = emptyList(),
   val glbBuildings: List<GlbBuildingSpec> = emptyList(),
+  val interactiveDoors: List<InteractiveDoorSpec> = emptyList(),
   val policeStationCenter: Pair<Float, Float> = Pair(-12f, 44f),
   val policeStationSpawnPos: Pair<Float, Float> = Pair(-12f, 29f),
 )

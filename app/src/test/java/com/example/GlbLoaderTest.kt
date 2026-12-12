@@ -793,4 +793,66 @@ class GlbLoaderTest {
 
     return out.toByteArray()
   }
+
+  @Test
+  fun airForceOneGlbParsesUprightFacingForwardAndSupportsJumpDrop() {
+    val candidates =
+      listOf(
+        File("air_force_one.glb"),
+        File("../air_force_one.glb"),
+        File("public/assets/aistudio/air_force_one.glb"),
+        File("../public/assets/aistudio/air_force_one.glb"),
+      )
+    val glbFile = candidates.firstOrNull { it.isFile }
+    org.junit.Assert.assertNotNull("Expected air_force_one.glb in project root or assets", glbFile)
+
+    val parsed =
+      GlbLoader.parseBuildingGlbBytes(
+        glbBytes = glbFile!!.readBytes(),
+        targetMaxHorizontalMeters = com.example.game.gl.BuildingGlbGpuModel.TARGET_AIR_FORCE_ONE_LENGTH_METERS,
+      )
+    assertTrue("Air Force One GLB must produce ES2 drawable parts", parsed.parts.isNotEmpty())
+    assertTrue("Air Force One GLB must preserve both embedded textures (used=${parsed.usedImageIndices.size})", parsed.usedImageIndices.size >= 2)
+    assertEquals(
+      "Air Force One fuselage length should normalize to 28.0m",
+      28.0f,
+      parsed.normalizedBounds.depth,
+      0.2f,
+    )
+    assertTrue(
+      "Air Force One wingspan should stay proportional (~24..26m, got ${parsed.normalizedBounds.width})",
+      parsed.normalizedBounds.width in 24.0f..26.5f,
+    )
+    assertTrue(
+      "Air Force One height should stay upright (~6.5..8.5m, got ${parsed.normalizedBounds.height})",
+      parsed.normalizedBounds.height in 6.5f..8.5f,
+    )
+    // Verify tail fin (+Y max) sits at rear (-Z) while nose faces forward (+Z)
+    var maxY = Float.NEGATIVE_INFINITY
+    var maxYZ = 0f
+    for (part in parsed.parts) {
+      val v = part.vertices
+      var i = 0
+      while (i + 2 < v.size) {
+        if (v[i + 1] > maxY) {
+          maxY = v[i + 1]
+          maxYZ = v[i + 2]
+        }
+        i += 8
+      }
+    }
+    assertTrue("Vertical tail fin (maxY=$maxY) must sit at rear -Z (got z=$maxYZ)", maxYZ < -8.0f)
+
+    // Verify jumping from Air Force One transitions cleanly from AIRPLANE -> FREEFALL -> PARACHUTE
+    val sim = com.example.game.state.GameSimulation(com.example.game.world.WorldBuilder.buildIndiaMap())
+    sim.startAirplaneDrop()
+    assertEquals(com.example.game.state.DropPhase.AIRPLANE, sim.dropPhase)
+    assertTrue("Air Force One must be active in sky on match start", sim.planeActiveInSky)
+    val startPlaneY = sim.planeY
+    assertTrue("Player must be able to jump from Air Force One", sim.jumpFromAirplane())
+    assertEquals(com.example.game.state.DropPhase.FREEFALL, sim.dropPhase)
+    assertTrue("Player must exit cleanly beneath Air Force One fuselage (playerY=${sim.playerY}, planeY=$startPlaneY)", sim.playerY < startPlaneY - 2.0f)
+    assertTrue("Player must be able to deploy parachute after jumping", sim.deployParachute())
+    assertEquals(com.example.game.state.DropPhase.PARACHUTE, sim.dropPhase)
+  }
 }

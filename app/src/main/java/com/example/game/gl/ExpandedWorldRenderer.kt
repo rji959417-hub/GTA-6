@@ -63,9 +63,8 @@ internal class ExpandedWorldRenderer(
       drawTrain(sim, uModel, uBaseColor, uMaterialType, uEmissive, uMetallic, uRoughness)
     }
 
-    // 3. Patrolling Helicopters & Ambient Sky Cruisers
+    // 3. Patrolling Helicopters (old procedural ambient airplanes removed in favor of Air Force One GLB)
     drawHelicopters(sim, uModel, uBaseColor, uMaterialType, uEmissive, uMetallic, uRoughness)
-    drawAmbientAirplanes(sim, uModel, uBaseColor, uMaterialType, uEmissive, uMetallic, uRoughness)
 
     // 4. Flapping Seagulls & Mountain Eagles
     drawBirds(sim, uModel, uBaseColor, uMaterialType, uEmissive, uMetallic, uRoughness)

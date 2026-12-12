@@ -609,6 +609,9 @@ data class HudSnapshot(
   val helmetDurability: Int = 0,
   val helmetMaxDurability: Int = 0,
   val nearbyLootLabel: String? = null,
+  val nearbyDoorId: String? = null,
+  val nearbyDoorLabel: String? = null,
+  val nearbyDoorIsOpen: Boolean = false,
   val lootMapPos: List<Triple<Float, Float, LootCategory>> = emptyList(),
   val rivalsMapPos: List<Pair<Float, Float>> = emptyList(),
   val isPlayerEliminated: Boolean = false,
@@ -872,5 +875,35 @@ class InputState {
     pendingFreeLookYaw = 0f
     pendingFreeLookPitch = 0f
     return out
+  }
+}
+
+class InteractiveDoorRuntimeState(
+  val id: String,
+  val buildingTag: String,
+  val label: String,
+  val hingeX: Float,
+  val hingeY: Float,
+  val hingeZ: Float,
+  val width: Float,
+  val height: Float,
+  val thickness: Float,
+  val closedYawDeg: Float,
+  val openYawDeg: Float,
+  val doorColor: FloatArray,
+  val frameColor: FloatArray,
+  var isOpen: Boolean = false,
+  var openProgress: Float = 0f,
+) {
+  fun currentYawDeg(): Float = closedYawDeg + (openYawDeg - closedYawDeg) * openProgress
+
+  fun closedCenterX(): Float {
+    val rad = kotlin.math.PI.toFloat() * closedYawDeg / 180f
+    return hingeX + kotlin.math.cos(rad) * (width * 0.5f)
+  }
+
+  fun closedCenterZ(): Float {
+    val rad = kotlin.math.PI.toFloat() * closedYawDeg / 180f
+    return hingeZ - kotlin.math.sin(rad) * (width * 0.5f)
   }
 }

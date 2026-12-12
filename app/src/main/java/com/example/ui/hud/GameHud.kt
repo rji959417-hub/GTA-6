@@ -1466,7 +1466,7 @@ fun ViceHorizonScreen(
         val promptText =
           when {
             hud.dropPhase == DropPhase.AIRPLANE ->
-              "VICE AIRDROP · ${hud.planeCountdownSec}s · TAP JUMP OR DRAG CAMERA"
+              "AIR FORCE ONE · ${hud.planeCountdownSec}s · TAP JUMP OR DRAG CAMERA"
             hud.dropPhase == DropPhase.FREEFALL ->
               "SKYDIVING · ALT ${hud.altitudeMeters}m · STEER & OPEN PARACHUTE"
             hud.dropPhase == DropPhase.PARACHUTE ->
@@ -1982,6 +1982,8 @@ fun ViceHorizonScreen(
               nearbyBoatOccupied = hud.nearbyBoatOccupied,
               nearbyGunShop = hud.nearbyGunShop,
               nearbyMarketStallLabel = hud.nearbyMarketStallLabel,
+              nearbyDoorLabel = hud.nearbyDoorLabel,
+              nearbyDoorIsOpen = hud.nearbyDoorIsOpen,
               nearbyFriendCandidate = hud.nearbyFriendCandidateId != null,
               nearbyParkourLabel = hud.nearbyParkourLabel,
               isSitting = hud.isSitting,
@@ -2053,6 +2055,11 @@ fun ViceHorizonScreen(
               onBuyMarketSnackTap = {
                 haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                 sim.buyMarketSnack()
+                onHudForceRefresh()
+              },
+              onToggleDoorTap = {
+                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                sim.toggleNearbyDoor()
                 onHudForceRefresh()
               },
               onDeployGlooWallTap = {

@@ -4594,6 +4594,113 @@ class GameSimulationTest {
     assertEquals(cfg.offsetOf(HudElementId.FRAG_GRENADE).normX, roundTripped.offsetOf(HudElementId.FRAG_GRENADE).normX, 0.001f)
     assertEquals(cfg.offsetOf(HudElementId.FRAG_GRENADE).normY, roundTripped.offsetOf(HudElementId.FRAG_GRENADE).normY, 0.001f)
   }
+
+  @Test
+  fun factoriesAreEnterableWithInteractiveDoorsUpperFloorsAndLoot() {
+    for (mapId in listOf(GameMapId.NEXTERA, GameMapId.INDIA)) {
+      val sim = GameSimulation(WorldBuilder.buildKeyBayside())
+      if (mapId == GameMapId.INDIA) sim.switchMap(GameMapId.INDIA)
+      sim.isPlaying = true
+      sim.dropPhase = DropPhase.GROUND
+
+      val sewingDoors = sim.interactiveDoors.filter { it.buildingTag == "Sewing Factory" }
+      val abandonedDoors = sim.interactiveDoors.filter { it.buildingTag == "Abandoned Factory" }
+      assertTrue("$mapId Sewing Factory must have >= 5 interactive doors", sewingDoors.size >= 5)
+      assertTrue("$mapId Abandoned Factory must have >= 5 interactive doors", abandonedDoors.size >= 5)
+
+      // Test closed door blocks sprinting player, then opening door via toggleNearbyDoor lets player walk right inside!
+      val mainDoor = sewingDoors.first { it.id == "sewing_door_south" }
+      val doorCx = mainDoor.closedCenterX()
+      val doorCz = mainDoor.closedCenterZ()
+      sim.teleportOnFootTo(doorCx, doorCz + 1.35f, 0f)
+      sim.input.sprintHeld = true
+      repeat(20) {
+        sim.camYawRad = 0f // facing -Z (north into Sewing Factory main door)
+        sim.input.moveX = 0f
+        sim.input.moveY = -1f
+        sim.step(0.03f)
+      }
+      assertTrue(
+        "$mapId closed main door must block player outside (playerZ=${sim.playerZ}, doorCz=$doorCz)",
+        sim.playerZ > doorCz + 0.15f,
+      )
+      val hudNearClosed = sim.snapshotHud(false)
+      assertEquals("$mapId HUD must detect nearby Sewing Main Door", mainDoor.id, hudNearClosed.nearbyDoorId)
+      assertFalse("$mapId door must start closed", hudNearClosed.nearbyDoorIsOpen)
+
+      // Open door and sprint through into Sewing Factory interior
+      assertTrue("$mapId toggleNearbyDoor must open door", sim.toggleNearbyDoor())
+      repeat(35) {
+        sim.camYawRad = 0f
+        sim.input.moveX = 0f
+        sim.input.moveY = -1f
+        sim.step(0.03f)
+      }
+      assertTrue("$mapId door must animate open", mainDoor.openProgress > 0.9f)
+      assertTrue(
+        "$mapId player must walk inside Sewing Factory through opened door (playerZ=${sim.playerZ}, doorCz=$doorCz)",
+        sim.playerZ < doorCz - 1.2f,
+      )
+
+      // Verify walkable 2F & 3F upper floors inside both factories
+      val sewingSpec = sim.world.glbBuildings.first { it.id == "factory_sewing" }
+      val abandonedSpec = sim.world.glbBuildings.first { it.id == "factory_abandoned" }
+      assertTrue(
+        "$mapId Sewing Factory 2F floor must be walkable (> 3.4m)",
+        sim.computeGroundHeight(sewingSpec.x + 2.0f, sewingSpec.z + 2.0f, 3.8f) >= 3.45f,
+      )
+      assertTrue(
+        "$mapId Sewing Factory 3F catwalk must be walkable (> 6.6m)",
+        sim.computeGroundHeight(sewingSpec.x, sewingSpec.z - 5.6f, 7.0f) >= 6.65f,
+      )
+      assertTrue(
+        "$mapId Abandoned Factory 2F gallery must be walkable (> 3.2m)",
+        sim.computeGroundHeight(abandonedSpec.x - 2.0f, abandonedSpec.z - 2.0f, 3.6f) >= 3.25f,
+      )
+      assertTrue(
+        "$mapId Abandoned Factory 2F armory must be walkable (> 3.2m)",
+        sim.computeGroundHeight(abandonedSpec.x - 10.0f, abandonedSpec.z + 3.0f, 3.6f) >= 3.25f,
+      )
+
+      // Verify rich multi-floor loot (guns, armor, ammo, medkits) inside both factories on 1F and upper floors
+      val sewingLoot = sim.worldLootItems.filter { it.houseId == "factory_sewing" }
+      val abandonedLoot = sim.worldLootItems.filter { it.houseId == "factory_abandoned" }
+      for ((name, loot) in listOf("Sewing Factory" to sewingLoot, "Abandoned Factory" to abandonedLoot)) {
+        assertTrue("$mapId $name must spawn guns", loot.any { it.kind.category == LootCategory.WEAPON })
+        assertTrue("$mapId $name must spawn armor vests", loot.any { it.kind.category == LootCategory.VEST })
+        assertTrue("$mapId $name must spawn helmets", loot.any { it.kind.category == LootCategory.HELMET })
+        assertTrue("$mapId $name must spawn ammo", loot.any { it.kind.category == LootCategory.AMMO })
+        assertTrue("$mapId $name must spawn medkits", loot.any { it.kind.category == LootCategory.MEDICAL })
+        assertTrue("$mapId $name must spawn ground-floor loot", loot.any { it.y < 1.2f })
+        assertTrue("$mapId $name must spawn upper-floor loot (> 3.0m)", loot.any { it.y > 3.0f })
+      }
+    }
+  }
+
+  @Test
+  fun allMapCarsUseBugattiDivoOrNissanGtrWithGlbFileColors() {
+    val allowedAssets =
+      setOf(
+        "/2019_bugatti_divo.glb",
+        "/2011_nissan_gt-r_gt1_sumo_power_gt_21.glb",
+      )
+    for (mapId in listOf(GameMapId.NEXTERA, GameMapId.INDIA)) {
+      val world = if (mapId == GameMapId.INDIA) WorldBuilder.buildIndiaMap() else WorldBuilder.buildKeyBayside()
+      assertTrue("$mapId must have >= 11 vehicles", world.vehicleSpawns.size >= 11)
+      assertTrue(
+        "$mapId must have ZERO legacy procedural cars (every car must be Bugatti Divo or Nissan GT-R GT1 GLB)",
+        world.vehicleSpawns.all { it.modelAssetPath in allowedAssets },
+      )
+      assertTrue(
+        "$mapId must include Bugatti Divo cars",
+        world.vehicleSpawns.any { it.modelAssetPath == "/2019_bugatti_divo.glb" },
+      )
+      assertTrue(
+        "$mapId must include Nissan GT-R GT1 cars",
+        world.vehicleSpawns.any { it.modelAssetPath == "/2011_nissan_gt-r_gt1_sumo_power_gt_21.glb" },
+      )
+    }
+  }
 }
 
 

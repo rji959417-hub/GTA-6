@@ -78,6 +78,7 @@ class ViceGlRenderer(
   private val weaponGlbModels = ConcurrentHashMap<String, WeaponGlbGpuModel>()
   private val buildingGlbModels = ConcurrentHashMap<String, BuildingGlbGpuModel>()
   private val grassGlbModels = ConcurrentHashMap<String, GrassGlbGpuModel>()
+  private var airForceOneModel: BuildingGlbGpuModel? = null
   private var cachedHeightWorldVersion = -1
   private var cachedTreeHeights = FloatArray(0)
   private var cachedStreetLightHeights = FloatArray(0)
@@ -140,6 +141,11 @@ class ViceGlRenderer(
   private val preloadedWeaponModels = ConcurrentHashMap<String, WeaponGlbGpuModel.PreloadedWeaponGlbData>()
   private val preloadedBuildingModels = ConcurrentHashMap<String, BuildingGlbGpuModel.PreloadedBuildingGlbData>()
   private val preloadedGrassModels = ConcurrentHashMap<String, GrassGlbGpuModel.PreloadedGrassGlbData>()
+  @Volatile private var preloadedAirForceOne: BuildingGlbGpuModel.PreloadedBuildingGlbData? = null
+  @Volatile private var airForceOnePreloadRunning = false
+  @Volatile private var airForceOnePreloadAttempted = false
+  @Volatile private var supercarsPreloadRunning = false
+  @Volatile private var supercarsPreloadAttempted = false
   @Volatile private var extraAssetsPreloadAttempted = false
   @Volatile private var preloadRunning = false
   @Volatile private var preloadingTargetVersion = -1
@@ -214,6 +220,11 @@ class ViceGlRenderer(
     grassGlbModels.values.forEach { it.release() }
     grassGlbModels.clear()
     preloadedGrassModels.clear()
+    airForceOneModel?.release()
+    airForceOneModel = null
+    preloadedAirForceOne = null
+    airForceOnePreloadAttempted = false
+    supercarsPreloadAttempted = false
     extraAssetsPreloadAttempted = false
     startBackgroundPreloadIfNeeded()
     try {
@@ -268,6 +279,64 @@ class ViceGlRenderer(
         )
       terrainWorker.isDaemon = true
       terrainWorker.start()
+    }
+    if (!airForceOnePreloadRunning && airForceOneModel == null && preloadedAirForceOne == null && !airForceOnePreloadAttempted) {
+      airForceOnePreloadRunning = true
+      airForceOnePreloadAttempted = true
+      val ctx = appContext
+      val airForceWorker =
+        Thread(
+          {
+            try {
+              BuildingGlbGpuModel.preloadFromAssets(
+                context = ctx,
+                assetPath = BuildingGlbGpuModel.AIR_FORCE_ONE_GLB_ASSET,
+                targetMaxHorizontalMeters = BuildingGlbGpuModel.TARGET_AIR_FORCE_ONE_LENGTH_METERS,
+              )?.let { preloadedAirForceOne = it }
+            } catch (err: Throwable) {
+              Log.e("ViceGL", "Air Force One GLB background preload failed", err)
+            } finally {
+              airForceOnePreloadRunning = false
+            }
+          },
+          "ViceAirForceOnePreload",
+        )
+      airForceWorker.isDaemon = true
+      airForceWorker.start()
+    }
+    if (!supercarsPreloadRunning && !supercarsPreloadAttempted) {
+      supercarsPreloadRunning = true
+      supercarsPreloadAttempted = true
+      val ctx = appContext
+      val carWorker =
+        Thread(
+          {
+            try {
+              val targets =
+                listOf(
+                  VehicleGlbGpuModel.BUGATTI_DIVO_GLB_ASSET to VehicleGlbGpuModel.TARGET_BUGATTI_LENGTH_METERS,
+                  VehicleGlbGpuModel.NISSAN_GTR_GLB_ASSET to VehicleGlbGpuModel.TARGET_NISSAN_GTR_LENGTH_METERS,
+                )
+              for ((assetPath, lenMeters) in targets) {
+                val key = VehicleGlbGpuModel.normalizeKey(assetPath)
+                if (!vehicleGlbModels.containsKey(key) && !preloadedVehicleModels.containsKey(key)) {
+                  VehicleGlbGpuModel.preloadFromAssets(
+                    context = ctx,
+                    assetPath = assetPath,
+                    targetLengthMeters = lenMeters,
+                  )?.let { preloadedVehicleModels[key] = it }
+                }
+              }
+            } catch (err: Throwable) {
+              Log.e("ViceGL", "Supercar GLB background preload failed", err)
+            } finally {
+              supercarsPreloadRunning = false
+            }
+          },
+          "ViceSupercarPreload",
+        )
+      carWorker.isDaemon = true
+      carWorker.start()
     }
     if (!glbPreloadRunning && (heroModels.size < HeroCharacterModel.entries.size || !extraAssetsPreloadAttempted)) {
       val needClassic =
@@ -718,6 +787,14 @@ class ViceGlRenderer(
         }
       }
     }
+    val readyAirForceOne = preloadedAirForceOne
+    if (readyAirForceOne != null) {
+      preloadedAirForceOne = null
+      BuildingGlbGpuModel.uploadPreloaded(readyAirForceOne)?.let { uploaded ->
+        airForceOneModel?.release()
+        airForceOneModel = uploaded
+      }
+    }
 
     val readyTerrainReload = pendingTerrainReload
     if (readyTerrainReload != null) {
@@ -1162,6 +1239,16 @@ class ViceGlRenderer(
       )
     }
     GLES20.glUniform1f(uEmissive, 0f)
+
+    // 1B-3. Interactive Hinged Openable Factory Doors (Sewing Factory & Abandoned Factory)
+    drawInteractiveDoors(
+      uModel = uModel,
+      uBaseColor = uBaseColor,
+      uMaterialType = uMaterialType,
+      uEmissive = uEmissive,
+      uMetallic = uMetallic,
+      uRoughness = uRoughness,
+    )
 
     // 1C. Rugged Rocky Boulder Outcrops
     GLES20.glUniform1i(uMaterialType, MaterialSurface.SLATE.id)
@@ -1803,7 +1890,7 @@ class ViceGlRenderer(
             glbHero.rightHandLocalPos[2] + 0.05f,
           )
           Matrix.multiplyMM(glbGunWorldMat, 0, glbPlayerMat, 0, glbGunLocalMat, 0)
-          GLES20.glUniform1i(worldShader.loc("uUseBaseTex"), 0)
+          GLES20.glUniform1f(worldShader.loc("uUseBaseTex"), 0f)
           GLES20.glUniform1i(uMaterialType, MaterialSurface.EMISSIVE.id)
           GLES20.glUniform1f(uEmissive, 0.90f)
           GLES20.glUniform1f(uMetallic, 0.35f)
@@ -1991,7 +2078,7 @@ class ViceGlRenderer(
       )
     }
 
-    // 8C. PUBG-style Sky Transport Airplane Flying Over Dual Islands
+    // 8C. Air Force One 3D GLB Drop Jet Flying Over Dual Islands
     if (sim.planeActiveInSky) {
       drawTransportAirplane(
         ax = sim.planeX,
@@ -2004,6 +2091,9 @@ class ViceGlRenderer(
         uEmissive = uEmissive,
         uMetallic = uMetallic,
         uRoughness = uRoughness,
+        uAlpha = uAlpha,
+        uUseBaseTex = worldShader.loc("uUseBaseTex"),
+        uBaseTex = worldShader.loc("uBaseTex"),
       )
     }
 
@@ -2118,11 +2208,11 @@ class ViceGlRenderer(
     Matrix.rotateM(base, 0, rollDeg, 0f, 0f, 1f)
 
     val botDriver = car.driverBotId?.let { id -> sim.pedestrians.firstOrNull { it.id == id } }
-    val useCustomCarSkin = (!car.isAiTraffic && botDriver == null) || (sim.activeVehicle?.id == car.id)
-    val carSkin = if (useCustomCarSkin) sim.equippedCarSkin else com.example.game.state.CarSkin.FACTORY_DEFAULT
+    val isPlayerInside = (sim.activeVehicle?.id == car.id)
+    // Always display authentic GLB file colors & livery on parked map cars; apply custom paint only when player drives
+    val carSkin = if (isPlayerInside) sim.equippedCarSkin else com.example.game.state.CarSkin.FACTORY_DEFAULT
     val effectiveBodyColor = carSkin.bodyColor ?: car.bodyColor
     val effectiveTrimColor = carSkin.trimColor ?: car.trimColor
-    val isPlayerInside = (sim.activeVehicle?.id == car.id)
     val spinDeg = Math.toDegrees(car.wheelSpinRad.toDouble()).toFloat()
     val steerDeg = Math.toDegrees(car.steerAngle.toDouble()).toFloat()
     val headGlow =
@@ -3023,10 +3113,16 @@ class ViceGlRenderer(
     uEmissive: Int,
     uMetallic: Int,
     uRoughness: Int,
+    uAlpha: Int,
+    uUseBaseTex: Int,
+    uBaseTex: Int,
   ) {
+    val jetModel = airForceOneModel ?: return
+    val bounds = jetModel.stats.normalizedBounds
+
     val yawDeg = Math.toDegrees(yawRad.toDouble()).toFloat()
-    val bankDeg = sin(sim.worldTimeSec * 1.1f) * 3.2f
-    val pitchDeg = sin(sim.worldTimeSec * 0.7f) * 1.2f
+    val bankDeg = sin(sim.worldTimeSec * 0.95f) * 2.8f
+    val pitchDeg = sin(sim.worldTimeSec * 0.65f) * 1.0f
     val base = FloatArray(16)
     Matrix.setIdentityM(base, 0)
     Matrix.translateM(base, 0, ax, ay, az)
@@ -3034,228 +3130,62 @@ class ViceGlRenderer(
     Matrix.rotateM(base, 0, pitchDeg, 1f, 0f, 0f)
     Matrix.rotateM(base, 0, bankDeg, 0f, 0f, 1f)
 
-    val fuselageSilver = floatArrayOf(0.92f, 0.94f, 0.97f)
-    val bellyAlloy = floatArrayOf(0.56f, 0.60f, 0.66f)
-    val darkSlate = floatArrayOf(0.15f, 0.17f, 0.22f)
-    val liveryNavy = floatArrayOf(0.12f, 0.24f, 0.48f)
-    val liveryAccent = floatArrayOf(0.96f, 0.28f, 0.48f)
-    val cockpitDark = floatArrayOf(0.10f, 0.20f, 0.30f)
-    val cabinGlow = floatArrayOf(0.98f, 0.92f, 0.72f)
+    // Center the Air Force One fuselage vertically around planeY so the tall tail fin rises above
+    // and the player jumps cleanly out from beneath the fuselage cabin exit.
+    val modelMatLocal = FloatArray(16)
+    System.arraycopy(base, 0, modelMatLocal, 0, 16)
+    val fuselageOffsetY = -(bounds.minY + bounds.height * 0.30f)
+    Matrix.translateM(modelMatLocal, 0, 0f, fuselageOffsetY, 0f)
 
-    // 1. Main Cylindrical Pressurized Fuselage + Belly Wing-Box Fairing
-    GLES20.glUniform1i(uMaterialType, MaterialSurface.CAR_PAINT.id)
-    GLES20.glUniform1f(uEmissive, 0f)
-    GLES20.glUniform1f(uMetallic, 0.80f)
-    GLES20.glUniform1f(uRoughness, 0.20f)
-    GLES20.glUniform3fv(uBaseColor, 1, fuselageSilver, 0)
-
-    Matrix.setIdentityM(tmpMat, 0)
-    Matrix.rotateM(tmpMat, 0, 90f, 1f, 0f, 0f)
-    Matrix.scaleM(tmpMat, 0, 2.75f, 14.8f, 2.75f)
-    Matrix.multiplyMM(modelMat, 0, base, 0, tmpMat, 0)
-    GLES20.glUniformMatrix4fv(uModel, 1, false, modelMat, 0)
-    cylinderMesh.draw()
-
-    GLES20.glUniform3fv(uBaseColor, 1, bellyAlloy, 0)
-    drawChildBox(base, 0f, -0.78f, 0.2f, 2.35f, 0.90f, 8.2f, uModel)
-    boxMesh.draw()
-
-    // 2. Sculpted Forward Nose Cone (+Z) & Tapered Tailcone (-Z)
-    GLES20.glUniform3fv(uBaseColor, 1, fuselageSilver, 0)
-    Matrix.setIdentityM(tmpMat, 0)
-    Matrix.translateM(tmpMat, 0, 0f, -0.08f, 7.25f)
-    Matrix.scaleM(tmpMat, 0, 2.66f, 2.52f, 4.4f)
-    Matrix.multiplyMM(modelMat, 0, base, 0, tmpMat, 0)
-    GLES20.glUniformMatrix4fv(uModel, 1, false, modelMat, 0)
-    sphereMesh.draw()
-
-    Matrix.setIdentityM(tmpMat, 0)
-    Matrix.translateM(tmpMat, 0, 0f, 0.14f, -7.2f)
-    Matrix.scaleM(tmpMat, 0, 2.48f, 2.30f, 4.2f)
-    Matrix.multiplyMM(modelMat, 0, base, 0, tmpMat, 0)
-    GLES20.glUniformMatrix4fv(uModel, 1, false, modelMat, 0)
-    sphereMesh.draw()
-
-    // Dark Nose Radome Tip
-    GLES20.glUniform3fv(uBaseColor, 1, darkSlate, 0)
-    Matrix.setIdentityM(tmpMat, 0)
-    Matrix.translateM(tmpMat, 0, 0f, -0.14f, 9.2f)
-    Matrix.scaleM(tmpMat, 0, 0.95f, 0.90f, 1.3f)
-    Matrix.multiplyMM(modelMat, 0, base, 0, tmpMat, 0)
-    GLES20.glUniformMatrix4fv(uModel, 1, false, modelMat, 0)
-    sphereMesh.draw()
-
-    // 3. Multi-Pane Flight Deck Cockpit Windshield + Airline Livery Cheatline & Cabin Windows
-    GLES20.glUniform1i(uMaterialType, MaterialSurface.GLASS.id)
-    GLES20.glUniform1f(uEmissive, 0.28f)
-    GLES20.glUniform3fv(uBaseColor, 1, cockpitDark, 0)
-    for (wx in listOf(-0.42f, 0.42f)) {
-      Matrix.setIdentityM(tmpMat, 0)
-      Matrix.translateM(tmpMat, 0, wx, 0.56f, 7.65f)
-      Matrix.rotateM(tmpMat, 0, if (wx < 0f) -24f else 24f, 0f, 1f, 0f)
-      Matrix.rotateM(tmpMat, 0, -28f, 1f, 0f, 0f)
-      Matrix.scaleM(tmpMat, 0, 0.68f, 0.48f, 0.52f)
-      Matrix.multiplyMM(modelMat, 0, base, 0, tmpMat, 0)
-      GLES20.glUniformMatrix4fv(uModel, 1, false, modelMat, 0)
-      boxMesh.draw()
-    }
-
-    // Airline Cheatline Striping
-    GLES20.glUniform1i(uMaterialType, MaterialSurface.CAR_PAINT.id)
-    GLES20.glUniform1f(uEmissive, 0f)
-    GLES20.glUniform3fv(uBaseColor, 1, liveryNavy, 0)
-    drawChildBox(base, 0f, 0.08f, 0.1f, 2.80f, 0.34f, 13.8f, uModel)
-    boxMesh.draw()
-    GLES20.glUniform3fv(uBaseColor, 1, liveryAccent, 0)
-    drawChildBox(base, 0f, -0.14f, 0.1f, 2.78f, 0.14f, 13.6f, uModel)
-    boxMesh.draw()
-
-    // 10 Illuminated Cabin Windows along Left & Right Fuselage
-    GLES20.glUniform1i(uMaterialType, MaterialSurface.EMISSIVE.id)
-    GLES20.glUniform1f(uEmissive, 0.72f)
-    GLES20.glUniform3fv(uBaseColor, 1, cabinGlow, 0)
-    for (wIdx in 0 until 10) {
-      val wz = 4.6f - wIdx * 1.05f
-      drawChildBox(base, 0f, 0.46f, wz, 2.78f, 0.24f, 0.42f, uModel)
-      boxMesh.draw()
-    }
-
-    // 4. Sculpted Swept Airfoil Main Wings + Upturned Winglets + Flap Track Fairings
-    GLES20.glDisable(GLES20.GL_CULL_FACE)
-    GLES20.glUniform1i(uMaterialType, MaterialSurface.CAR_PAINT.id)
-    GLES20.glUniform1f(uEmissive, 0f)
-    GLES20.glUniform1f(uMetallic, 0.75f)
-    GLES20.glUniform1f(uRoughness, 0.24f)
-    GLES20.glUniform3fv(uBaseColor, 1, fuselageSilver, 0)
-
-    Matrix.setIdentityM(tmpMat, 0)
-    Matrix.translateM(tmpMat, 0, -1.0f, 0.64f, 0.4f)
-    Matrix.scaleM(tmpMat, 0, 10.6f, 1.05f, 1.25f)
-    Matrix.multiplyMM(modelMat, 0, base, 0, tmpMat, 0)
-    GLES20.glUniformMatrix4fv(uModel, 1, false, modelMat, 0)
-    leftWingMesh.draw()
-
-    Matrix.setIdentityM(tmpMat, 0)
-    Matrix.translateM(tmpMat, 0, 1.0f, 0.64f, 0.4f)
-    Matrix.scaleM(tmpMat, 0, 10.6f, 1.05f, 1.25f)
-    Matrix.multiplyMM(modelMat, 0, base, 0, tmpMat, 0)
-    GLES20.glUniformMatrix4fv(uModel, 1, false, modelMat, 0)
-    rightWingMesh.draw()
-
-    // Swept Horizontal Stabilizers at Tail
-    Matrix.setIdentityM(tmpMat, 0)
-    Matrix.translateM(tmpMat, 0, -0.35f, 0.55f, -6.6f)
-    Matrix.scaleM(tmpMat, 0, 3.8f, 0.65f, 0.68f)
-    Matrix.multiplyMM(modelMat, 0, base, 0, tmpMat, 0)
-    GLES20.glUniformMatrix4fv(uModel, 1, false, modelMat, 0)
-    leftWingMesh.draw()
-
-    Matrix.setIdentityM(tmpMat, 0)
-    Matrix.translateM(tmpMat, 0, 0.35f, 0.55f, -6.6f)
-    Matrix.scaleM(tmpMat, 0, 3.8f, 0.65f, 0.68f)
-    Matrix.multiplyMM(modelMat, 0, base, 0, tmpMat, 0)
-    GLES20.glUniformMatrix4fv(uModel, 1, false, modelMat, 0)
-    rightWingMesh.draw()
-    GLES20.glEnable(GLES20.GL_CULL_FACE)
-
-    // Swept Vertical Tail Stabilizer Fin + Upturned Blended Winglets
-    GLES20.glUniform3fv(uBaseColor, 1, liveryNavy, 0)
-    Matrix.setIdentityM(tmpMat, 0)
-    Matrix.translateM(tmpMat, 0, 0f, 2.55f, -6.3f)
-    Matrix.rotateM(tmpMat, 0, -24f, 1f, 0f, 0f)
-    Matrix.scaleM(tmpMat, 0, 0.32f, 3.65f, 2.2f)
-    Matrix.multiplyMM(modelMat, 0, base, 0, tmpMat, 0)
-    GLES20.glUniformMatrix4fv(uModel, 1, false, modelMat, 0)
-    boxMesh.draw()
-
-    for (wx in listOf(-11.6f, 11.6f)) {
-      Matrix.setIdentityM(tmpMat, 0)
-      Matrix.translateM(tmpMat, 0, wx, 1.90f, -1.65f)
-      Matrix.rotateM(tmpMat, 0, if (wx > 0f) -16f else 16f, 0f, 0f, 1f)
-      Matrix.scaleM(tmpMat, 0, 0.16f, 1.35f, 1.15f)
-      Matrix.multiplyMM(modelMat, 0, base, 0, tmpMat, 0)
-      GLES20.glUniformMatrix4fv(uModel, 1, false, modelMat, 0)
-      boxMesh.draw()
-    }
-
-    // 5. Open Rear Paratrooper Cargo Ramp & Bright Green Jump Light
-    GLES20.glUniform1i(uMaterialType, MaterialSurface.SLATE.id)
-    GLES20.glUniform3fv(uBaseColor, 1, darkSlate, 0)
-    Matrix.setIdentityM(tmpMat, 0)
-    Matrix.translateM(tmpMat, 0, 0f, -0.95f, -8.3f)
-    Matrix.rotateM(tmpMat, 0, 22f, 1f, 0f, 0f)
-    Matrix.scaleM(tmpMat, 0, 1.80f, 0.16f, 2.4f)
-    Matrix.multiplyMM(modelMat, 0, base, 0, tmpMat, 0)
-    GLES20.glUniformMatrix4fv(uModel, 1, false, modelMat, 0)
-    boxMesh.draw()
-
-    GLES20.glUniform1i(uMaterialType, MaterialSurface.EMISSIVE.id)
-    GLES20.glUniform1f(uEmissive, 1.3f)
-    GLES20.glUniform3fv(uBaseColor, 1, floatArrayOf(0.24f, 0.96f, 0.56f), 0)
-    drawChildBox(base, 0f, 0.35f, -7.8f, 1.45f, 0.24f, 0.24f, uModel)
-    boxMesh.draw()
-
-    // 6. Four Underwing Jet/Turboprop Engine Pods + Glowing Intake Cores + Spinning Blades
-    val propAngle = (sim.worldTimeSec * 1080f) % 360f
-    val enginePositions =
-      arrayOf(
-        floatArrayOf(-3.6f, 0.18f, 1.45f),
-        floatArrayOf(3.6f, 0.18f, 1.45f),
-        floatArrayOf(-7.0f, 0.35f, 0.15f),
-        floatArrayOf(7.0f, 0.35f, 0.15f),
+    jetModel.drawLit(
+      modelMatrix = modelMatLocal,
+      uModel = uModel,
+      uBaseColor = uBaseColor,
+      uMaterialType = uMaterialType,
+      uEmissive = uEmissive,
+      uMetallic = uMetallic,
+      uRoughness = uRoughness,
+      uAlpha = uAlpha,
+      uUseBaseTex = uUseBaseTex,
+      uBaseTex = uBaseTex,
+      isAircraft = true,
+    )
+    if (jetModel.hasTranslucentParts) {
+      jetModel.drawTranslucent(
+        modelMatrix = modelMatLocal,
+        uModel = uModel,
+        uBaseColor = uBaseColor,
+        uMaterialType = uMaterialType,
+        uEmissive = uEmissive,
+        uMetallic = uMetallic,
+        uRoughness = uRoughness,
+        uAlpha = uAlpha,
+        uUseBaseTex = uUseBaseTex,
+        uBaseTex = uBaseTex,
       )
-    for (ep in enginePositions) {
-      // Pylon strut connecting wing underside to nacelle
-      GLES20.glUniform1i(uMaterialType, MaterialSurface.SLATE.id)
-      GLES20.glUniform1f(uEmissive, 0f)
-      GLES20.glUniform3fv(uBaseColor, 1, bellyAlloy, 0)
-      drawChildBox(base, ep[0], ep[1] + 0.42f, ep[2] - 0.15f, 0.24f, 0.55f, 1.45f, uModel)
-      boxMesh.draw()
-
-      // Cowling nacelle body
-      GLES20.glUniform3fv(uBaseColor, 1, darkSlate, 0)
-      Matrix.setIdentityM(tmpMat, 0)
-      Matrix.translateM(tmpMat, 0, ep[0], ep[1], ep[2])
-      Matrix.rotateM(tmpMat, 0, 90f, 1f, 0f, 0f)
-      Matrix.scaleM(tmpMat, 0, 0.96f, 2.55f, 0.96f)
-      Matrix.multiplyMM(modelMat, 0, base, 0, tmpMat, 0)
-      GLES20.glUniformMatrix4fv(uModel, 1, false, modelMat, 0)
-      cylinderMesh.draw()
-
-      // Engine turbine afterburner glow
-      GLES20.glUniform1i(uMaterialType, MaterialSurface.EMISSIVE.id)
-      GLES20.glUniform1f(uEmissive, 0.9f)
-      GLES20.glUniform3fv(uBaseColor, 1, floatArrayOf(1.0f, 0.56f, 0.18f), 0)
-      drawChildBox(base, ep[0], ep[1], ep[2] - 1.30f, 0.44f, 0.44f, 0.16f, uModel)
-      sphereMesh.draw()
-
-      // Spinning propeller / fan blades
-      GLES20.glUniform1i(uMaterialType, MaterialSurface.SLATE.id)
-      GLES20.glUniform1f(uEmissive, 0f)
-      GLES20.glUniform3fv(uBaseColor, 1, floatArrayOf(0.84f, 0.88f, 0.94f), 0)
-      Matrix.setIdentityM(tmpMat, 0)
-      Matrix.translateM(tmpMat, 0, ep[0], ep[1], ep[2] + 1.32f)
-      Matrix.rotateM(tmpMat, 0, propAngle, 0f, 0f, 1f)
-      Matrix.scaleM(tmpMat, 0, 1.95f, 0.14f, 0.06f)
-      Matrix.multiplyMM(modelMat, 0, base, 0, tmpMat, 0)
-      GLES20.glUniformMatrix4fv(uModel, 1, false, modelMat, 0)
-      boxMesh.draw()
     }
 
-    // 7. Pulsing Anti-Collision Beacon + Port/Starboard Nav Strobe Lights
-    val strobeOn = sin(sim.worldTimeSec * 9f) > 0.25f
+    // Subtle aviation wingtip nav lights (port red, starboard green) & pulsing belly jump beacon
+    val strobeOn = sin(sim.worldTimeSec * 8.5f) > 0.25f
     GLES20.glUniform1i(uMaterialType, MaterialSurface.EMISSIVE.id)
-    GLES20.glUniform1f(uEmissive, if (strobeOn) 1.6f else 0.2f)
+    GLES20.glUniform1f(uEmissive, if (strobeOn) 1.5f else 0.25f)
     GLES20.glUniform3fv(uBaseColor, 1, floatArrayOf(1.0f, 0.14f, 0.18f), 0)
-    drawChildBox(base, 0f, 1.48f, 0.8f, 0.24f, 0.18f, 0.24f, uModel)
+    drawChildBox(base, 0f, bounds.height * 0.34f, bounds.maxZ * 0.18f, 0.28f, 0.22f, 0.28f, uModel)
     sphereMesh.draw()
 
     GLES20.glUniform1f(uEmissive, 1.25f)
-    drawChildBox(base, -11.75f, 2.55f, -1.65f, 0.26f, 0.26f, 0.36f, uModel)
+    drawChildBox(base, bounds.minX * 0.98f, fuselageOffsetY + bounds.height * 0.28f, bounds.minZ * 0.36f, 0.28f, 0.28f, 0.36f, uModel)
     sphereMesh.draw()
     GLES20.glUniform3fv(uBaseColor, 1, floatArrayOf(0.18f, 0.96f, 0.54f), 0)
-    drawChildBox(base, 11.75f, 2.55f, -1.65f, 0.26f, 0.26f, 0.36f, uModel)
+    drawChildBox(base, bounds.maxX * 0.98f, fuselageOffsetY + bounds.height * 0.28f, bounds.minZ * 0.36f, 0.28f, 0.28f, 0.36f, uModel)
     sphereMesh.draw()
+
+    if (sim.dropPhase == DropPhase.AIRPLANE) {
+      GLES20.glUniform1f(uEmissive, if (strobeOn) 1.45f else 0.75f)
+      GLES20.glUniform3fv(uBaseColor, 1, floatArrayOf(0.24f, 0.98f, 0.56f), 0)
+      drawChildBox(base, 0f, -1.65f, -3.5f, 0.95f, 0.22f, 0.45f, uModel)
+      boxMesh.draw()
+    }
     GLES20.glUniform1f(uEmissive, 0f)
   }
 
@@ -3915,6 +3845,102 @@ class ViceGlRenderer(
     n = (n xor (n ushr 13)) * 1274126177
     n = n xor (n ushr 16)
     return ((n and 0x7FFF).toFloat()) / 32767f
+  }
+
+  private fun drawInteractiveDoors(
+    uModel: Int,
+    uBaseColor: Int,
+    uMaterialType: Int,
+    uEmissive: Int,
+    uMetallic: Int,
+    uRoughness: Int,
+  ) {
+    val doors = sim.interactiveDoors
+    if (doors.isEmpty()) return
+    val nearbyDoorId = sim.nearbyDoor?.id
+    val handleColor = floatArrayOf(0.92f, 0.94f, 0.96f)
+    val trimDark = floatArrayOf(0.16f, 0.18f, 0.22f)
+    val openGlow = floatArrayOf(0.22f, 0.96f, 0.62f)
+    val closedGlow = floatArrayOf(1.0f, 0.72f, 0.18f)
+
+    for (door in doors) {
+      val frameDepth = 0.84f
+      val postW = 0.22f
+      val lintelH = 0.28f
+      val halfH = door.height * 0.5f
+
+      // 1. Fixed industrial steel doorframe anchored at closedYawDeg (visible from both exterior & interior)
+      GLES20.glUniform1i(uMaterialType, MaterialSurface.SLATE.id)
+      GLES20.glUniform1f(uEmissive, 0f)
+      GLES20.glUniform1f(uMetallic, 0.55f)
+      GLES20.glUniform1f(uRoughness, 0.38f)
+      GLES20.glUniform3fv(uBaseColor, 1, door.frameColor, 0)
+
+      // Hinge jamb post
+      Matrix.setIdentityM(modelMat, 0)
+      Matrix.translateM(modelMat, 0, door.hingeX, door.hingeY, door.hingeZ)
+      Matrix.rotateM(modelMat, 0, door.closedYawDeg, 0f, 1f, 0f)
+      Matrix.translateM(tmpMat, 0, modelMat, 0, -postW * 0.45f, halfH, 0f)
+      Matrix.scaleM(tmpMat, 0, postW, door.height + lintelH, frameDepth)
+      GLES20.glUniformMatrix4fv(uModel, 1, false, tmpMat, 0)
+      boxMesh.draw()
+
+      // Latch jamb post
+      Matrix.translateM(tmpMat, 0, modelMat, 0, door.width + postW * 0.45f, halfH, 0f)
+      Matrix.scaleM(tmpMat, 0, postW, door.height + lintelH, frameDepth)
+      GLES20.glUniformMatrix4fv(uModel, 1, false, tmpMat, 0)
+      boxMesh.draw()
+
+      // Top lintel header beam
+      Matrix.translateM(tmpMat, 0, modelMat, 0, door.width * 0.5f, door.height + lintelH * 0.5f, 0f)
+      Matrix.scaleM(tmpMat, 0, door.width + postW * 2f, lintelH, frameDepth + 0.08f)
+      GLES20.glUniformMatrix4fv(uModel, 1, false, tmpMat, 0)
+      boxMesh.draw()
+
+      // Glowing open/close status indicator strip on both sides of the lintel
+      val isNear = door.id == nearbyDoorId
+      GLES20.glUniform1i(uMaterialType, MaterialSurface.EMISSIVE.id)
+      GLES20.glUniform1f(uEmissive, if (isNear || door.isOpen) 1.05f else 0.55f)
+      GLES20.glUniform3fv(uBaseColor, 1, if (door.isOpen || isNear) openGlow else closedGlow, 0)
+      Matrix.translateM(tmpMat, 0, modelMat, 0, door.width * 0.5f, door.height + lintelH * 0.5f, 0f)
+      Matrix.scaleM(tmpMat, 0, door.width * 0.55f, 0.10f, frameDepth + 0.14f)
+      GLES20.glUniformMatrix4fv(uModel, 1, false, tmpMat, 0)
+      boxMesh.draw()
+
+      // 2. Smoothly swinging hinged steel door leaf
+      val swingYawDeg = door.currentYawDeg()
+      Matrix.setIdentityM(modelMat, 0)
+      Matrix.translateM(modelMat, 0, door.hingeX, door.hingeY, door.hingeZ)
+      Matrix.rotateM(modelMat, 0, swingYawDeg, 0f, 1f, 0f)
+
+      GLES20.glUniform1i(uMaterialType, MaterialSurface.SLATE.id)
+      GLES20.glUniform1f(uEmissive, if (isNear) 0.12f else 0f)
+      GLES20.glUniform1f(uMetallic, 0.48f)
+      GLES20.glUniform1f(uRoughness, 0.42f)
+      GLES20.glUniform3fv(uBaseColor, 1, door.doorColor, 0)
+
+      Matrix.translateM(tmpMat, 0, modelMat, 0, door.width * 0.5f, halfH, 0f)
+      Matrix.scaleM(tmpMat, 0, door.width - 0.08f, door.height - 0.06f, door.thickness)
+      GLES20.glUniformMatrix4fv(uModel, 1, false, tmpMat, 0)
+      boxMesh.draw()
+
+      // Horizontal reinforcement steel crossbar
+      GLES20.glUniform3fv(uBaseColor, 1, trimDark, 0)
+      Matrix.translateM(tmpMat, 0, modelMat, 0, door.width * 0.5f, door.height * 0.42f, 0f)
+      Matrix.scaleM(tmpMat, 0, door.width - 0.14f, 0.18f, door.thickness + 0.06f)
+      GLES20.glUniformMatrix4fv(uModel, 1, false, tmpMat, 0)
+      boxMesh.draw()
+
+      // Metallic push/pull handles on both faces of the door leaf
+      GLES20.glUniform1f(uMetallic, 0.82f)
+      GLES20.glUniform1f(uRoughness, 0.22f)
+      GLES20.glUniform3fv(uBaseColor, 1, handleColor, 0)
+      Matrix.translateM(tmpMat, 0, modelMat, 0, door.width - 0.34f, door.height * 0.44f, 0f)
+      Matrix.scaleM(tmpMat, 0, 0.24f, 0.10f, door.thickness + 0.24f)
+      GLES20.glUniformMatrix4fv(uModel, 1, false, tmpMat, 0)
+      boxMesh.draw()
+    }
+    GLES20.glUniform1f(uEmissive, 0f)
   }
 
   private fun setVec3(dst: FloatArray, x: Float, y: Float, z: Float) {

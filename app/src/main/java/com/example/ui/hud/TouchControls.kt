@@ -31,6 +31,7 @@ import androidx.compose.material.icons.filled.DirectionsCar
 import androidx.compose.material.icons.filled.EventSeat
 import androidx.compose.material.icons.filled.FlightTakeoff
 import androidx.compose.material.icons.filled.GpsFixed
+import androidx.compose.material.icons.filled.MeetingRoom
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Paragliding
 import androidx.compose.material.icons.filled.PersonAdd
@@ -374,6 +375,8 @@ fun OnFootActionPad(
   nearbyBoatOccupied: Boolean,
   nearbyGunShop: Boolean,
   nearbyMarketStallLabel: String? = null,
+  nearbyDoorLabel: String? = null,
+  nearbyDoorIsOpen: Boolean = false,
   nearbyFriendCandidate: Boolean,
   nearbyParkourLabel: String?,
   isSitting: Boolean,
@@ -403,6 +406,7 @@ fun OnFootActionPad(
   onQuickReloadTap: () -> Unit = {},
   onOpenGunShopTap: () -> Unit,
   onBuyMarketSnackTap: () -> Unit = {},
+  onToggleDoorTap: () -> Unit = {},
   onDeployGlooWallTap: () -> Unit = {},
   onThrowFragTap: () -> Unit = {},
   onToggleSingleThrowableTap: () -> Unit = {},
@@ -432,6 +436,17 @@ fun OnFootActionPad(
           .offset(x = -(8f * compactScale).dp, y = -(206f * compactScale).dp)
           .hudElementOffset(HudElementId.CONTEXT_ACTION, hudConfig, containerWidthPx, containerHeightPx),
     ) {
+      if (nearbyDoorLabel != null) {
+        TapControlButton(
+          label = if (nearbyDoorIsOpen) "CLOSE DOOR" else "OPEN DOOR",
+          icon = Icons.Filled.MeetingRoom,
+          accentColor = if (nearbyDoorIsOpen) SunsetCoral else PalmMint,
+          onClick = onToggleDoorTap,
+          width = (114f * ctxScale).dp,
+          height = (52f * ctxScale).dp,
+          testTagName = "door_toggle_button",
+        )
+      }
       if (nearbyParkourLabel != null) {
         TapControlButton(
           label = nearbyParkourLabel,

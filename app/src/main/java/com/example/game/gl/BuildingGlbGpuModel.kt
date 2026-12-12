@@ -46,6 +46,7 @@ class BuildingGlbGpuModel private constructor(
     uAlpha: Int,
     uUseBaseTex: Int,
     uBaseTex: Int,
+    isAircraft: Boolean = false,
   ) {
     if (opaqueParts.isEmpty()) return
     GLES20.glUniformMatrix4fv(uModel, 1, false, modelMatrix, 0)
@@ -71,11 +72,21 @@ class BuildingGlbGpuModel private constructor(
       GLES20.glUniform3fv(uBaseColor, 1, colorBuf, 0)
       GLES20.glUniform1i(
         uMaterialType,
-        if (isMetal) MaterialSurface.SLATE.id else MaterialSurface.STUCCO.id,
+        when {
+          isAircraft -> MaterialSurface.CAR_PAINT.id
+          isMetal -> MaterialSurface.SLATE.id
+          else -> MaterialSurface.STUCCO.id
+        },
       )
       GLES20.glUniform1f(uEmissive, mat.emissive)
-      GLES20.glUniform1f(uMetallic, mat.metallic.coerceIn(0.02f, 0.78f))
-      GLES20.glUniform1f(uRoughness, mat.roughness.coerceIn(0.24f, 0.92f))
+      GLES20.glUniform1f(
+        uMetallic,
+        if (isAircraft) mat.metallic.coerceIn(0.22f, 0.72f) else mat.metallic.coerceIn(0.02f, 0.78f),
+      )
+      GLES20.glUniform1f(
+        uRoughness,
+        if (isAircraft) mat.roughness.coerceIn(0.16f, 0.54f) else mat.roughness.coerceIn(0.24f, 0.92f),
+      )
       if (uAlpha >= 0) {
         GLES20.glUniform1f(uAlpha, 1.0f)
       }
@@ -177,6 +188,8 @@ class BuildingGlbGpuModel private constructor(
     private const val TAG = "BuildingGlbGpu"
     const val ABANDONED_FACTORY_GLB_ASSET = "abandoned_factory.glb"
     const val SEWING_FACTORY_GLB_ASSET = "sewing_factory.glb"
+    const val AIR_FORCE_ONE_GLB_ASSET = "air_force_one.glb"
+    const val TARGET_AIR_FORCE_ONE_LENGTH_METERS = 28.0f
 
     fun normalizeKey(assetPath: String?): String {
       val clean = assetPath?.trimStart('/')?.lowercase()?.trim().orEmpty()

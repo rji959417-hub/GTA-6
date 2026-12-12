@@ -56,9 +56,9 @@ class WeaponGlbGpuModel private constructor(
           GLES20.glActiveTexture(GLES20.GL_TEXTURE1)
           GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, part.textureId)
           GLES20.glUniform1i(uBaseTex, 1)
-          GLES20.glUniform1i(uUseBaseTex, 1)
+          GLES20.glUniform1f(uUseBaseTex, 1f)
         } else {
-          GLES20.glUniform1i(uUseBaseTex, 0)
+          GLES20.glUniform1f(uUseBaseTex, 0f)
         }
       }
 
@@ -77,7 +77,7 @@ class WeaponGlbGpuModel private constructor(
     }
 
     if (uUseBaseTex >= 0) {
-      GLES20.glUniform1i(uUseBaseTex, 0)
+      GLES20.glUniform1f(uUseBaseTex, 0f)
       GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
     }
     if (uAlpha >= 0) {

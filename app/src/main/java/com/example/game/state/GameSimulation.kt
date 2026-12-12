@@ -302,6 +302,10 @@ class GameSimulation(var world: WorldData) {
   var pedestrians: List<PedestrianRuntimeState> = createPedestriansFromWorld(world)
     private set
 
+  var interactiveDoors: List<InteractiveDoorRuntimeState> = createDoorsFromWorld(world)
+    private set
+  var nearbyDoor: InteractiveDoorRuntimeState? = null
+
   val ejectedNpcs = mutableListOf<EjectedNpcState>()
   var activeCarjack: CarjackSequenceState? = null
   val policeCars = mutableListOf<VehicleRuntimeState>()
@@ -503,6 +507,25 @@ class GameSimulation(var world: WorldData) {
       )
     }
 
+  private fun createDoorsFromWorld(w: WorldData): List<InteractiveDoorRuntimeState> =
+    w.interactiveDoors.map {
+      InteractiveDoorRuntimeState(
+        id = it.id,
+        buildingTag = it.buildingTag,
+        label = it.label,
+        hingeX = it.hingeX,
+        hingeY = it.hingeY,
+        hingeZ = it.hingeZ,
+        width = it.width,
+        height = it.height,
+        thickness = it.thickness,
+        closedYawDeg = it.closedYawDeg,
+        openYawDeg = it.openYawDeg,
+        doorColor = it.doorColor,
+        frameColor = it.frameColor,
+      )
+    }
+
   private fun createPedestriansFromWorld(w: WorldData): List<PedestrianRuntimeState> =
     w.pedestrianSpawns.map {
       val start = it.waypoints.first()
@@ -559,6 +582,8 @@ class GameSimulation(var world: WorldData) {
     vehicles = createVehiclesFromWorld(nextWorld)
     boats = createBoatsFromWorld(nextWorld)
     pedestrians = createPedestriansFromWorld(nextWorld)
+    interactiveDoors = createDoorsFromWorld(nextWorld)
+    nearbyDoor = null
     livingWorld.onWorldChanged(nextWorld, mapId)
     currentInsideHouse = null
     nearbyVehicle = null
@@ -894,6 +919,7 @@ class GameSimulation(var world: WorldData) {
       activeEmoteTimerSec = 0f
     }
     stepGlooWalls(dt)
+    stepInteractiveDoors(dt)
     stepFragGrenades(dt)
     stepLootRespawn(dt)
     stepBullets(dt)
@@ -1051,6 +1077,11 @@ class GameSimulation(var world: WorldData) {
     activeDamagePopups.clear()
     gunshotAlertMarkers.clear()
     vehicles.forEach { it.driverBotId = null }
+    interactiveDoors.forEach {
+      it.isOpen = false
+      it.openProgress = 0f
+    }
+    nearbyDoor = null
     nearbyLootLabel = null
     matchStarterWeapons.clear()
     recomputeOwnedWeaponsFromPurchasedAndBag()
@@ -1103,9 +1134,10 @@ class GameSimulation(var world: WorldData) {
   fun jumpFromAirplane(): Boolean {
     if (!isPlaying || dropPhase != DropPhase.AIRPLANE) return false
     dropPhase = DropPhase.FREEFALL
-    playerX = planeX
-    playerY = planeY - 2.4f
-    playerZ = planeZ
+    // Exit cleanly beneath Air Force One's rear fuselage cabin door without clipping the jet
+    playerX = planeX - sin(planeYawRad) * 3.5f
+    playerY = planeY - 2.8f
+    playerZ = planeZ - cos(planeYawRad) * 3.5f
     playerVelY = -4.5f
     horizVelX = sin(planeYawRad) * 9.5f
     horizVelZ = cos(planeYawRad) * 9.5f
@@ -6059,12 +6091,12 @@ class GameSimulation(var world: WorldData) {
         camFovDeg += (64f - camFovDeg) * (dt * 8f).coerceAtMost(1f)
       }
       dropPhase == DropPhase.AIRPLANE -> {
-        val dist = 21.5f
-        val targetLook = Vec3(planeX + sin(planeYawRad) * 6f, planeY - 2.0f, planeZ + cos(planeYawRad) * 6f)
+        val dist = 28.5f
+        val targetLook = Vec3(planeX + sin(planeYawRad) * 3.5f, planeY + 0.4f, planeZ + cos(planeYawRad) * 3.5f)
         val pitch = camPitchRad.coerceIn(0.10f, 1.05f)
         val camX = planeX + sin(camYawRad) * cos(pitch) * dist
         val camZ = planeZ + cos(camYawRad) * cos(pitch) * dist
-        val camY = planeY + sin(pitch) * dist + 1.8f
+        val camY = planeY + sin(pitch) * dist + 3.2f
         val smooth = (dt * 10f).coerceAtMost(1f)
         camPos = Vec3.lerp(camPos, Vec3(camX, camY, camZ), smooth)
         camLookAt = Vec3.lerp(camLookAt, targetLook, smooth)
@@ -6847,6 +6879,11 @@ class GameSimulation(var world: WorldData) {
     playerReserveAmmo = 60
     playerAttachmentTier = 0
     autoPickupCooldownSec = 0f
+    interactiveDoors.forEach {
+      it.isOpen = false
+      it.openProgress = 0f
+    }
+    nearbyDoor = null
     nearbyLootLabel = null
     matchStarterWeapons.clear()
     recomputeOwnedWeaponsFromPurchasedAndBag()
@@ -6994,6 +7031,68 @@ class GameSimulation(var world: WorldData) {
         }
       }
     }
+    // Rich multi-floor loot inside Sewing Factory & Abandoned Factory (1F, 2F Office/Armory & 3F Catwalk)
+    for (b in world.glbBuildings) {
+      when (b.id) {
+        "factory_sewing" -> {
+          val sx = b.x
+          val sz = b.z
+          // 1F Sewing Hall loot (guns, vest, helmet, ammo, medkits, gloo walls, coins)
+          spawnLootSafely(LootItemKind.ASSAULT_M416_ARCANE, sx - 1.5f, sz + 2.6f, 0.45f, b.id)
+          spawnLootSafely(LootItemKind.SHOTGUN, sx + 4.4f, sz - 0.8f, 0.45f, b.id)
+          spawnLootSafely(LootItemKind.MEDKIT, sx - 4.2f, sz - 1.2f, 0.45f, b.id)
+          spawnLootSafely(LootItemKind.MEDKIT, sx + 2.2f, sz + 4.5f, 0.45f, b.id)
+          spawnLootSafely(LootItemKind.VEST_LV3, sx - 6.6f, sz + 0.5f, 0.45f, b.id)
+          spawnLootSafely(LootItemKind.HELMET_LV3, sx + 6.4f, sz + 1.2f, 0.45f, b.id)
+          spawnLootSafely(LootItemKind.AMMO_PACK, sx - 0.4f, sz - 3.6f, 0.45f, b.id)
+          spawnLootSafely(LootItemKind.GLOO_WALL, sx + 1.8f, sz + 0.6f, 0.45f, b.id)
+          spawnLootSafely(LootItemKind.FRAG_GRENADE, sx - 7.0f, sz - 2.6f, 0.45f, b.id)
+          spawnLootSafely(LootItemKind.COIN, sx + 0.0f, sz + 4.8f, 0.45f, b.id)
+
+          // 2F Mezzanine & 2F Supervisor Office high-tier loot
+          spawnLootSafely(LootItemKind.ASSAULT_AK15, sx + 0.5f, sz - 2.5f, 3.85f, b.id)
+          spawnLootSafely(LootItemKind.SMG_MICRO, sx - 6.6f, sz + 3.8f, 3.85f, b.id)
+          spawnLootSafely(LootItemKind.VEST_LV4, sx + 6.4f, sz + 3.8f, 3.85f, b.id)
+          spawnLootSafely(LootItemKind.HELMET_LV4, sx + 6.6f, sz + 5.2f, 3.85f, b.id)
+          spawnLootSafely(LootItemKind.MEDKIT, sx + 5.2f, sz + 2.6f, 3.85f, b.id)
+          spawnLootSafely(LootItemKind.AMMO_PACK, sx + 0.2f, sz + 3.4f, 3.85f, b.id)
+          spawnLootSafely(LootItemKind.ATTACHMENT_OPTIC, sx + 7.6f, sz + 2.4f, 3.85f, b.id)
+          spawnLootSafely(LootItemKind.GLOO_WALL, sx - 1.2f, sz + 4.8f, 3.85f, b.id)
+
+          // 3F Upper Sniper Catwalk elite loot
+          spawnLootSafely(LootItemKind.SNIPER_RIFLE, sx - 2.4f, sz - 5.6f, 7.05f, b.id)
+          spawnLootSafely(LootItemKind.MEDKIT, sx + 2.6f, sz - 5.6f, 7.05f, b.id)
+          spawnLootSafely(LootItemKind.AMMO_PACK, sx - 6.0f, sz - 5.6f, 7.05f, b.id)
+          spawnLootSafely(LootItemKind.COIN, sx + 5.8f, sz - 5.6f, 7.05f, b.id)
+        }
+        "factory_abandoned" -> {
+          val ax = b.x
+          val az = b.z
+          // 1F Abandoned Main Hall & West Annex loot
+          spawnLootSafely(LootItemKind.ASSAULT_COLT_M4A1, ax + 3.6f, az - 1.6f, 0.45f, b.id)
+          spawnLootSafely(LootItemKind.SMG_MICRO, ax - 9.8f, az + 0.2f, 0.45f, b.id)
+          spawnLootSafely(LootItemKind.SHOTGUN, ax - 7.8f, az - 2.8f, 0.45f, b.id)
+          spawnLootSafely(LootItemKind.MEDKIT, ax + 0.2f, az - 2.8f, 0.45f, b.id)
+          spawnLootSafely(LootItemKind.MEDKIT, ax - 11.4f, az + 3.2f, 0.45f, b.id)
+          spawnLootSafely(LootItemKind.VEST_LV3, ax + 7.6f, az - 1.2f, 0.45f, b.id)
+          spawnLootSafely(LootItemKind.HELMET_LV3, ax - 5.2f, az - 1.4f, 0.45f, b.id)
+          spawnLootSafely(LootItemKind.AMMO_PACK, ax + 1.8f, az + 0.2f, 0.45f, b.id)
+          spawnLootSafely(LootItemKind.GLOO_WALL, ax - 8.2f, az + 3.4f, 0.45f, b.id)
+          spawnLootSafely(LootItemKind.FRAG_GRENADE, ax + 11.8f, az - 1.4f, 0.45f, b.id)
+
+          // 2F Gallery & 2F Armory Vault elite loot
+          spawnLootSafely(LootItemKind.ASSAULT_M416_ARCANE, ax - 2.4f, az - 2.4f, 3.65f, b.id)
+          spawnLootSafely(LootItemKind.SNIPER_RIFLE, ax - 10.2f, az + 3.0f, 3.65f, b.id)
+          spawnLootSafely(LootItemKind.VEST_LV4, ax - 8.2f, az + 3.0f, 3.65f, b.id)
+          spawnLootSafely(LootItemKind.HELMET_LV4, ax - 12.2f, az + 2.8f, 3.65f, b.id)
+          spawnLootSafely(LootItemKind.MEDKIT, ax + 2.8f, az - 2.2f, 3.65f, b.id)
+          spawnLootSafely(LootItemKind.AMMO_PACK, ax - 6.8f, az - 2.4f, 3.65f, b.id)
+          spawnLootSafely(LootItemKind.ATTACHMENT_OPTIC, ax - 10.0f, az - 2.4f, 3.65f, b.id)
+          spawnLootSafely(LootItemKind.COIN, ax + 0.4f, az - 0.8f, 3.65f, b.id)
+        }
+      }
+    }
+
     // High-visibility outdoor showcase pickups near central plaza / City Area so 3D guns are spotted quickly
     spawnLootSafely(LootItemKind.ASSAULT_M416_ARCANE, -6f, 12f, 0.5f, null)
     spawnLootSafely(LootItemKind.ASSAULT_AK15, 6f, 12f, 0.5f, null)
@@ -7563,7 +7662,7 @@ class GameSimulation(var world: WorldData) {
 
     val zone =
       when {
-        dropPhase == DropPhase.AIRPLANE -> "FLIGHT DROP · ${planeTimerSec.toInt().coerceAtLeast(0)}s"
+        dropPhase == DropPhase.AIRPLANE -> "AIR FORCE ONE · ${planeTimerSec.toInt().coerceAtLeast(0)}s"
         dropPhase == DropPhase.FREEFALL -> "SKYDIVING · FREEFALL"
         dropPhase == DropPhase.PARACHUTE -> "PARACHUTE GLIDE"
         carjack != null -> "CARJACKING ${carjack.targetName.uppercase()}"
@@ -7743,6 +7842,9 @@ class GameSimulation(var world: WorldData) {
       helmetDurability = playerHelmetDurability.toInt(),
       helmetMaxDurability = helmMax,
       nearbyLootLabel = nearbyLootLabel,
+      nearbyDoorId = nearbyDoor?.id,
+      nearbyDoorLabel = nearbyDoor?.label,
+      nearbyDoorIsOpen = nearbyDoor?.isOpen ?: false,
       lootMapPos = worldLootItems.map { Triple(it.x, it.z, it.kind.category) },
       rivalsMapPos =
         pedestrians
@@ -8615,7 +8717,88 @@ class GameSimulation(var world: WorldData) {
       rx += pushLx * c + pushLz * s
       rz += -pushLx * s + pushLz * c
     }
+
+    // Collide against closed interactive factory doors (passable once opened past 45%)
+    for (door in interactiveDoors) {
+      if (door.openProgress >= 0.45f) continue
+      if (entityY > door.hingeY + door.height - 0.1f || entityY + 1.55f < door.hingeY) continue
+      val yawRad = (door.closedYawDeg * PI.toFloat()) / 180f
+      val c = cos(yawRad)
+      val s = sin(yawRad)
+      val halfW = door.width * 0.5f
+      val halfT = max(0.24f, door.thickness * 0.5f + 0.10f)
+      val cx = door.hingeX + c * halfW
+      val cz = door.hingeZ - s * halfW
+      val dx = rx - cx
+      val dz = rz - cz
+      val lx = dx * c - dz * s
+      val lz = dx * s + dz * c
+      val closestX = lx.coerceIn(-halfW, halfW)
+      val closestZ = lz.coerceIn(-halfT, halfT)
+      val px = lx - closestX
+      val pz = lz - closestZ
+      val dSq = px * px + pz * pz
+      if (dSq >= radius * radius) continue
+
+      var pushLx = 0f
+      var pushLz = 0f
+      if (dSq > 1e-6f) {
+        val d = sqrt(dSq)
+        val push = radius - d
+        pushLx = (px / d) * push
+        pushLz = (pz / d) * push
+      } else {
+        pushLz = if (lz >= 0f) (halfT - lz + radius) else -(halfT + lz + radius)
+      }
+      rx += pushLx * c + pushLz * s
+      rz += -pushLx * s + pushLz * c
+    }
     return Pair(rx, rz)
+  }
+
+  private fun stepInteractiveDoors(dt: Float) {
+    val speed = 3.8f
+    var bestDoor: InteractiveDoorRuntimeState? = null
+    var bestDist = 3.65f
+    val canInteract =
+      isPlaying &&
+        dropPhase == DropPhase.GROUND &&
+        activeVehicle == null &&
+        activeBoat == null &&
+        activeCarjack == null &&
+        !isPlayerEliminated &&
+        !isPlayerKnockedDown
+    for (door in interactiveDoors) {
+      val target = if (door.isOpen) 1f else 0f
+      if (door.openProgress < target) {
+        door.openProgress = min(1f, door.openProgress + dt * speed)
+      } else if (door.openProgress > target) {
+        door.openProgress = max(0f, door.openProgress - dt * speed)
+      }
+      if (canInteract && abs(playerY - door.hingeY) <= 2.25f) {
+        val dist = hypot(playerX - door.closedCenterX(), playerZ - door.closedCenterZ())
+        if (dist < bestDist) {
+          bestDist = dist
+          bestDoor = door
+        }
+      }
+    }
+    nearbyDoor = bestDoor
+  }
+
+  @Synchronized
+  fun toggleNearbyDoor(): Boolean {
+    val door =
+      nearbyDoor
+        ?: interactiveDoors
+          .filter { abs(playerY - it.hingeY) <= 2.3f }
+          .minByOrNull { hypot(playerX - it.closedCenterX(), playerZ - it.closedCenterZ()) }
+          ?.takeIf { hypot(playerX - it.closedCenterX(), playerZ - it.closedCenterZ()) <= 3.75f }
+        ?: return false
+    door.isOpen = !door.isOpen
+    nearbyDoor = door
+    showBanner(if (door.isOpen) "OPENED: ${door.label}" else "CLOSED: ${door.label}")
+    return true
   }
 
   private fun intersectSegmentGlooWall(
