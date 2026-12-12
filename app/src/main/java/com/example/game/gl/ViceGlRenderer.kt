@@ -53,7 +53,6 @@ class ViceGlRenderer(
   private lateinit var cylinderMesh: Mesh
   private lateinit var sphereMesh: Mesh
   private lateinit var palmFrondMesh: Mesh
-  private lateinit var grassTuftMesh: Mesh
   private lateinit var carBodyMesh: Mesh
   private lateinit var boatHullMesh: Mesh
   private lateinit var leftWingMesh: Mesh
@@ -78,6 +77,7 @@ class ViceGlRenderer(
   private val vehicleGlbModels = ConcurrentHashMap<String, VehicleGlbGpuModel>()
   private val weaponGlbModels = ConcurrentHashMap<String, WeaponGlbGpuModel>()
   private val buildingGlbModels = ConcurrentHashMap<String, BuildingGlbGpuModel>()
+  private val grassGlbModels = ConcurrentHashMap<String, GrassGlbGpuModel>()
   private var cachedHeightWorldVersion = -1
   private var cachedTreeHeights = FloatArray(0)
   private var cachedStreetLightHeights = FloatArray(0)
@@ -139,6 +139,7 @@ class ViceGlRenderer(
   private val preloadedVehicleModels = ConcurrentHashMap<String, VehicleGlbGpuModel.PreloadedVehicleGlbData>()
   private val preloadedWeaponModels = ConcurrentHashMap<String, WeaponGlbGpuModel.PreloadedWeaponGlbData>()
   private val preloadedBuildingModels = ConcurrentHashMap<String, BuildingGlbGpuModel.PreloadedBuildingGlbData>()
+  private val preloadedGrassModels = ConcurrentHashMap<String, GrassGlbGpuModel.PreloadedGrassGlbData>()
   @Volatile private var extraAssetsPreloadAttempted = false
   @Volatile private var preloadRunning = false
   @Volatile private var preloadingTargetVersion = -1
@@ -210,6 +211,9 @@ class ViceGlRenderer(
     buildingGlbModels.values.forEach { it.release() }
     buildingGlbModels.clear()
     preloadedBuildingModels.clear()
+    grassGlbModels.values.forEach { it.release() }
+    grassGlbModels.clear()
+    preloadedGrassModels.clear()
     extraAssetsPreloadAttempted = false
     startBackgroundPreloadIfNeeded()
     try {
@@ -363,8 +367,24 @@ class ViceGlRenderer(
                     )?.let { preloadedBuildingModels[key] = it }
                   }
                 }
+                val grassTargets =
+                  listOf(
+                    Triple(GrassGlbGpuModel.GRASS_PATCH_GLB_ASSET, false, 3.1f),
+                    Triple(GrassGlbGpuModel.SIMPLE_GRASS_CHUNKS_GLB_ASSET, true, 0.72f),
+                  )
+                for ((assetPath, isChunkPack, maxHorizMeters) in grassTargets) {
+                  val key = GrassGlbGpuModel.normalizeKey(assetPath)
+                  if (!grassGlbModels.containsKey(key) && !preloadedGrassModels.containsKey(key)) {
+                    GrassGlbGpuModel.preloadFromAssets(
+                      context = ctx,
+                      assetPath = assetPath,
+                      isChunkPack = isChunkPack,
+                      targetMaxHorizontalMeters = maxHorizMeters,
+                    )?.let { preloadedGrassModels[key] = it }
+                  }
+                }
               } catch (err: Throwable) {
-                Log.e("ViceGL", "Background Hero/Vehicle/Weapon/Building preload failed", err)
+                Log.e("ViceGL", "Background Hero/Vehicle/Weapon/Building/Grass preload failed", err)
               } finally {
                 glbPreloadRunning = false
               }
@@ -410,7 +430,6 @@ class ViceGlRenderer(
     cylinderMesh = MeshBuilder.createCylinder(segments = 16)
     sphereMesh = MeshBuilder.createSphere(rings = 12, sectors = 18, inverted = false)
     palmFrondMesh = MeshBuilder.createPalmFrond()
-    grassTuftMesh = MeshBuilder.createGrassTuftMesh()
     carBodyMesh = MeshBuilder.createSportsCarBody()
     boatHullMesh = MeshBuilder.createBoatHull()
     leftWingMesh = MeshBuilder.createSweptWing(rightSide = false)
@@ -688,6 +707,14 @@ class ViceGlRenderer(
         val readyBuilding = preloadedBuildingModels.remove(key) ?: continue
         BuildingGlbGpuModel.uploadPreloaded(readyBuilding)?.let { uploaded ->
           buildingGlbModels[key] = uploaded
+        }
+      }
+    }
+    if (preloadedGrassModels.isNotEmpty()) {
+      for (key in preloadedGrassModels.keys.toList()) {
+        val readyGrass = preloadedGrassModels.remove(key) ?: continue
+        GrassGlbGpuModel.uploadPreloaded(readyGrass)?.let { uploaded ->
+          grassGlbModels[key] = uploaded
         }
       }
     }
@@ -1347,7 +1374,7 @@ class ViceGlRenderer(
       }
     }
 
-    // 2B. Scattered 3D Olive-Green Ground Grass Tufts (on both Nextera & India open ground/slopes)
+    // 2B. Map-wide 3D GLB Grass (grass.glb + simple_grass_chunks.glb on both Nextera & India maps)
     drawGroundGrassTufts(
       uModel = uModel,
       uBaseColor = uBaseColor,
@@ -1355,7 +1382,10 @@ class ViceGlRenderer(
       uEmissive = uEmissive,
       uMetallic = uMetallic,
       uRoughness = uRoughness,
+      uAlpha = uAlpha,
       uWind = uWind,
+      uUseBaseTex = worldShader.loc("uUseBaseTex"),
+      uBaseTex = worldShader.loc("uBaseTex"),
     )
 
     // 3. Streetlights seated on local TerrainHeightfield elevation
@@ -3698,11 +3728,22 @@ class ViceGlRenderer(
     uEmissive: Int,
     uMetallic: Int,
     uRoughness: Int,
+    uAlpha: Int,
     uWind: Int,
+    uUseBaseTex: Int,
+    uBaseTex: Int,
   ) {
-    if (sim.input.graphicsQualityLevel == 0 || sim.dropPhase == DropPhase.AIRPLANE || sim.camPos.y > 42f) return
-    val cellStep = 3.2f
-    val maxDist = 42f
+    if (sim.dropPhase == DropPhase.AIRPLANE || sim.camPos.y > 46f) return
+    val grassPatchModel = grassGlbModels[GrassGlbGpuModel.normalizeKey(GrassGlbGpuModel.GRASS_PATCH_GLB_ASSET)]
+    val grassChunksModel = grassGlbModels[GrassGlbGpuModel.normalizeKey(GrassGlbGpuModel.SIMPLE_GRASS_CHUNKS_GLB_ASSET)]
+    if (grassPatchModel == null && grassChunksModel == null) return
+
+    val maxDist =
+      when (sim.input.graphicsQualityLevel) {
+        0 -> 34f
+        1 -> 46f
+        else -> 58f
+      }
     val maxDistSq = maxDist * maxDist
     val camX = sim.camPos.x
     val camZ = sim.camPos.z
@@ -3711,72 +3752,162 @@ class ViceGlRenderer(
     val lookLen = hypot(lookDx, lookDz).coerceAtLeast(0.001f)
     val fwdX = lookDx / lookLen
     val fwdZ = lookDz / lookLen
-
-    val cxMin = kotlin.math.floor((camX - maxDist) / cellStep).toInt()
-    val cxMax = kotlin.math.ceil((camX + maxDist) / cellStep).toInt()
-    val czMin = kotlin.math.floor((camZ - maxDist) / cellStep).toInt()
-    val czMax = kotlin.math.ceil((camZ + maxDist) / cellStep).toInt()
-
-    val grassOlive = floatArrayOf(0.37f, 0.44f, 0.18f)
-    val grassFresh = floatArrayOf(0.45f, 0.51f, 0.22f)
-    val grassDry = floatArrayOf(0.49f, 0.47f, 0.25f)
-
-    GLES20.glDisable(GLES20.GL_CULL_FACE)
-    GLES20.glUniform1i(uMaterialType, MaterialSurface.FOLIAGE.id)
-    GLES20.glUniform1f(uEmissive, 0f)
-    GLES20.glUniform1f(uMetallic, 0f)
-    GLES20.glUniform1f(uRoughness, 0.76f)
-    GLES20.glUniform1f(uWind, 0.52f)
-
     val isIndia = sim.activeMapId == GameMapId.INDIA
-    for (ix in cxMin..cxMax) {
-      for (iz in czMin..czMax) {
-        val h1 = cellHash(ix, iz, 13)
-        if (h1 < 0.30f) continue
-        val h2 = cellHash(ix, iz, 37)
-        val h3 = cellHash(ix, iz, 73)
-        val gx = (ix + 0.15f + h2 * 0.70f) * cellStep
-        val gz = (iz + 0.15f + h3 * 0.70f) * cellStep
 
-        val dx = gx - camX
-        val dz = gz - camZ
-        val dSq = dx * dx + dz * dz
-        if (dSq > maxDistSq || dSq < 0.25f) continue
-        val dist = kotlin.math.sqrt(dSq)
-        // Frustum forward cone cull (keep close clumps around feet + forward field of view)
-        if (dist > 8f && (dx * fwdX + dz * fwdZ) / dist < 0.15f) continue
+    // Pass 1: Full lush grass + reed patches from grass.glb (intact original geometry & textures)
+    if (grassPatchModel != null && grassPatchModel.variantCount > 0) {
+      val cellStep = 5.4f
+      val cxMin = kotlin.math.floor((camX - maxDist) / cellStep).toInt()
+      val cxMax = kotlin.math.ceil((camX + maxDist) / cellStep).toInt()
+      val czMin = kotlin.math.floor((camZ - maxDist) / cellStep).toInt()
+      val czMax = kotlin.math.ceil((camZ + maxDist) / cellStep).toInt()
 
-        if (gx < -290f || gx > 290f || gz < -290f || gz > 290f) continue
-        if (TerrainHeightfield.signedCoastDistance(gx, gz) > -2.8f) continue
-        val elev = TerrainHeightfield.elevationAt(gx, gz)
-        if (elev < 0.65f) continue
-        if (isIndia && gz < -165f && elev > 5.8f) continue
-        if (TerrainHeightfield.distanceToFlatInfrastructure(gx, gz) < 1.9f) continue
+      grassPatchModel.beginBatch(
+        uMaterialType = uMaterialType,
+        uEmissive = uEmissive,
+        uMetallic = uMetallic,
+        uAlpha = uAlpha,
+        uBaseTex = uBaseTex,
+      )
+      GLES20.glUniform1f(uWind, -0.32f)
 
-        TerrainHeightfield.normalAt(gx, gz, grassNormalBuf)
-        if (grassNormalBuf[1] < 0.72f) continue
+      for (ix in cxMin..cxMax) {
+        for (iz in czMin..czMax) {
+          val h1 = cellHash(ix, iz, 19)
+          if (h1 < 0.24f) continue
+          val h2 = cellHash(ix, iz, 41)
+          val h3 = cellHash(ix, iz, 83)
+          val gx = (ix + 0.14f + h2 * 0.72f) * cellStep
+          val gz = (iz + 0.14f + h3 * 0.72f) * cellStep
 
-        val col =
-          when {
-            h1 > 0.78f -> grassFresh
-            h1 < 0.44f -> grassDry
-            else -> grassOlive
-          }
-        GLES20.glUniform3fv(uBaseColor, 1, col, 0)
+          val dx = gx - camX
+          val dz = gz - camZ
+          val dSq = dx * dx + dz * dz
+          if (dSq > maxDistSq || dSq < 0.25f) continue
+          val dist = kotlin.math.sqrt(dSq)
+          if (dist > 9.5f && (dx * fwdX + dz * fwdZ) / dist < 0.12f) continue
 
-        val yaw = (h2 * 360f)
-        val sx = 0.85f + h3 * 0.55f
-        val sy = 0.78f + h1 * 0.58f
-        Matrix.setIdentityM(modelMat, 0)
-        Matrix.translateM(modelMat, 0, gx, elev - 0.04f, gz)
-        Matrix.rotateM(modelMat, 0, yaw, 0f, 1f, 0f)
-        Matrix.scaleM(modelMat, 0, sx, sy, sx)
-        GLES20.glUniformMatrix4fv(uModel, 1, false, modelMat, 0)
-        grassTuftMesh.draw()
+          if (gx < -300f || gx > 300f || gz < -300f || gz > 300f) continue
+          if (TerrainHeightfield.signedCoastDistance(gx, gz) > -2.4f) continue
+          val elev = TerrainHeightfield.elevationAt(gx, gz)
+          if (elev < 0.30f) continue
+          if (isIndia && gz < -165f && elev > 5.8f) continue
+          if (TerrainHeightfield.distanceToFlatInfrastructure(gx, gz) < 1.8f) continue
+
+          TerrainHeightfield.normalAt(gx, gz, grassNormalBuf)
+          if (grassNormalBuf[1] < 0.70f) continue
+
+          val yaw = h2 * 360f
+          val s = 0.85f + h3 * 0.40f
+          Matrix.setIdentityM(modelMat, 0)
+          Matrix.translateM(modelMat, 0, gx, elev - 0.05f, gz)
+          Matrix.rotateM(modelMat, 0, yaw, 0f, 1f, 0f)
+          Matrix.scaleM(modelMat, 0, s, s, s)
+          grassPatchModel.drawVariantInBatch(
+            variantIndex = 0,
+            modelMatrix = modelMat,
+            uModel = uModel,
+            uBaseColor = uBaseColor,
+            uRoughness = uRoughness,
+            uUseBaseTex = uUseBaseTex,
+          )
+        }
       }
+      grassPatchModel.endBatch(uUseBaseTex)
+      GLES20.glUniform1f(uWind, 0f)
     }
-    GLES20.glEnable(GLES20.GL_CULL_FACE)
-    GLES20.glUniform1f(uWind, 0f)
+
+    // Pass 2: Individual 3D grass chunk variants from simple_grass_chunks.glb (intact original geometry & textures)
+    if (grassChunksModel != null && grassChunksModel.variantCount > 0) {
+      val cellStep = 3.0f
+      val chunkDist = (maxDist * 0.92f).coerceAtLeast(30f)
+      val chunkDistSq = chunkDist * chunkDist
+      val cxMin = kotlin.math.floor((camX - chunkDist) / cellStep).toInt()
+      val cxMax = kotlin.math.ceil((camX + chunkDist) / cellStep).toInt()
+      val czMin = kotlin.math.floor((camZ - chunkDist) / cellStep).toInt()
+      val czMax = kotlin.math.ceil((camZ + chunkDist) / cellStep).toInt()
+      val variantCount = grassChunksModel.variantCount
+
+      grassChunksModel.beginBatch(
+        uMaterialType = uMaterialType,
+        uEmissive = uEmissive,
+        uMetallic = uMetallic,
+        uAlpha = uAlpha,
+        uBaseTex = uBaseTex,
+      )
+      GLES20.glUniform1f(uWind, -0.38f)
+
+      for (ix in cxMin..cxMax) {
+        for (iz in czMin..czMax) {
+          val h1 = cellHash(ix, iz, 13)
+          if (h1 < 0.16f) continue
+          val h2 = cellHash(ix, iz, 37)
+          val h3 = cellHash(ix, iz, 73)
+          val h4 = cellHash(ix, iz, 107)
+          val gx = (ix + 0.12f + h2 * 0.76f) * cellStep
+          val gz = (iz + 0.12f + h3 * 0.76f) * cellStep
+
+          val dx = gx - camX
+          val dz = gz - camZ
+          val dSq = dx * dx + dz * dz
+          if (dSq > chunkDistSq || dSq < 0.25f) continue
+          val dist = kotlin.math.sqrt(dSq)
+          if (dist > 8.5f && (dx * fwdX + dz * fwdZ) / dist < 0.12f) continue
+
+          if (gx < -300f || gx > 300f || gz < -300f || gz > 300f) continue
+          if (TerrainHeightfield.signedCoastDistance(gx, gz) > -2.2f) continue
+          val elev = TerrainHeightfield.elevationAt(gx, gz)
+          if (elev < 0.30f) continue
+          if (isIndia && gz < -165f && elev > 5.8f) continue
+          if (TerrainHeightfield.distanceToFlatInfrastructure(gx, gz) < 1.5f) continue
+
+          TerrainHeightfield.normalAt(gx, gz, grassNormalBuf)
+          if (grassNormalBuf[1] < 0.70f) continue
+
+          val variantIdx = ((h4 * variantCount).toInt()).coerceIn(0, variantCount - 1)
+          val yaw = h2 * 360f
+          val s = 0.90f + h3 * 0.55f
+          Matrix.setIdentityM(modelMat, 0)
+          Matrix.translateM(modelMat, 0, gx, elev - 0.04f, gz)
+          Matrix.rotateM(modelMat, 0, yaw, 0f, 1f, 0f)
+          Matrix.scaleM(modelMat, 0, s, s, s)
+          grassChunksModel.drawVariantInBatch(
+            variantIndex = variantIdx,
+            modelMatrix = modelMat,
+            uModel = uModel,
+            uBaseColor = uBaseColor,
+            uRoughness = uRoughness,
+            uUseBaseTex = uUseBaseTex,
+          )
+
+          // Natural close companion grass chunk for fuller ground cover on nearby fields
+          if (h1 > 0.48f && dist < 34f) {
+            val angle = h3 * 6.2831855f
+            val ox = gx + kotlin.math.cos(angle) * 0.58f
+            val oz = gz + kotlin.math.sin(angle) * 0.58f
+            val oElev = TerrainHeightfield.elevationAt(ox, oz)
+            if (oElev >= 0.30f) {
+              val compVariant = (variantIdx + 1) % variantCount
+              val cs = 0.78f + h1 * 0.42f
+              Matrix.setIdentityM(modelMat, 0)
+              Matrix.translateM(modelMat, 0, ox, oElev - 0.04f, oz)
+              Matrix.rotateM(modelMat, 0, (yaw + 137f) % 360f, 0f, 1f, 0f)
+              Matrix.scaleM(modelMat, 0, cs, cs, cs)
+              grassChunksModel.drawVariantInBatch(
+                variantIndex = compVariant,
+                modelMatrix = modelMat,
+                uModel = uModel,
+                uBaseColor = uBaseColor,
+                uRoughness = uRoughness,
+                uUseBaseTex = uUseBaseTex,
+              )
+            }
+          }
+        }
+      }
+      grassChunksModel.endBatch(uUseBaseTex)
+      GLES20.glUniform1f(uWind, 0f)
+    }
   }
 
   private fun cellHash(ix: Int, iz: Int, seed: Int): Float {

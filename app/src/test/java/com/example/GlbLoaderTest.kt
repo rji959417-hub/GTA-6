@@ -370,6 +370,88 @@ class GlbLoaderTest {
     assertEquals("Stopped player torso must finish lerping to resting idle", restingIdle.torsoLeanDeg, settledPose.torsoLeanDeg, 0.3f)
   }
 
+  @Test
+  fun bothGrassGlbsParseIntactGroundedWithTexturesAndShadersSupportAlphaCutout() {
+    fun resolveAssetFile(name: String): java.io.File {
+      val candidates =
+        listOf(
+          java.io.File("public/assets/aistudio/$name"),
+          java.io.File("../public/assets/aistudio/$name"),
+        )
+      return candidates.firstOrNull { it.isFile }
+        ?: error("Expected $name in public/assets/aistudio/")
+    }
+
+    val grassFile = resolveAssetFile("grass.glb")
+    val grassBundle =
+      GlbLoader.parseGrassGlbBytes(
+        glbBytes = grassFile.readBytes(),
+        isChunkPack = false,
+        targetMaxHorizontalMeters = 3.1f,
+      )
+    assertEquals("grass.glb should parse as 1 unified multi-layer patch", 1, grassBundle.variants.size)
+    assertTrue("grass.glb patch should preserve all mesh layers (>=2)", grassBundle.variants[0].parts.size >= 2)
+    assertTrue("grass.glb should preserve full geometry (>1000 tris, got ${grassBundle.totalTriangles})", grassBundle.totalTriangles > 1000)
+    assertTrue("grass.glb should reference >=2 embedded textures", grassBundle.usedImageIndices.size >= 2)
+    assertTrue("grass.glb patch must have realistic height (>0.25m, got ${grassBundle.variants[0].normalizedBounds.height})", grassBundle.variants[0].normalizedBounds.height > 0.25f)
+    for (part in grassBundle.variants[0].parts) {
+      assertTrue("grass.glb part must bind its original embedded texture", part.material.baseColorImageIndex >= 0)
+    }
+    var grassMinY = Float.POSITIVE_INFINITY
+    for (part in grassBundle.variants[0].parts) {
+      var v = 1
+      while (v < part.vertices.size) {
+        if (part.vertices[v] < grassMinY) grassMinY = part.vertices[v]
+        v += 8
+      }
+    }
+    assertEquals("grass.glb patch must be grounded at y=0", 0f, grassMinY, 0.02f)
+
+    val chunksFile = resolveAssetFile("simple_grass_chunks.glb")
+    val chunksBundle =
+      GlbLoader.parseGrassGlbBytes(
+        glbBytes = chunksFile.readBytes(),
+        isChunkPack = true,
+        targetMaxHorizontalMeters = 0.72f,
+      )
+    assertTrue("simple_grass_chunks.glb should extract all 4 individual grass chunk prefabs (got ${chunksBundle.variants.size})", chunksBundle.variants.size >= 4)
+    assertTrue(
+      "simple_grass_chunks.glb must skip heavy diorama showcase scatter & dirt ground slab (tris=${chunksBundle.totalTriangles})",
+      chunksBundle.totalTriangles in 50..500,
+    )
+    assertTrue(
+      "simple_grass_chunks.glb should resolve KHR_materials_pbrSpecularGlossiness textures (>=2, got ${chunksBundle.usedImageIndices.size})",
+      chunksBundle.usedImageIndices.size >= 2,
+    )
+    for (variant in chunksBundle.variants) {
+      assertTrue("Chunk ${variant.name} must not include dirt ground slab", !variant.name.lowercase().contains("ground"))
+      assertTrue("Chunk ${variant.name} must have textured parts", variant.parts.all { it.material.baseColorImageIndex >= 0 })
+      var vMinY = Float.POSITIVE_INFINITY
+      for (part in variant.parts) {
+        var idx = 1
+        while (idx < part.vertices.size) {
+          if (part.vertices[idx] < vMinY) vMinY = part.vertices[idx]
+          idx += 8
+        }
+      }
+      assertEquals("Chunk ${variant.name} must be grounded at y=0", 0f, vMinY, 0.02f)
+    }
+
+    assertTrue(
+      "World vertex shader must support root-pinned GLB grass wind (uWind < 0.0)",
+      com.example.game.gl.ViceShaders.WORLD_VERTEX.contains("else if (uWind < 0.0)"),
+    )
+    assertTrue(
+      "World fragment shader must enforce crisp foliage alpha cutout (0.34) & two-sided normal flip",
+      com.example.game.gl.ViceShaders.WORLD_FRAGMENT.contains("0.34") &&
+        com.example.game.gl.ViceShaders.WORLD_FRAGMENT.contains("gl_FrontFacing"),
+    )
+    assertTrue(
+      "Fallback fragment shader must also enforce crisp foliage alpha cutout",
+      com.example.game.gl.ViceShaders.WORLD_FRAGMENT_FALLBACK.contains("0.34"),
+    )
+  }
+
   private fun buildAnimatedRiggedGlb(
     clipName: String,
     rootDriftX: Float,

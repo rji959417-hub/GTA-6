@@ -235,11 +235,17 @@ varying vec4 vShadowCoord;
 void main() {
   vec3 pos = aPos;
   if (uWind > 0.0) {
-    // Pin grass tuft roots (pos.y <= 0.02, |pos.z| < 0.45) while swaying blade tips and arched palm fronds
+    // Sway arched palm fronds and canopy tips
     float tipWeight = (pos.y > 0.02 || pos.z > 0.45) ? clamp(max(pos.y * 1.65, pos.z * 0.34), 0.0, 1.0) : 0.0;
     float sway = sin(uTime * 2.3 + pos.z * 1.5 + pos.x * 1.3) * 0.075 * uWind * tipWeight;
     pos.x += sway;
     pos.y += sway * 0.22;
+  } else if (uWind < 0.0) {
+    // Root-pinned sway for 3D GLB grass cards (strictly 0 at ground contact pos.y <= 0.03)
+    float tipWeight = clamp((pos.y - 0.03) * 1.65, 0.0, 1.0);
+    float sway = sin(uTime * 2.1 + pos.x * 1.4 + pos.z * 1.2) * 0.055 * (-uWind) * tipWeight;
+    pos.x += sway;
+    pos.z += sway * 0.45;
   }
   vec4 wp = uModel * vec4(pos, 1.0);
   vWorldPos = wp.xyz;
@@ -594,8 +600,13 @@ void main() {
       albedoSrgb = texel.rgb * uBaseColor;
     }
     fragAlpha *= texel.a;
-    if (fragAlpha < 0.08) {
+    float alphaCutoff = (uMaterialType == 7) ? 0.34 : 0.08;
+    if (fragAlpha < alphaCutoff) {
       discard;
+    }
+    if (uMaterialType == 7) {
+      if (!gl_FrontFacing) N = -N;
+      N = normalize(mix(N, vec3(0.0, 1.0, 0.0), 0.38));
     }
   }
 
@@ -981,7 +992,12 @@ void main() {
     vec4 texel = texture2D(uBaseTex, vUv);
     albedo = (uUseBaseTex > 1.5) ? mix(texel.rgb * uBaseColor, uBaseColor, 0.55) : (texel.rgb * uBaseColor);
     fragAlpha *= texel.a;
-    if (fragAlpha < 0.08) discard;
+    float alphaCutoff = (uMaterialType == 7) ? 0.34 : 0.08;
+    if (fragAlpha < alphaCutoff) discard;
+    if (uMaterialType == 7) {
+      if (!gl_FrontFacing) N = -N;
+      N = normalize(mix(N, vec3(0.0, 1.0, 0.0), 0.38));
+    }
   }
 
   float ndotl = max(dot(N, L), 0.0);

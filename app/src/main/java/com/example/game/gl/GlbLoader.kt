@@ -255,6 +255,25 @@ data class ParsedBuildingGlbModel(
     get() = parts.sumOf { it.indices.size / 3 }
 }
 
+data class ParsedGrassGlbVariant(
+  val name: String,
+  val parts: List<GlbMeshPartData>,
+  val normalizedBounds: GlbBounds,
+  val appliedScale: Float,
+) {
+  val totalTriangles: Int
+    get() = parts.sumOf { it.indices.size / 3 }
+}
+
+data class ParsedGrassGlbBundle(
+  val variants: List<ParsedGrassGlbVariant>,
+  val images: List<GlbImageData>,
+  val usedImageIndices: Set<Int>,
+) {
+  val totalTriangles: Int
+    get() = variants.sumOf { it.totalTriangles }
+}
+
 /**
  * Pure-Kotlin binary glTF 2.0 (.glb) loader that parses node hierarchies, skins, meshes,
  * accessors, materials, and embedded textures, resolves full skeletal bind poses, auto-aligns
@@ -1855,6 +1874,324 @@ object GlbLoader {
   }
 
   /**
+   * Parses grass foliage `.glb` assets (`grass.glb` or `simple_grass_chunks.glb`) preserving
+   * original textures, materials (including `KHR_materials_pbrSpecularGlossiness`), double-sided
+   * geometry, and grounding every variant on y = 0 centered at (0, 0).
+   */
+  fun parseGrassGlbBytes(
+    glbBytes: ByteArray,
+    isChunkPack: Boolean = false,
+    targetMaxHorizontalMeters: Float = 3.1f,
+  ): ParsedGrassGlbBundle {
+    require(glbBytes.size >= 20) { "Grass GLB file too small (${glbBytes.size} bytes)" }
+    val bb = ByteBuffer.wrap(glbBytes).order(ByteOrder.LITTLE_ENDIAN)
+    val magic = bb.getInt(0)
+    val version = bb.getInt(4)
+    val totalLength = bb.getInt(8)
+    require(magic == GLB_MAGIC) { "Invalid GLB magic header: 0x${magic.toString(16)}" }
+    require(version == GLB_VERSION_2) { "Unsupported glTF version: $version" }
+    require(totalLength <= glbBytes.size) { "Truncated GLB container ($totalLength > ${glbBytes.size})" }
+
+    var jsonText: String? = null
+    var binChunk: ByteArray? = null
+    var offset = 12
+    while (offset + 8 <= glbBytes.size) {
+      val chunkLen = bb.getInt(offset)
+      val chunkType = bb.getInt(offset + 4)
+      val dataStart = offset + 8
+      require(chunkLen >= 0 && dataStart + chunkLen <= glbBytes.size) {
+        "Invalid GLB chunk bounds at offset=$offset len=$chunkLen"
+      }
+      when (chunkType) {
+        CHUNK_JSON -> if (jsonText == null) {
+          jsonText = String(glbBytes, dataStart, chunkLen, Charsets.UTF_8).trimEnd('\u0000', ' ')
+        }
+        CHUNK_BIN -> if (binChunk == null) {
+          binChunk = glbBytes.copyOfRange(dataStart, dataStart + chunkLen)
+        }
+      }
+      offset = dataStart + ((chunkLen + 3) and 3.inv())
+    }
+
+    val root = JsonParser(requireNotNull(jsonText) { "Grass GLB missing JSON chunk" }).parseObject()
+    val buffers = parseBuffers(root["buffers"] as? JArr, binChunk)
+    val bufferViews = parseBufferViews(root["bufferViews"] as? JArr)
+    val accessors = parseAccessors(root["accessors"] as? JArr)
+    val images = parseImages(root["images"] as? JArr, bufferViews, buffers).toMutableList()
+    val textures = parseTextures(root["textures"] as? JArr)
+    val materials = parseMaterials(root["materials"] as? JArr, textures)
+    val meshesArr = root["meshes"] as? JArr ?: throw IllegalArgumentException("Grass GLB contains no meshes")
+
+    val nodesArr = root["nodes"] as? JArr
+    val nodeCount = nodesArr?.items?.size ?: 0
+    val nodeTrs = Array(nodeCount) { idx -> parseNodeLocalTrs(nodesArr!!.objAt(idx)!!) }
+    val localMats = Array(nodeCount) { idx -> nodeTrs[idx].matrix }
+    val parentIdx = IntArray(nodeCount) { -1 }
+    val childrenList = Array(nodeCount) { IntArray(0) }
+    for (i in 0 until nodeCount) {
+      val cArr = nodesArr!!.objAt(i)?.get("children") as? JArr
+      if (cArr != null && cArr.items.isNotEmpty()) {
+        val list = ArrayList<Int>(cArr.items.size)
+        for (item in cArr.items) {
+          val ci = (item as? JNum)?.value?.toInt() ?: continue
+          if (ci in 0 until nodeCount) {
+            parentIdx[ci] = i
+            list.add(ci)
+          }
+        }
+        childrenList[i] = list.toIntArray()
+      }
+    }
+
+    val rootNodes =
+      if (nodesArr != null && nodeCount > 0) resolveRootNodes(root, nodesArr, parentIdx) else emptyList()
+    val bindWorlds = Array(nodeCount) { FloatArray(16).apply { setIdentity4(this) } }
+    val dfsOrderList = ArrayList<Int>(nodeCount)
+    val visited = BooleanArray(nodeCount)
+    fun dfs(idx: Int, parentWorld: FloatArray?) {
+      if (idx !in 0 until nodeCount || visited[idx]) return
+      visited[idx] = true
+      dfsOrderList.add(idx)
+      if (parentWorld != null) {
+        mulMat4(bindWorlds[idx], parentWorld, localMats[idx])
+      } else {
+        System.arraycopy(localMats[idx], 0, bindWorlds[idx], 0, 16)
+      }
+      for (c in childrenList[idx]) {
+        dfs(c, bindWorlds[idx])
+      }
+    }
+    val identity = FloatArray(16).apply { setIdentity4(this) }
+    for (r in rootNodes) dfs(r, identity)
+    for (i in 0 until nodeCount) if (!visited[i]) dfs(i, identity)
+    val dfsOrder = dfsOrderList.toIntArray()
+
+    data class NamedMeshPrims(
+      val name: String,
+      val prims: List<RawPrimitiveGeometry>,
+      val totalVerts: Int,
+    )
+
+    val meshEntries = ArrayList<NamedMeshPrims>()
+    if (nodesArr != null && nodeCount > 0) {
+      for (nodeIdx in dfsOrder) {
+        val nodeObj = nodesArr.objAt(nodeIdx) ?: continue
+        val meshIdx = nodeObj.int("mesh", -1)
+        if (meshIdx !in meshesArr.items.indices) continue
+        val meshObj = meshesArr.objAt(meshIdx) ?: continue
+        val meshName = meshObj.str("name") ?: nodeObj.str("name") ?: "grass_$meshIdx"
+        val prims = ArrayList<RawPrimitiveGeometry>()
+        extractMeshPrimitives(
+          meshObj = meshObj,
+          nodeIndex = nodeIdx,
+          skinIndex = -1,
+          buffers = buffers,
+          bufferViews = bufferViews,
+          accessors = accessors,
+          materials = materials,
+          images = images,
+          out = prims,
+        )
+        if (prims.isNotEmpty()) {
+          meshEntries.add(NamedMeshPrims(meshName, prims, prims.sumOf { it.rawPositions.size / 3 }))
+        }
+      }
+    } else {
+      for (mIdx in meshesArr.items.indices) {
+        val meshObj = meshesArr.objAt(mIdx) ?: continue
+        val meshName = meshObj.str("name") ?: "grass_$mIdx"
+        val prims = ArrayList<RawPrimitiveGeometry>()
+        extractMeshPrimitives(
+          meshObj = meshObj,
+          nodeIndex = -1,
+          skinIndex = -1,
+          buffers = buffers,
+          bufferViews = bufferViews,
+          accessors = accessors,
+          materials = materials,
+          images = images,
+          out = prims,
+        )
+        if (prims.isNotEmpty()) {
+          meshEntries.add(NamedMeshPrims(meshName, prims, prims.sumOf { it.rawPositions.size / 3 }))
+        }
+      }
+    }
+    require(meshEntries.isNotEmpty()) { "Grass GLB contained zero drawable triangle primitives" }
+
+    fun buildVariant(
+      variantName: String,
+      prims: List<RawPrimitiveGeometry>,
+      targetHorizMeters: Float?,
+      targetHeightMeters: Float?,
+    ): ParsedGrassGlbVariant {
+      val worldPositions =
+        prims.map { p ->
+          val wMat = if (p.rigidNodeIndex in bindWorlds.indices) bindWorlds[p.rigidNodeIndex] else identity
+          val vCount = p.rawPositions.size / 3
+          val out = FloatArray(vCount * 3)
+          for (v in 0 until vCount) {
+            val o = v * 3
+            val px = p.rawPositions[o]; val py = p.rawPositions[o + 1]; val pz = p.rawPositions[o + 2]
+            out[o] = wMat[0] * px + wMat[4] * py + wMat[8] * pz + wMat[12]
+            out[o + 1] = wMat[1] * px + wMat[5] * py + wMat[9] * pz + wMat[13]
+            out[o + 2] = wMat[2] * px + wMat[6] * py + wMat[10] * pz + wMat[14]
+          }
+          out
+        }
+
+      var minX = Float.POSITIVE_INFINITY; var maxX = Float.NEGATIVE_INFINITY
+      var minY = Float.POSITIVE_INFINITY; var maxY = Float.NEGATIVE_INFINITY
+      var minZ = Float.POSITIVE_INFINITY; var maxZ = Float.NEGATIVE_INFINITY
+      for (pos in worldPositions) {
+        var i = 0
+        while (i + 2 < pos.size) {
+          val x = pos[i]; val y = pos[i + 1]; val z = pos[i + 2]
+          if (x < minX) minX = x; if (x > maxX) maxX = x
+          if (y < minY) minY = y; if (y > maxY) maxY = y
+          if (z < minZ) minZ = z; if (z > maxZ) maxZ = z
+          i += 3
+        }
+      }
+      val spanX = max(maxX - minX, 0.001f)
+      val spanY = max(maxY - minY, 0.001f)
+      val spanZ = max(maxZ - minZ, 0.001f)
+      val maxHoriz = max(spanX, spanZ).coerceAtLeast(0.001f)
+      val scale =
+        when {
+          targetHeightMeters != null && spanY > maxHoriz * 1.15f -> targetHeightMeters / spanY
+          targetHorizMeters != null -> targetHorizMeters / maxHoriz
+          targetHeightMeters != null -> targetHeightMeters / spanY
+          else -> 1f
+        }
+      val cx = (minX + maxX) * 0.5f
+      val groundY = minY
+      val cz = (minZ + maxZ) * 0.5f
+
+      var nMinX = Float.POSITIVE_INFINITY; var nMaxX = Float.NEGATIVE_INFINITY
+      var nMinY = Float.POSITIVE_INFINITY; var nMaxY = Float.NEGATIVE_INFINITY
+      var nMinZ = Float.POSITIVE_INFINITY; var nMaxZ = Float.NEGATIVE_INFINITY
+
+      val finalParts = ArrayList<GlbMeshPartData>(prims.size)
+      for ((idx, prim) in prims.withIndex()) {
+        val pos = worldPositions[idx]
+        val wMat = if (prim.rigidNodeIndex in bindWorlds.indices) bindWorlds[prim.rigidNodeIndex] else identity
+        val vCount = pos.size / 3
+        val flipWinding = determinant3x3(wMat) < 0f
+        val triIndices =
+          if (flipWinding) {
+            prim.indices.copyOf().also { arr ->
+              var k = 0
+              while (k + 2 < arr.size) {
+                val tmp = arr[k + 1]
+                arr[k + 1] = arr[k + 2]
+                arr[k + 2] = tmp
+                k += 3
+              }
+            }
+          } else {
+            prim.indices
+          }
+        if (triIndices.size < 3) continue
+        val norms = prim.rawNormals
+        val uvs = prim.uvs
+
+        val verts = FloatArray(vCount * 8)
+        for (v in 0 until vCount) {
+          val pOff = v * 3
+          val px = pos[pOff]; val py = pos[pOff + 1]; val pz = pos[pOff + 2]
+          val nx = wMat[0] * norms[pOff] + wMat[4] * norms[pOff + 1] + wMat[8] * norms[pOff + 2]
+          val ny = wMat[1] * norms[pOff] + wMat[5] * norms[pOff + 1] + wMat[9] * norms[pOff + 2]
+          val nz = wMat[2] * norms[pOff] + wMat[6] * norms[pOff + 1] + wMat[10] * norms[pOff + 2]
+          val nLen = sqrt(nx * nx + ny * ny + nz * nz).coerceAtLeast(1e-5f)
+
+          val sx = (px - cx) * scale
+          val sy = (py - groundY) * scale
+          val sz = (pz - cz) * scale
+          if (sx < nMinX) nMinX = sx; if (sx > nMaxX) nMaxX = sx
+          if (sy < nMinY) nMinY = sy; if (sy > nMaxY) nMaxY = sy
+          if (sz < nMinZ) nMinZ = sz; if (sz > nMaxZ) nMaxZ = sz
+
+          val o = v * 8
+          verts[o] = sx
+          verts[o + 1] = sy
+          verts[o + 2] = sz
+          verts[o + 3] = nx / nLen
+          verts[o + 4] = ny / nLen
+          verts[o + 5] = nz / nLen
+          verts[o + 6] = if (uvs != null && v * 2 + 1 < uvs.size) uvs[v * 2] else 0f
+          verts[o + 7] = if (uvs != null && v * 2 + 1 < uvs.size) uvs[v * 2 + 1] else 0f
+        }
+
+        val mat = prim.material.copy(doubleSided = true)
+        splitIntoEs2Parts(
+          normVertices = verts,
+          rawVertices = verts,
+          indices = triIndices,
+          material = mat,
+          skinIndex = -1,
+          rigidNodeIndex = -1,
+          joints = null,
+          weights = null,
+          out = finalParts,
+        )
+      }
+
+      return ParsedGrassGlbVariant(
+        name = variantName,
+        parts = finalParts,
+        normalizedBounds = GlbBounds(nMinX, nMaxX, nMinY, nMaxY, nMinZ, nMaxZ),
+        appliedScale = scale,
+      )
+    }
+
+    val variants = ArrayList<ParsedGrassGlbVariant>()
+    if (isChunkPack) {
+      // Extract individual real-time grass chunk prefabs (skip diorama ground slabs & 18k-52k scatter demos)
+      val individualChunks =
+        meshEntries.filter { entry ->
+          val lower = entry.name.lowercase()
+          val isGroundSlab = lower.contains("ground_close") || lower.contains("ground_plane") || lower.contains("diorama")
+          val isScatterDemo = lower.contains("scater") || lower.contains("scatter") || lower.contains("forest") || entry.totalVerts > 1500
+          !isGroundSlab && !isScatterDemo && entry.prims.any { it.material.baseColorImageIndex in images.indices }
+        }
+      if (individualChunks.isNotEmpty()) {
+        for (chunk in individualChunks) {
+          val lower = chunk.name.lowercase()
+          val targetHoriz =
+            when {
+              lower.contains("r12_c") -> 0.56f
+              lower.contains("r12_b") -> 0.68f
+              lower.contains("r12_a") -> 0.72f
+              else -> 0.62f
+            }
+          val targetHeight =
+            if (lower.contains("rostlinka_07")) 0.76f else null
+          variants += buildVariant(chunk.name, chunk.prims, targetHorizMeters = targetHoriz, targetHeightMeters = targetHeight)
+        }
+      }
+    }
+
+    if (variants.isEmpty()) {
+      // Unified multi-layer grass bed (e.g., grass.glb with Grass_Reeds + GrassBase intact as-is)
+      val allPrims = meshEntries.flatMap { it.prims }
+      variants += buildVariant("grass_patch", allPrims, targetHorizMeters = targetMaxHorizontalMeters, targetHeightMeters = null)
+    }
+
+    val usedImageIndices =
+      variants
+        .flatMap { v -> v.parts }
+        .mapNotNull { part -> part.material.baseColorImageIndex.takeIf { it in images.indices } }
+        .toSet()
+
+    return ParsedGrassGlbBundle(
+      variants = variants,
+      images = images,
+      usedImageIndices = usedImageIndices,
+    )
+  }
+
+  /**
    * Reusable scratch workspace for zero-allocation real-time skeletal animation on CPU.
    */
   class PoseWorkspace(val model: ParsedGlbModel) {
@@ -3199,7 +3536,9 @@ object GlbLoader {
     return arr.items.map { item ->
       val obj = item as? JObj ?: return@map GlbMaterialData()
       val pbr = obj["pbrMetallicRoughness"] as? JObj
-      val factorArr = pbr?.get("baseColorFactor") as? JArr
+      val extObj = obj["extensions"] as? JObj
+      val specGloss = extObj?.get("KHR_materials_pbrSpecularGlossiness") as? JObj
+      val factorArr = (pbr?.get("baseColorFactor") as? JArr) ?: (specGloss?.get("diffuseFactor") as? JArr)
       val baseColor =
         if (factorArr != null && factorArr.items.size >= 3) {
           floatArrayOf(
@@ -3211,12 +3550,18 @@ object GlbLoader {
         } else {
           floatArrayOf(1f, 1f, 1f, 1f)
         }
-      val baseTexObj = pbr?.get("baseColorTexture") as? JObj
+      val baseTexObj = (pbr?.get("baseColorTexture") as? JObj) ?: (specGloss?.get("diffuseTexture") as? JObj)
       val texIndex = baseTexObj?.int("index", -1) ?: -1
       val imgIndex = textureSources.getOrElse(texIndex) { -1 }
 
-      val metallic = pbr?.float("metallicFactor", 0.35f) ?: 0.25f
-      val roughness = pbr?.float("roughnessFactor", 0.65f) ?: 0.65f
+      val metallic =
+        if (pbr != null) pbr.float("metallicFactor", 0.35f)
+        else if (specGloss != null) 0.04f
+        else 0.25f
+      val roughness =
+        if (pbr != null) pbr.float("roughnessFactor", 0.65f)
+        else if (specGloss != null) (1f - specGloss.float("glossinessFactor", 0.25f)).coerceIn(0.18f, 0.95f)
+        else 0.65f
       val emissiveArr = obj["emissiveFactor"] as? JArr
       val emissive =
         if (emissiveArr != null && emissiveArr.items.size >= 3) {
