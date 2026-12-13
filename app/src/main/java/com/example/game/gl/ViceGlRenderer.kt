@@ -335,6 +335,7 @@ class ViceGlRenderer(
           },
           "ViceSupercarPreload",
         )
+      carWorker.priority = Thread.MIN_PRIORITY
       carWorker.isDaemon = true
       carWorker.start()
     }
@@ -390,19 +391,21 @@ class ViceGlRenderer(
                     isPrimaryHeroAsset = false,
                   )?.let { preloadedHeroModels[HeroCharacterModel.NEYMAR_GLB] = it }
                 }
-                val vehicleTargets =
-                  listOf(
-                    VehicleGlbGpuModel.BUGATTI_DIVO_GLB_ASSET to VehicleGlbGpuModel.TARGET_BUGATTI_LENGTH_METERS,
-                    VehicleGlbGpuModel.NISSAN_GTR_GLB_ASSET to VehicleGlbGpuModel.TARGET_NISSAN_GTR_LENGTH_METERS,
-                  )
-                for ((assetPath, lenMeters) in vehicleTargets) {
-                  val key = VehicleGlbGpuModel.normalizeKey(assetPath)
-                  if (!vehicleGlbModels.containsKey(key) && !preloadedVehicleModels.containsKey(key)) {
-                    VehicleGlbGpuModel.preloadFromAssets(
-                      context = ctx,
-                      assetPath = assetPath,
-                      targetLengthMeters = lenMeters,
-                    )?.let { preloadedVehicleModels[key] = it }
+                if (!supercarsPreloadRunning) {
+                  val vehicleTargets =
+                    listOf(
+                      VehicleGlbGpuModel.BUGATTI_DIVO_GLB_ASSET to VehicleGlbGpuModel.TARGET_BUGATTI_LENGTH_METERS,
+                      VehicleGlbGpuModel.NISSAN_GTR_GLB_ASSET to VehicleGlbGpuModel.TARGET_NISSAN_GTR_LENGTH_METERS,
+                    )
+                  for ((assetPath, lenMeters) in vehicleTargets) {
+                    val key = VehicleGlbGpuModel.normalizeKey(assetPath)
+                    if (!vehicleGlbModels.containsKey(key) && !preloadedVehicleModels.containsKey(key)) {
+                      VehicleGlbGpuModel.preloadFromAssets(
+                        context = ctx,
+                        assetPath = assetPath,
+                        targetLengthMeters = lenMeters,
+                      )?.let { preloadedVehicleModels[key] = it }
+                    }
                   }
                 }
                 val weaponTargets =
@@ -460,6 +463,7 @@ class ViceGlRenderer(
             },
             "ViceHeroPreload",
           )
+        glbWorker.priority = Thread.MIN_PRIORITY
         glbWorker.isDaemon = true
         glbWorker.start()
       }
@@ -744,7 +748,9 @@ class ViceGlRenderer(
       return
     }
 
-    if (preloadedHeroModels.isNotEmpty()) {
+    // Budgeted GPU upload: upload at most ONE preloaded GLB asset per frame so the GL thread never freezes/hangs!
+    var uploadedOneGlb = false
+    if (!uploadedOneGlb && preloadedHeroModels.isNotEmpty()) {
       for (modelType in HeroCharacterModel.entries) {
         if (!heroModels.containsKey(modelType)) {
           val readyGlb = preloadedHeroModels.remove(modelType) ?: continue
@@ -752,47 +758,67 @@ class ViceGlRenderer(
             clearBotGlbPool()
           }
           heroModels[modelType] = GlbGpuModel.uploadPreloaded(readyGlb, context = appContext)
+          uploadedOneGlb = true
+          break
         }
       }
     }
-    if (preloadedVehicleModels.isNotEmpty()) {
-      for (key in preloadedVehicleModels.keys.toList()) {
-        val readyVehicle = preloadedVehicleModels.remove(key) ?: continue
-        VehicleGlbGpuModel.uploadPreloaded(readyVehicle)?.let { uploaded ->
-          vehicleGlbModels[key] = uploaded
+    if (!uploadedOneGlb && preloadedVehicleModels.isNotEmpty()) {
+      val firstKey = preloadedVehicleModels.keys.firstOrNull()
+      if (firstKey != null) {
+        val readyVehicle = preloadedVehicleModels.remove(firstKey)
+        if (readyVehicle != null) {
+          VehicleGlbGpuModel.uploadPreloaded(readyVehicle)?.let { uploaded ->
+            vehicleGlbModels[firstKey] = uploaded
+          }
+          uploadedOneGlb = true
         }
       }
     }
-    if (preloadedWeaponModels.isNotEmpty()) {
-      for (key in preloadedWeaponModels.keys.toList()) {
-        val readyWeapon = preloadedWeaponModels.remove(key) ?: continue
-        WeaponGlbGpuModel.uploadPreloaded(readyWeapon)?.let { uploaded ->
-          weaponGlbModels[key] = uploaded
+    if (!uploadedOneGlb && preloadedWeaponModels.isNotEmpty()) {
+      val firstKey = preloadedWeaponModels.keys.firstOrNull()
+      if (firstKey != null) {
+        val readyWeapon = preloadedWeaponModels.remove(firstKey)
+        if (readyWeapon != null) {
+          WeaponGlbGpuModel.uploadPreloaded(readyWeapon)?.let { uploaded ->
+            weaponGlbModels[firstKey] = uploaded
+          }
+          uploadedOneGlb = true
         }
       }
     }
-    if (preloadedBuildingModels.isNotEmpty()) {
-      for (key in preloadedBuildingModels.keys.toList()) {
-        val readyBuilding = preloadedBuildingModels.remove(key) ?: continue
-        BuildingGlbGpuModel.uploadPreloaded(readyBuilding)?.let { uploaded ->
-          buildingGlbModels[key] = uploaded
+    if (!uploadedOneGlb && preloadedBuildingModels.isNotEmpty()) {
+      val firstKey = preloadedBuildingModels.keys.firstOrNull()
+      if (firstKey != null) {
+        val readyBuilding = preloadedBuildingModels.remove(firstKey)
+        if (readyBuilding != null) {
+          BuildingGlbGpuModel.uploadPreloaded(readyBuilding)?.let { uploaded ->
+            buildingGlbModels[firstKey] = uploaded
+          }
+          uploadedOneGlb = true
         }
       }
     }
-    if (preloadedGrassModels.isNotEmpty()) {
-      for (key in preloadedGrassModels.keys.toList()) {
-        val readyGrass = preloadedGrassModels.remove(key) ?: continue
-        GrassGlbGpuModel.uploadPreloaded(readyGrass)?.let { uploaded ->
-          grassGlbModels[key] = uploaded
+    if (!uploadedOneGlb && preloadedGrassModels.isNotEmpty()) {
+      val firstKey = preloadedGrassModels.keys.firstOrNull()
+      if (firstKey != null) {
+        val readyGrass = preloadedGrassModels.remove(firstKey)
+        if (readyGrass != null) {
+          GrassGlbGpuModel.uploadPreloaded(readyGrass)?.let { uploaded ->
+            grassGlbModels[firstKey] = uploaded
+          }
+          uploadedOneGlb = true
         }
       }
     }
-    val readyAirForceOne = preloadedAirForceOne
-    if (readyAirForceOne != null) {
-      preloadedAirForceOne = null
-      BuildingGlbGpuModel.uploadPreloaded(readyAirForceOne)?.let { uploaded ->
-        airForceOneModel?.release()
-        airForceOneModel = uploaded
+    if (!uploadedOneGlb) {
+      val readyAirForceOne = preloadedAirForceOne
+      if (readyAirForceOne != null) {
+        preloadedAirForceOne = null
+        BuildingGlbGpuModel.uploadPreloaded(readyAirForceOne)?.let { uploaded ->
+          airForceOneModel?.release()
+          airForceOneModel = uploaded
+        }
       }
     }
 
@@ -805,7 +831,7 @@ class ViceGlRenderer(
     }
 
     val now = System.nanoTime()
-    val dt = ((now - lastFrameNs) / 1_000_000_000f).coerceIn(0.001f, 0.04f)
+    val dt = ((now - lastFrameNs) / 1_000_000_000f).coerceIn(0.001f, 0.065f)
     lastFrameNs = now
     lastFrameDtSec = dt
     frameCounter++
@@ -1014,27 +1040,52 @@ class ViceGlRenderer(
   }
 
   private fun renderShadowCasters(uLightMvp: Int, uWind: Int) {
+    val focusX =
+      when {
+        !sim.isPlaying -> 0f
+        sim.dropPhase != DropPhase.GROUND || sim.isSpectatingKiller -> sim.camLookAt.x
+        else -> sim.playerX
+      }
+    val focusZ =
+      when {
+        !sim.isPlaying -> 0f
+        sim.dropPhase != DropPhase.GROUND || sim.isSpectatingKiller -> sim.camLookAt.z
+        else -> sim.playerZ
+      }
     GLES20.glUniform1f(uWind, 0f)
     for (box in sim.world.staticBoxes) {
       if (!box.castShadow || box.surface == MaterialSurface.WATER) continue
+      val dx = box.cx - focusX
+      val dz = box.cz - focusZ
+      val reach = 74f + maxOf(box.sx, box.sz) * 0.5f
+      if (dx * dx + dz * dz > reach * reach) continue
       setBoxModel(box.cx, box.cy, box.cz, box.sx, box.sy, box.sz, box.yawDeg)
       Matrix.multiplyMM(mvpMat, 0, lightViewProjMat, 0, modelMat, 0)
       GLES20.glUniformMatrix4fv(uLightMvp, 1, false, mvpMat, 0)
       boxMesh.draw()
     }
     for (cyl in sim.world.staticCylinders) {
+      val dx = cyl.cx - focusX
+      val dz = cyl.cz - focusZ
+      if (dx * dx + dz * dz > 66f * 66f) continue
       setBoxModel(cyl.cx, cyl.cy, cyl.cz, cyl.radius * 2f, cyl.height, cyl.radius * 2f, 0f)
       Matrix.multiplyMM(mvpMat, 0, lightViewProjMat, 0, modelMat, 0)
       GLES20.glUniformMatrix4fv(uLightMvp, 1, false, mvpMat, 0)
       cylinderMesh.draw()
     }
     for (roof in sim.world.gabledRoofs) {
+      val dx = roof.cx - focusX
+      val dz = roof.cz - focusZ
+      if (dx * dx + dz * dz > 82f * 82f) continue
       setBoxModel(roof.cx, roof.cy, roof.cz, roof.width, roof.height, roof.length, roof.yawDeg)
       Matrix.multiplyMM(mvpMat, 0, lightViewProjMat, 0, modelMat, 0)
       GLES20.glUniformMatrix4fv(uLightMvp, 1, false, mvpMat, 0)
       gabledRoofMesh.draw()
     }
     for (boulder in sim.world.boulders) {
+      val bdx = boulder.x - focusX
+      val bdz = boulder.z - focusZ
+      if (bdx * bdx + bdz * bdz > 64f * 64f) continue
       Matrix.setIdentityM(modelMat, 0)
       Matrix.translateM(modelMat, 0, boulder.x, boulder.y, boulder.z)
       Matrix.rotateM(modelMat, 0, boulder.yawDeg, 0f, 1f, 0f)
@@ -1045,6 +1096,9 @@ class ViceGlRenderer(
       boulderMesh.draw()
     }
     for (b in sim.world.glbBuildings) {
+      val bdx = b.x - focusX
+      val bdz = b.z - focusZ
+      if (bdx * bdx + bdz * bdz > 88f * 88f) continue
       val buildingModel = resolveBuildingGlbModel(b.assetPath) ?: continue
       Matrix.setIdentityM(modelMat, 0)
       Matrix.translateM(modelMat, 0, b.x, b.y, b.z)
@@ -1058,6 +1112,9 @@ class ViceGlRenderer(
 
     ensureStaticGroundHeightCache()
     for ((treeIdx, tree) in sim.world.trees.withIndex()) {
+      val tdx = tree.x - focusX
+      val tdz = tree.z - focusZ
+      if (tdx * tdx + tdz * tdz > 62f * 62f) continue
       val groundY = cachedTreeHeights[treeIdx]
       when (tree.kind) {
         TreeKind.PALM -> {
@@ -1109,25 +1166,18 @@ class ViceGlRenderer(
 
     GLES20.glUniform1f(uWind, 0f)
     for (v in sim.vehicles) {
+      val vdx = v.x - focusX
+      val vdz = v.z - focusZ
+      if (vdx * vdx + vdz * vdz > 56f * 56f) continue
       Matrix.setIdentityM(modelMat, 0)
       Matrix.translateM(modelMat, 0, v.x, v.y + 0.04f, v.z)
       Matrix.rotateM(modelMat, 0, Math.toDegrees(v.yawRad.toDouble()).toFloat(), 0f, 1f, 0f)
       Matrix.rotateM(modelMat, 0, Math.toDegrees(v.pitchRad.toDouble()).toFloat(), 1f, 0f, 0f)
       Matrix.rotateM(modelMat, 0, Math.toDegrees(v.rollRad.toDouble()).toFloat(), 0f, 0f, 1f)
-      val glbVehicleShadow = resolveVehicleGlbModel(v.modelAssetPath)
-      if (glbVehicleShadow != null) {
-        glbVehicleShadow.drawShadow(
-          baseMatrix = modelMat,
-          lightViewProjMat = lightViewProjMat,
-          steerDeg = Math.toDegrees(v.steerAngle.toDouble()).toFloat(),
-          spinDeg = Math.toDegrees(v.wheelSpinRad.toDouble()).toFloat(),
-          uLightMvp = uLightMvp,
-        )
-      } else {
-        Matrix.multiplyMM(mvpMat, 0, lightViewProjMat, 0, modelMat, 0)
-        GLES20.glUniformMatrix4fv(uLightMvp, 1, false, mvpMat, 0)
-        carBodyMesh.draw()
-      }
+      // Use lightweight carBodyMesh shadow proxy (1 draw call vs 235k-tri GLB) for crisp ground shadow at 60 FPS
+      Matrix.multiplyMM(mvpMat, 0, lightViewProjMat, 0, modelMat, 0)
+      GLES20.glUniformMatrix4fv(uLightMvp, 1, false, mvpMat, 0)
+      carBodyMesh.draw()
     }
 
     if (sim.activeBoat == null && sim.dropPhase != DropPhase.AIRPLANE && sim.playerY < 34f) {
@@ -1219,8 +1269,25 @@ class ViceGlRenderer(
       gabledRoofMesh.draw()
     }
 
-    // 1B-2. Real 3D .GLB Architectural Complexes (Sewing Factory & Abandoned Factory)
+    // 1B-2. Real 3D .GLB Architectural Complexes (Sewing Factory & Abandoned Factory) with frustum + distance culling
+    val bCamX = sim.camPos.x
+    val bCamZ = sim.camPos.z
+    val bLookDx = sim.camLookAt.x - bCamX
+    val bLookDz = sim.camLookAt.z - bCamZ
+    val bLookLen = hypot(bLookDx, bLookDz).coerceAtLeast(0.001f)
+    val bFwdX = bLookDx / bLookLen
+    val bFwdZ = bLookDz / bLookLen
+    val uUseBaseTexCached = worldShader.loc("uUseBaseTex")
+    val uBaseTexCached = worldShader.loc("uBaseTex")
     for (b in sim.world.glbBuildings) {
+      val dx = b.x - bCamX
+      val dz = b.z - bCamZ
+      val dSq = dx * dx + dz * dz
+      if (dSq > 235f * 235f) continue
+      if (dSq > 42f * 42f) {
+        val dist = kotlin.math.sqrt(dSq)
+        if ((dx * bFwdX + dz * bFwdZ) / dist < -0.18f) continue
+      }
       val buildingModel = resolveBuildingGlbModel(b.assetPath) ?: continue
       Matrix.setIdentityM(modelMat, 0)
       Matrix.translateM(modelMat, 0, b.x, b.y, b.z)
@@ -1234,8 +1301,8 @@ class ViceGlRenderer(
         uMetallic = uMetallic,
         uRoughness = uRoughness,
         uAlpha = uAlpha,
-        uUseBaseTex = worldShader.loc("uUseBaseTex"),
-        uBaseTex = worldShader.loc("uBaseTex"),
+        uUseBaseTex = uUseBaseTexCached,
+        uBaseTex = uBaseTexCached,
       )
     }
     GLES20.glUniform1f(uEmissive, 0f)
@@ -2192,6 +2259,22 @@ class ViceGlRenderer(
     val pitchDeg = Math.toDegrees(car.pitchRad.toDouble()).toFloat()
     val rollDeg = Math.toDegrees(car.rollRad.toDouble()).toFloat()
 
+    val isPlayerInside = (sim.activeVehicle?.id == car.id)
+    val cDx = car.x - sim.camPos.x
+    val cDz = car.z - sim.camPos.z
+    val cDistSq = cDx * cDx + cDz * cDz
+    if (!isPlayerInside) {
+      // Skip distant or behind-camera cars completely so high-poly supercar GLBs never bog down FPS!
+      if (cDistSq > 170f * 170f) return
+      if (cDistSq > 14f * 14f) {
+        val cLookDx = sim.camLookAt.x - sim.camPos.x
+        val cLookDz = sim.camLookAt.z - sim.camPos.z
+        val cLookLen = hypot(cLookDx, cLookDz).coerceAtLeast(0.001f)
+        val cDist = kotlin.math.sqrt(cDistSq)
+        if ((cDx * (cLookDx / cLookLen) + cDz * (cLookDz / cLookLen)) / cDist < -0.18f) return
+      }
+    }
+
     val base = FloatArray(16)
     Matrix.setIdentityM(base, 0)
     Matrix.translateM(base, 0, car.x, car.y + 0.04f, car.z)
@@ -2200,7 +2283,6 @@ class ViceGlRenderer(
     Matrix.rotateM(base, 0, rollDeg, 0f, 0f, 1f)
 
     val botDriver = car.driverBotId?.let { id -> sim.pedestrians.firstOrNull { it.id == id } }
-    val isPlayerInside = (sim.activeVehicle?.id == car.id)
     // Always display authentic GLB file colors & livery on parked map cars; apply custom paint only when player drives
     val carSkin = if (isPlayerInside) sim.equippedCarSkin else com.example.game.state.CarSkin.FACTORY_DEFAULT
     val effectiveBodyColor = carSkin.bodyColor ?: car.bodyColor
@@ -2210,8 +2292,9 @@ class ViceGlRenderer(
     val headGlow =
       if (isPlayerInside || car.isAiTraffic || botDriver != null || nightFactor > 0.15f) 0.95f else 0.30f
 
-    // 1. If a real 3D car GLB (Bugatti Divo / Nissan GT-R GT1) is loaded for this car, render it!
-    val loadedVehicleGlb = resolveVehicleGlbModel(car.modelAssetPath)
+    // 1. Render full batched 3D Bugatti Divo / Nissan GT-R GT1 GLB within 76m (or while driving); distant cars use fast LOD silhouette
+    val glbLodDistSq = if (sim.input.graphicsQualityLevel == 0) 56f * 56f else 78f * 78f
+    val loadedVehicleGlb = if (isPlayerInside || cDistSq <= glbLodDistSq) resolveVehicleGlbModel(car.modelAssetPath) else null
     if (loadedVehicleGlb != null) {
       loadedVehicleGlb.drawLit(
         baseMatrix = base,
@@ -3662,9 +3745,9 @@ class ViceGlRenderer(
 
     val maxDist =
       when (sim.input.graphicsQualityLevel) {
-        0 -> 34f
-        1 -> 46f
-        else -> 58f
+        0 -> 20f
+        1 -> 28f
+        else -> 36f
       }
     val maxDistSq = maxDist * maxDist
     val camX = sim.camPos.x
@@ -3676,9 +3759,9 @@ class ViceGlRenderer(
     val fwdZ = lookDz / lookLen
     val isIndia = sim.activeMapId == GameMapId.INDIA
 
-    // Pass 1: Full lush grass + reed patches from grass.glb (intact original geometry & textures)
+    // Pass 1: Lush grass + reed patches from grass.glb (intact original geometry & textures, frame-budgeted)
     if (grassPatchModel != null && grassPatchModel.variantCount > 0) {
-      val cellStep = 5.4f
+      val cellStep = 6.8f
       val cxMin = kotlin.math.floor((camX - maxDist) / cellStep).toInt()
       val cxMax = kotlin.math.ceil((camX + maxDist) / cellStep).toInt()
       val czMin = kotlin.math.floor((camZ - maxDist) / cellStep).toInt()
@@ -3693,10 +3776,13 @@ class ViceGlRenderer(
       )
       GLES20.glUniform1f(uWind, -0.32f)
 
-      for (ix in cxMin..cxMax) {
+      var patchDrawn = 0
+      val maxPatches = if (sim.input.graphicsQualityLevel == 0) 24 else 44
+      patchLoop@ for (ix in cxMin..cxMax) {
         for (iz in czMin..czMax) {
+          if (patchDrawn >= maxPatches) break@patchLoop
           val h1 = cellHash(ix, iz, 19)
-          if (h1 < 0.24f) continue
+          if (h1 < 0.28f) continue
           val h2 = cellHash(ix, iz, 41)
           val h3 = cellHash(ix, iz, 83)
           val gx = (ix + 0.14f + h2 * 0.72f) * cellStep
@@ -3707,7 +3793,7 @@ class ViceGlRenderer(
           val dSq = dx * dx + dz * dz
           if (dSq > maxDistSq || dSq < 0.25f) continue
           val dist = kotlin.math.sqrt(dSq)
-          if (dist > 9.5f && (dx * fwdX + dz * fwdZ) / dist < 0.12f) continue
+          if (dist > 7.5f && (dx * fwdX + dz * fwdZ) / dist < 0.22f) continue
 
           if (gx < -300f || gx > 300f || gz < -300f || gz > 300f) continue
           if (TerrainHeightfield.signedCoastDistance(gx, gz) > -2.4f) continue
@@ -3733,16 +3819,17 @@ class ViceGlRenderer(
             uRoughness = uRoughness,
             uUseBaseTex = uUseBaseTex,
           )
+          patchDrawn++
         }
       }
       grassPatchModel.endBatch(uUseBaseTex)
       GLES20.glUniform1f(uWind, 0f)
     }
 
-    // Pass 2: Individual 3D grass chunk variants from simple_grass_chunks.glb (intact original geometry & textures)
+    // Pass 2: Individual 3D grass chunk variants from simple_grass_chunks.glb (intact original geometry & textures, frame-budgeted)
     if (grassChunksModel != null && grassChunksModel.variantCount > 0) {
-      val cellStep = 3.0f
-      val chunkDist = (maxDist * 0.92f).coerceAtLeast(30f)
+      val cellStep = 4.2f
+      val chunkDist = (maxDist * 0.90f).coerceAtLeast(18f)
       val chunkDistSq = chunkDist * chunkDist
       val cxMin = kotlin.math.floor((camX - chunkDist) / cellStep).toInt()
       val cxMax = kotlin.math.ceil((camX + chunkDist) / cellStep).toInt()
@@ -3759,10 +3846,13 @@ class ViceGlRenderer(
       )
       GLES20.glUniform1f(uWind, -0.38f)
 
-      for (ix in cxMin..cxMax) {
+      var chunksDrawn = 0
+      val maxChunks = if (sim.input.graphicsQualityLevel == 0) 45 else 80
+      chunkLoop@ for (ix in cxMin..cxMax) {
         for (iz in czMin..czMax) {
+          if (chunksDrawn >= maxChunks) break@chunkLoop
           val h1 = cellHash(ix, iz, 13)
-          if (h1 < 0.16f) continue
+          if (h1 < 0.22f) continue
           val h2 = cellHash(ix, iz, 37)
           val h3 = cellHash(ix, iz, 73)
           val h4 = cellHash(ix, iz, 107)
@@ -3774,7 +3864,7 @@ class ViceGlRenderer(
           val dSq = dx * dx + dz * dz
           if (dSq > chunkDistSq || dSq < 0.25f) continue
           val dist = kotlin.math.sqrt(dSq)
-          if (dist > 8.5f && (dx * fwdX + dz * fwdZ) / dist < 0.12f) continue
+          if (dist > 7.0f && (dx * fwdX + dz * fwdZ) / dist < 0.22f) continue
 
           if (gx < -300f || gx > 300f || gz < -300f || gz > 300f) continue
           if (TerrainHeightfield.signedCoastDistance(gx, gz) > -2.2f) continue
@@ -3801,30 +3891,7 @@ class ViceGlRenderer(
             uRoughness = uRoughness,
             uUseBaseTex = uUseBaseTex,
           )
-
-          // Natural close companion grass chunk for fuller ground cover on nearby fields
-          if (h1 > 0.48f && dist < 34f) {
-            val angle = h3 * 6.2831855f
-            val ox = gx + kotlin.math.cos(angle) * 0.58f
-            val oz = gz + kotlin.math.sin(angle) * 0.58f
-            val oElev = TerrainHeightfield.elevationAt(ox, oz)
-            if (oElev >= 0.30f) {
-              val compVariant = (variantIdx + 1) % variantCount
-              val cs = 0.78f + h1 * 0.42f
-              Matrix.setIdentityM(modelMat, 0)
-              Matrix.translateM(modelMat, 0, ox, oElev - 0.04f, oz)
-              Matrix.rotateM(modelMat, 0, (yaw + 137f) % 360f, 0f, 1f, 0f)
-              Matrix.scaleM(modelMat, 0, cs, cs, cs)
-              grassChunksModel.drawVariantInBatch(
-                variantIndex = compVariant,
-                modelMatrix = modelMat,
-                uModel = uModel,
-                uBaseColor = uBaseColor,
-                uRoughness = uRoughness,
-                uUseBaseTex = uUseBaseTex,
-              )
-            }
-          }
+          chunksDrawn++
         }
       }
       grassChunksModel.endBatch(uUseBaseTex)

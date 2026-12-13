@@ -1928,17 +1928,17 @@ class GameSimulationTest {
     sim.isPlaying = true
     sim.dropPhase = DropPhase.GROUND
 
-    // Base running speed is 5.00 m/s
-    assertEquals(5.00f, sim.currentBaseSprintSpeedMps(), 0.01f)
+    // Base running speed is 8.80 m/s (responsive battle royale pace)
+    assertEquals(8.80f, sim.currentBaseSprintSpeedMps(), 0.01f)
 
-    // Kelly (+6%) -> 5.30 m/s
+    // Kelly (+6%) -> 9.33 m/s
     sim.toggleSkillKelly()
-    assertEquals(5.00f * 1.06f, sim.currentBaseSprintSpeedMps(), 0.02f)
+    assertEquals(8.80f * 1.06f, sim.currentBaseSprintSpeedMps(), 0.02f)
 
-    // Stack DJ Alok (+15%) and Joseph (+15%) -> 5.00 * 1.36 = 6.80 m/s
+    // Stack DJ Alok (+15%) and Joseph (+15%) -> 8.80 * 1.36 = 11.97 m/s
     sim.toggleSkillAlok()
     sim.toggleSkillJoseph()
-    assertEquals(6.80f, sim.currentBaseSprintSpeedMps(), 0.02f)
+    assertEquals(8.80f * 1.36f, sim.currentBaseSprintSpeedMps(), 0.02f)
 
     // 8x8 Grid coordinates A1..H8
     assertEquals("A1", sim.currentGridCellLabel(-220f, -220f))

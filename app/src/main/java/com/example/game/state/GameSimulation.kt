@@ -362,9 +362,9 @@ class GameSimulation(var world: WorldData) {
     return bonus
   }
 
-  fun currentBaseSprintSpeedMps(): Float = 5.0f * currentSpeedBonusMultiplier()
+  fun currentBaseSprintSpeedMps(): Float = 8.8f * currentSpeedBonusMultiplier()
 
-  fun currentWalkSpeedMps(): Float = 3.1f * currentSpeedBonusMultiplier()
+  fun currentWalkSpeedMps(): Float = 6.6f * currentSpeedBonusMultiplier()
 
   fun currentGridCellLabel(wx: Float = playerX, wz: Float = playerZ): String {
     val colIdx = (((wx + 240f) / 480f) * 8f).toInt().coerceIn(0, 7)

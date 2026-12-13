@@ -1043,7 +1043,21 @@ object GlbLoader {
     val normWidth = max((rMaxX - rMinX) * scale, 0.5f)
     val normDepth = max((rMaxZ - rMinZ) * scale, 0.5f)
 
-    val finalParts = ArrayList<VehicleGlbPartData>(collected.size)
+    data class TransformedVehiclePrim(
+      val verts: FloatArray,
+      val indices: IntArray,
+      val material: GlbMaterialData,
+      val role: VehiclePartRole,
+      val minX: Float,
+      val maxX: Float,
+      val minY: Float,
+      val maxY: Float,
+      val minZ: Float,
+      val maxZ: Float,
+      val label: String,
+    )
+
+    val transformedPrims = ArrayList<TransformedVehiclePrim>(collected.size)
     var nMinX = Float.POSITIVE_INFINITY
     var nMaxX = Float.NEGATIVE_INFINITY
     var nMinY = Float.POSITIVE_INFINITY
@@ -1128,7 +1142,6 @@ object GlbLoader {
       }
 
       val pCenterX = (pMinX + pMaxX) * 0.5f
-      val pCenterY = (pMinY + pMaxY) * 0.5f
       val pCenterZ = (pMinZ + pMaxZ) * 0.5f
       val pSpanX = pMaxX - pMinX
       val pSpanZ = pMaxZ - pMinZ
@@ -1161,27 +1174,140 @@ object GlbLoader {
           else -> VehiclePartRole.BODY_PAINT
         }
 
-      var pivotX = 0f
-      var pivotY = 0f
-      var pivotZ = 0f
-      if (role.isWheel) {
-        pivotX = pCenterX
-        pivotY = pCenterY
-        pivotZ = pCenterZ
-        for (v in 0 until vCount) {
-          val oOff = v * 8
-          verts[oOff] -= pivotX
-          verts[oOff + 1] -= pivotY
-          verts[oOff + 2] -= pivotZ
+      transformedPrims.add(
+        TransformedVehiclePrim(
+          verts = verts,
+          indices = triIndices,
+          material = prim.material,
+          role = role,
+          minX = pMinX,
+          maxX = pMaxX,
+          minY = pMinY,
+          maxY = pMaxY,
+          minZ = pMinZ,
+          maxZ = pMaxZ,
+          label = item.label,
+        ),
+      )
+    }
+
+    // Compute ONE unified wheel hub pivot per corner wheel so all sub-parts of a wheel spin & merge cleanly
+    val wheelPivots = HashMap<VehiclePartRole, FloatArray>(4)
+    for (wheelRole in listOf(
+      VehiclePartRole.WHEEL_FL,
+      VehiclePartRole.WHEEL_FR,
+      VehiclePartRole.WHEEL_RL,
+      VehiclePartRole.WHEEL_RR,
+    )) {
+      var wMinX = Float.POSITIVE_INFINITY; var wMaxX = Float.NEGATIVE_INFINITY
+      var wMinY = Float.POSITIVE_INFINITY; var wMaxY = Float.NEGATIVE_INFINITY
+      var wMinZ = Float.POSITIVE_INFINITY; var wMaxZ = Float.NEGATIVE_INFINITY
+      var found = false
+      for (tp in transformedPrims) {
+        if (tp.role != wheelRole) continue
+        found = true
+        if (tp.minX < wMinX) wMinX = tp.minX
+        if (tp.maxX > wMaxX) wMaxX = tp.maxX
+        if (tp.minY < wMinY) wMinY = tp.minY
+        if (tp.maxY > wMaxY) wMaxY = tp.maxY
+        if (tp.minZ < wMinZ) wMinZ = tp.minZ
+        if (tp.maxZ > wMaxZ) wMaxZ = tp.maxZ
+      }
+      if (found) {
+        wheelPivots[wheelRole] = floatArrayOf(
+          (wMinX + wMaxX) * 0.5f,
+          (wMinY + wMaxY) * 0.5f,
+          (wMinZ + wMaxZ) * 0.5f,
+        )
+      }
+    }
+
+    // Batch primitives sharing identical (role, material properties, texture, doubleSided) to collapse 993 -> ~20 draw calls!
+    data class VehicleBatchKey(
+      val role: VehiclePartRole,
+      val baseImgIdx: Int,
+      val doubleSided: Boolean,
+      val r: Int,
+      val g: Int,
+      val b: Int,
+      val a: Int,
+      val metal: Int,
+      val rough: Int,
+      val emissive: Int,
+    )
+
+    val grouped = LinkedHashMap<VehicleBatchKey, MutableList<TransformedVehiclePrim>>()
+    for (tp in transformedPrims) {
+      val m = tp.material
+      val key =
+        VehicleBatchKey(
+          role = tp.role,
+          baseImgIdx = m.baseColorImageIndex,
+          doubleSided = m.doubleSided,
+          r = (m.baseColor[0] * 1000f).toInt(),
+          g = (m.baseColor[1] * 1000f).toInt(),
+          b = (m.baseColor[2] * 1000f).toInt(),
+          a = (m.baseColor[3] * 1000f).toInt(),
+          metal = (m.metallic * 100f).toInt(),
+          rough = (m.roughness * 100f).toInt(),
+          emissive = (m.emissive * 100f).toInt(),
+        )
+      grouped.getOrPut(key) { ArrayList() }.add(tp)
+    }
+
+    val finalParts = ArrayList<VehicleGlbPartData>(grouped.size + 4)
+    for ((key, batch) in grouped) {
+      val role = key.role
+      val pivot = if (role.isWheel) wheelPivots[role] else null
+      val pivotX = pivot?.get(0) ?: 0f
+      val pivotY = pivot?.get(1) ?: 0f
+      val pivotZ = pivot?.get(2) ?: 0f
+
+      var totalVerts = 0
+      var totalIdx = 0
+      for (tp in batch) {
+        totalVerts += tp.verts.size / 8
+        totalIdx += tp.indices.size
+      }
+      if (totalVerts <= 0 || totalIdx < 3) continue
+
+      val mergedVerts = FloatArray(totalVerts * 8)
+      val mergedIndices = IntArray(totalIdx)
+      var vCursor = 0
+      var iCursor = 0
+      for (tp in batch) {
+        val vc = tp.verts.size / 8
+        if (role.isWheel) {
+          for (v in 0 until vc) {
+            val sOff = v * 8
+            val dOff = (vCursor + v) * 8
+            mergedVerts[dOff] = tp.verts[sOff] - pivotX
+            mergedVerts[dOff + 1] = tp.verts[sOff + 1] - pivotY
+            mergedVerts[dOff + 2] = tp.verts[sOff + 2] - pivotZ
+            mergedVerts[dOff + 3] = tp.verts[sOff + 3]
+            mergedVerts[dOff + 4] = tp.verts[sOff + 4]
+            mergedVerts[dOff + 5] = tp.verts[sOff + 5]
+            mergedVerts[dOff + 6] = tp.verts[sOff + 6]
+            mergedVerts[dOff + 7] = tp.verts[sOff + 7]
+          }
+        } else {
+          System.arraycopy(tp.verts, 0, mergedVerts, vCursor * 8, tp.verts.size)
         }
+        val baseV = vCursor
+        for (k in tp.indices.indices) {
+          mergedIndices[iCursor + k] = tp.indices[k] + baseV
+        }
+        vCursor += vc
+        iCursor += tp.indices.size
       }
 
+      val rep = batch.first()
       val tmpParts = ArrayList<GlbMeshPartData>(2)
       splitIntoEs2Parts(
-        normVertices = verts,
-        rawVertices = verts,
-        indices = triIndices,
-        material = prim.material,
+        normVertices = mergedVerts,
+        rawVertices = mergedVerts,
+        indices = mergedIndices,
+        material = rep.material,
         skinIndex = -1,
         rigidNodeIndex = -1,
         joints = null,
@@ -1198,7 +1324,7 @@ object GlbLoader {
             pivotX = pivotX,
             pivotY = pivotY,
             pivotZ = pivotZ,
-            nodeName = item.label,
+            nodeName = rep.label,
           ),
         )
       }
