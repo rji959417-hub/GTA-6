@@ -889,7 +889,12 @@ internal fun FreeFireStartDock(
       BrRankedWingBadge(scoreText = "554")
       Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.Center) {
         Text(
-          text = if (hud.activeMapId == GameMapId.INDIA) "BR-RANKED · INDIA" else "BR-RANKED",
+          text =
+            when (hud.activeMapId) {
+              GameMapId.INDIA -> "BR-RANKED · INDIA"
+              GameMapId.CITY_MINI -> "BR-RANKED · CITY MINI"
+              GameMapId.NEXTERA -> "BR-RANKED"
+            },
           fontFamily = TacticalCondensedFontFamily,
           fontWeight = FontWeight.Black,
           fontStyle = FontStyle.Italic,

@@ -118,7 +118,11 @@ val syncPublicGlbAssets =
         include("**/*.glb", "**/*.gltf", "**/*.fbx", "**/*.mp3", "**/*.mpeg", "**/*.wav", "**/*.ogg", "**/*.m4a", "**/*.aac")
       },
       fileTree(rootDir) {
-        include("air_force_one.glb")
+        include(
+          "air_force_one.glb",
+          "low_poly_city_v2.glb",
+          "pack_-_low_poly_-_15_building.glb",
+        )
       },
     )
     mainAssetFiles.from(

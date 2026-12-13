@@ -74,6 +74,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.res.stringResource
 import com.example.R
+import com.example.game.state.CityMiniDropZone
 import com.example.game.state.EmoteType
 import com.example.game.state.GameMapId
 import com.example.game.state.HeroCharacterModel
@@ -141,6 +142,7 @@ fun ViceLobbyOverlay(
   onSelectMap: (GameMapId) -> Unit = {},
   onSelectNexteraDropZone: (LobbyDropZone) -> Unit = {},
   onSelectIndiaDropZone: (IndiaDropZone) -> Unit = {},
+  onSelectCityMiniDropZone: (CityMiniDropZone) -> Unit = {},
   onToggleAudioMute: () -> Unit = {},
   onToggleMicMute: () -> Unit = {},
   onToggleSpeakerMute: () -> Unit = {},
@@ -864,6 +866,10 @@ fun ViceLobbyOverlay(
         onSelectIndiaDropZone = { zone ->
           if (outOfMatchVibration) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
           onSelectIndiaDropZone(zone)
+        },
+        onSelectCityMiniDropZone = { zone ->
+          if (outOfMatchVibration) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+          onSelectCityMiniDropZone(zone)
         },
         onDismiss = { showMapPicker = false },
       )

@@ -648,6 +648,11 @@ fun ViceHorizonScreen(
           onHudForceRefresh()
           onSyncLobbyState()
         },
+        onSelectCityMiniDropZone = { zone ->
+          sim.selectCityMiniDropZone(zone)
+          onHudForceRefresh()
+          onSyncLobbyState()
+        },
         onToggleAudioMute = onToggleMute,
         onToggleMicMute = handleMicToggle,
         onToggleSpeakerMute = handleSpeakerToggle,

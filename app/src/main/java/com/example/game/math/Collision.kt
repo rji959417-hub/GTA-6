@@ -357,7 +357,9 @@ object CollisionSolver {
   }
 
   fun isOnBridge(x: Float, z: Float): Boolean {
-    if (com.example.game.world.TerrainHeightfield.activeMap == com.example.game.state.GameMapId.INDIA) {
+    val map = com.example.game.world.TerrainHeightfield.activeMap
+    if (map == com.example.game.state.GameMapId.CITY_MINI) return false
+    if (map == com.example.game.state.GameMapId.INDIA) {
       val onSiliguriBridge = abs(z + 62f) <= 5.2f && x in 76f..122f
       return onSiliguriBridge
     }
@@ -369,7 +371,9 @@ object CollisionSolver {
   }
 
   fun isOnPierOrDock(x: Float, z: Float): Boolean {
-    if (com.example.game.world.TerrainHeightfield.activeMap == com.example.game.state.GameMapId.INDIA) {
+    val map = com.example.game.world.TerrainHeightfield.activeMap
+    if (map == com.example.game.state.GameMapId.CITY_MINI) return false
+    if (map == com.example.game.state.GameMapId.INDIA) {
       val mumbaiPier = abs(z - 9.8f) <= 3.0f && x in -144.5f..-116f
       val mumbaiDock = x in -145.5f..-139f && z in 1.5f..18f
       return mumbaiPier || mumbaiDock
@@ -423,16 +427,18 @@ object CollisionSolver {
     var hit = (bx != x || bz != z)
 
     val pierBoxes =
-      if (com.example.game.world.TerrainHeightfield.activeMap == com.example.game.state.GameMapId.INDIA) {
-        listOf(
-          AabbCollider(-144.8f, 6.8f, -116f, 12.8f, tag = "Mumbai Marina Pier"),
-          AabbCollider(-145.6f, 1.5f, -139f, 18.0f, tag = "Mumbai Marina Dock"),
-        )
-      } else {
-        listOf(
-          AabbCollider(-201f, 62f, -195f, 92.8f, tag = "Nextera Marina Pier"),
-          AabbCollider(-206.8f, 87.2f, -189.2f, 93.2f, tag = "Nextera Marina Dock"),
-        )
+      when (com.example.game.world.TerrainHeightfield.activeMap) {
+        com.example.game.state.GameMapId.CITY_MINI -> emptyList()
+        com.example.game.state.GameMapId.INDIA ->
+          listOf(
+            AabbCollider(-144.8f, 6.8f, -116f, 12.8f, tag = "Mumbai Marina Pier"),
+            AabbCollider(-145.6f, 1.5f, -139f, 18.0f, tag = "Mumbai Marina Dock"),
+          )
+        com.example.game.state.GameMapId.NEXTERA ->
+          listOf(
+            AabbCollider(-201f, 62f, -195f, 92.8f, tag = "Nextera Marina Pier"),
+            AabbCollider(-206.8f, 87.2f, -189.2f, 93.2f, tag = "Nextera Marina Dock"),
+          )
       }
     for (box in pierBoxes) {
       resolveCircleVsAabb(bx, bz, 1.9f, box)?.let { push ->

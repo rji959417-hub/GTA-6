@@ -112,7 +112,90 @@ fun MinimapRadar(
             )
           }
 
-          if (hud.activeMapId == GameMapId.INDIA) {
+          if (hud.activeMapId == GameMapId.CITY_MINI) {
+            // Dedicated City Mini Map: clean coastal island with TWO completely separate GLB city zones
+            drawRect(
+              color = shallowReef,
+              topLeft = toRadar(-260f, -148f),
+              size = Size(472f * scale, 296f * scale),
+            )
+            drawRect(
+              color = oliveLand,
+              topLeft = toRadar(-248f, -134f),
+              size = Size(448f * scale, 268f * scale),
+            )
+
+            // Zone 1 (West): Low Poly City (low_poly_city_v2.glb) at X=[-220..-10], Z=[-104..+104]
+            drawRect(
+              color = Color(0xFF334155),
+              topLeft = toRadar(-220f, -104f),
+              size = Size(210f * scale, 208f * scale),
+            )
+            // Accurate 4x4 city block grid matching low_poly_city_v2.glb cross-streets
+            val lpcBlockXs = listOf(-210f, -162f, -114f, -66f)
+            val lpcBlockZs = listOf(-94f, -46f, 2f, 50f)
+            for (bx in lpcBlockXs) {
+              for (bz in lpcBlockZs) {
+                drawRect(
+                  color = Color(0xFF60A5FA).copy(alpha = 0.80f),
+                  topLeft = toRadar(bx, bz),
+                  size = Size(38f * scale, 38f * scale),
+                )
+              }
+            }
+            drawRect(
+              color = ElectricCyan.copy(alpha = 0.90f),
+              topLeft = toRadar(-220f, -104f),
+              size = Size(210f * scale, 208f * scale),
+              style = Stroke(width = 1.6f),
+            )
+
+            // Clean Connector Boulevard linking Zone 1 (-10, 0) to Zone 2 (+55.5, 0)
+            drawLine(
+              color = roadColor,
+              start = toRadar(-12f, 0f),
+              end = toRadar(58f, 0f),
+              strokeWidth = (10.4f * scale).coerceAtLeast(2.4f),
+            )
+
+            // Zone 2 (East): 15 Building Town (pack_-_low_poly_-_15_building.glb) at X=[+55.5..+154.5], Z=[-56..+56]
+            drawRect(
+              color = Color(0xFF3F3B36),
+              topLeft = toRadar(55.5f, -56f),
+              size = Size(99f * scale, 112f * scale),
+            )
+            val fifteenFootprints =
+              listOf(
+                floatArrayOf(60f, -52f, 24f, 18f),
+                floatArrayOf(92f, -52f, 24f, 18f),
+                floatArrayOf(124f, -52f, 26f, 18f),
+                floatArrayOf(60f, -26f, 22f, 18f),
+                floatArrayOf(90f, -26f, 24f, 18f),
+                floatArrayOf(122f, -26f, 28f, 18f),
+                floatArrayOf(60f, -2f, 22f, 18f),
+                floatArrayOf(90f, -2f, 24f, 18f),
+                floatArrayOf(122f, -2f, 28f, 18f),
+                floatArrayOf(60f, 22f, 24f, 16f),
+                floatArrayOf(92f, 22f, 22f, 16f),
+                floatArrayOf(122f, 22f, 26f, 16f),
+                floatArrayOf(64f, 40f, 22f, 12f),
+                floatArrayOf(94f, 40f, 22f, 12f),
+                floatArrayOf(124f, 40f, 24f, 12f),
+              )
+            for (fp in fifteenFootprints) {
+              drawRect(
+                color = GoldenHour.copy(alpha = 0.85f),
+                topLeft = toRadar(fp[0], fp[1]),
+                size = Size(fp[2] * scale, fp[3] * scale),
+              )
+            }
+            drawRect(
+              color = GoldenHour,
+              topLeft = toRadar(55.5f, -56f),
+              size = Size(99f * scale, 112f * scale),
+              style = Stroke(width = 1.6f),
+            )
+          } else if (hud.activeMapId == GameMapId.INDIA) {
             // Coastal turquoise reefs around India mainland, Lakshadweep & Andaman
             val indiaReefs =
               listOf(
@@ -373,11 +456,13 @@ fun MinimapRadar(
             }
           }
 
-          // Vice Arms Gun Shop Beacon on Radar
-          val gunShopPos = toRadar(hud.gunShopMapPos.first, hud.gunShopMapPos.second)
-          drawCircle(color = ViceVoid, radius = 8.5f, center = gunShopPos)
-          drawCircle(color = SunsetCoral, radius = 6.5f, center = gunShopPos)
-          drawCircle(color = GoldenHour, radius = 3.0f, center = gunShopPos)
+          // Vice Arms Gun Shop Beacon on Radar (only on maps that include the Gun Shop)
+          if (hud.gunShopMapPos.first in -1000f..1000f && hud.gunShopMapPos.second in -1000f..1000f) {
+            val gunShopPos = toRadar(hud.gunShopMapPos.first, hud.gunShopMapPos.second)
+            drawCircle(color = ViceVoid, radius = 8.5f, center = gunShopPos)
+            drawCircle(color = SunsetCoral, radius = 6.5f, center = gunShopPos)
+            drawCircle(color = GoldenHour, radius = 3.0f, center = gunShopPos)
+          }
 
           // Pedestrians on Radar (orange highlight when panicking/fleeing)
           for ((px, pz, panicking) in hud.pedestriansMapPos) {
@@ -479,10 +564,10 @@ fun MinimapRadar(
             drawCircle(color = ElectricCyan, radius = 3.5f, center = hPos)
           }
 
-          // Aerial Drop Flight Path & Airplane Silhouette spanning Nextera Island
+          // Aerial Drop Flight Path & Airplane Silhouette
           if (hud.dropPhase == DropPhase.AIRPLANE || hud.planeCountdownSec > 0) {
-            val pathStart = toRadar(-230f, -18f)
-            val pathEnd = toRadar(230f, 14f)
+            val pathStart = if (hud.activeMapId == GameMapId.CITY_MINI) toRadar(-230f, 0f) else toRadar(-230f, -18f)
+            val pathEnd = if (hud.activeMapId == GameMapId.CITY_MINI) toRadar(180f, 0f) else toRadar(230f, 14f)
             drawLine(
               color = ElectricCyan.copy(alpha = 0.7f),
               start = pathStart,

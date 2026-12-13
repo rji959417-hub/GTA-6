@@ -1714,6 +1714,8 @@ object GlbLoader {
   fun parseBuildingGlbBytes(
     glbBytes: ByteArray,
     targetMaxHorizontalMeters: Float = 26f,
+    preserveYUp: Boolean = false,
+    forceDoubleSided: Boolean = false,
   ): ParsedBuildingGlbModel {
     require(glbBytes.size >= 20) { "Building GLB file too small (${glbBytes.size} bytes)" }
     val bb = ByteBuffer.wrap(glbBytes).order(ByteOrder.LITTLE_ENDIAN)
@@ -1867,9 +1869,9 @@ object GlbLoader {
     val rawSpanY = max(rawMaxY - rawMinY, 0.001f)
     val rawSpanZ = max(rawMaxZ - rawMinZ, 0.001f)
 
-    // Safeguard if a building export uses Z-up flat coords; preserve already +Y upright buildings
+    // Safeguard if a building export uses Z-up flat coords; preserve already +Y upright buildings & wide cityscapes
     val preRotMat = FloatArray(16).apply { setIdentity4(this) }
-    if (rawSpanZ > rawSpanX * 0.4f && rawSpanY < min(rawSpanX, rawSpanZ) * 0.14f) {
+    if (!preserveYUp && rawSpanZ > rawSpanX * 0.4f && rawSpanY < min(rawSpanX, rawSpanZ) * 0.14f) {
       setRotateX(preRotMat, -90f)
     }
 
@@ -1959,7 +1961,7 @@ object GlbLoader {
 
       // Gently lift near-black un-textured industrial steel so beams/trusses read clearly outdoors
       val srcMat = prim.material
-      val matForBuilding =
+      val liftedMat =
         if (srcMat.baseColorImageIndex < 0 &&
           max(srcMat.baseColor[0], max(srcMat.baseColor[1], srcMat.baseColor[2])) < 0.08f
         ) {
@@ -1970,6 +1972,12 @@ object GlbLoader {
           )
         } else {
           srcMat
+        }
+      val matForBuilding =
+        if (forceDoubleSided && !liftedMat.doubleSided) {
+          liftedMat.copy(doubleSided = true)
+        } else {
+          liftedMat
         }
 
       splitIntoEs2Parts(

@@ -87,6 +87,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
+import com.example.game.state.CityMiniDropZone
 import com.example.game.state.EmoteType
 import com.example.game.state.GameMapId
 import com.example.game.state.HeroCharacterModel
@@ -953,6 +954,7 @@ internal fun LobbyMapPickerModal(
   onSelectMap: (GameMapId) -> Unit,
   onSelectNexteraDropZone: (LobbyDropZone) -> Unit,
   onSelectIndiaDropZone: (IndiaDropZone) -> Unit,
+  onSelectCityMiniDropZone: (CityMiniDropZone) -> Unit,
   onDismiss: () -> Unit,
 ) {
   BoxWithConstraints(
@@ -969,7 +971,7 @@ internal fun LobbyMapPickerModal(
     Column(
       verticalArrangement = Arrangement.spacedBy(if (compact) 8.dp else 12.dp),
       modifier =
-        Modifier.widthIn(max = 820.dp)
+        Modifier.widthIn(max = 860.dp)
           .fillMaxWidth()
           .heightIn(max = maxHeight * 0.92f)
           .clip(RoundedCornerShape(14.dp))
@@ -993,7 +995,7 @@ internal fun LobbyMapPickerModal(
             color = FFGoldBright,
           )
           Text(
-            text = "Choose Nextera Island or India 3D Landmark battleground",
+            text = "Choose Nextera Island, India 3D Landmark, or City Mini Map",
             style = MaterialTheme.typography.bodySmall,
             color = TextSecondary,
           )
@@ -1019,14 +1021,14 @@ internal fun LobbyMapPickerModal(
 
       Row(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
       ) {
         MapPreviewCard(
           title = "NEXTERA ISLAND",
           subtitle = "12 Districts · Red Bridge · Express Train · 10 Houses",
           selected = hud.activeMapId == GameMapId.NEXTERA,
           accentColor = ElectricCyan,
-          isIndia = false,
+          mapId = GameMapId.NEXTERA,
           compact = compact,
           onClick = { onSelectMap(GameMapId.NEXTERA) },
           testTagName = "select_map_nextera",
@@ -1037,16 +1039,32 @@ internal fun LobbyMapPickerModal(
           subtitle = "Kashmir · Taj Mahal · India Gate · Unity · Gateway · Cape",
           selected = hud.activeMapId == GameMapId.INDIA,
           accentColor = GoldenHour,
-          isIndia = true,
+          mapId = GameMapId.INDIA,
           compact = compact,
           onClick = { onSelectMap(GameMapId.INDIA) },
           testTagName = "select_map_india",
           modifier = Modifier.weight(1f),
         )
+        MapPreviewCard(
+          title = "CITY MINI MAP",
+          subtitle = "Low Poly City (West) · 15 Building Town (East) · 2 Separate Zones",
+          selected = hud.activeMapId == GameMapId.CITY_MINI,
+          accentColor = PalmMint,
+          mapId = GameMapId.CITY_MINI,
+          compact = compact,
+          onClick = { onSelectMap(GameMapId.CITY_MINI) },
+          testTagName = "select_map_city_mini",
+          modifier = Modifier.weight(1f),
+        )
       }
 
       Text(
-        text = if (hud.activeMapId == GameMapId.INDIA) "INDIA 3D DROP ZONES" else "NEXTERA DROP ZONES",
+        text =
+          when (hud.activeMapId) {
+            GameMapId.INDIA -> "INDIA 3D DROP ZONES"
+            GameMapId.CITY_MINI -> "CITY MINI DROP ZONES"
+            GameMapId.NEXTERA -> "NEXTERA DROP ZONES"
+          },
         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
         color = TextSecondary,
       )
@@ -1055,27 +1073,42 @@ internal fun LobbyMapPickerModal(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
       ) {
-        if (hud.activeMapId == GameMapId.INDIA) {
-          IndiaDropZone.entries.forEach { zone ->
-            DropZoneOptionPill(
-              title = zone.title,
-              subtitle = zone.subtitle,
-              active = hud.indiaDropZone == zone,
-              accent = GoldenHour,
-              onClick = { onSelectIndiaDropZone(zone) },
-              modifier = Modifier.weight(1f),
-            )
+        when (hud.activeMapId) {
+          GameMapId.INDIA -> {
+            IndiaDropZone.entries.forEach { zone ->
+              DropZoneOptionPill(
+                title = zone.title,
+                subtitle = zone.subtitle,
+                active = hud.indiaDropZone == zone,
+                accent = GoldenHour,
+                onClick = { onSelectIndiaDropZone(zone) },
+                modifier = Modifier.weight(1f),
+              )
+            }
           }
-        } else {
-          LobbyDropZone.entries.forEach { zone ->
-            DropZoneOptionPill(
-              title = zone.title,
-              subtitle = zone.subtitle,
-              active = hud.lobbyDropZone == zone,
-              accent = ElectricCyan,
-              onClick = { onSelectNexteraDropZone(zone) },
-              modifier = Modifier.weight(1f),
-            )
+          GameMapId.CITY_MINI -> {
+            CityMiniDropZone.entries.forEach { zone ->
+              DropZoneOptionPill(
+                title = zone.title,
+                subtitle = zone.subtitle,
+                active = hud.cityMiniDropZone == zone,
+                accent = PalmMint,
+                onClick = { onSelectCityMiniDropZone(zone) },
+                modifier = Modifier.weight(1f),
+              )
+            }
+          }
+          GameMapId.NEXTERA -> {
+            LobbyDropZone.entries.forEach { zone ->
+              DropZoneOptionPill(
+                title = zone.title,
+                subtitle = zone.subtitle,
+                active = hud.lobbyDropZone == zone,
+                accent = ElectricCyan,
+                onClick = { onSelectNexteraDropZone(zone) },
+                modifier = Modifier.weight(1f),
+              )
+            }
           }
         }
       }
@@ -1104,7 +1137,7 @@ private fun MapPreviewCard(
   subtitle: String,
   selected: Boolean,
   accentColor: Color,
-  isIndia: Boolean,
+  mapId: GameMapId,
   compact: Boolean,
   onClick: () -> Unit,
   testTagName: String,
@@ -1134,7 +1167,7 @@ private fun MapPreviewCard(
           .border(1.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(8.dp)),
     ) {
       Canvas(modifier = Modifier.fillMaxSize()) {
-        drawPanoramaPreviewArtwork(isIndia = isIndia)
+        drawPanoramaPreviewArtwork(mapId = mapId)
       }
       Box(
         modifier =
@@ -1145,7 +1178,7 @@ private fun MapPreviewCard(
             .padding(horizontal = 5.dp, vertical = 2.dp),
       ) {
         Text(
-          text = "WIDE PANORAMA · HD",
+          text = if (mapId == GameMapId.CITY_MINI) "MINI MAP · 2 ZONES" else "WIDE PANORAMA · HD",
           style = MaterialTheme.typography.labelSmall.copy(fontSize = 7.5.sp, fontWeight = FontWeight.Bold),
           color = accentColor,
         )

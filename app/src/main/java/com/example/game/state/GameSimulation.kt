@@ -30,7 +30,11 @@ class GameSimulation(var world: WorldData) {
 
   @Volatile
   var activeMapId: GameMapId =
-    if (world.houses.any { it.id.startsWith("india_") }) GameMapId.INDIA else GameMapId.NEXTERA
+    when {
+      world.glbBuildings.any { it.id == "city_mini_low_poly_city_v2" } -> GameMapId.CITY_MINI
+      world.houses.any { it.id.startsWith("india_") } -> GameMapId.INDIA
+      else -> GameMapId.NEXTERA
+    }
   @Volatile var worldVersion: Int = 0
 
   @Volatile var isPlaying: Boolean = false
@@ -86,6 +90,7 @@ class GameSimulation(var world: WorldData) {
   @Volatile var selectedHeroModel: HeroCharacterModel = HeroCharacterModel.CLASSIC_GLB
   var lobbyDropZone: LobbyDropZone = LobbyDropZone.FULL_WORLD
   var indiaDropZone: IndiaDropZone = IndiaDropZone.INDIA_FULL
+  var cityMiniDropZone: CityMiniDropZone = CityMiniDropZone.CITY_MINI_FULL
   var lobbyHeroYawRad: Float = 0f
   val lobbySquadMembers = mutableListOf<LobbySquadMember>()
   private val remotePlayerPoses = linkedMapOf<String, RemotePlayerPose>()
@@ -579,10 +584,10 @@ class GameSimulation(var world: WorldData) {
     activeMapId = mapId
     TerrainHeightfield.activeMap = mapId
     val nextWorld =
-      if (mapId == GameMapId.INDIA) {
-        WorldBuilder.buildIndiaMap()
-      } else {
-        WorldBuilder.buildKeyBayside()
+      when (mapId) {
+        GameMapId.INDIA -> WorldBuilder.buildIndiaMap()
+        GameMapId.CITY_MINI -> WorldBuilder.buildCityMiniMap()
+        GameMapId.NEXTERA -> WorldBuilder.buildKeyBayside()
       }
     world = nextWorld
     vehicles = createVehiclesFromWorld(nextWorld)
@@ -1090,10 +1095,20 @@ class GameSimulation(var world: WorldData) {
     resetPoliceSystem()
     dropPhase = DropPhase.AIRPLANE
     planeTimerSec = 16.0f
-    planeX = if (activeMapId == GameMapId.INDIA) indiaDropZone.spawnPlaneX else lobbyDropZone.spawnPlaneX
+    planeX =
+      when (activeMapId) {
+        GameMapId.INDIA -> indiaDropZone.spawnPlaneX
+        GameMapId.CITY_MINI -> cityMiniDropZone.spawnPlaneX
+        GameMapId.NEXTERA -> lobbyDropZone.spawnPlaneX
+      }
     planeY = 138f
-    planeZ = if (activeMapId == GameMapId.INDIA) indiaDropZone.spawnPlaneZ else lobbyDropZone.spawnPlaneZ
-    planeYawRad = 1.48f
+    planeZ =
+      when (activeMapId) {
+        GameMapId.INDIA -> indiaDropZone.spawnPlaneZ
+        GameMapId.CITY_MINI -> cityMiniDropZone.spawnPlaneZ
+        GameMapId.NEXTERA -> lobbyDropZone.spawnPlaneZ
+      }
+    planeYawRad = if (activeMapId == GameMapId.CITY_MINI) 1.57f else 1.48f
     planeActiveInSky = true
     activateLobbyAiSquadmatesInWorld()
     playerX = planeX
@@ -1110,14 +1125,19 @@ class GameSimulation(var world: WorldData) {
     camPitchRad = 0.28f
     distanceRunMeters = 0
     distanceRunAccum = 0f
-    safeZoneCenterX = 0f
+    safeZoneCenterX = if (activeMapId == GameMapId.CITY_MINI) -20f else 0f
     safeZoneCenterZ = 0f
     safeZoneRadius = 240f
     safeZoneStage = 0
     mapAutoSprintTarget = null
     playerTrailHistory.clear()
     playerTrailHistory += Pair(playerX, playerZ)
-    val dropTitle = if (activeMapId == GameMapId.INDIA) indiaDropZone.title else lobbyDropZone.title
+    val dropTitle =
+      when (activeMapId) {
+        GameMapId.INDIA -> indiaDropZone.title
+        GameMapId.CITY_MINI -> cityMiniDropZone.title
+        GameMapId.NEXTERA -> lobbyDropZone.title
+      }
     showBanner("$dropTitle · TAP JUMP & EXPLORE!")
   }
 
@@ -2792,13 +2812,28 @@ class GameSimulation(var world: WorldData) {
   }
 
   @Synchronized
+  fun selectCityMiniDropZone(zone: CityMiniDropZone) {
+    if (activeMapId != GameMapId.CITY_MINI) {
+      switchMap(GameMapId.CITY_MINI)
+    }
+    cityMiniDropZone = zone
+    showBanner("CITY MINI: ${zone.title} · ${zone.subtitle.uppercase()}")
+  }
+
+  @Synchronized
   fun cycleActiveDropZone() {
-    if (activeMapId == GameMapId.INDIA) {
-      val entries = IndiaDropZone.entries
-      indiaDropZone = entries[(indiaDropZone.ordinal + 1) % entries.size]
-      showBanner("INDIA 3D: ${indiaDropZone.title} · ${indiaDropZone.subtitle.uppercase()}")
-    } else {
-      cycleLobbyDropZone()
+    when (activeMapId) {
+      GameMapId.INDIA -> {
+        val entries = IndiaDropZone.entries
+        indiaDropZone = entries[(indiaDropZone.ordinal + 1) % entries.size]
+        showBanner("INDIA 3D: ${indiaDropZone.title} · ${indiaDropZone.subtitle.uppercase()}")
+      }
+      GameMapId.CITY_MINI -> {
+        val entries = CityMiniDropZone.entries
+        cityMiniDropZone = entries[(cityMiniDropZone.ordinal + 1) % entries.size]
+        showBanner("CITY MINI: ${cityMiniDropZone.title} · ${cityMiniDropZone.subtitle.uppercase()}")
+      }
+      GameMapId.NEXTERA -> cycleLobbyDropZone()
     }
   }
 
@@ -7226,13 +7261,49 @@ class GameSimulation(var world: WorldData) {
           spawnLootSafely(LootItemKind.ATTACHMENT_OPTIC, ax - 10.0f, az - 2.4f, 3.65f, b.id)
           spawnLootSafely(LootItemKind.COIN, ax + 0.4f, az - 0.8f, 3.65f, b.id)
         }
+        "city_mini_low_poly_city_v2" -> {
+          val cx = b.x
+          val cz = b.z
+          // Street & building-interior loot spread across West Low Poly City (X=[-220..-10], Z=[-104..+104])
+          spawnLootSafely(LootItemKind.ASSAULT_M416_ARCANE, cx - 35f, cz - 28f, 0.35f, b.id)
+          spawnLootSafely(LootItemKind.ASSAULT_AK15, cx + 32f, cz - 30f, 0.35f, b.id)
+          spawnLootSafely(LootItemKind.SHOTGUN, cx - 40f, cz + 32f, 0.35f, b.id)
+          spawnLootSafely(LootItemKind.SMG_MICRO, cx + 36f, cz + 28f, 0.35f, b.id)
+          spawnLootSafely(LootItemKind.SNIPER_RIFLE, cx, cz - 58f, 0.35f, b.id)
+          spawnLootSafely(LootItemKind.MEDKIT, cx - 18f, cz + 4f, 0.35f, b.id)
+          spawnLootSafely(LootItemKind.MEDKIT, cx + 48f, cz + 6f, 0.35f, b.id)
+          spawnLootSafely(LootItemKind.VEST_LV3, cx - 55f, cz - 8f, 0.35f, b.id)
+          spawnLootSafely(LootItemKind.HELMET_LV3, cx + 18f, cz + 56f, 0.35f, b.id)
+          spawnLootSafely(LootItemKind.AMMO_PACK, cx - 4f, cz - 10f, 0.35f, b.id)
+          spawnLootSafely(LootItemKind.GLOO_WALL, cx + 52f, cz - 54f, 0.35f, b.id)
+          spawnLootSafely(LootItemKind.FRAG_GRENADE, cx - 64f, cz + 54f, 0.35f, b.id)
+        }
+        "city_mini_pack_15_building" -> {
+          val cx = b.x
+          val cz = b.z
+          // Street, courtyard & building-interior loot spread across East 15 Building Town (X=[+55.5..+154.5], Z=[-56..+56])
+          spawnLootSafely(LootItemKind.ASSAULT_COLT_M4A1, cx - 22f, cz - 22f, 0.35f, b.id)
+          spawnLootSafely(LootItemKind.ASSAULT_M416_ARCANE, cx + 22f, cz - 20f, 0.35f, b.id)
+          spawnLootSafely(LootItemKind.SHOTGUN, cx - 24f, cz + 22f, 0.35f, b.id)
+          spawnLootSafely(LootItemKind.SMG_MICRO, cx + 24f, cz + 22f, 0.35f, b.id)
+          spawnLootSafely(LootItemKind.SNIPER_RIFLE, cx, cz - 36f, 0.35f, b.id)
+          spawnLootSafely(LootItemKind.MEDKIT, cx - 10f, cz, 0.35f, b.id)
+          spawnLootSafely(LootItemKind.MEDKIT, cx + 16f, cz + 8f, 0.35f, b.id)
+          spawnLootSafely(LootItemKind.VEST_LV4, cx - 32f, cz - 4f, 0.35f, b.id)
+          spawnLootSafely(LootItemKind.HELMET_LV4, cx + 32f, cz + 4f, 0.35f, b.id)
+          spawnLootSafely(LootItemKind.AMMO_PACK, cx, cz + 18f, 0.35f, b.id)
+          spawnLootSafely(LootItemKind.GLOO_WALL, cx - 14f, cz + 36f, 0.35f, b.id)
+          spawnLootSafely(LootItemKind.COIN, cx + 12f, cz - 30f, 0.35f, b.id)
+        }
       }
     }
 
-    // High-visibility outdoor showcase pickups near central plaza / City Area so 3D guns are spotted quickly
-    spawnLootSafely(LootItemKind.ASSAULT_M416_ARCANE, -6f, 12f, 0.5f, null)
-    spawnLootSafely(LootItemKind.ASSAULT_AK15, 6f, 12f, 0.5f, null)
-    spawnLootSafely(LootItemKind.ASSAULT_COLT_M4A1, 0f, 15f, 0.5f, null)
+    if (activeMapId != GameMapId.CITY_MINI) {
+      // High-visibility outdoor showcase pickups near central plaza / City Area so 3D guns are spotted quickly
+      spawnLootSafely(LootItemKind.ASSAULT_M416_ARCANE, -6f, 12f, 0.5f, null)
+      spawnLootSafely(LootItemKind.ASSAULT_AK15, 6f, 12f, 0.5f, null)
+      spawnLootSafely(LootItemKind.ASSAULT_COLT_M4A1, 0f, 15f, 0.5f, null)
+    }
   }
 
   private fun spawnLootSafely(
@@ -7747,53 +7818,61 @@ class GameSimulation(var world: WorldData) {
       }
     val kmh = (speedMs * 3.6f).toInt()
     val districtName =
-      if (activeMapId == GameMapId.INDIA) {
-        when {
-          hypot(playerX - 63f, playerZ - 102f) < 16f -> "SEWING FACTORY"
-          hypot(playerX - 105f, playerZ - 102f) < 18f -> "ABANDONED FACTORY"
-          playerX in 44f..128f && playerZ in 84f..136f -> "FACTORY INDUSTRIAL ZONE"
-          hypot(playerX - 63.8f, playerZ - 62.2f) < 16f -> "CITY HOSPITAL · HELIPAD"
-          hypot(playerX - 103.4f, playerZ - 65.4f) < 15f -> "CITY POLICE STATION"
-          hypot(playerX - 96.8f, playerZ - 29.8f) < 14f -> "CITY FOUNTAIN PLAZA"
-          hypot(playerX - 82f, playerZ - 44f) < 42f -> "METRO CITY AREA"
-          hypot(playerX + 52f, playerZ + 196f) < 48f -> "KASHMIR (Observatory)"
-          hypot(playerX + 122f, playerZ + 138f) < 42f -> "JAIPUR (Hangar)"
-          hypot(playerX + 48f, playerZ + 134f) < 38f -> "TAJ MAHAL · AGRA"
-          hypot(playerX - 18f, playerZ + 104f) < 38f -> "DELHI (Peak)"
-          hypot(playerX + 138f, playerZ + 48f) < 36f -> "GUJARAT (Shipyard)"
-          hypot(playerX + 118f, playerZ - 10f) < 40f -> "MUMBAI (Clock Tower)"
-          hypot(playerX - 66f, playerZ + 58f) < 42f -> "KOLKATA (Mill)"
-          hypot(playerX - 178f, playerZ + 92f) < 58f -> "ASSAM (Cape Town)"
-          hypot(playerX + 46f, playerZ - 108f) < 42f -> "BENGALURU (Factory)"
-          hypot(playerX + 54f, playerZ - 206f) < 38f -> "KANYAKUMARI (Mars)"
-          hypot(playerX + 172f, playerZ - 124f) < 34f -> "LAKSHADWEEP ISLANDS"
-          hypot(playerX - 166f, playerZ - 148f) < 48f -> "ANDAMAN (Sentosa)"
-          hypot(playerX - 2f, playerZ + 2f) < 44f -> "LUCKNOW (Bimasakti)"
-          else -> "BHARAT 3D LAND"
-        }
-      } else {
-        when {
-          hypot(playerX - 113f, playerZ + 21f) < 16f -> "SEWING FACTORY"
-          hypot(playerX - 144f, playerZ + 21f) < 18f -> "ABANDONED FACTORY"
-          playerX in 96f..164f && playerZ in -36f..2f -> "FACTORY INDUSTRIAL ZONE"
-          hypot(playerX - 49.8f, playerZ - 108.2f) < 16f -> "CITY HOSPITAL · HELIPAD"
-          hypot(playerX - 89.4f, playerZ - 111.4f) < 15f -> "CITY POLICE STATION"
-          hypot(playerX - 82.8f, playerZ - 75.8f) < 14f -> "CITY FOUNTAIN PLAZA"
-          hypot(playerX - 68f, playerZ - 90f) < 42f -> "METRO CITY AREA"
-          hypot(playerX + 18f, playerZ + 180f) < 76f -> "INTELLECT CENTER"
-          hypot(playerX + 218f, playerZ - 6f) < 44f -> "TURBINE"
-          hypot(playerX + 178f, playerZ + 80f) < 52f -> "MUSEUM"
-          hypot(playerX + 158f, playerZ - 168f) < 58f -> "GRAV LABS"
-          hypot(playerX + 66f, playerZ - 152f) < 42f -> "PLAZARIA"
-          hypot(playerX - 24f, playerZ - 172f) < 48f -> "DECA SQUARE"
-          hypot(playerX - 154f, playerZ - 148f) < 48f -> "MUD SITE"
-          hypot(playerX - 76f, playerZ - 14f) < 44f -> "ZIPWAY"
-          hypot(playerX - 188f, playerZ - 22f) < 56f -> "RUST TOWN"
-          hypot(playerX - 172f, playerZ + 68f) < 48f -> "MORTAR RUINS"
-          hypot(playerX - 116f, playerZ + 148f) < 44f -> "TWIN BRIDGE"
-          hypot(playerX + 72f, playerZ - 6f) < 62f -> "FARMTOPIA"
-          else -> "NEXTERA ISLAND"
-        }
+      when (activeMapId) {
+        GameMapId.CITY_MINI ->
+          when {
+            playerX in -224f..-8f && playerZ in -108f..108f -> "LOW POLY CITY"
+            playerX in 52f..158f && playerZ in -60f..60f -> "15 BUILDING TOWN"
+            playerX in -12f..56f && playerZ in -22f..22f -> "CITY CONNECTOR ROAD"
+            else -> "CITY MINI MAP"
+          }
+        GameMapId.INDIA ->
+          when {
+            hypot(playerX - 63f, playerZ - 102f) < 16f -> "SEWING FACTORY"
+            hypot(playerX - 105f, playerZ - 102f) < 18f -> "ABANDONED FACTORY"
+            playerX in 44f..128f && playerZ in 84f..136f -> "FACTORY INDUSTRIAL ZONE"
+            hypot(playerX - 63.8f, playerZ - 62.2f) < 16f -> "CITY HOSPITAL · HELIPAD"
+            hypot(playerX - 103.4f, playerZ - 65.4f) < 15f -> "CITY POLICE STATION"
+            hypot(playerX - 96.8f, playerZ - 29.8f) < 14f -> "CITY FOUNTAIN PLAZA"
+            hypot(playerX - 82f, playerZ - 44f) < 42f -> "METRO CITY AREA"
+            hypot(playerX + 52f, playerZ + 196f) < 48f -> "KASHMIR (Observatory)"
+            hypot(playerX + 122f, playerZ + 138f) < 42f -> "JAIPUR (Hangar)"
+            hypot(playerX + 48f, playerZ + 134f) < 38f -> "TAJ MAHAL · AGRA"
+            hypot(playerX - 18f, playerZ + 104f) < 38f -> "DELHI (Peak)"
+            hypot(playerX + 138f, playerZ + 48f) < 36f -> "GUJARAT (Shipyard)"
+            hypot(playerX + 118f, playerZ - 10f) < 40f -> "MUMBAI (Clock Tower)"
+            hypot(playerX - 66f, playerZ + 58f) < 42f -> "KOLKATA (Mill)"
+            hypot(playerX - 178f, playerZ + 92f) < 58f -> "ASSAM (Cape Town)"
+            hypot(playerX + 46f, playerZ - 108f) < 42f -> "BENGALURU (Factory)"
+            hypot(playerX + 54f, playerZ - 206f) < 38f -> "KANYAKUMARI (Mars)"
+            hypot(playerX + 172f, playerZ - 124f) < 34f -> "LAKSHADWEEP ISLANDS"
+            hypot(playerX - 166f, playerZ - 148f) < 48f -> "ANDAMAN (Sentosa)"
+            hypot(playerX - 2f, playerZ + 2f) < 44f -> "LUCKNOW (Bimasakti)"
+            else -> "BHARAT 3D LAND"
+          }
+        GameMapId.NEXTERA ->
+          when {
+            hypot(playerX - 113f, playerZ + 21f) < 16f -> "SEWING FACTORY"
+            hypot(playerX - 144f, playerZ + 21f) < 18f -> "ABANDONED FACTORY"
+            playerX in 96f..164f && playerZ in -36f..2f -> "FACTORY INDUSTRIAL ZONE"
+            hypot(playerX - 49.8f, playerZ - 108.2f) < 16f -> "CITY HOSPITAL · HELIPAD"
+            hypot(playerX - 89.4f, playerZ - 111.4f) < 15f -> "CITY POLICE STATION"
+            hypot(playerX - 82.8f, playerZ - 75.8f) < 14f -> "CITY FOUNTAIN PLAZA"
+            hypot(playerX - 68f, playerZ - 90f) < 42f -> "METRO CITY AREA"
+            hypot(playerX + 18f, playerZ + 180f) < 76f -> "INTELLECT CENTER"
+            hypot(playerX + 218f, playerZ - 6f) < 44f -> "TURBINE"
+            hypot(playerX + 178f, playerZ + 80f) < 52f -> "MUSEUM"
+            hypot(playerX + 158f, playerZ - 168f) < 58f -> "GRAV LABS"
+            hypot(playerX + 66f, playerZ - 152f) < 42f -> "PLAZARIA"
+            hypot(playerX - 24f, playerZ - 172f) < 48f -> "DECA SQUARE"
+            hypot(playerX - 154f, playerZ - 148f) < 48f -> "MUD SITE"
+            hypot(playerX - 76f, playerZ - 14f) < 44f -> "ZIPWAY"
+            hypot(playerX - 188f, playerZ - 22f) < 56f -> "RUST TOWN"
+            hypot(playerX - 172f, playerZ + 68f) < 48f -> "MORTAR RUINS"
+            hypot(playerX - 116f, playerZ + 148f) < 44f -> "TWIN BRIDGE"
+            hypot(playerX + 72f, playerZ - 6f) < 62f -> "FARMTOPIA"
+            else -> "NEXTERA ISLAND"
+          }
       }
 
     val zone =
@@ -7875,8 +7954,19 @@ class GameSimulation(var world: WorldData) {
       activeMapId = activeMapId,
       lobbyDropZone = lobbyDropZone,
       indiaDropZone = indiaDropZone,
-      mapDropTitle = if (activeMapId == GameMapId.INDIA) indiaDropZone.title else lobbyDropZone.title,
-      mapDropSubtitle = if (activeMapId == GameMapId.INDIA) indiaDropZone.subtitle else lobbyDropZone.subtitle,
+      cityMiniDropZone = cityMiniDropZone,
+      mapDropTitle =
+        when (activeMapId) {
+          GameMapId.INDIA -> indiaDropZone.title
+          GameMapId.CITY_MINI -> cityMiniDropZone.title
+          GameMapId.NEXTERA -> lobbyDropZone.title
+        },
+      mapDropSubtitle =
+        when (activeMapId) {
+          GameMapId.INDIA -> indiaDropZone.subtitle
+          GameMapId.CITY_MINI -> cityMiniDropZone.subtitle
+          GameMapId.NEXTERA -> lobbyDropZone.subtitle
+        },
       lobbySquadMembers = lobbySquadMembers.toList(),
       isDriving = car != null || boat != null,
       isDrivingBoat = boat != null,

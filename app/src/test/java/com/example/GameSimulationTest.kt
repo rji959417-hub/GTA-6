@@ -4778,6 +4778,71 @@ class GameSimulationTest {
     assertTrue("Head-first dive must tuck right arm close to body (<5 deg out)", divePose.rightArmOutDeg < 5f)
     assertTrue("Head-first dive must keep legs straight upward (kneeBend < 15 deg)", divePose.leftKneeBendDeg < 15f && divePose.rightKneeBendDeg < 15f)
   }
+
+  @Test
+  fun cityMiniMapSeparatesBothGlbCitiesWithZeroExtraClutterAndOpenWalkableAccess() {
+    val sim = GameSimulation(WorldBuilder.buildKeyBayside())
+    sim.switchMap(GameMapId.CITY_MINI)
+    assertEquals(GameMapId.CITY_MINI, sim.activeMapId)
+
+    // 1. Exactly 2 user GLB city packs placed at completely separate, non-overlapping locations
+    assertEquals("CITY_MINI must contain ONLY the 2 user GLB city packs", 2, sim.world.glbBuildings.size)
+    val lowPolyCity = sim.world.glbBuildings.firstOrNull { it.assetPath == "low_poly_city_v2.glb" }
+    val fifteenBuildings = sim.world.glbBuildings.firstOrNull { it.assetPath == "pack_-_low_poly_-_15_building.glb" }
+    assertNotNull("low_poly_city_v2.glb must be placed in CITY_MINI", lowPolyCity)
+    assertNotNull("pack_-_low_poly_-_15_building.glb must be placed in CITY_MINI", fifteenBuildings)
+
+    val centerDist = CollisionSolver.distXZ(lowPolyCity!!.x, lowPolyCity.z, fifteenBuildings!!.x, fifteenBuildings.z)
+    assertTrue("The two GLB packs must be cleanly separated (>=200m center-to-center, got $centerDist)", centerDist >= 200f)
+    val westMaxX = lowPolyCity.x + lowPolyCity.targetMaxHorizontalMeters * 0.5f
+    val eastMinX = fifteenBuildings.x - fifteenBuildings.targetMaxHorizontalMeters * 0.5f
+    assertTrue("West Low Poly City ($westMaxX) and East 15 Building Town ($eastMinX) must NEVER overlap", westMaxX < eastMinX - 30f)
+
+    // 2. Zero self-added procedural buildings, doors, walls, props, or solid blocking colliders
+    assertTrue("CITY_MINI must have ZERO self-added houses", sim.world.houses.isEmpty())
+    assertTrue("CITY_MINI must have ZERO self-added static boxes", sim.world.staticBoxes.isEmpty())
+    assertTrue("CITY_MINI must have ZERO self-added interactive doors", sim.world.interactiveDoors.isEmpty())
+    assertTrue("CITY_MINI must have ZERO solid AABB building blockers", sim.world.aabbColliders.isEmpty())
+    assertTrue("CITY_MINI must have ZERO solid circle blockers", sim.world.circleColliders.isEmpty())
+    assertTrue("CITY_MINI must have ZERO solid oriented box blockers", sim.world.orientedBoxColliders.isEmpty())
+    assertTrue("CITY_MINI must have ZERO extra trees", sim.world.trees.isEmpty())
+    assertTrue("CITY_MINI must have ZERO extra street lights", sim.world.streetLights.isEmpty())
+
+    // 3. Flat ground elevation under both zones + free walking inside/out of both cities
+    assertEquals(0f, sim.computeGroundHeight(lowPolyCity.x, lowPolyCity.z, 0f), 0.05f)
+    assertEquals(0f, sim.computeGroundHeight(fifteenBuildings.x, fifteenBuildings.z, 0f), 0.05f)
+
+    sim.isPlaying = true
+    sim.dropPhase = DropPhase.GROUND
+    sim.teleportOnFootTo(lowPolyCity.x, lowPolyCity.z, 0f)
+    sim.camYawRad = 0f
+    sim.input.moveX = 0f
+    sim.input.moveY = -1f
+    val startWestZ = sim.playerZ
+    repeat(30) { sim.step(0.03f) }
+    assertTrue("Player must walk freely inside Low Poly City without getting blocked", sim.playerZ < startWestZ - 3.0f)
+    assertEquals("LOW POLY CITY", sim.snapshotHud(isMuted = false).zoneName)
+
+    sim.teleportOnFootTo(fifteenBuildings.x, fifteenBuildings.z, 0f)
+    sim.camYawRad = 0f
+    sim.input.moveX = 0f
+    sim.input.moveY = -1f
+    val startEastZ = sim.playerZ
+    repeat(30) { sim.step(0.03f) }
+    assertTrue("Player must walk freely inside 15 Building Town without getting blocked", sim.playerZ < startEastZ - 3.0f)
+    assertEquals("15 BUILDING TOWN", sim.snapshotHud(isMuted = false).zoneName)
+
+    // 4. Loot spawns in both separate zones + Air Force One drop supports CityMiniDropZone
+    assertTrue("Low Poly City (West) must have loot items", sim.worldLootItems.any { it.x < -10f })
+    assertTrue("15 Building Town (East) must have loot items", sim.worldLootItems.any { it.x > 55f })
+
+    sim.selectCityMiniDropZone(com.example.game.state.CityMiniDropZone.FIFTEEN_BUILDINGS)
+    sim.startAirplaneDrop()
+    assertEquals(DropPhase.AIRPLANE, sim.dropPhase)
+    assertTrue("Air Force One must be flying over City Mini Map", sim.planeActiveInSky)
+    assertTrue("Player can jump from Air Force One over City Mini Map", sim.jumpFromAirplane())
+    assertEquals(DropPhase.FREEFALL, sim.dropPhase)
+  }
 }
 
 

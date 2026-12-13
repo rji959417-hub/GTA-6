@@ -325,17 +325,28 @@ fun PauseMapModal(
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
       ) {
-        val isIndiaMap = hud.activeMapId == com.example.game.state.GameMapId.INDIA
+        val mapId = hud.activeMapId
         Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
           Text(
-            text = if (isIndiaMap) "INDIA 3D LANDMARK MAP" else "NEXTERA WORLD MAP",
+            text =
+              when (mapId) {
+                com.example.game.state.GameMapId.INDIA -> "INDIA 3D LANDMARK MAP"
+                com.example.game.state.GameMapId.CITY_MINI -> "CITY MINI MAP · 2 SEPARATE ZONES"
+                com.example.game.state.GameMapId.NEXTERA -> "NEXTERA WORLD MAP"
+              },
             style = if (compactMobile) MaterialTheme.typography.titleMedium else MaterialTheme.typography.headlineMedium,
             color = TextPrimary,
           )
           Text(
             text =
-              if (isIndiaMap) "Kashmir · Jaisalmer · Taj Mahal · India Gate · Unity · Gateway · Konark · Kaziranga · Meenakshi · Cape"
-              else "Intellect Center · Farmtopia · Turbine Red Bridge · Grav Labs · Deca Square · Rust Town",
+              when (mapId) {
+                com.example.game.state.GameMapId.INDIA ->
+                  "Kashmir · Jaisalmer · Taj Mahal · India Gate · Unity · Gateway · Konark · Kaziranga · Meenakshi · Cape"
+                com.example.game.state.GameMapId.CITY_MINI ->
+                  "Zone 1 (West): Low Poly City · Central Boulevard · Zone 2 (East): 15 Building Town"
+                com.example.game.state.GameMapId.NEXTERA ->
+                  "Intellect Center · Farmtopia · Turbine Red Bridge · Grav Labs · Deca Square · Rust Town"
+              },
             style = MaterialTheme.typography.bodySmall.copy(fontSize = if (compactMobile) 9.5.sp else 12.sp),
             color = TextSecondary,
           )
@@ -369,6 +380,54 @@ fun PauseMapModal(
       )
 
       Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (hud.activeMapId == com.example.game.state.GameMapId.CITY_MINI) {
+          // Dedicated fast travel directly into either of the two separate GLB zones
+          Row(
+            modifier =
+              Modifier.fillMaxWidth()
+                .clip(RoundedCornerShape(14.dp))
+                .background(ViceVoid.copy(alpha = 0.65f))
+                .border(1.dp, ElectricCyan.copy(alpha = 0.65f), RoundedCornerShape(14.dp))
+                .clickable(onClick = onTeleportMarket)
+                .padding(horizontal = 14.dp, vertical = 10.dp)
+                .testTag("teleport_low_poly_city"),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+          ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+              Icon(Icons.Filled.Home, contentDescription = "Low Poly City", tint = ElectricCyan, modifier = Modifier.size(22.dp))
+              Spacer(modifier = Modifier.width(10.dp))
+              Column {
+                Text("Low Poly City (West Zone)", style = MaterialTheme.typography.titleMedium, color = TextPrimary)
+                Text("low_poly_city_v2 · Open streets & walkable buildings", style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
+              }
+            }
+            Text("WEST", style = MaterialTheme.typography.labelLarge, color = ElectricCyan)
+          }
+
+          Row(
+            modifier =
+              Modifier.fillMaxWidth()
+                .clip(RoundedCornerShape(14.dp))
+                .background(ViceVoid.copy(alpha = 0.65f))
+                .border(1.dp, GoldenHour.copy(alpha = 0.65f), RoundedCornerShape(14.dp))
+                .clickable(onClick = onTeleportWaterfall)
+                .padding(horizontal = 14.dp, vertical = 10.dp)
+                .testTag("teleport_fifteen_building_town"),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+          ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+              Icon(Icons.Filled.Landscape, contentDescription = "15 Building Town", tint = GoldenHour, modifier = Modifier.size(22.dp))
+              Spacer(modifier = Modifier.width(10.dp))
+              Column {
+                Text("15 Building Town (East Zone)", style = MaterialTheme.typography.titleMedium, color = TextPrimary)
+                Text("pack_-_low_poly_-_15_building · Separate walkable district", style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
+              }
+            }
+            Text("EAST", style = MaterialTheme.typography.labelLarge, color = GoldenHour)
+          }
+        } else {
         // Vice Arms Gun Shop Fast Travel Card
         Row(
           modifier =
@@ -565,6 +624,7 @@ fun PauseMapModal(
             }
           }
           Text(if (isIndiaPoi) "ISLANDS" else "TURBINE", style = MaterialTheme.typography.labelLarge, color = GoldenHour)
+        }
         }
       }
 

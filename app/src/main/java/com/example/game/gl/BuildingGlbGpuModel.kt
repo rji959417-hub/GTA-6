@@ -85,7 +85,11 @@ class BuildingGlbGpuModel private constructor(
       )
       GLES20.glUniform1f(
         uRoughness,
-        if (isAircraft) mat.roughness.coerceIn(0.16f, 0.54f) else mat.roughness.coerceIn(0.24f, 0.92f),
+        when {
+          isAircraft -> mat.roughness.coerceIn(0.16f, 0.54f)
+          isMetal -> mat.roughness.coerceIn(0.24f, 0.84f)
+          else -> mat.roughness.coerceIn(0.56f, 0.94f)
+        },
       )
       if (uAlpha >= 0) {
         GLES20.glUniform1f(uAlpha, 1.0f)
@@ -189,7 +193,11 @@ class BuildingGlbGpuModel private constructor(
     const val ABANDONED_FACTORY_GLB_ASSET = "abandoned_factory.glb"
     const val SEWING_FACTORY_GLB_ASSET = "sewing_factory.glb"
     const val AIR_FORCE_ONE_GLB_ASSET = "air_force_one.glb"
+    const val LOW_POLY_CITY_V2_GLB_ASSET = "low_poly_city_v2.glb"
+    const val PACK_15_BUILDING_GLB_ASSET = "pack_-_low_poly_-_15_building.glb"
     const val TARGET_AIR_FORCE_ONE_LENGTH_METERS = 28.0f
+    const val TARGET_LOW_POLY_CITY_V2_SPAN_METERS = 210.0f
+    const val TARGET_PACK_15_BUILDING_SPAN_METERS = 112.0f
 
     fun normalizeKey(assetPath: String?): String {
       val clean = assetPath?.trimStart('/')?.lowercase()?.trim().orEmpty()
@@ -200,6 +208,8 @@ class BuildingGlbGpuModel private constructor(
       context: Context?,
       assetPath: String,
       targetMaxHorizontalMeters: Float = 26f,
+      preserveYUp: Boolean = false,
+      forceDoubleSided: Boolean = false,
     ): PreloadedBuildingGlbData? {
       if (context == null) return null
       val cleanName = normalizeKey(assetPath)
@@ -251,12 +261,21 @@ class BuildingGlbGpuModel private constructor(
       }
 
       return try {
+        val isCityPack =
+          cleanName == LOW_POLY_CITY_V2_GLB_ASSET || cleanName == PACK_15_BUILDING_GLB_ASSET
         val parsed =
           GlbLoader.parseBuildingGlbBytes(
             glbBytes = bytes,
             targetMaxHorizontalMeters = targetMaxHorizontalMeters,
+            preserveYUp = preserveYUp || isCityPack,
+            forceDoubleSided = forceDoubleSided || isCityPack,
           )
-        val texMaxDim = if (isEmulatorEnvironment()) 512 else 1024
+        val texMaxDim =
+          when {
+            isCityPack -> if (isEmulatorEnvironment()) 1024 else 2048
+            isEmulatorEnvironment() -> 512
+            else -> 1024
+          }
         val decodedBitmaps =
           parsed.images.mapIndexed { idx, img ->
             if (idx !in parsed.usedImageIndices || img.rawRgbaPixels != null) {
@@ -373,16 +392,16 @@ class BuildingGlbGpuModel private constructor(
     }
 
     private fun ensurePowerOfTwo(src: Bitmap, maxDim: Int): Bitmap {
-      val potW = nearestPow2(min(src.width, maxDim))
-      val potH = nearestPow2(min(src.height, maxDim))
+      val potW = nearestPow2(min(src.width, maxDim), maxDim)
+      val potH = nearestPow2(min(src.height, maxDim), maxDim)
       return if (src.width == potW && src.height == potH) src
       else Bitmap.createScaledBitmap(src, potW, potH, true)
     }
 
-    private fun nearestPow2(n: Int): Int {
+    private fun nearestPow2(n: Int, cap: Int = 2048): Int {
       var p = 1
-      while (p < n && p < 1024) p = p shl 1
-      return p.coerceIn(1, 1024)
+      while (p < n && p < cap) p = p shl 1
+      return p.coerceIn(1, cap)
     }
   }
 }

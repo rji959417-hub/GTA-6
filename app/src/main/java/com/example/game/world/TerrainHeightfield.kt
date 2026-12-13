@@ -151,8 +151,19 @@ object TerrainHeightfield {
       RoadSeg(52f, 122f, 122f, 122f, 4.5f),   // East-West Factory Service Boulevard
     )
 
+  val cityMiniRoadSegments: List<RoadSeg> =
+    listOf(
+      // Clean flat connector boulevard strictly linking Low Poly City (West) to 15 Building Town (East)
+      RoadSeg(-12f, 0f, 58f, 0f, 5.2f),
+    )
+
   val roadSegments: List<RoadSeg>
-    get() = if (activeMap == GameMapId.INDIA) indiaRoadSegments else nexteraRoadSegments
+    get() =
+      when (activeMap) {
+        GameMapId.INDIA -> indiaRoadSegments
+        GameMapId.CITY_MINI -> cityMiniRoadSegments
+        GameMapId.NEXTERA -> nexteraRoadSegments
+      }
 
   private fun hash2(ix: Int, iz: Int): Float {
     var n = ix * 374761393 + iz * 668265263
@@ -239,11 +250,16 @@ object TerrainHeightfield {
   }
 
   fun signedCoastDistance(x: Float, z: Float, mapId: GameMapId = activeMap): Float =
-    if (mapId == GameMapId.INDIA) {
-      signedCoastDistanceIndia(x, z)
-    } else {
-      signedCoastDistanceNextera(x, z)
+    when (mapId) {
+      GameMapId.INDIA -> signedCoastDistanceIndia(x, z)
+      GameMapId.CITY_MINI -> signedCoastDistanceCityMini(x, z)
+      GameMapId.NEXTERA -> signedCoastDistanceNextera(x, z)
     }
+
+  private fun signedCoastDistanceCityMini(x: Float, z: Float): Float {
+    // Clean, spacious rectangular island housing West Low Poly City [-220..-10] & East 15 Building Town [+55.5..+154.5]
+    return sdRoundBox(x, z, -24f, 0f, 224f, 134f, 24f)
+  }
 
   private fun signedCoastDistanceNextera(x: Float, z: Float): Float {
     val warp = (valueNoise(x * 0.036f + 2.3f, z * 0.036f - 1.7f) - 0.5f) * 11.5f
@@ -383,10 +399,10 @@ object TerrainHeightfield {
     )
 
   fun distanceToFlatInfrastructure(x: Float, z: Float, mapId: GameMapId = activeMap): Float =
-    if (mapId == GameMapId.INDIA) {
-      distanceToFlatIndiaInfrastructure(x, z)
-    } else {
-      distanceToFlatNexteraInfrastructure(x, z)
+    when (mapId) {
+      GameMapId.INDIA -> distanceToFlatIndiaInfrastructure(x, z)
+      GameMapId.CITY_MINI -> 0f
+      GameMapId.NEXTERA -> distanceToFlatNexteraInfrastructure(x, z)
     }
 
   private fun distanceToFlatNexteraInfrastructure(x: Float, z: Float): Float {
@@ -459,11 +475,19 @@ object TerrainHeightfield {
   }
 
   fun elevationAt(x: Float, z: Float, mapId: GameMapId = activeMap): Float =
-    if (mapId == GameMapId.INDIA) {
-      elevationAtIndia(x, z)
-    } else {
-      elevationAtNextera(x, z)
+    when (mapId) {
+      GameMapId.INDIA -> elevationAtIndia(x, z)
+      GameMapId.CITY_MINI -> elevationAtCityMini(x, z)
+      GameMapId.NEXTERA -> elevationAtNextera(x, z)
     }
+
+  private fun elevationAtCityMini(x: Float, z: Float): Float {
+    val coast = signedCoastDistanceCityMini(x, z)
+    if (coast <= -2.0f) return 0f
+    if (coast >= 8.5f) return -1.18f
+    val landBlend = 1f - smoothstep(-2.0f, 7.5f, coast)
+    return -1.18f + 1.18f * landBlend
+  }
 
   private fun elevationAtNextera(x: Float, z: Float): Float {
     val coast = signedCoastDistanceNextera(x, z)

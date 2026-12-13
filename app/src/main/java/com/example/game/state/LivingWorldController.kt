@@ -31,7 +31,9 @@ class LivingWorldController(private var world: WorldData) {
     private set
 
   private fun buildHelicopters(mapId: GameMapId): List<HelicopterRuntimeState> =
-    if (mapId == GameMapId.INDIA) {
+    if (mapId == GameMapId.CITY_MINI) {
+      emptyList()
+    } else if (mapId == GameMapId.INDIA) {
       listOf(
         HelicopterRuntimeState(
           id = "heli_india_north",
@@ -142,7 +144,12 @@ class LivingWorldController(private var world: WorldData) {
   private fun buildBirds(mapId: GameMapId): List<BirdRuntimeState> =
     buildList {
       val flockZones =
-        if (mapId == GameMapId.INDIA) {
+        if (mapId == GameMapId.CITY_MINI) {
+          listOf(
+            Triple(-115f, 0f, BirdKind.SEAGULL),
+            Triple(105f, 0f, BirdKind.EAGLE),
+          )
+        } else if (mapId == GameMapId.INDIA) {
           listOf(
             Triple(-130f, 12f, BirdKind.SEAGULL),    // Mumbai Gateway Pier
             Triple(-172f, 124f, BirdKind.SEAGULL),   // Lakshadweep Islands

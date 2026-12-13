@@ -92,19 +92,30 @@ class ViceGameViewModel(
       simulation.updateRemotePlayerPose(pose)
     }
     voiceChatManager.onRemoteStartMatch = { zoneName ->
+      val cityMiniZone =
+        CityMiniDropZone.entries.firstOrNull {
+          it.name == zoneName || zoneName == "CITY_MINI:${it.name}"
+        }
       val indiaZone =
         IndiaDropZone.entries.firstOrNull {
           it.name == zoneName || zoneName == "INDIA:${it.name}"
         }
-      if (indiaZone != null) {
-        simulation.selectIndiaDropZone(indiaZone)
-        simulation.startAirplaneDrop()
-      } else {
-        if (simulation.activeMapId != GameMapId.NEXTERA) {
-          simulation.switchMap(GameMapId.NEXTERA)
+      when {
+        cityMiniZone != null -> {
+          simulation.selectCityMiniDropZone(cityMiniZone)
+          simulation.startAirplaneDrop()
         }
-        val zone = LobbyDropZone.entries.firstOrNull { it.name == zoneName }
-        simulation.startAirplaneDrop(zone)
+        indiaZone != null -> {
+          simulation.selectIndiaDropZone(indiaZone)
+          simulation.startAirplaneDrop()
+        }
+        else -> {
+          if (simulation.activeMapId != GameMapId.NEXTERA) {
+            simulation.switchMap(GameMapId.NEXTERA)
+          }
+          val zone = LobbyDropZone.entries.firstOrNull { it.name == zoneName }
+          simulation.startAirplaneDrop(zone)
+        }
       }
       refreshHudFromGlThread()
     }
@@ -542,9 +553,13 @@ class ViceGameViewModel(
       }
     }
     val broadcastPayload =
-      if (activeMap == GameMapId.INDIA) "INDIA:${simulation.indiaDropZone.name}" else zone.name
+      when (activeMap) {
+        GameMapId.INDIA -> "INDIA:${simulation.indiaDropZone.name}"
+        GameMapId.CITY_MINI -> "CITY_MINI:${simulation.cityMiniDropZone.name}"
+        GameMapId.NEXTERA -> zone.name
+      }
     voiceChatManager.broadcastStartMatch(broadcastPayload)
-    if (activeMap == GameMapId.INDIA) {
+    if (activeMap == GameMapId.INDIA || activeMap == GameMapId.CITY_MINI) {
       simulation.startAirplaneDrop()
     } else {
       simulation.startAirplaneDrop(zone)

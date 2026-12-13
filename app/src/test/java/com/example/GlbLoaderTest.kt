@@ -855,4 +855,73 @@ class GlbLoaderTest {
     assertTrue("Player must be able to deploy parachute after jumping", sim.deployParachute())
     assertEquals(com.example.game.state.DropPhase.PARACHUTE, sim.dropPhase)
   }
+
+  @Test
+  fun parseLowPolyCityAndFifteenBuildingGlbsPreserveYUpTexturesAndDoubleSided() {
+    fun resolveCityGlb(filename: String): File {
+      val candidates =
+        listOf(
+          File(filename),
+          File("../$filename"),
+          File("public/assets/aistudio/$filename"),
+          File("../public/assets/aistudio/$filename"),
+        )
+      return candidates.firstOrNull { it.isFile }
+        ?: error("Expected $filename in project root or assets")
+    }
+
+    val cityFile = resolveCityGlb(com.example.game.gl.BuildingGlbGpuModel.LOW_POLY_CITY_V2_GLB_ASSET)
+    val cityParsed =
+      GlbLoader.parseBuildingGlbBytes(
+        glbBytes = cityFile.readBytes(),
+        targetMaxHorizontalMeters = com.example.game.gl.BuildingGlbGpuModel.TARGET_LOW_POLY_CITY_V2_SPAN_METERS,
+        preserveYUp = true,
+        forceDoubleSided = true,
+      )
+    assertTrue("low_poly_city_v2.glb must produce drawable parts", cityParsed.parts.isNotEmpty())
+    assertTrue("low_poly_city_v2.glb must preserve full geometry (>15000 tris, got ${cityParsed.totalTriangles})", cityParsed.totalTriangles > 15000)
+    assertTrue("low_poly_city_v2.glb must preserve embedded specular-glossiness texture", cityParsed.usedImageIndices.isNotEmpty())
+    assertEquals("low_poly_city_v2.glb must ground to y=0", 0f, cityParsed.normalizedBounds.minY, 0.05f)
+    assertTrue(
+      "low_poly_city_v2.glb must stay upright (+Y up, height < 10m, NOT flipped sideways; got ${cityParsed.normalizedBounds.height})",
+      cityParsed.normalizedBounds.height in 4.0f..10.0f,
+    )
+    assertEquals(
+      "low_poly_city_v2.glb max horizontal span must normalize to 210m",
+      210.0f,
+      maxOf(cityParsed.normalizedBounds.width, cityParsed.normalizedBounds.depth),
+      0.5f,
+    )
+    assertTrue(
+      "low_poly_city_v2.glb parts must all be double-sided so interior walls render solidly from inside",
+      cityParsed.parts.all { it.material.doubleSided },
+    )
+
+    val townFile = resolveCityGlb(com.example.game.gl.BuildingGlbGpuModel.PACK_15_BUILDING_GLB_ASSET)
+    val townParsed =
+      GlbLoader.parseBuildingGlbBytes(
+        glbBytes = townFile.readBytes(),
+        targetMaxHorizontalMeters = com.example.game.gl.BuildingGlbGpuModel.TARGET_PACK_15_BUILDING_SPAN_METERS,
+        preserveYUp = true,
+        forceDoubleSided = true,
+      )
+    assertTrue("pack_-_low_poly_-_15_building.glb must produce drawable parts", townParsed.parts.isNotEmpty())
+    assertTrue("pack_-_low_poly_-_15_building.glb must preserve full geometry (>50000 tris, got ${townParsed.totalTriangles})", townParsed.totalTriangles > 50000)
+    assertTrue("pack_-_low_poly_-_15_building.glb must preserve embedded textures (>=4, got ${townParsed.usedImageIndices.size})", townParsed.usedImageIndices.size >= 4)
+    assertEquals("pack_-_low_poly_-_15_building.glb must ground to y=0", 0f, townParsed.normalizedBounds.minY, 0.05f)
+    assertTrue(
+      "pack_-_low_poly_-_15_building.glb must stay upright (~18..22m tall, got ${townParsed.normalizedBounds.height})",
+      townParsed.normalizedBounds.height in 18.0f..22.5f,
+    )
+    assertEquals(
+      "pack_-_low_poly_-_15_building.glb max horizontal span must normalize to 112m",
+      112.0f,
+      maxOf(townParsed.normalizedBounds.width, townParsed.normalizedBounds.depth),
+      0.5f,
+    )
+    assertTrue(
+      "pack_-_low_poly_-_15_building.glb parts must all be double-sided so building interiors stay visible",
+      townParsed.parts.all { it.material.doubleSided },
+    )
+  }
 }

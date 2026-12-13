@@ -147,6 +147,8 @@ class ViceGlRenderer(
   @Volatile private var supercarsPreloadRunning = false
   @Volatile private var supercarsPreloadAttempted = false
   @Volatile private var extraAssetsPreloadAttempted = false
+  @Volatile private var cityMiniPreloadRunning = false
+  @Volatile private var cityMiniPreloadAttempted = false
   @Volatile private var preloadRunning = false
   @Volatile private var preloadingTargetVersion = -1
   @Volatile private var glbPreloadRunning = false
@@ -226,6 +228,7 @@ class ViceGlRenderer(
     airForceOnePreloadAttempted = false
     supercarsPreloadAttempted = false
     extraAssetsPreloadAttempted = false
+    cityMiniPreloadAttempted = false
     startBackgroundPreloadIfNeeded()
     try {
       glVersionCached = GLES20.glGetString(GLES20.GL_VERSION).orEmpty()
@@ -468,6 +471,51 @@ class ViceGlRenderer(
         glbWorker.start()
       }
     }
+  }
+
+  private fun startCityMiniPreloadIfNeeded() {
+    if (sim.activeMapId != GameMapId.CITY_MINI) return
+    val targets =
+      listOf(
+        BuildingGlbGpuModel.LOW_POLY_CITY_V2_GLB_ASSET to BuildingGlbGpuModel.TARGET_LOW_POLY_CITY_V2_SPAN_METERS,
+        BuildingGlbGpuModel.PACK_15_BUILDING_GLB_ASSET to BuildingGlbGpuModel.TARGET_PACK_15_BUILDING_SPAN_METERS,
+      )
+    val needsAny =
+      targets.any { (assetPath, _) ->
+        val key = BuildingGlbGpuModel.normalizeKey(assetPath)
+        !buildingGlbModels.containsKey(key) && !preloadedBuildingModels.containsKey(key)
+      }
+    if (!needsAny || cityMiniPreloadRunning || cityMiniPreloadAttempted) return
+    cityMiniPreloadRunning = true
+    cityMiniPreloadAttempted = true
+    val ctx = appContext
+    val worker =
+      Thread(
+        {
+          try {
+            for ((assetPath, spanMeters) in targets) {
+              val key = BuildingGlbGpuModel.normalizeKey(assetPath)
+              if (!buildingGlbModels.containsKey(key) && !preloadedBuildingModels.containsKey(key)) {
+                BuildingGlbGpuModel.preloadFromAssets(
+                  context = ctx,
+                  assetPath = assetPath,
+                  targetMaxHorizontalMeters = spanMeters,
+                  preserveYUp = true,
+                  forceDoubleSided = true,
+                )?.let { preloadedBuildingModels[key] = it }
+              }
+            }
+          } catch (err: Throwable) {
+            Log.e("ViceGL", "City Mini GLB preload failed", err)
+          } finally {
+            cityMiniPreloadRunning = false
+          }
+        },
+        "ViceCityMiniPreload",
+      )
+    worker.priority = Thread.MIN_PRIORITY
+    worker.isDaemon = true
+    worker.start()
   }
 
   private fun initShadowShader() {
@@ -838,6 +886,7 @@ class ViceGlRenderer(
 
     sim.step(dt)
     startTerrainReloadIfNeeded()
+    startCityMiniPreloadIfNeeded()
     hudAccumSec += dt
     val hudIntervalSec =
       if (sim.isScoped || sim.hitmarkerFlashSec > 0f || sim.input.highFpsLevel >= 2) 0.036f
@@ -1096,6 +1145,8 @@ class ViceGlRenderer(
       boulderMesh.draw()
     }
     for (b in sim.world.glbBuildings) {
+      // Skip shadow-map re-draw for massive city-scale GLB packs to keep FPS silky smooth
+      if (b.targetMaxHorizontalMeters > 60f) continue
       val bdx = b.x - focusX
       val bdz = b.z - focusZ
       if (bdx * bdx + bdz * bdz > 88f * 88f) continue
@@ -1283,10 +1334,12 @@ class ViceGlRenderer(
       val dx = b.x - bCamX
       val dz = b.z - bCamZ
       val dSq = dx * dx + dz * dz
-      if (dSq > 235f * 235f) continue
-      if (dSq > 42f * 42f) {
+      val maxDrawDist = kotlin.math.max(235f, b.targetMaxHorizontalMeters + 220f)
+      if (dSq > maxDrawDist * maxDrawDist) continue
+      val nearBypassRadius = kotlin.math.max(42f, b.targetMaxHorizontalMeters * 0.78f)
+      if (dSq > nearBypassRadius * nearBypassRadius) {
         val dist = kotlin.math.sqrt(dSq)
-        if ((dx * bFwdX + dz * bFwdZ) / dist < -0.18f) continue
+        if ((dx * bFwdX + dz * bFwdZ) / dist < -0.22f) continue
       }
       val buildingModel = resolveBuildingGlbModel(b.assetPath) ?: continue
       Matrix.setIdentityM(modelMat, 0)
@@ -3804,6 +3857,8 @@ class ViceGlRenderer(
     val fwdX = lookDx / lookLen
     val fwdZ = lookDz / lookLen
     val isIndia = sim.activeMapId == GameMapId.INDIA
+    // Keep City Mini Map completely free of procedural grass tufts inside/around the uploaded GLB cities
+    if (sim.activeMapId == GameMapId.CITY_MINI) return
 
     // Pass 1: Lush grass + reed patches from grass.glb (intact original geometry & textures, frame-budgeted)
     if (grassPatchModel != null && grassPatchModel.variantCount > 0) {

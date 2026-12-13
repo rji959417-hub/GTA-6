@@ -8,6 +8,8 @@ object WorldBuilder {
 
   fun buildIndiaMap(): WorldData = IndiaWorldBuilder.build()
 
+  fun buildCityMiniMap(): WorldData = CityMiniWorldBuilder.build()
+
   internal fun buildGunShopKiosk(
     cx: Float,
     cz: Float,
