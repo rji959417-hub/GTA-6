@@ -237,6 +237,11 @@ class GameSimulation(var world: WorldData) {
   val bulletProjectiles = mutableListOf<BulletProjectileState>()
   val hitSparks = mutableListOf<HitSparkState>()
   val gunshotAlertMarkers = mutableListOf<GunshotAlertMarker>()
+  val skydiveSmokePuffs = mutableListOf<SkydiveSmokePuff>()
+  @Volatile var isSkydiveDiving: Boolean = false
+  @Volatile var skydiveDiveBlend: Float = 0f
+  private var skydiveSmokeSpawnAccumSec: Float = 0f
+  private var skydiveSmokeFootSign: Float = 1f
 
   val attackProgress: Float
     get() = activeAttackMove?.let { (attackTimerSec / it.durationSec).coerceIn(0f, 1f) } ?: 0f
@@ -1120,25 +1125,42 @@ class GameSimulation(var world: WorldData) {
   fun jumpFromAirplane(): Boolean {
     if (!isPlaying || dropPhase != DropPhase.AIRPLANE) return false
     dropPhase = DropPhase.FREEFALL
+    isSkydiveDiving = false
+    skydiveDiveBlend = 0f
+    skydiveSmokePuffs.clear()
+    skydiveSmokeSpawnAccumSec = 0f
     // Exit cleanly beneath Air Force One's rear fuselage cabin door without clipping the jet
     playerX = planeX - sin(planeYawRad) * 3.5f
     playerY = planeY - 2.8f
     playerZ = planeZ - cos(planeYawRad) * 3.5f
-    playerVelY = -4.5f
-    horizVelX = sin(planeYawRad) * 9.5f
-    horizVelZ = cos(planeYawRad) * 9.5f
+    playerVelY = -5.5f
+    horizVelX = sin(planeYawRad) * 11.5f
+    horizVelZ = cos(planeYawRad) * 11.5f
     playerYawRad = planeYawRad
     isGrounded = false
-    camPitchRad = 0.26f
+    camPitchRad = 0.28f
     onCombatSfx?.invoke(CombatSfxEvent.KICK)
-    showBanner("FREEFALL · DEPLOY PARACHUTE!")
+    showBanner("FREEFALL · STEER WITH JOYSTICK OR TAP DIVE!")
     return true
+  }
+
+  @Synchronized
+  fun toggleSkydiveDive(): Boolean {
+    if (!isPlaying || dropPhase != DropPhase.FREEFALL) return false
+    isSkydiveDiving = !isSkydiveDiving
+    onCombatSfx?.invoke(CombatSfxEvent.KICK)
+    showBanner(
+      if (isSkydiveDiving) "HEAD-FIRST DIVE · FAST DROP"
+      else "AIR GLIDE · STEER ANYWHERE ON MAP"
+    )
+    return isSkydiveDiving
   }
 
   @Synchronized
   fun deployParachute(): Boolean {
     if (!isPlaying || dropPhase != DropPhase.FREEFALL) return false
     dropPhase = DropPhase.PARACHUTE
+    isSkydiveDiving = false
     playerVelY = max(-8.0f, playerVelY.coerceAtMost(-5.0f))
     onCombatSfx?.invoke(CombatSfxEvent.FRIEND)
     showBanner("PARACHUTE DEPLOYED · STEER WITH JOYSTICK")
@@ -1166,9 +1188,13 @@ class GameSimulation(var world: WorldData) {
   }
 
   private fun stepFreefall(dt: Float) {
+    val targetDive = if (isSkydiveDiving) 1f else 0f
+    skydiveDiveBlend += (targetDive - skydiveDiveBlend) * (dt * 6.5f).coerceAtMost(1f)
+
     val mx = input.moveX.coerceIn(-1f, 1f)
     val my = input.moveY.coerceIn(-1f, 1f)
     val mag = hypot(mx, my).coerceAtMost(1f)
+    // Match Parachute-style camera-relative joystick steering so player can fly freely to any part of the map
     if (mag > 0.08f) {
       val fwdX = -sin(camYawRad)
       val fwdZ = -cos(camYawRad)
@@ -1179,15 +1205,25 @@ class GameSimulation(var world: WorldData) {
       val len = hypot(wishX, wishZ).coerceAtLeast(1e-5f)
       val dirX = wishX / len
       val dirZ = wishZ / len
-      horizVelX += (dirX * 13.5f - horizVelX) * (dt * 3.2f).coerceAtMost(1f)
-      horizVelZ += (dirZ * 13.5f - horizVelZ) * (dt * 3.2f).coerceAtMost(1f)
-      playerYawRad = lerpAngleRad(playerYawRad, angleBetweenXZ(dirX, dirZ), (dt * 8f).coerceAtMost(1f))
+      val targetAirSpeed = (if (isSkydiveDiving) 16.5f else 28.5f) * mag
+      val steerBlend = (dt * (if (isSkydiveDiving) 4.4f else 5.4f)).coerceAtMost(1f)
+      horizVelX += (dirX * targetAirSpeed - horizVelX) * steerBlend
+      horizVelZ += (dirZ * targetAirSpeed - horizVelZ) * steerBlend
+      playerYawRad = lerpAngleRad(playerYawRad, angleBetweenXZ(dirX, dirZ), (dt * 9.5f).coerceAtMost(1f))
     } else {
-      horizVelX *= (1f - dt * 0.6f).coerceAtLeast(0f)
-      horizVelZ *= (1f - dt * 0.6f).coerceAtLeast(0f)
+      // Gentle forward air glide cruise along facing direction when joystick is released
+      val cruiseSpeed = if (isSkydiveDiving) 3.8f else 7.2f
+      val cruiseX = sin(playerYawRad) * cruiseSpeed
+      val cruiseZ = cos(playerYawRad) * cruiseSpeed
+      val cruiseBlend = (dt * 2.4f).coerceAtMost(1f)
+      horizVelX += (cruiseX - horizVelX) * cruiseBlend
+      horizVelZ += (cruiseZ - horizVelZ) * cruiseBlend
     }
 
-    playerVelY = max(-32.0f, playerVelY - 17.5f * dt)
+    // Controlled horizontal glide descent (-12.5 m/s) for long map reach vs fast head-first dive (-38 m/s)
+    val targetFallVelY = if (isSkydiveDiving) -38.0f else -12.5f
+    val fallRate = if (isSkydiveDiving) 4.4f else 3.2f
+    playerVelY += (targetFallVelY - playerVelY) * (dt * fallRate).coerceAtMost(1f)
     playerX += horizVelX * dt
     playerZ += horizVelZ * dt
     playerY += playerVelY * dt
@@ -1203,6 +1239,7 @@ class GameSimulation(var world: WorldData) {
   }
 
   private fun stepParachuteGlide(dt: Float) {
+    skydiveDiveBlend = max(0f, skydiveDiveBlend - dt * 5.0f)
     val mx = input.moveX.coerceIn(-1f, 1f)
     val my = input.moveY.coerceIn(-1f, 1f)
     val mag = hypot(mx, my).coerceAtMost(1f)
@@ -1293,6 +1330,7 @@ class GameSimulation(var world: WorldData) {
   }
 
   private fun stepCombatEffects(dt: Float) {
+    stepSkydiveSmoke(dt)
     if (!input.visualEffectsEnabled) {
       hitSparks.clear()
     } else {
@@ -1364,6 +1402,80 @@ class GameSimulation(var world: WorldData) {
           onCombatSfx?.invoke(CombatSfxEvent.CASH)
         }
       }
+    }
+  }
+
+  private fun stepSkydiveSmoke(dt: Float) {
+    val smokeIter = skydiveSmokePuffs.iterator()
+    while (smokeIter.hasNext()) {
+      val p = smokeIter.next()
+      p.ageSec += dt
+      if (p.ageSec >= p.maxAgeSec) {
+        smokeIter.remove()
+      } else {
+        p.x += p.vx * dt
+        p.y += p.vy * dt
+        p.z += p.vz * dt
+        val drag = (1f - dt * 1.4f).coerceIn(0.6f, 1f)
+        p.vx *= drag
+        p.vz *= drag
+        p.vy += 1.6f * dt
+      }
+    }
+
+    if (!isPlaying || isPlayerEliminated || (dropPhase != DropPhase.FREEFALL && dropPhase != DropPhase.PARACHUTE)) {
+      skydiveSmokeSpawnAccumSec = 0f
+      return
+    }
+
+    val isDive = dropPhase == DropPhase.FREEFALL && (isSkydiveDiving || skydiveDiveBlend > 0.35f)
+    val spawnInterval =
+      when {
+        isDive -> 0.022f
+        dropPhase == DropPhase.FREEFALL -> 0.036f
+        else -> 0.068f
+      }
+    skydiveSmokeSpawnAccumSec += dt
+    while (skydiveSmokeSpawnAccumSec >= spawnInterval) {
+      skydiveSmokeSpawnAccumSec -= spawnInterval
+      skydiveSmokeFootSign = -skydiveSmokeFootSign
+      val side = skydiveSmokeFootSign
+      val rightX = cos(playerYawRad)
+      val rightZ = -sin(playerYawRad)
+      val backX = -sin(playerYawRad)
+      val backZ = -cos(playerYawRad)
+      val swirl = sin(worldTimeSec * 11.5f + side * 1.7f) * 0.16f
+
+      // Emit thick Call of Duty-style tactical smoke from beneath the character & boots
+      val spawnX = playerX + rightX * (side * 0.22f + swirl) + backX * (if (isDive) 0.18f else 0.45f)
+      val spawnZ = playerZ + rightZ * (side * 0.22f + swirl) + backZ * (if (isDive) 0.18f else 0.45f)
+      val spawnY =
+        when {
+          isDive -> playerY - 0.12f + (if (side > 0f) 0.52f else -0.22f)
+          dropPhase == DropPhase.FREEFALL -> playerY - 0.18f
+          else -> playerY - 0.12f
+        }
+
+      val driftVx = -horizVelX * 0.12f + rightX * (side * 0.55f + swirl * 1.8f)
+      val driftVz = -horizVelZ * 0.12f + rightZ * (side * 0.55f + swirl * 1.8f)
+      val driftVy = if (isDive) 5.2f else if (dropPhase == DropPhase.FREEFALL) 3.4f else 1.8f
+
+      if (skydiveSmokePuffs.size >= 56) {
+        skydiveSmokePuffs.removeAt(0)
+      }
+      skydiveSmokePuffs +=
+        SkydiveSmokePuff(
+          x = spawnX,
+          y = spawnY,
+          z = spawnZ,
+          vx = driftVx,
+          vy = driftVy,
+          vz = driftVz,
+          maxAgeSec = if (isDive) 1.35f else if (dropPhase == DropPhase.FREEFALL) 1.15f else 0.90f,
+          startRadius = if (isDive) 0.26f else 0.20f,
+          endRadius = if (isDive) 1.78f else if (dropPhase == DropPhase.FREEFALL) 1.38f else 0.96f,
+          isDiveFlare = isDive,
+        )
     }
   }
 
@@ -6118,8 +6230,13 @@ class GameSimulation(var world: WorldData) {
         camFovDeg += (planeFov - camFovDeg) * (dt * 8f).coerceAtMost(1f)
       }
       dropPhase == DropPhase.FREEFALL || dropPhase == DropPhase.PARACHUTE -> {
-        val dist = if (dropPhase == DropPhase.PARACHUTE) 3.15f else 2.85f
-        val liftY = if (dropPhase == DropPhase.PARACHUTE) 1.38f else 0.98f
+        val diveP = if (dropPhase == DropPhase.FREEFALL) skydiveDiveBlend.coerceIn(0f, 1f) else 0f
+        val dist =
+          if (dropPhase == DropPhase.PARACHUTE) 3.15f
+          else 2.90f + 0.52f * diveP
+        val liftY =
+          if (dropPhase == DropPhase.PARACHUTE) 1.38f
+          else 1.00f + 0.24f * diveP
         val shoulderRightX = cos(camYawRad) * 0.16f
         val shoulderRightZ = -sin(camYawRad) * 0.16f
         val targetLook = Vec3(playerX + shoulderRightX, playerY + liftY, playerZ + shoulderRightZ)
@@ -6130,7 +6247,9 @@ class GameSimulation(var world: WorldData) {
         val smooth = (dt * 14f).coerceAtMost(1f)
         camPos = Vec3.lerp(camPos, Vec3(camX, camY, camZ), smooth)
         camLookAt = Vec3.lerp(camLookAt, targetLook, smooth)
-        val goalFov = ((if (dropPhase == DropPhase.FREEFALL) 5f else 3f) + cameraMode.baseFovDeg).coerceIn(54f, 84f)
+        val goalFov =
+          ((if (dropPhase == DropPhase.FREEFALL) 5f + 7f * diveP else 3f) + cameraMode.baseFovDeg)
+            .coerceIn(54f, 88f)
         camFovDeg += (goalFov - camFovDeg) * (dt * 10f).coerceAtMost(1f)
       }
       activePoliceCapture != null -> {
@@ -6818,6 +6937,9 @@ class GameSimulation(var world: WorldData) {
   @Synchronized
   fun resetToSpawn() {
     dropPhase = DropPhase.GROUND
+    isSkydiveDiving = false
+    skydiveDiveBlend = 0f
+    skydiveSmokePuffs.clear()
     planeActiveInSky = false
     activeVehicle = null
     activeBoat = null
@@ -7677,7 +7799,8 @@ class GameSimulation(var world: WorldData) {
     val zone =
       when {
         dropPhase == DropPhase.AIRPLANE -> "AIR FORCE ONE · ${planeTimerSec.toInt().coerceAtLeast(0)}s"
-        dropPhase == DropPhase.FREEFALL -> "SKYDIVING · FREEFALL"
+        dropPhase == DropPhase.FREEFALL && isSkydiveDiving -> "SKYDIVING · HEAD-FIRST DIVE"
+        dropPhase == DropPhase.FREEFALL -> "SKYDIVING · AIR GLIDE"
         dropPhase == DropPhase.PARACHUTE -> "PARACHUTE GLIDE"
         carjack != null -> "CARJACKING ${carjack.targetName.uppercase()}"
         isScoped -> "SCOPE ZOOM · ${equippedWeapon.displayName}"
@@ -7764,6 +7887,7 @@ class GameSimulation(var world: WorldData) {
       isCarjacking = carjack != null,
       carjackTargetName = carjack?.targetName,
       dropPhase = dropPhase,
+      isSkydiveDiving = isSkydiveDiving && dropPhase == DropPhase.FREEFALL,
       planeCountdownSec = kotlin.math.ceil(planeTimerSec.toDouble()).toInt().coerceAtLeast(0),
       altitudeMeters = max(0f, playerY - groundElev).toInt(),
       planeX = planeX,

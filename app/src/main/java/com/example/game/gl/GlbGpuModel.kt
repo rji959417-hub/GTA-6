@@ -709,6 +709,7 @@ class GlbGpuModel private constructor(
     aimNorm: Float = 0f,
     muzzleFlash: Float = 0f,
     isSkydiving: Boolean = false,
+    skydiveDiveBlend: Float = 0f,
     isParachuting: Boolean = false,
     parkourType: ParkourActionType? = null,
     parkourProgress: Float = 0f,
@@ -771,6 +772,7 @@ class GlbGpuModel private constructor(
         aimNorm = aimNorm,
         muzzleFlash = muzzleFlash,
         isSkydiving = isSkydiving,
+        skydiveDiveBlend = skydiveDiveBlend,
         isParachuting = isParachuting,
         parkourType = parkourType,
         parkourProgress = parkourProgress,
@@ -1330,6 +1332,7 @@ class GlbGpuModel private constructor(
       aimNorm: Float = 0f,
       muzzleFlash: Float = 0f,
       isSkydiving: Boolean = false,
+      skydiveDiveBlend: Float = 0f,
       isParachuting: Boolean = false,
       parkourType: ParkourActionType? = null,
       parkourProgress: Float = 0f,
@@ -1451,10 +1454,11 @@ class GlbGpuModel private constructor(
         } else {
           idleTorsoLean
         }
+      val diveP = if (isSkydiving) skydiveDiveBlend.coerceIn(0f, 1f) else 0f
       val torsoLeanDeg =
         when {
           fallProgress > 0.01f -> 0f
-          isSkydiving -> 14f
+          isSkydiving -> 14f * (1f - diveP) + 2f * diveP
           isParachuting -> 8f + sin(worldTimeSec * 2.2f) * 3f
           isClimbing -> if (parkourP <= 0.45f) 10f + (parkourP / 0.45f) * 18f else 28f * (1f - ((parkourP - 0.45f) / 0.55f))
           isVaulting -> 34f * vaultCurve
@@ -1472,7 +1476,9 @@ class GlbGpuModel private constructor(
       val rootPitchDeg =
         when {
           fallProgress > 0.01f -> -fallProgress * 86f
-          isSkydiving -> 68f + sin(worldTimeSec * 4.5f) * 4f
+          isSkydiving ->
+            (72f + sin(worldTimeSec * 4.5f) * 3.5f) * (1f - diveP) +
+              (156f + sin(worldTimeSec * 9.5f) * 2.2f) * diveP
           isSwimming -> 44f
           proneP > 0.01f -> 84f * proneP
           else -> pelvisRunPitchDeg
@@ -1489,8 +1495,13 @@ class GlbGpuModel private constructor(
           }
           isSkydiving -> {
             val s = if (isRight) 1f else -1f
-            thighPitch = 16f + sin(worldTimeSec * 6.5f + s * 1.4f) * 14f
-            kneeBend = 38f + cos(worldTimeSec * 6.5f + s) * 14f
+            val glideThigh = 16f + sin(worldTimeSec * 6.5f + s * 1.4f) * 14f
+            val glideKnee = 38f + cos(worldTimeSec * 6.5f + s) * 14f
+            // Head-first dive: both legs straight & pointing skyward with subtle wind flutter
+            val diveThigh = 2f + sin(worldTimeSec * 11f + s) * 2.5f
+            val diveKnee = 6f + cos(worldTimeSec * 11f + s) * 2f
+            thighPitch = glideThigh * (1f - diveP) + diveThigh * diveP
+            kneeBend = glideKnee * (1f - diveP) + diveKnee * diveP
           }
           isParachuting -> {
             val s = if (isRight) 1f else -1f
@@ -1596,7 +1607,9 @@ class GlbGpuModel private constructor(
       val (rThigh, rKnee, rAnkle) = calcLeg(walkCycle + PI.toFloat(), isRight = true)
       val rThighOut = if (attackMove == CombatMoveType.KICK_ROUNDHOUSE) 34f * strikeCurve else 0f
       val thighAdduct =
-        if (
+        if (isSkydiving && diveP > 0.01f) {
+          4.5f * diveP
+        } else if (
           attackMove != CombatMoveType.KICK_ROUNDHOUSE &&
           !isSkydiving &&
           !isParachuting &&
@@ -1636,9 +1649,17 @@ class GlbGpuModel private constructor(
           }
           isSkydiving -> {
             val s = if (isRight) 1f else -1f
-            armPitch = -32f + sin(worldTimeSec * 5.2f + s) * 14f
-            armOut = 42f
-            forearmBend = -28f
+            val glidePitch = -32f + sin(worldTimeSec * 5.2f + s) * 14f
+            val glideOut = 42f
+            val glideForearm = -28f
+            // Head-first dive: both hands/arms tucked tight close along the body sides
+            val divePitch = 8f + sin(worldTimeSec * 10f + s) * 2f
+            val diveOut = 1.5f
+            val diveForearm = -8f
+            armPitch = glidePitch * (1f - diveP) + divePitch * diveP
+            armOut = glideOut * (1f - diveP) + diveOut * diveP
+            armYaw = sideSign * (4f * diveP)
+            forearmBend = glideForearm * (1f - diveP) + diveForearm * diveP
           }
           isParachuting -> {
             armPitch = -112f
@@ -1790,7 +1811,7 @@ class GlbGpuModel private constructor(
             totalForwardLean * 0.72f * max(runLeanWeight, jumpP) +
             cos(stridePhase2 - 0.4f) * 1.3f * runAmp * (1f - jumpP) +
             muzzleFlash.coerceIn(0f, 1f) * 2.2f * aimBlendGlobal -
-            (if (isSkydiving) 45f else 0f)
+            (if (isSkydiving) (45f * (1f - diveP) + 12f * diveP) else 0f)
           ) * (1f - proneP) + (-54f * proneP),
         headYawDeg = (-torsoYawDeg * 0.68f + turnBank * 11.5f * (1f - jumpP * 0.5f)) * (1f - proneP),
         headRollDeg = -(pelvisRollDeg + torsoRollDeg) * 0.45f * (1f - proneP),

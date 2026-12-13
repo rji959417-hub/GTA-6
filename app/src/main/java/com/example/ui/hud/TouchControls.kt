@@ -31,6 +31,7 @@ import androidx.compose.material.icons.filled.DirectionsCar
 import androidx.compose.material.icons.filled.EventSeat
 import androidx.compose.material.icons.filled.FlightTakeoff
 import androidx.compose.material.icons.filled.GpsFixed
+import androidx.compose.material.icons.filled.KeyboardDoubleArrowDown
 import androidx.compose.material.icons.filled.MeetingRoom
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Paragliding
@@ -1276,7 +1277,9 @@ fun AirborneDropActionPad(
   dropPhase: DropPhase,
   planeCountdownSec: Int,
   altitudeMeters: Int,
+  isSkydiveDiving: Boolean = false,
   onJumpFromPlaneTap: () -> Unit,
+  onToggleDiveTap: () -> Unit = {},
   onDeployChuteTap: () -> Unit,
   modifier: Modifier = Modifier,
   compactScale: Float = 1f,
@@ -1294,20 +1297,32 @@ fun AirborneDropActionPad(
       modifier =
         Modifier.clip(RoundedCornerShape(10.dp))
           .background(ViceSurface.copy(alpha = 0.86f))
-          .border(1.dp, ElectricCyan.copy(alpha = 0.65f), RoundedCornerShape(10.dp))
+          .border(
+            1.dp,
+            if (dropPhase == DropPhase.FREEFALL && isSkydiveDiving) SunsetCoral.copy(alpha = 0.90f)
+            else ElectricCyan.copy(alpha = 0.65f),
+            RoundedCornerShape(10.dp),
+          )
           .padding(horizontal = (10f * dropScale).dp, vertical = (5f * dropScale).dp)
     ) {
       val statusText =
         when (dropPhase) {
           DropPhase.AIRPLANE -> "AUTO-EJECT IN ${planeCountdownSec}s"
-          DropPhase.FREEFALL -> "FREEFALL · ALT ${altitudeMeters}m"
+          DropPhase.FREEFALL ->
+            if (isSkydiveDiving) "HEAD DIVE · ALT ${altitudeMeters}m"
+            else "AIR GLIDE · ALT ${altitudeMeters}m"
           DropPhase.PARACHUTE -> "CHUTE OPEN · ALT ${altitudeMeters}m"
           DropPhase.GROUND -> "GROUNDED"
         }
       Text(
         text = statusText,
         style = MaterialTheme.typography.labelSmall.copy(fontSize = (10f * dropScale).coerceAtLeast(8.5f).sp),
-        color = if (dropPhase == DropPhase.AIRPLANE) GoldenHour else PalmMint,
+        color =
+          when {
+            dropPhase == DropPhase.AIRPLANE -> GoldenHour
+            dropPhase == DropPhase.FREEFALL && isSkydiveDiving -> SunsetCoral
+            else -> PalmMint
+          },
       )
     }
 
@@ -1324,15 +1339,30 @@ fun AirborneDropActionPad(
         )
       }
       DropPhase.FREEFALL -> {
-        TapControlButton(
-          label = "PARACHUTE",
-          icon = Icons.Filled.Paragliding,
-          accentColor = ElectricCyan,
-          onClick = onDeployChuteTap,
-          width = (118f * dropScale).dp,
-          height = (76f * dropScale).dp,
-          testTagName = "deploy_chute_button",
-        )
+        Row(
+          horizontalArrangement = Arrangement.spacedBy((10f * dropScale).dp),
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          TapControlButton(
+            label = if (isSkydiveDiving) "DIVING" else "DIVE",
+            icon = Icons.Filled.KeyboardDoubleArrowDown,
+            accentColor = if (isSkydiveDiving) NeonPink else SunsetCoral,
+            onClick = onToggleDiveTap,
+            width = (86f * dropScale).coerceAtLeast(56f).dp,
+            height = (76f * dropScale).coerceAtLeast(56f).dp,
+            isActive = isSkydiveDiving,
+            testTagName = "skydive_dive_button",
+          )
+          TapControlButton(
+            label = "PARACHUTE",
+            icon = Icons.Filled.Paragliding,
+            accentColor = ElectricCyan,
+            onClick = onDeployChuteTap,
+            width = (108f * dropScale).coerceAtLeast(64f).dp,
+            height = (76f * dropScale).coerceAtLeast(56f).dp,
+            testTagName = "deploy_chute_button",
+          )
+        }
       }
       DropPhase.PARACHUTE -> {
         Box(

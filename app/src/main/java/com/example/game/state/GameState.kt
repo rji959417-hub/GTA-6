@@ -510,6 +510,20 @@ data class GunshotAlertMarker(
   val durationSec: Float = 1.8f,
 )
 
+data class SkydiveSmokePuff(
+  var x: Float,
+  var y: Float,
+  var z: Float,
+  var vx: Float,
+  var vy: Float,
+  var vz: Float,
+  var ageSec: Float = 0f,
+  val maxAgeSec: Float = 1.25f,
+  val startRadius: Float = 0.22f,
+  val endRadius: Float = 1.40f,
+  val isDiveFlare: Boolean = false,
+)
+
 data class ScoreboardRow(
   val name: String,
   val isLocalPlayer: Boolean,
@@ -541,6 +555,7 @@ data class HudSnapshot(
   val isCarjacking: Boolean = false,
   val carjackTargetName: String? = null,
   val dropPhase: DropPhase = DropPhase.GROUND,
+  val isSkydiveDiving: Boolean = false,
   val planeCountdownSec: Int = 0,
   val altitudeMeters: Int = 0,
   val planeX: Float = 0f,

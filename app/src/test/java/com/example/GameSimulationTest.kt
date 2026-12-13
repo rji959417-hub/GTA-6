@@ -4723,6 +4723,61 @@ class GameSimulationTest {
       )
     }
   }
+
+  @Test
+  fun freefallJoystickSteeringHeadFirstDivePoseAndCodSmokeTrail() {
+    val sim = GameSimulation(WorldBuilder.buildKeyBayside())
+    sim.input.visualEffectsEnabled = false // Ensure COD skydive smoke works even on default Smooth settings
+    sim.startAirplaneDrop()
+    assertTrue(sim.jumpFromAirplane())
+    assertEquals(DropPhase.FREEFALL, sim.dropPhase)
+    assertFalse(sim.isSkydiveDiving)
+
+    // 1. Steer with joystick in freefall (camera facing -Z when camYawRad = 0 -> push joystick right +X)
+    sim.camYawRad = 0f
+    sim.playerY = 120f
+    val startX = sim.playerX
+    val startZ = sim.playerZ
+    sim.input.moveX = 1f
+    sim.input.moveY = 0f
+    repeat(30) { sim.step(0.033f) } // ~1 second glide right
+    assertTrue("Joystick right during freefall must glide character strongly toward +X", sim.playerX > startX + 12f)
+    assertTrue("COD skydive smoke puffs must emit continuously during freefall", sim.skydiveSmokePuffs.size >= 8)
+
+    // Now steer forward (my = -1 -> -Z) and verify directional change
+    val midZ = sim.playerZ
+    sim.input.moveX = 0f
+    sim.input.moveY = -1f
+    repeat(30) { sim.step(0.033f) }
+    assertTrue("Joystick forward during freefall must glide character strongly toward -Z", sim.playerZ < midZ - 12f)
+
+    // 2. Toggle Head-First Dive icon -> faster downward fall & skydiveDiveBlend approaches 1.0
+    val glideFallSpeed = kotlin.math.abs(sim.playerVelY)
+    assertTrue(sim.toggleSkydiveDive())
+    assertTrue(sim.isSkydiveDiving)
+    assertTrue(sim.snapshotHud(isMuted = false).isSkydiveDiving)
+    repeat(30) { sim.step(0.033f) }
+    assertTrue("skydiveDiveBlend must smoothly approach 1f in dive mode", sim.skydiveDiveBlend > 0.85f)
+    assertTrue("Head-first dive must descend faster than horizontal air glide", kotlin.math.abs(sim.playerVelY) > glideFallSpeed + 12f)
+    assertTrue("Dive mode must emit flare smoke puffs", sim.skydiveSmokePuffs.any { it.isDiveFlare })
+
+    // 3. Verify 3D skeletal head-down, legs-up, arms-close-to-body pose in GlbGpuModel
+    val divePose =
+      com.example.game.gl.GlbGpuModel.buildHumanoidPose(
+        walkCycle = 0f,
+        speedNorm = 0f,
+        isSprinting = false,
+        isSwimming = false,
+        fallProgress = 0f,
+        worldTimeSec = 1.0f,
+        isSkydiving = true,
+        skydiveDiveBlend = 1.0f,
+      )
+    assertTrue("Head-first dive must pitch body head-down / legs-up (>145 deg)", divePose.rootPitchDeg > 145f)
+    assertTrue("Head-first dive must tuck left arm close to body (<5 deg out)", divePose.leftArmOutDeg < 5f)
+    assertTrue("Head-first dive must tuck right arm close to body (<5 deg out)", divePose.rightArmOutDeg < 5f)
+    assertTrue("Head-first dive must keep legs straight upward (kneeBend < 15 deg)", divePose.leftKneeBendDeg < 15f && divePose.rightKneeBendDeg < 15f)
+  }
 }
 
 

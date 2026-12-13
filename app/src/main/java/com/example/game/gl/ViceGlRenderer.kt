@@ -2019,6 +2019,7 @@ class ViceGlRenderer(
           aimNorm = sim.aimNorm,
           muzzleFlash = sim.muzzleFlashNorm,
           isSkydiving = sim.dropPhase == DropPhase.FREEFALL,
+          skydiveDiveBlend = sim.skydiveDiveBlend,
           isParachuting = sim.dropPhase == DropPhase.PARACHUTE,
           parkourType = sim.activeParkour?.type,
           parkourProgress = sim.parkourProgress,
@@ -2943,6 +2944,50 @@ class ViceGlRenderer(
       boxMesh.draw()
     }
 
+    // Call of Duty-style volumetric skydive & parachute smoke trail rising from beneath character
+    val smokeSnapshot = synchronized(sim) { sim.skydiveSmokePuffs.toList() }
+    if (smokeSnapshot.isNotEmpty()) {
+      if (uUseBaseTexGlass >= 0) {
+        GLES20.glUniform1f(uUseBaseTexGlass, 0f)
+      }
+      GLES20.glUniform1f(uMetallic, 0f)
+      GLES20.glUniform1f(uRoughness, 0.92f)
+      val smokeColor = FloatArray(3)
+      for (p in smokeSnapshot) {
+        val t = (p.ageSec / p.maxAgeSec.coerceAtLeast(0.05f)).coerceIn(0f, 1f)
+        val grow = kotlin.math.sqrt(t.toDouble()).toFloat()
+        val radius = p.startRadius + (p.endRadius - p.startRadius) * grow
+        val fade = (1f - t) * (1f - t)
+        val alpha = (fade * (if (p.isDiveFlare) 0.74f else 0.62f)).coerceIn(0f, 0.78f)
+        if (alpha <= 0.015f) continue
+
+        // Vivid tactical orange-amber flare core transitioning into bright billowing white-gray smoke
+        val flareMix = (1f - (t / 0.34f).coerceIn(0f, 1f))
+        val flareR = if (p.isDiveFlare) 1.00f else 0.98f
+        val flareG = if (p.isDiveFlare) 0.42f else 0.56f
+        val flareB = if (p.isDiveFlare) 0.12f else 0.22f
+        val cloudR = 0.93f
+        val cloudG = 0.95f
+        val cloudB = 0.98f
+        smokeColor[0] = cloudR * (1f - flareMix) + flareR * flareMix
+        smokeColor[1] = cloudG * (1f - flareMix) + flareG * flareMix
+        smokeColor[2] = cloudB * (1f - flareMix) + flareB * flareMix
+
+        GLES20.glUniform1i(
+          uMaterialType,
+          if (flareMix > 0.35f) MaterialSurface.EMISSIVE.id else MaterialSurface.CLOTH.id,
+        )
+        GLES20.glUniform1f(uEmissive, 0.22f + flareMix * (if (p.isDiveFlare) 1.15f else 0.65f))
+        GLES20.glUniform1f(uAlpha, alpha)
+        GLES20.glUniform3fv(uBaseColor, 1, smokeColor, 0)
+        setBoxModel(p.x, p.y, p.z, radius * 2.0f, radius * 2.25f, radius * 2.0f, 0f)
+        GLES20.glUniformMatrix4fv(uModel, 1, false, modelMat, 0)
+        sphereMesh.draw()
+      }
+      GLES20.glUniform1f(uEmissive, 0f)
+      GLES20.glUniform1f(uAlpha, 1f)
+    }
+
     GLES20.glDepthMask(true)
     GLES20.glDisable(GLES20.GL_BLEND)
 
@@ -3518,6 +3563,7 @@ class ViceGlRenderer(
       aimNorm = sim.aimNorm,
       muzzleFlash = sim.muzzleFlashNorm,
       isSkydiving = sim.dropPhase == DropPhase.FREEFALL,
+      skydiveDiveBlend = sim.skydiveDiveBlend,
       isParachuting = sim.dropPhase == DropPhase.PARACHUTE,
       parkourType = sim.activeParkour?.type,
       parkourProgress = sim.parkourProgress,

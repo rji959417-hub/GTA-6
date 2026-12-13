@@ -68,6 +68,7 @@ internal class CartoonCharacterRenderer(
     hitReactProgress: Float = 0f,
     hitReactDirSign: Float = 1f,
     isSkydiving: Boolean = false,
+    skydiveDiveBlend: Float = 0f,
     isParachuting: Boolean = false,
     parkourType: ParkourActionType? = null,
     parkourProgress: Float = 0f,
@@ -197,10 +198,13 @@ internal class CartoonCharacterRenderer(
         aimNorm > 0.05f -> 6f * aimNorm
         else -> idleTorsoLean
       }
+    val diveP = if (isSkydiving) skydiveDiveBlend.coerceIn(0f, 1f) else 0f
     val baseTorsoLean =
       when {
         fallProgress > 0.01f -> -fallProgress * 86f
-        isSkydiving -> 72f + sin(worldTimeSec * 4.5f) * 4f
+        isSkydiving ->
+          (72f + sin(worldTimeSec * 4.5f) * 4f) * (1f - diveP) +
+            (156f + sin(worldTimeSec * 9.5f) * 2.2f) * diveP
         isParachuting -> 8f + sin(worldTimeSec * 2.2f) * 3f
         isClimbing ->
           if (parkourP <= 0.45f) 10f + (parkourP / 0.45f) * 18f
@@ -259,7 +263,11 @@ internal class CartoonCharacterRenderer(
       Matrix.translateM(tmpMat, 0, 0f, rollPivotY, 0f)
       Matrix.rotateM(tmpMat, 0, landP * 360f, 1f, 0f, 0f)
       Matrix.translateM(tmpMat, 0, 0f, -rollPivotY, 0f)
-    } else if (fallProgress > 0.01f || isSwimming || isSkydiving) {
+    } else if (isSkydiving) {
+      Matrix.translateM(tmpMat, 0, 0f, hipY, 0f)
+      Matrix.rotateM(tmpMat, 0, torsoLeanDeg, 1f, 0f, 0f)
+      Matrix.translateM(tmpMat, 0, 0f, -hipY, 0f)
+    } else if (fallProgress > 0.01f || isSwimming) {
       Matrix.rotateM(tmpMat, 0, torsoLeanDeg, 1f, 0f, 0f)
     } else if (abs(pelvisRunPitchDeg) > 0.05f) {
       Matrix.translateM(tmpMat, 0, 0f, hipY, 0f)
@@ -296,8 +304,12 @@ internal class CartoonCharacterRenderer(
           baseKneeBend = 34f * fallProgress
         }
         isSkydiving -> {
-          baseThighPitch = 16f + sin(worldTimeSec * 6.5f + legSign * 1.4f) * 14f
-          baseKneeBend = 38f + cos(worldTimeSec * 6.5f + legSign) * 14f
+          val glideThigh = 16f + sin(worldTimeSec * 6.5f + legSign * 1.4f) * 14f
+          val glideKnee = 38f + cos(worldTimeSec * 6.5f + legSign) * 14f
+          val diveThigh = 2f + sin(worldTimeSec * 11f + legSign) * 2.5f
+          val diveKnee = 6f + cos(worldTimeSec * 11f + legSign) * 2f
+          baseThighPitch = glideThigh * (1f - diveP) + diveThigh * diveP
+          baseKneeBend = glideKnee * (1f - diveP) + diveKnee * diveP
         }
         isParachuting -> {
           baseThighPitch = -14f + sin(worldTimeSec * 2.5f + legSign) * 7f
@@ -476,9 +488,15 @@ internal class CartoonCharacterRenderer(
 
       when {
         isSkydiving -> {
-          shoulderPitch = -104f + sin(worldTimeSec * 5.2f + armSign) * 8f
-          elbowBend = -36f
-          armOutDeg = 54f
+          val glidePitch = -104f + sin(worldTimeSec * 5.2f + armSign) * 8f
+          val glideElbow = -36f
+          val glideOut = 54f
+          val divePitch = 8f + sin(worldTimeSec * 10f + armSign) * 2f
+          val diveElbow = -8f
+          val diveOut = 2f
+          shoulderPitch = glidePitch * (1f - diveP) + divePitch * diveP
+          elbowBend = glideElbow * (1f - diveP) + diveElbow * diveP
+          armOutDeg = glideOut * (1f - diveP) + diveOut * diveP
         }
         isParachuting -> {
           shoulderPitch = -152f

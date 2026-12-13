@@ -1331,7 +1331,11 @@ fun ViceHorizonScreen(
             hud.dropPhase == DropPhase.AIRPLANE ->
               "AIR FORCE ONE · ${hud.planeCountdownSec}s · TAP JUMP OR DRAG CAMERA"
             hud.dropPhase == DropPhase.FREEFALL ->
-              "SKYDIVING · ALT ${hud.altitudeMeters}m · STEER & OPEN PARACHUTE"
+              if (hud.isSkydiveDiving) {
+                "HEAD-FIRST DIVE · ALT ${hud.altitudeMeters}m · TAP DIVE TO GLIDE"
+              } else {
+                "AIR GLIDE · ALT ${hud.altitudeMeters}m · STEER WITH JOYSTICK OR TAP DIVE"
+              }
             hud.dropPhase == DropPhase.PARACHUTE ->
               "PARACHUTE GLIDE · STEER TO KEY BAYSIDE OR EMERALD UPTOWN"
             hud.isPlayerKnockedDown ->
@@ -1409,9 +1413,15 @@ fun ViceHorizonScreen(
                 dropPhase = hud.dropPhase,
                 planeCountdownSec = hud.planeCountdownSec,
                 altitudeMeters = hud.altitudeMeters,
+                isSkydiveDiving = hud.isSkydiveDiving,
                 onJumpFromPlaneTap = {
                   haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                   sim.jumpFromAirplane()
+                  onHudForceRefresh()
+                },
+                onToggleDiveTap = {
+                  haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                  sim.toggleSkydiveDive()
                   onHudForceRefresh()
                 },
                 onDeployChuteTap = {
