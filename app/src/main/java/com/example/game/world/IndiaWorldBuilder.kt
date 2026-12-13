@@ -143,9 +143,9 @@ object IndiaWorldBuilder {
     // 3c. PLAYABLE INDUSTRIAL FACTORY DISTRICT (Enterable Sewing Factory & Abandoned Factory with doors & upper floors)
     val interactiveDoors = mutableListOf<InteractiveDoorSpec>()
     FactoryDistrictBuilder.build(
-      sewingX = 63f,
-      abandonedX = 105f,
-      buildingZ = 102f,
+      sewingX = 58f,
+      abandonedX = 106f,
+      buildingZ = 108f,
       glbBuildings = glbBuildings,
       staticBoxes = staticBoxes,
       staticCylinders = staticCylinders,

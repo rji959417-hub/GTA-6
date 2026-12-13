@@ -196,8 +196,10 @@ class BuildingGlbGpuModel private constructor(
     const val LOW_POLY_CITY_V2_GLB_ASSET = "low_poly_city_v2.glb"
     const val PACK_15_BUILDING_GLB_ASSET = "pack_-_low_poly_-_15_building.glb"
     const val TARGET_AIR_FORCE_ONE_LENGTH_METERS = 28.0f
-    const val TARGET_LOW_POLY_CITY_V2_SPAN_METERS = 210.0f
-    const val TARGET_PACK_15_BUILDING_SPAN_METERS = 112.0f
+    const val TARGET_SEWING_FACTORY_SPAN_METERS = 44.0f
+    const val TARGET_ABANDONED_FACTORY_SPAN_METERS = 60.0f
+    const val TARGET_LOW_POLY_CITY_V2_SPAN_METERS = 420.0f
+    const val TARGET_PACK_15_BUILDING_SPAN_METERS = 224.0f
 
     fun normalizeKey(assetPath: String?): String {
       val clean = assetPath?.trimStart('/')?.lowercase()?.trim().orEmpty()

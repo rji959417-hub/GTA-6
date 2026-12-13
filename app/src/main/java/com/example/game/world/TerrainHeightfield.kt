@@ -153,8 +153,8 @@ object TerrainHeightfield {
 
   val cityMiniRoadSegments: List<RoadSeg> =
     listOf(
-      // Clean flat connector boulevard strictly linking Low Poly City (West) to 15 Building Town (East)
-      RoadSeg(-12f, 0f, 58f, 0f, 5.2f),
+      // Clean flat connector boulevard strictly linking 2x Low Poly City (West) to 2x 15 Building Town (East)
+      RoadSeg(18f, 0f, 102f, 0f, 6.2f),
     )
 
   val roadSegments: List<RoadSeg>
@@ -257,8 +257,8 @@ object TerrainHeightfield {
     }
 
   private fun signedCoastDistanceCityMini(x: Float, z: Float): Float {
-    // Clean, spacious rectangular island housing West Low Poly City [-220..-10] & East 15 Building Town [+55.5..+154.5]
-    return sdRoundBox(x, z, -24f, 0f, 224f, 134f, 24f)
+    // Clean, spacious flat island housing 2x West Low Poly City [-400..+20] & 2x East 15 Building Town [+101..+299]
+    return sdRoundBox(x, z, -50f, 0f, 400f, 245f, 32f)
   }
 
   private fun signedCoastDistanceNextera(x: Float, z: Float): Float {
@@ -313,8 +313,8 @@ object TerrainHeightfield {
     val dSiliguriWest = sdEllipse(x, z, 68f, -64f, 18f, 15f)
     // 3b. East Bay Metro City Peninsula (supports connected 3D City Area at cx=82, cz=44)
     val dMetroCity = sdRoundBox(x, z, 82f, 44f, 43f, 40f, 14f)
-    // 3c. East Bay Industrial Factory Peninsula (Sewing Factory + Abandoned Factory at cx=86, cz=108)
-    val dFactoryDistrict = sdRoundBox(x, z, 86f, 108f, 44f, 30f, 12f)
+    // 3c. East Bay Industrial Factory Peninsula (2x Sewing Factory + 2x Abandoned Factory at cx=92, cz=112)
+    val dFactoryDistrict = sdRoundBox(x, z, 92f, 112f, 62f, 34f, 14f)
     // 4. South Indian Taper -> Meenakshi Temple -> Kanyakumari Cape
     val dSouthUpper = sdEllipse(x, z, -54f, 92f, 54f, 66f)
     val dSouthLower = sdEllipse(x, z, -54f, 166f, 32f, 48f)
@@ -413,8 +413,8 @@ object TerrainHeightfield {
     d = min(d, sdBox(x, z, -198f, 66f, 6f, 12f))
     // Metro City Area flat plateau (cx = 68, cz = 90)
     d = min(d, sdBox(x, z, 68f, 90f, 36f, 36f))
-    // Industrial Factory District flat plateau (Sewing + Abandoned Factory)
-    d = min(d, sdBox(x, z, 130f, -18f, 34f, 18f))
+    // Industrial Factory District flat plateau (2x Sewing + 2x Abandoned Factory)
+    d = min(d, sdBox(x, z, 136f, -24f, 58f, 26f))
 
     for (lot in nexteraHouseLots) {
       if (abs(x - lot[0]) - lot[2] >= d || abs(z - lot[1]) - lot[3] >= d) continue
@@ -440,8 +440,8 @@ object TerrainHeightfield {
     d = min(d, sdBox(x, z, -12f, 42f, 20f, 16f))
     // Metro City Area flat plateau (cx = 82, cz = 44)
     d = min(d, sdBox(x, z, 82f, 44f, 36f, 36f))
-    // Industrial Factory District flat plateau (cx = 86, cz = 108)
-    d = min(d, sdBox(x, z, 86f, 108f, 39f, 24f))
+    // Industrial Factory District flat plateau (cx = 92, cz = 112)
+    d = min(d, sdBox(x, z, 92f, 112f, 58f, 28f))
     // Mumbai Gateway Boat Pier approach
     d = min(d, sdBox(x, z, -118f, 9.8f, 9f, 7f))
 

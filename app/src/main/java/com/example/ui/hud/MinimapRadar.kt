@@ -68,7 +68,12 @@ fun MinimapRadar(
         val cx = size.width * 0.5f
         val cy = size.height * 0.5f
         // Wider landscape radar coverage on ground & ultra-wide view while airborne
-        val scale = if (hud.dropPhase != DropPhase.GROUND) 0.21f else 0.64f
+        val scale =
+          if (hud.activeMapId == GameMapId.CITY_MINI) {
+            if (hud.dropPhase != DropPhase.GROUND) 0.14f else 0.44f
+          } else {
+            if (hud.dropPhase != DropPhase.GROUND) 0.21f else 0.64f
+          }
 
         drawRect(color = Color(0xFF0A243D))
 
@@ -94,93 +99,100 @@ fun MinimapRadar(
           val woodColor = Color(0xFF755236)
           val pinkMosaic = Color(0xFFD678B0)
 
-          drawRect(color = deepWater, topLeft = toRadar(-340f, -340f), size = Size(680f * scale, 680f * scale))
+          val waterExtent = if (hud.activeMapId == GameMapId.CITY_MINI) 580f else 340f
+          drawRect(
+            color = deepWater,
+            topLeft = toRadar(-waterExtent, -waterExtent),
+            size = Size(waterExtent * 2f * scale, waterExtent * 2f * scale),
+          )
 
-          // 8x8 Battle Royale tactical grid (A..H x 1..8 across 1.92 km)
-          for (g in -240..240 step 60) {
+          // Tactical grid
+          val gridBound = if (hud.activeMapId == GameMapId.CITY_MINI) 480 else 240
+          val gridStep = if (hud.activeMapId == GameMapId.CITY_MINI) 80 else 60
+          for (g in -gridBound..gridBound step gridStep) {
             drawLine(
               color = Color.White.copy(alpha = 0.09f),
-              start = toRadar(g.toFloat(), -240f),
-              end = toRadar(g.toFloat(), 240f),
+              start = toRadar(g.toFloat(), -gridBound.toFloat()),
+              end = toRadar(g.toFloat(), gridBound.toFloat()),
               strokeWidth = 0.8f,
             )
             drawLine(
               color = Color.White.copy(alpha = 0.09f),
-              start = toRadar(-240f, g.toFloat()),
-              end = toRadar(240f, g.toFloat()),
+              start = toRadar(-gridBound.toFloat(), g.toFloat()),
+              end = toRadar(gridBound.toFloat(), g.toFloat()),
               strokeWidth = 0.8f,
             )
           }
 
           if (hud.activeMapId == GameMapId.CITY_MINI) {
-            // Dedicated City Mini Map: clean coastal island with TWO completely separate GLB city zones
+            // Dedicated City Mini Map (2x scale): clean coastal island with TWO completely separate GLB city zones
             drawRect(
               color = shallowReef,
-              topLeft = toRadar(-260f, -148f),
-              size = Size(472f * scale, 296f * scale),
+              topLeft = toRadar(-468f, -265f),
+              size = Size(836f * scale, 530f * scale),
             )
             drawRect(
               color = oliveLand,
-              topLeft = toRadar(-248f, -134f),
-              size = Size(448f * scale, 268f * scale),
+              topLeft = toRadar(-450f, -245f),
+              size = Size(800f * scale, 490f * scale),
             )
 
-            // Zone 1 (West): Low Poly City (low_poly_city_v2.glb) at X=[-220..-10], Z=[-104..+104]
+            // Zone 1 (West): Low Poly City (low_poly_city_v2.glb, 420m) at X=[-400..+20], Z=[-208.15..+208.15]
             drawRect(
               color = Color(0xFF334155),
-              topLeft = toRadar(-220f, -104f),
-              size = Size(210f * scale, 208f * scale),
+              topLeft = toRadar(-400f, -208.15f),
+              size = Size(420f * scale, 416.3f * scale),
             )
-            // Accurate 4x4 city block grid matching low_poly_city_v2.glb cross-streets
-            val lpcBlockXs = listOf(-210f, -162f, -114f, -66f)
-            val lpcBlockZs = listOf(-94f, -46f, 2f, 50f)
+            // Accurate 4x4 city block grid matching 2x low_poly_city_v2.glb cross-streets
+            val lpcBlockXs = listOf(-380f, -284f, -188f, -92f)
+            val lpcBlockZs = listOf(-188f, -92f, 4f, 100f)
             for (bx in lpcBlockXs) {
               for (bz in lpcBlockZs) {
                 drawRect(
                   color = Color(0xFF60A5FA).copy(alpha = 0.80f),
                   topLeft = toRadar(bx, bz),
-                  size = Size(38f * scale, 38f * scale),
+                  size = Size(76f * scale, 76f * scale),
                 )
               }
             }
             drawRect(
               color = ElectricCyan.copy(alpha = 0.90f),
-              topLeft = toRadar(-220f, -104f),
-              size = Size(210f * scale, 208f * scale),
+              topLeft = toRadar(-400f, -208.15f),
+              size = Size(420f * scale, 416.3f * scale),
               style = Stroke(width = 1.6f),
             )
 
-            // Clean Connector Boulevard linking Zone 1 (-10, 0) to Zone 2 (+55.5, 0)
+            // Clean Connector Boulevard linking Zone 1 (+20, 0) to Zone 2 (+101, 0)
             drawLine(
               color = roadColor,
-              start = toRadar(-12f, 0f),
-              end = toRadar(58f, 0f),
-              strokeWidth = (10.4f * scale).coerceAtLeast(2.4f),
+              start = toRadar(18f, 0f),
+              end = toRadar(102f, 0f),
+              strokeWidth = (12.4f * scale).coerceAtLeast(2.4f),
             )
 
-            // Zone 2 (East): 15 Building Town (pack_-_low_poly_-_15_building.glb) at X=[+55.5..+154.5], Z=[-56..+56]
+            // Zone 2 (East): 15 Building Town (pack_-_low_poly_-_15_building.glb, 224m) at X=[+101..+299], Z=[-112..+112]
             drawRect(
               color = Color(0xFF3F3B36),
-              topLeft = toRadar(55.5f, -56f),
-              size = Size(99f * scale, 112f * scale),
+              topLeft = toRadar(101f, -112f),
+              size = Size(198f * scale, 224f * scale),
             )
             val fifteenFootprints =
               listOf(
-                floatArrayOf(60f, -52f, 24f, 18f),
-                floatArrayOf(92f, -52f, 24f, 18f),
-                floatArrayOf(124f, -52f, 26f, 18f),
-                floatArrayOf(60f, -26f, 22f, 18f),
-                floatArrayOf(90f, -26f, 24f, 18f),
-                floatArrayOf(122f, -26f, 28f, 18f),
-                floatArrayOf(60f, -2f, 22f, 18f),
-                floatArrayOf(90f, -2f, 24f, 18f),
-                floatArrayOf(122f, -2f, 28f, 18f),
-                floatArrayOf(60f, 22f, 24f, 16f),
-                floatArrayOf(92f, 22f, 22f, 16f),
-                floatArrayOf(122f, 22f, 26f, 16f),
-                floatArrayOf(64f, 40f, 22f, 12f),
-                floatArrayOf(94f, 40f, 22f, 12f),
-                floatArrayOf(124f, 40f, 24f, 12f),
+                floatArrayOf(110f, -104f, 48f, 36f),
+                floatArrayOf(174f, -104f, 48f, 36f),
+                floatArrayOf(238f, -104f, 52f, 36f),
+                floatArrayOf(110f, -52f, 44f, 36f),
+                floatArrayOf(170f, -52f, 48f, 36f),
+                floatArrayOf(234f, -52f, 56f, 36f),
+                floatArrayOf(110f, -4f, 44f, 36f),
+                floatArrayOf(170f, -4f, 48f, 36f),
+                floatArrayOf(234f, -4f, 56f, 36f),
+                floatArrayOf(110f, 44f, 48f, 32f),
+                floatArrayOf(174f, 44f, 44f, 32f),
+                floatArrayOf(234f, 44f, 52f, 32f),
+                floatArrayOf(118f, 80f, 44f, 24f),
+                floatArrayOf(178f, 80f, 44f, 24f),
+                floatArrayOf(238f, 80f, 48f, 24f),
               )
             for (fp in fifteenFootprints) {
               drawRect(
@@ -191,8 +203,8 @@ fun MinimapRadar(
             }
             drawRect(
               color = GoldenHour,
-              topLeft = toRadar(55.5f, -56f),
-              size = Size(99f * scale, 112f * scale),
+              topLeft = toRadar(101f, -112f),
+              size = Size(198f * scale, 224f * scale),
               style = Stroke(width = 1.6f),
             )
           } else if (hud.activeMapId == GameMapId.INDIA) {
@@ -264,13 +276,12 @@ fun MinimapRadar(
             drawRect(color = Color(0xFFDC2626), topLeft = toRadar(56f, 54f), size = Size(16f * scale, 12f * scale))
             drawRect(color = Color(0xFF2563EB), topLeft = toRadar(96f, 56f), size = Size(14f * scale, 11f * scale))
 
-            // Industrial Factory District Peninsula (Sewing x=63, Abandoned x=105, z=102)
-            drawCircle(color = shallowReef, radius = 48f * scale, center = toRadar(86f, 108f))
-            drawRect(color = oliveLand, topLeft = toRadar(42f, 82f), size = Size(86f * scale, 54f * scale))
-            drawRect(color = Color(0xFF9CA3AF).copy(alpha = 0.78f), topLeft = toRadar(50.8f, 92.2f), size = Size(24.4f * scale, 19.6f * scale))
-            drawRect(color = Color(0xFF9CA3AF).copy(alpha = 0.78f), topLeft = toRadar(88.8f, 94.7f), size = Size(32.4f * scale, 14.6f * scale))
-            drawRect(color = Color(0xFFF59E0B), topLeft = toRadar(52.4f, 94.1f), size = Size(21.2f * scale, 15.8f * scale))
-            drawRect(color = Color(0xFFD97706), topLeft = toRadar(90.2f, 96.5f), size = Size(29.6f * scale, 11.0f * scale))
+            // Industrial Factory District Peninsula (2x scale: Sewing x=58, Abandoned x=106, z=108)
+            drawCircle(color = shallowReef, radius = 64f * scale, center = toRadar(92f, 112f))
+            drawRect(color = oliveLand, topLeft = toRadar(34f, 82f), size = Size(118f * scale, 60f * scale))
+            drawRect(color = Color(0xFF9CA3AF).copy(alpha = 0.72f), topLeft = toRadar(40f, 90f), size = Size(102f * scale, 42f * scale))
+            drawRect(color = Color(0xFFF59E0B), topLeft = toRadar(46.9f, 93.54f), size = Size(16.76f * scale, 24.0f * scale))
+            drawRect(color = Color(0xFFD97706), topLeft = toRadar(76.4f, 97.0f), size = Size(59.2f * scale, 22.0f * scale))
 
             // Shared India Highway Network
             for (seg in com.example.game.world.TerrainHeightfield.roadSegments) {
@@ -402,11 +413,10 @@ fun MinimapRadar(
             drawRect(color = Color(0xFFDC2626), topLeft = toRadar(42f, 100f), size = Size(16f * scale, 12f * scale))
             drawRect(color = Color(0xFF2563EB), topLeft = toRadar(82f, 102f), size = Size(14f * scale, 11f * scale))
 
-            // Industrial Factory District (Sewing x=113, Abandoned x=144, z=-21)
-            drawRect(color = Color(0xFF9CA3AF).copy(alpha = 0.78f), topLeft = toRadar(100.8f, -30.8f), size = Size(24.4f * scale, 19.6f * scale))
-            drawRect(color = Color(0xFF9CA3AF).copy(alpha = 0.78f), topLeft = toRadar(127.8f, -28.3f), size = Size(32.4f * scale, 14.6f * scale))
-            drawRect(color = Color(0xFFF59E0B), topLeft = toRadar(102.4f, -28.9f), size = Size(21.2f * scale, 15.8f * scale))
-            drawRect(color = Color(0xFFD97706), topLeft = toRadar(129.2f, -26.5f), size = Size(29.6f * scale, 11.0f * scale))
+            // Industrial Factory District (2x scale: Sewing x=104, Abandoned x=150, z=-26)
+            drawRect(color = Color(0xFF9CA3AF).copy(alpha = 0.72f), topLeft = toRadar(86f, -44f), size = Size(100f * scale, 42f * scale))
+            drawRect(color = Color(0xFFF59E0B), topLeft = toRadar(92.9f, -40.46f), size = Size(16.76f * scale, 24.0f * scale))
+            drawRect(color = Color(0xFFD97706), topLeft = toRadar(120.4f, -37.0f), size = Size(59.2f * scale, 22.0f * scale))
 
             // Shared Nextera Highway Network from TerrainHeightfield.roadSegments
             for (seg in com.example.game.world.TerrainHeightfield.roadSegments) {
@@ -566,8 +576,8 @@ fun MinimapRadar(
 
           // Aerial Drop Flight Path & Airplane Silhouette
           if (hud.dropPhase == DropPhase.AIRPLANE || hud.planeCountdownSec > 0) {
-            val pathStart = if (hud.activeMapId == GameMapId.CITY_MINI) toRadar(-230f, 0f) else toRadar(-230f, -18f)
-            val pathEnd = if (hud.activeMapId == GameMapId.CITY_MINI) toRadar(180f, 0f) else toRadar(230f, 14f)
+            val pathStart = if (hud.activeMapId == GameMapId.CITY_MINI) toRadar(-420f, 0f) else toRadar(-230f, -18f)
+            val pathEnd = if (hud.activeMapId == GameMapId.CITY_MINI) toRadar(340f, 0f) else toRadar(230f, 14f)
             drawLine(
               color = ElectricCyan.copy(alpha = 0.7f),
               start = pathStart,

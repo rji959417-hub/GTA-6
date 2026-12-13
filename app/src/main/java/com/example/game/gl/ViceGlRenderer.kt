@@ -429,8 +429,8 @@ class ViceGlRenderer(
                 }
                 val buildingTargets =
                   listOf(
-                    BuildingGlbGpuModel.SEWING_FACTORY_GLB_ASSET to 22f,
-                    BuildingGlbGpuModel.ABANDONED_FACTORY_GLB_ASSET to 30f,
+                    BuildingGlbGpuModel.SEWING_FACTORY_GLB_ASSET to BuildingGlbGpuModel.TARGET_SEWING_FACTORY_SPAN_METERS,
+                    BuildingGlbGpuModel.ABANDONED_FACTORY_GLB_ASSET to BuildingGlbGpuModel.TARGET_ABANDONED_FACTORY_SPAN_METERS,
                   )
                 for ((assetPath, maxHorizMeters) in buildingTargets) {
                   val key = BuildingGlbGpuModel.normalizeKey(assetPath)
@@ -1146,10 +1146,10 @@ class ViceGlRenderer(
     }
     for (b in sim.world.glbBuildings) {
       // Skip shadow-map re-draw for massive city-scale GLB packs to keep FPS silky smooth
-      if (b.targetMaxHorizontalMeters > 60f) continue
+      if (b.targetMaxHorizontalMeters > 65f) continue
       val bdx = b.x - focusX
       val bdz = b.z - focusZ
-      if (bdx * bdx + bdz * bdz > 88f * 88f) continue
+      if (bdx * bdx + bdz * bdz > 110f * 110f) continue
       val buildingModel = resolveBuildingGlbModel(b.assetPath) ?: continue
       Matrix.setIdentityM(modelMat, 0)
       Matrix.translateM(modelMat, 0, b.x, b.y, b.z)
@@ -1334,7 +1334,7 @@ class ViceGlRenderer(
       val dx = b.x - bCamX
       val dz = b.z - bCamZ
       val dSq = dx * dx + dz * dz
-      val maxDrawDist = kotlin.math.max(235f, b.targetMaxHorizontalMeters + 220f)
+      val maxDrawDist = kotlin.math.max(235f, b.targetMaxHorizontalMeters + 340f)
       if (dSq > maxDrawDist * maxDrawDist) continue
       val nearBypassRadius = kotlin.math.max(42f, b.targetMaxHorizontalMeters * 0.78f)
       if (dSq > nearBypassRadius * nearBypassRadius) {

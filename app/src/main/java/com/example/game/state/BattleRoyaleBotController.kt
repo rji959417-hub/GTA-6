@@ -55,13 +55,13 @@ class BattleRoyaleBotController(private val sim: GameSimulation) {
 
   private val cityMiniAnchors =
     listOf(
-      Pair(-165f, -45f),  // Low Poly City NW
-      Pair(-115f, 0f),    // Low Poly City Center
-      Pair(-65f, 45f),    // Low Poly City SE
-      Pair(22f, 0f),      // Connector Boulevard
-      Pair(75f, -30f),    // 15 Building Town NW
-      Pair(105f, 0f),     // 15 Building Town Center
-      Pair(135f, 30f),    // 15 Building Town SE
+      Pair(-300f, -90f),  // Low Poly City NW
+      Pair(-190f, 0f),    // Low Poly City Center
+      Pair(-90f, 90f),    // Low Poly City SE
+      Pair(60f, 0f),      // Connector Boulevard
+      Pair(140f, -60f),   // 15 Building Town NW
+      Pair(200f, 0f),     // 15 Building Town Center
+      Pair(260f, 60f),    // 15 Building Town SE
     )
 
   private val districtAnchors: List<Pair<Float, Float>>

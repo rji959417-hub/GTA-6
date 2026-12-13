@@ -57,8 +57,9 @@ internal data class PanoramaMapViewport(
   val zoom: Float,
   val panX: Float,
   val panZ: Float,
+  val worldSpan: Float = 510f,
 ) {
-  val ppm: Float = (min(widthPx, heightPx) / 510f) * zoom.coerceIn(1f, 3.0f)
+  val ppm: Float = (min(widthPx, heightPx) / worldSpan) * zoom.coerceIn(1f, 3.0f)
 
   fun toPx(wx: Float, wz: Float): Offset =
     Offset(
@@ -68,8 +69,9 @@ internal data class PanoramaMapViewport(
 
   fun toWorld(px: Float, py: Float): Pair<Float, Float> {
     val safePpm = ppm.coerceAtLeast(0.05f)
-    val wx = (panX + (px - widthPx * 0.5f) / safePpm).coerceIn(-238f, 238f)
-    val wz = (panZ + (py - heightPx * 0.5f) / safePpm).coerceIn(-238f, 238f)
+    val maxCoord = if (worldSpan > 600f) 430f else 238f
+    val wx = (panX + (px - widthPx * 0.5f) / safePpm).coerceIn(-maxCoord, maxCoord)
+    val wz = (panZ + (py - heightPx * 0.5f) / safePpm).coerceIn(-maxCoord, maxCoord)
     return wx to wz
   }
 }
@@ -92,6 +94,7 @@ internal fun PanoramaTacticalMapBox(
 ) {
   val textMeasurer = rememberTextMeasurer()
   val mapId = hud.activeMapId
+  val worldSpan = if (mapId == GameMapId.CITY_MINI) 860f else 510f
 
   Box(
     modifier =
@@ -99,17 +102,17 @@ internal fun PanoramaTacticalMapBox(
         .clip(RoundedCornerShape(12.dp))
         .background(Color(0xFF061A2E))
         .border(1.3.dp, ElectricCyan.copy(alpha = 0.68f), RoundedCornerShape(12.dp))
-        .pointerInput(zoom, panX, panZ) {
+        .pointerInput(zoom, panX, panZ, worldSpan) {
           detectTapGestures { offset ->
-            val vp = PanoramaMapViewport(size.width.toFloat(), size.height.toFloat(), zoom, panX, panZ)
+            val vp = PanoramaMapViewport(size.width.toFloat(), size.height.toFloat(), zoom, panX, panZ, worldSpan)
             val (wx, wz) = vp.toWorld(offset.x, offset.y)
             onTapWorld(wx, wz)
           }
         }
-        .pointerInput(zoom) {
+        .pointerInput(zoom, worldSpan) {
           detectDragGestures { change, dragAmount ->
             change.consume()
-            val ppm = (min(size.width.toFloat(), size.height.toFloat()) / 510f) * zoom.coerceIn(1f, 3.0f)
+            val ppm = (min(size.width.toFloat(), size.height.toFloat()) / worldSpan) * zoom.coerceIn(1f, 3.0f)
             if (ppm > 0.05f) {
               onPanDelta(-dragAmount.x / ppm, -dragAmount.y / ppm)
             }
@@ -118,7 +121,7 @@ internal fun PanoramaTacticalMapBox(
         .testTag("tactical_8x8_map_canvas")
   ) {
     Canvas(modifier = Modifier.fillMaxSize()) {
-      val vp = PanoramaMapViewport(size.width, size.height, zoom, panX, panZ)
+      val vp = PanoramaMapViewport(size.width, size.height, zoom, panX, panZ, worldSpan)
       drawPanoramaMapScene(
         vp = vp,
         mapId = mapId,
@@ -218,7 +221,15 @@ private fun MapControlPill(
 internal fun DrawScope.drawPanoramaPreviewArtwork(
   mapId: GameMapId,
 ) {
-  val vp = PanoramaMapViewport(widthPx = size.width, heightPx = size.height, zoom = 1.0f, panX = if (mapId == GameMapId.CITY_MINI) -24f else 0f, panZ = 0f)
+  val vp =
+    PanoramaMapViewport(
+      widthPx = size.width,
+      heightPx = size.height,
+      zoom = 1.0f,
+      panX = if (mapId == GameMapId.CITY_MINI) -50f else 0f,
+      panZ = 0f,
+      worldSpan = if (mapId == GameMapId.CITY_MINI) 860f else 510f,
+    )
   drawPanoramaMapScene(
     vp = vp,
     mapId = mapId,
@@ -333,9 +344,9 @@ private fun DrawScope.drawPanoramaMapScene(
     when (mapId) {
       GameMapId.CITY_MINI ->
         listOf(
-          Triple("LOW POLY CITY", -115f, -112f),
-          Triple("CONNECTOR ROAD", 22f, -18f),
-          Triple("15 BUILDING TOWN", 105f, -66f),
+          Triple("LOW POLY CITY", -190f, -218f),
+          Triple("CONNECTOR ROAD", 60f, -24f),
+          Triple("15 BUILDING TOWN", 200f, -124f),
         )
       GameMapId.INDIA ->
         listOf(
@@ -349,7 +360,7 @@ private fun DrawScope.drawPanoramaMapScene(
           Triple("ASSAM", 184f, -84f),
           Triple("MEENAKSHI", -44f, 128f),
           Triple("CITY AREA", 82f, 44f),
-          Triple("FACTORY", 84f, 102f),
+          Triple("FACTORY", 88f, 108f),
           Triple("ANDAMAN", 174f, 148f),
           Triple("CAPE", -54f, 200f),
         )
@@ -362,7 +373,7 @@ private fun DrawScope.drawPanoramaMapScene(
           Triple("PLAZARIA", -66f, 152f),
           Triple("GRAV LABS", -158f, 168f),
           Triple("CITY AREA", 68f, 90f),
-          Triple("FACTORY", 129f, -21f),
+          Triple("FACTORY", 132f, -26f),
           Triple("DECA", 24f, 172f),
           Triple("RUST TOWN", 188f, 22f),
           Triple("MORTAR", 148f, -112f),
@@ -538,13 +549,12 @@ private fun DrawScope.drawIndiaHighResLandmass(vp: PanoramaMapViewport) {
   drawCircle(Color(0xFF155E75).copy(alpha = 0.85f), radius = 48f * vp.ppm, center = vp.toPx(82f, 44f))
   drawRect(Color(0xFF284D35), topLeft = vp.toPx(40f, 4f), size = Size(84f * vp.ppm, 80f * vp.ppm))
   drawRect(Color(0xFF94A3B8).copy(alpha = 0.55f), topLeft = vp.toPx(50f, 12f), size = Size(64f * vp.ppm, 64f * vp.ppm))
-  // Industrial Factory District Peninsula (Sewing x=63, Abandoned x=105, z=102)
-  drawCircle(Color(0xFF155E75).copy(alpha = 0.85f), radius = 48f * vp.ppm, center = vp.toPx(86f, 108f))
-  drawRect(Color(0xFF284D35), topLeft = vp.toPx(42f, 82f), size = Size(86f * vp.ppm, 54f * vp.ppm))
-  drawRect(Color(0xFF94A3B8).copy(alpha = 0.72f), topLeft = vp.toPx(50.8f, 92.2f), size = Size(24.4f * vp.ppm, 19.6f * vp.ppm))
-  drawRect(Color(0xFF94A3B8).copy(alpha = 0.72f), topLeft = vp.toPx(88.8f, 94.7f), size = Size(32.4f * vp.ppm, 14.6f * vp.ppm))
-  drawRect(Color(0xFFF59E0B).copy(alpha = 0.86f), topLeft = vp.toPx(52.4f, 94.1f), size = Size(21.2f * vp.ppm, 15.8f * vp.ppm))
-  drawRect(Color(0xFFD97706).copy(alpha = 0.86f), topLeft = vp.toPx(90.2f, 96.5f), size = Size(29.6f * vp.ppm, 11.0f * vp.ppm))
+  // Industrial Factory District Peninsula (2x scale: Sewing x=58, Abandoned x=106, z=108)
+  drawCircle(Color(0xFF155E75).copy(alpha = 0.85f), radius = 64f * vp.ppm, center = vp.toPx(92f, 112f))
+  drawRect(Color(0xFF284D35), topLeft = vp.toPx(34f, 82f), size = Size(118f * vp.ppm, 60f * vp.ppm))
+  drawRect(Color(0xFF94A3B8).copy(alpha = 0.68f), topLeft = vp.toPx(40f, 90f), size = Size(102f * vp.ppm, 42f * vp.ppm))
+  drawRect(Color(0xFFF59E0B).copy(alpha = 0.88f), topLeft = vp.toPx(46.9f, 93.54f), size = Size(16.76f * vp.ppm, 24.0f * vp.ppm))
+  drawRect(Color(0xFFD97706).copy(alpha = 0.88f), topLeft = vp.toPx(76.4f, 97.0f), size = Size(59.2f * vp.ppm, 22.0f * vp.ppm))
 }
 
 private fun DrawScope.drawNexteraHighResLandmass(vp: PanoramaMapViewport) {
@@ -582,79 +592,78 @@ private fun DrawScope.drawNexteraHighResLandmass(vp: PanoramaMapViewport) {
   drawCircle(Color(0xFF8C5332).copy(alpha = 0.65f), radius = 22f * vp.ppm, center = vp.toPx(-56f, 22f))
   drawCircle(Color(0xFF6B5D44).copy(alpha = 0.75f), radius = 26f * vp.ppm, center = vp.toPx(156f, -158f))
   drawCircle(Color(0xFF8E7A56).copy(alpha = 0.55f), radius = 20f * vp.ppm, center = vp.toPx(176f, -68f))
-  // Industrial Factory District (Sewing x=113, Abandoned x=144, z=-21)
-  drawRect(Color(0xFF94A3B8).copy(alpha = 0.72f), topLeft = vp.toPx(100.8f, -30.8f), size = Size(24.4f * vp.ppm, 19.6f * vp.ppm))
-  drawRect(Color(0xFF94A3B8).copy(alpha = 0.72f), topLeft = vp.toPx(127.8f, -28.3f), size = Size(32.4f * vp.ppm, 14.6f * vp.ppm))
-  drawRect(Color(0xFFF59E0B).copy(alpha = 0.86f), topLeft = vp.toPx(102.4f, -28.9f), size = Size(21.2f * vp.ppm, 15.8f * vp.ppm))
-  drawRect(Color(0xFFD97706).copy(alpha = 0.86f), topLeft = vp.toPx(129.2f, -26.5f), size = Size(29.6f * vp.ppm, 11.0f * vp.ppm))
+  // Industrial Factory District (2x scale: Sewing x=104, Abandoned x=150, z=-26)
+  drawRect(Color(0xFF94A3B8).copy(alpha = 0.68f), topLeft = vp.toPx(86f, -44f), size = Size(100f * vp.ppm, 42f * vp.ppm))
+  drawRect(Color(0xFFF59E0B).copy(alpha = 0.88f), topLeft = vp.toPx(92.9f, -40.46f), size = Size(16.76f * vp.ppm, 24.0f * vp.ppm))
+  drawRect(Color(0xFFD97706).copy(alpha = 0.88f), topLeft = vp.toPx(120.4f, -37.0f), size = Size(59.2f * vp.ppm, 22.0f * vp.ppm))
 }
 
 private fun DrawScope.drawCityMiniHighResLandmass(vp: PanoramaMapViewport) {
-  // Coastal shallow reef & clean flat island landmass
+  // Coastal shallow reef & clean flat island landmass (2x scale: X=[-450..+350], Z=[-245..+245])
   drawRect(
     color = Color(0xFF155E75).copy(alpha = 0.85f),
-    topLeft = vp.toPx(-262f, -150f),
-    size = Size(476f * vp.ppm, 300f * vp.ppm),
+    topLeft = vp.toPx(-468f, -265f),
+    size = Size(836f * vp.ppm, 530f * vp.ppm),
   )
   drawRect(
     color = Color(0xFF284D35),
-    topLeft = vp.toPx(-248f, -134f),
-    size = Size(448f * vp.ppm, 268f * vp.ppm),
+    topLeft = vp.toPx(-450f, -245f),
+    size = Size(800f * vp.ppm, 490f * vp.ppm),
   )
   drawRect(
     color = Color(0xFFD4BA84).copy(alpha = 0.55f),
-    topLeft = vp.toPx(-248f, -134f),
-    size = Size(448f * vp.ppm, 268f * vp.ppm),
+    topLeft = vp.toPx(-450f, -245f),
+    size = Size(800f * vp.ppm, 490f * vp.ppm),
     style = Stroke(width = 2.0f),
   )
 
-  // Zone 1 (West): Low Poly City (low_poly_city_v2.glb) at X=[-220..-10], Z=[-104..+104]
+  // Zone 1 (West): Low Poly City (low_poly_city_v2.glb, 420m) at X=[-400..+20], Z=[-208.15..+208.15]
   drawRect(
     color = Color(0xFF334155),
-    topLeft = vp.toPx(-220f, -104f),
-    size = Size(210f * vp.ppm, 208f * vp.ppm),
+    topLeft = vp.toPx(-400f, -208.15f),
+    size = Size(420f * vp.ppm, 416.3f * vp.ppm),
   )
-  val lpcBlockXs = listOf(-210f, -162f, -114f, -66f)
-  val lpcBlockZs = listOf(-94f, -46f, 2f, 50f)
+  val lpcBlockXs = listOf(-380f, -284f, -188f, -92f)
+  val lpcBlockZs = listOf(-188f, -92f, 4f, 100f)
   for (bx in lpcBlockXs) {
     for (bz in lpcBlockZs) {
       drawRect(
         color = Color(0xFF60A5FA).copy(alpha = 0.82f),
         topLeft = vp.toPx(bx, bz),
-        size = Size(38f * vp.ppm, 38f * vp.ppm),
+        size = Size(76f * vp.ppm, 76f * vp.ppm),
       )
     }
   }
   drawRect(
     color = ElectricCyan.copy(alpha = 0.92f),
-    topLeft = vp.toPx(-220f, -104f),
-    size = Size(210f * vp.ppm, 208f * vp.ppm),
+    topLeft = vp.toPx(-400f, -208.15f),
+    size = Size(420f * vp.ppm, 416.3f * vp.ppm),
     style = Stroke(width = 1.8f),
   )
 
-  // Zone 2 (East): 15 Building Town (pack_-_low_poly_-_15_building.glb) at X=[+55.5..+154.5], Z=[-56..+56]
+  // Zone 2 (East): 15 Building Town (pack_-_low_poly_-_15_building.glb, 224m) at X=[+101..+299], Z=[-112..+112]
   drawRect(
     color = Color(0xFF3F3B36),
-    topLeft = vp.toPx(55.5f, -56f),
-    size = Size(99f * vp.ppm, 112f * vp.ppm),
+    topLeft = vp.toPx(101f, -112f),
+    size = Size(198f * vp.ppm, 224f * vp.ppm),
   )
   val fifteenFootprints =
     listOf(
-      floatArrayOf(60f, -52f, 24f, 18f),
-      floatArrayOf(92f, -52f, 24f, 18f),
-      floatArrayOf(124f, -52f, 26f, 18f),
-      floatArrayOf(60f, -26f, 22f, 18f),
-      floatArrayOf(90f, -26f, 24f, 18f),
-      floatArrayOf(122f, -26f, 28f, 18f),
-      floatArrayOf(60f, -2f, 22f, 18f),
-      floatArrayOf(90f, -2f, 24f, 18f),
-      floatArrayOf(122f, -2f, 28f, 18f),
-      floatArrayOf(60f, 22f, 24f, 16f),
-      floatArrayOf(92f, 22f, 22f, 16f),
-      floatArrayOf(122f, 22f, 26f, 16f),
-      floatArrayOf(64f, 40f, 22f, 12f),
-      floatArrayOf(94f, 40f, 22f, 12f),
-      floatArrayOf(124f, 40f, 24f, 12f),
+      floatArrayOf(110f, -104f, 48f, 36f),
+      floatArrayOf(174f, -104f, 48f, 36f),
+      floatArrayOf(238f, -104f, 52f, 36f),
+      floatArrayOf(110f, -52f, 44f, 36f),
+      floatArrayOf(170f, -52f, 48f, 36f),
+      floatArrayOf(234f, -52f, 56f, 36f),
+      floatArrayOf(110f, -4f, 44f, 36f),
+      floatArrayOf(170f, -4f, 48f, 36f),
+      floatArrayOf(234f, -4f, 56f, 36f),
+      floatArrayOf(110f, 44f, 48f, 32f),
+      floatArrayOf(174f, 44f, 44f, 32f),
+      floatArrayOf(234f, 44f, 52f, 32f),
+      floatArrayOf(118f, 80f, 44f, 24f),
+      floatArrayOf(178f, 80f, 44f, 24f),
+      floatArrayOf(238f, 80f, 48f, 24f),
     )
   for (fp in fifteenFootprints) {
     drawRect(
@@ -665,8 +674,8 @@ private fun DrawScope.drawCityMiniHighResLandmass(vp: PanoramaMapViewport) {
   }
   drawRect(
     color = GoldenHour,
-    topLeft = vp.toPx(55.5f, -56f),
-    size = Size(99f * vp.ppm, 112f * vp.ppm),
+    topLeft = vp.toPx(101f, -112f),
+    size = Size(198f * vp.ppm, 224f * vp.ppm),
     style = Stroke(width = 1.8f),
   )
 }

@@ -446,8 +446,9 @@ class GameSimulation(var world: WorldData) {
 
   @Synchronized
   fun setMapAutoSprintDestination(wx: Float, wz: Float) {
-    val clampedX = wx.coerceIn(-234f, 234f)
-    val clampedZ = wz.coerceIn(-234f, 234f)
+    val bound = if (activeMapId == GameMapId.CITY_MINI) 430f else 234f
+    val clampedX = wx.coerceIn(-bound, bound)
+    val clampedZ = wz.coerceIn(-bound, bound)
     mapAutoSprintTarget = Pair(clampedX, clampedZ)
     isSitting = false
     isProne = false
@@ -462,9 +463,9 @@ class GameSimulation(var world: WorldData) {
   fun resetRunProgress() {
     distanceRunMeters = 0
     distanceRunAccum = 0f
-    safeZoneCenterX = 0f
+    safeZoneCenterX = if (activeMapId == GameMapId.CITY_MINI) -50f else 0f
     safeZoneCenterZ = 0f
-    safeZoneRadius = 240f
+    safeZoneRadius = if (activeMapId == GameMapId.CITY_MINI) 460f else 240f
     safeZoneStage = 0
     mapAutoSprintTarget = null
     playerTrailHistory.clear()
@@ -1125,9 +1126,9 @@ class GameSimulation(var world: WorldData) {
     camPitchRad = 0.28f
     distanceRunMeters = 0
     distanceRunAccum = 0f
-    safeZoneCenterX = if (activeMapId == GameMapId.CITY_MINI) -20f else 0f
+    safeZoneCenterX = if (activeMapId == GameMapId.CITY_MINI) -50f else 0f
     safeZoneCenterZ = 0f
-    safeZoneRadius = 240f
+    safeZoneRadius = if (activeMapId == GameMapId.CITY_MINI) 460f else 240f
     safeZoneStage = 0
     mapAutoSprintTarget = null
     playerTrailHistory.clear()
@@ -2363,9 +2364,9 @@ class GameSimulation(var world: WorldData) {
     input.autoSprint = false
     mapAutoSprintTarget = null
     playerTrailHistory.clear()
-    safeZoneCenterX = 0f
+    safeZoneCenterX = if (activeMapId == GameMapId.CITY_MINI) -50f else 0f
     safeZoneCenterZ = 0f
-    safeZoneRadius = 240f
+    safeZoneRadius = if (activeMapId == GameMapId.CITY_MINI) 460f else 240f
     safeZoneStage = 0
     sitProgress = 0f
     proneProgress = 0f
@@ -7208,92 +7209,92 @@ class GameSimulation(var world: WorldData) {
         "factory_sewing" -> {
           val sx = b.x
           val sz = b.z
-          // 1F Sewing Hall loot strictly inside real GLB footprint X=[-5.55,+2.83], Z=[-7.23,+4.77]
-          spawnLootSafely(LootItemKind.ASSAULT_M416_ARCANE, sx - 1.2f, sz + 2.4f, 0.45f, b.id)
-          spawnLootSafely(LootItemKind.SHOTGUN, sx + 1.1f, sz - 0.8f, 0.45f, b.id)
-          spawnLootSafely(LootItemKind.MEDKIT, sx - 1.8f, sz - 1.4f, 0.45f, b.id)
-          spawnLootSafely(LootItemKind.MEDKIT, sx + 0.8f, sz + 2.8f, 0.45f, b.id)
-          spawnLootSafely(LootItemKind.VEST_LV3, sx - 2.4f, sz + 0.6f, 0.45f, b.id)
-          spawnLootSafely(LootItemKind.HELMET_LV3, sx + 1.2f, sz - 4.8f, 0.45f, b.id)
-          spawnLootSafely(LootItemKind.AMMO_PACK, sx - 0.4f, sz - 3.2f, 0.45f, b.id)
-          spawnLootSafely(LootItemKind.GLOO_WALL, sx + 0.9f, sz + 1.4f, 0.45f, b.id)
-          spawnLootSafely(LootItemKind.FRAG_GRENADE, sx - 3.4f, sz - 5.2f, 0.45f, b.id)
-          spawnLootSafely(LootItemKind.COIN, sx - 1.0f, sz + 0.2f, 0.45f, b.id)
+          // 1F Sewing Hall loot strictly inside 2x GLB footprint X=[-11.10,+5.66], Z=[-14.46,+9.54]
+          spawnLootSafely(LootItemKind.ASSAULT_M416_ARCANE, sx - 2.4f, sz + 4.8f, 0.45f, b.id)
+          spawnLootSafely(LootItemKind.SHOTGUN, sx + 2.2f, sz - 1.6f, 0.45f, b.id)
+          spawnLootSafely(LootItemKind.MEDKIT, sx - 3.6f, sz - 2.8f, 0.45f, b.id)
+          spawnLootSafely(LootItemKind.MEDKIT, sx + 1.6f, sz + 5.6f, 0.45f, b.id)
+          spawnLootSafely(LootItemKind.VEST_LV3, sx - 4.8f, sz + 1.2f, 0.45f, b.id)
+          spawnLootSafely(LootItemKind.HELMET_LV3, sx + 2.4f, sz - 9.6f, 0.45f, b.id)
+          spawnLootSafely(LootItemKind.AMMO_PACK, sx - 0.8f, sz - 6.4f, 0.45f, b.id)
+          spawnLootSafely(LootItemKind.GLOO_WALL, sx + 1.8f, sz + 2.8f, 0.45f, b.id)
+          spawnLootSafely(LootItemKind.FRAG_GRENADE, sx - 6.8f, sz - 10.4f, 0.45f, b.id)
+          spawnLootSafely(LootItemKind.COIN, sx - 2.0f, sz + 0.4f, 0.45f, b.id)
 
-          // 2F Floor high-tier loot (aligned to real GLB 2F level y=2.84m)
-          spawnLootSafely(LootItemKind.ASSAULT_AK15, sx - 0.6f, sz - 2.2f, 3.05f, b.id)
-          spawnLootSafely(LootItemKind.SMG_MICRO, sx - 2.0f, sz + 2.6f, 3.05f, b.id)
-          spawnLootSafely(LootItemKind.VEST_LV4, sx + 0.8f, sz + 2.6f, 3.05f, b.id)
-          spawnLootSafely(LootItemKind.HELMET_LV4, sx - 1.8f, sz - 5.2f, 3.05f, b.id)
-          spawnLootSafely(LootItemKind.MEDKIT, sx - 0.4f, sz + 1.2f, 3.05f, b.id)
-          spawnLootSafely(LootItemKind.AMMO_PACK, sx + 1.2f, sz - 5.0f, 3.05f, b.id)
-          spawnLootSafely(LootItemKind.ATTACHMENT_OPTIC, sx - 2.2f, sz - 0.6f, 3.05f, b.id)
-          spawnLootSafely(LootItemKind.GLOO_WALL, sx + 0.2f, sz + 3.0f, 3.05f, b.id)
+          // 2F Floor high-tier loot (aligned to 2x GLB 2F level y=5.54m)
+          spawnLootSafely(LootItemKind.ASSAULT_AK15, sx - 1.2f, sz - 4.4f, 5.75f, b.id)
+          spawnLootSafely(LootItemKind.SMG_MICRO, sx - 4.0f, sz + 5.2f, 5.75f, b.id)
+          spawnLootSafely(LootItemKind.VEST_LV4, sx + 1.6f, sz + 5.2f, 5.75f, b.id)
+          spawnLootSafely(LootItemKind.HELMET_LV4, sx - 3.6f, sz - 10.4f, 5.75f, b.id)
+          spawnLootSafely(LootItemKind.MEDKIT, sx - 0.8f, sz + 2.4f, 5.75f, b.id)
+          spawnLootSafely(LootItemKind.AMMO_PACK, sx + 2.4f, sz - 10.0f, 5.75f, b.id)
+          spawnLootSafely(LootItemKind.ATTACHMENT_OPTIC, sx - 4.4f, sz - 1.2f, 5.75f, b.id)
+          spawnLootSafely(LootItemKind.GLOO_WALL, sx + 0.4f, sz + 6.0f, 5.75f, b.id)
 
-          // 3F Upper Deck elite loot (aligned to real GLB 3F level y=5.34m)
-          spawnLootSafely(LootItemKind.SNIPER_RIFLE, sx - 1.4f, sz - 5.2f, 5.55f, b.id)
-          spawnLootSafely(LootItemKind.MEDKIT, sx + 0.8f, sz - 5.2f, 5.55f, b.id)
-          spawnLootSafely(LootItemKind.AMMO_PACK, sx - 2.2f, sz + 1.8f, 5.55f, b.id)
-          spawnLootSafely(LootItemKind.COIN, sx - 0.6f, sz + 2.2f, 5.55f, b.id)
+          // 3F Upper Deck elite loot (aligned to 2x GLB 3F level y=10.54m)
+          spawnLootSafely(LootItemKind.SNIPER_RIFLE, sx - 2.8f, sz - 10.4f, 10.75f, b.id)
+          spawnLootSafely(LootItemKind.MEDKIT, sx + 1.6f, sz - 10.4f, 10.75f, b.id)
+          spawnLootSafely(LootItemKind.AMMO_PACK, sx - 4.4f, sz + 3.6f, 10.75f, b.id)
+          spawnLootSafely(LootItemKind.COIN, sx - 1.2f, sz + 4.4f, 10.75f, b.id)
         }
         "factory_abandoned" -> {
           val ax = b.x
           val az = b.z
-          // 1F Abandoned Main Hall & West Annex loot
-          spawnLootSafely(LootItemKind.ASSAULT_COLT_M4A1, ax + 3.6f, az - 1.6f, 0.45f, b.id)
-          spawnLootSafely(LootItemKind.SMG_MICRO, ax - 9.8f, az + 0.2f, 0.45f, b.id)
-          spawnLootSafely(LootItemKind.SHOTGUN, ax - 7.8f, az - 2.8f, 0.45f, b.id)
-          spawnLootSafely(LootItemKind.MEDKIT, ax + 0.2f, az - 2.8f, 0.45f, b.id)
-          spawnLootSafely(LootItemKind.MEDKIT, ax - 11.4f, az + 3.2f, 0.45f, b.id)
-          spawnLootSafely(LootItemKind.VEST_LV3, ax + 7.6f, az - 1.2f, 0.45f, b.id)
-          spawnLootSafely(LootItemKind.HELMET_LV3, ax - 5.2f, az - 1.4f, 0.45f, b.id)
-          spawnLootSafely(LootItemKind.AMMO_PACK, ax + 1.8f, az + 0.2f, 0.45f, b.id)
-          spawnLootSafely(LootItemKind.GLOO_WALL, ax - 8.2f, az + 3.4f, 0.45f, b.id)
-          spawnLootSafely(LootItemKind.FRAG_GRENADE, ax + 11.8f, az - 1.4f, 0.45f, b.id)
+          // 1F Abandoned Main Hall & West Annex loot (2x GLB footprint X=[-29.6,+29.6], Z=[-11.0,+11.0])
+          spawnLootSafely(LootItemKind.ASSAULT_COLT_M4A1, ax + 7.2f, az - 3.2f, 0.45f, b.id)
+          spawnLootSafely(LootItemKind.SMG_MICRO, ax - 19.6f, az + 0.4f, 0.45f, b.id)
+          spawnLootSafely(LootItemKind.SHOTGUN, ax - 15.6f, az - 5.6f, 0.45f, b.id)
+          spawnLootSafely(LootItemKind.MEDKIT, ax + 0.4f, az - 5.6f, 0.45f, b.id)
+          spawnLootSafely(LootItemKind.MEDKIT, ax - 22.8f, az + 6.4f, 0.45f, b.id)
+          spawnLootSafely(LootItemKind.VEST_LV3, ax + 15.2f, az - 2.4f, 0.45f, b.id)
+          spawnLootSafely(LootItemKind.HELMET_LV3, ax - 10.4f, az - 2.8f, 0.45f, b.id)
+          spawnLootSafely(LootItemKind.AMMO_PACK, ax + 3.6f, az + 0.4f, 0.45f, b.id)
+          spawnLootSafely(LootItemKind.GLOO_WALL, ax - 16.4f, az + 6.8f, 0.45f, b.id)
+          spawnLootSafely(LootItemKind.FRAG_GRENADE, ax + 23.6f, az - 2.8f, 0.45f, b.id)
 
-          // 2F Gallery & 2F Armory Vault elite loot
-          spawnLootSafely(LootItemKind.ASSAULT_M416_ARCANE, ax - 2.4f, az - 2.4f, 3.65f, b.id)
-          spawnLootSafely(LootItemKind.SNIPER_RIFLE, ax - 10.2f, az + 3.0f, 3.65f, b.id)
-          spawnLootSafely(LootItemKind.VEST_LV4, ax - 8.2f, az + 3.0f, 3.65f, b.id)
-          spawnLootSafely(LootItemKind.HELMET_LV4, ax - 12.2f, az + 2.8f, 3.65f, b.id)
-          spawnLootSafely(LootItemKind.MEDKIT, ax + 2.8f, az - 2.2f, 3.65f, b.id)
-          spawnLootSafely(LootItemKind.AMMO_PACK, ax - 6.8f, az - 2.4f, 3.65f, b.id)
-          spawnLootSafely(LootItemKind.ATTACHMENT_OPTIC, ax - 10.0f, az - 2.4f, 3.65f, b.id)
-          spawnLootSafely(LootItemKind.COIN, ax + 0.4f, az - 0.8f, 3.65f, b.id)
+          // 2F Gallery & 2F Armory Vault elite loot (aligned to 2x GLB 2F level y=6.64m)
+          spawnLootSafely(LootItemKind.ASSAULT_M416_ARCANE, ax - 4.8f, az - 4.8f, 6.85f, b.id)
+          spawnLootSafely(LootItemKind.SNIPER_RIFLE, ax - 20.4f, az + 6.0f, 6.85f, b.id)
+          spawnLootSafely(LootItemKind.VEST_LV4, ax - 16.4f, az + 6.0f, 6.85f, b.id)
+          spawnLootSafely(LootItemKind.HELMET_LV4, ax - 24.4f, az + 5.6f, 6.85f, b.id)
+          spawnLootSafely(LootItemKind.MEDKIT, ax + 5.6f, az - 4.4f, 6.85f, b.id)
+          spawnLootSafely(LootItemKind.AMMO_PACK, ax - 13.6f, az - 4.8f, 6.85f, b.id)
+          spawnLootSafely(LootItemKind.ATTACHMENT_OPTIC, ax - 20.0f, az - 4.8f, 6.85f, b.id)
+          spawnLootSafely(LootItemKind.COIN, ax + 0.8f, az - 1.6f, 6.85f, b.id)
         }
         "city_mini_low_poly_city_v2" -> {
           val cx = b.x
           val cz = b.z
-          // Street & building-interior loot spread across West Low Poly City (X=[-220..-10], Z=[-104..+104])
-          spawnLootSafely(LootItemKind.ASSAULT_M416_ARCANE, cx - 35f, cz - 28f, 0.35f, b.id)
-          spawnLootSafely(LootItemKind.ASSAULT_AK15, cx + 32f, cz - 30f, 0.35f, b.id)
-          spawnLootSafely(LootItemKind.SHOTGUN, cx - 40f, cz + 32f, 0.35f, b.id)
-          spawnLootSafely(LootItemKind.SMG_MICRO, cx + 36f, cz + 28f, 0.35f, b.id)
-          spawnLootSafely(LootItemKind.SNIPER_RIFLE, cx, cz - 58f, 0.35f, b.id)
-          spawnLootSafely(LootItemKind.MEDKIT, cx - 18f, cz + 4f, 0.35f, b.id)
-          spawnLootSafely(LootItemKind.MEDKIT, cx + 48f, cz + 6f, 0.35f, b.id)
-          spawnLootSafely(LootItemKind.VEST_LV3, cx - 55f, cz - 8f, 0.35f, b.id)
-          spawnLootSafely(LootItemKind.HELMET_LV3, cx + 18f, cz + 56f, 0.35f, b.id)
-          spawnLootSafely(LootItemKind.AMMO_PACK, cx - 4f, cz - 10f, 0.35f, b.id)
-          spawnLootSafely(LootItemKind.GLOO_WALL, cx + 52f, cz - 54f, 0.35f, b.id)
-          spawnLootSafely(LootItemKind.FRAG_GRENADE, cx - 64f, cz + 54f, 0.35f, b.id)
+          // Street & building-interior loot spread across 2x West Low Poly City (X=[-400..+20], Z=[-208..+208])
+          spawnLootSafely(LootItemKind.ASSAULT_M416_ARCANE, cx - 70f, cz - 56f, 0.35f, b.id)
+          spawnLootSafely(LootItemKind.ASSAULT_AK15, cx + 64f, cz - 60f, 0.35f, b.id)
+          spawnLootSafely(LootItemKind.SHOTGUN, cx - 80f, cz + 64f, 0.35f, b.id)
+          spawnLootSafely(LootItemKind.SMG_MICRO, cx + 72f, cz + 56f, 0.35f, b.id)
+          spawnLootSafely(LootItemKind.SNIPER_RIFLE, cx, cz - 116f, 0.35f, b.id)
+          spawnLootSafely(LootItemKind.MEDKIT, cx - 36f, cz + 8f, 0.35f, b.id)
+          spawnLootSafely(LootItemKind.MEDKIT, cx + 96f, cz + 12f, 0.35f, b.id)
+          spawnLootSafely(LootItemKind.VEST_LV3, cx - 110f, cz - 16f, 0.35f, b.id)
+          spawnLootSafely(LootItemKind.HELMET_LV3, cx + 36f, cz + 112f, 0.35f, b.id)
+          spawnLootSafely(LootItemKind.AMMO_PACK, cx - 8f, cz - 20f, 0.35f, b.id)
+          spawnLootSafely(LootItemKind.GLOO_WALL, cx + 104f, cz - 108f, 0.35f, b.id)
+          spawnLootSafely(LootItemKind.FRAG_GRENADE, cx - 128f, cz + 108f, 0.35f, b.id)
         }
         "city_mini_pack_15_building" -> {
           val cx = b.x
           val cz = b.z
-          // Street, courtyard & building-interior loot spread across East 15 Building Town (X=[+55.5..+154.5], Z=[-56..+56])
-          spawnLootSafely(LootItemKind.ASSAULT_COLT_M4A1, cx - 22f, cz - 22f, 0.35f, b.id)
-          spawnLootSafely(LootItemKind.ASSAULT_M416_ARCANE, cx + 22f, cz - 20f, 0.35f, b.id)
-          spawnLootSafely(LootItemKind.SHOTGUN, cx - 24f, cz + 22f, 0.35f, b.id)
-          spawnLootSafely(LootItemKind.SMG_MICRO, cx + 24f, cz + 22f, 0.35f, b.id)
-          spawnLootSafely(LootItemKind.SNIPER_RIFLE, cx, cz - 36f, 0.35f, b.id)
-          spawnLootSafely(LootItemKind.MEDKIT, cx - 10f, cz, 0.35f, b.id)
-          spawnLootSafely(LootItemKind.MEDKIT, cx + 16f, cz + 8f, 0.35f, b.id)
-          spawnLootSafely(LootItemKind.VEST_LV4, cx - 32f, cz - 4f, 0.35f, b.id)
-          spawnLootSafely(LootItemKind.HELMET_LV4, cx + 32f, cz + 4f, 0.35f, b.id)
-          spawnLootSafely(LootItemKind.AMMO_PACK, cx, cz + 18f, 0.35f, b.id)
-          spawnLootSafely(LootItemKind.GLOO_WALL, cx - 14f, cz + 36f, 0.35f, b.id)
-          spawnLootSafely(LootItemKind.COIN, cx + 12f, cz - 30f, 0.35f, b.id)
+          // Street, courtyard & building-interior loot spread across 2x East 15 Building Town (X=[+101..+299], Z=[-112..+112])
+          spawnLootSafely(LootItemKind.ASSAULT_COLT_M4A1, cx - 44f, cz - 44f, 0.35f, b.id)
+          spawnLootSafely(LootItemKind.ASSAULT_M416_ARCANE, cx + 44f, cz - 40f, 0.35f, b.id)
+          spawnLootSafely(LootItemKind.SHOTGUN, cx - 48f, cz + 44f, 0.35f, b.id)
+          spawnLootSafely(LootItemKind.SMG_MICRO, cx + 48f, cz + 44f, 0.35f, b.id)
+          spawnLootSafely(LootItemKind.SNIPER_RIFLE, cx, cz - 72f, 0.35f, b.id)
+          spawnLootSafely(LootItemKind.MEDKIT, cx - 20f, cz, 0.35f, b.id)
+          spawnLootSafely(LootItemKind.MEDKIT, cx + 32f, cz + 16f, 0.35f, b.id)
+          spawnLootSafely(LootItemKind.VEST_LV4, cx - 64f, cz - 8f, 0.35f, b.id)
+          spawnLootSafely(LootItemKind.HELMET_LV4, cx + 64f, cz + 8f, 0.35f, b.id)
+          spawnLootSafely(LootItemKind.AMMO_PACK, cx, cz + 36f, 0.35f, b.id)
+          spawnLootSafely(LootItemKind.GLOO_WALL, cx - 28f, cz + 72f, 0.35f, b.id)
+          spawnLootSafely(LootItemKind.COIN, cx + 24f, cz - 60f, 0.35f, b.id)
         }
       }
     }
@@ -7821,16 +7822,16 @@ class GameSimulation(var world: WorldData) {
       when (activeMapId) {
         GameMapId.CITY_MINI ->
           when {
-            playerX in -224f..-8f && playerZ in -108f..108f -> "LOW POLY CITY"
-            playerX in 52f..158f && playerZ in -60f..60f -> "15 BUILDING TOWN"
-            playerX in -12f..56f && playerZ in -22f..22f -> "CITY CONNECTOR ROAD"
+            playerX in -406f..24f && playerZ in -214f..214f -> "LOW POLY CITY"
+            playerX in 96f..304f && playerZ in -118f..118f -> "15 BUILDING TOWN"
+            playerX in 18f..102f && playerZ in -30f..30f -> "CITY CONNECTOR ROAD"
             else -> "CITY MINI MAP"
           }
         GameMapId.INDIA ->
           when {
-            hypot(playerX - 63f, playerZ - 102f) < 16f -> "SEWING FACTORY"
-            hypot(playerX - 105f, playerZ - 102f) < 18f -> "ABANDONED FACTORY"
-            playerX in 44f..128f && playerZ in 84f..136f -> "FACTORY INDUSTRIAL ZONE"
+            hypot(playerX - 58f, playerZ - 108f) < 20f -> "SEWING FACTORY"
+            hypot(playerX - 106f, playerZ - 108f) < 32f -> "ABANDONED FACTORY"
+            playerX in 38f..146f && playerZ in 88f..136f -> "FACTORY INDUSTRIAL ZONE"
             hypot(playerX - 63.8f, playerZ - 62.2f) < 16f -> "CITY HOSPITAL · HELIPAD"
             hypot(playerX - 103.4f, playerZ - 65.4f) < 15f -> "CITY POLICE STATION"
             hypot(playerX - 96.8f, playerZ - 29.8f) < 14f -> "CITY FOUNTAIN PLAZA"
@@ -7852,9 +7853,9 @@ class GameSimulation(var world: WorldData) {
           }
         GameMapId.NEXTERA ->
           when {
-            hypot(playerX - 113f, playerZ + 21f) < 16f -> "SEWING FACTORY"
-            hypot(playerX - 144f, playerZ + 21f) < 18f -> "ABANDONED FACTORY"
-            playerX in 96f..164f && playerZ in -36f..2f -> "FACTORY INDUSTRIAL ZONE"
+            hypot(playerX - 104f, playerZ + 26f) < 20f -> "SEWING FACTORY"
+            hypot(playerX - 150f, playerZ + 26f) < 32f -> "ABANDONED FACTORY"
+            playerX in 84f..188f && playerZ in -46f..0f -> "FACTORY INDUSTRIAL ZONE"
             hypot(playerX - 49.8f, playerZ - 108.2f) < 16f -> "CITY HOSPITAL · HELIPAD"
             hypot(playerX - 89.4f, playerZ - 111.4f) < 15f -> "CITY POLICE STATION"
             hypot(playerX - 82.8f, playerZ - 75.8f) < 14f -> "CITY FOUNTAIN PLAZA"

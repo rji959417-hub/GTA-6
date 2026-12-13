@@ -394,8 +394,11 @@ object CollisionSolver {
   }
 
   fun clampCarToIsland(x: Float, z: Float, margin: Float = 2.0f): Pair<Float, Float> {
-    var cx = x.coerceIn(-296f, 296f)
-    var cz = z.coerceIn(-296f, 296f)
+    val limit =
+      if (com.example.game.world.TerrainHeightfield.activeMap == com.example.game.state.GameMapId.CITY_MINI) 460f
+      else 296f
+    var cx = x.coerceIn(-limit, limit)
+    var cz = z.coerceIn(-limit, limit)
     if (isOnBridge(cx, cz)) return Pair(cx, cz)
     val dCoast = com.example.game.world.TerrainHeightfield.signedCoastDistance(cx, cz)
     if (dCoast <= -margin * 0.4f) return Pair(cx, cz)
@@ -418,12 +421,19 @@ object CollisionSolver {
     return Pair(cx, cz)
   }
 
-  fun clampSwimmerToWorld(x: Float, z: Float): Pair<Float, Float> =
-    Pair(x.coerceIn(-340f, 340f), z.coerceIn(-340f, 340f))
+  fun clampSwimmerToWorld(x: Float, z: Float): Pair<Float, Float> {
+    val limit =
+      if (com.example.game.world.TerrainHeightfield.activeMap == com.example.game.state.GameMapId.CITY_MINI) 520f
+      else 340f
+    return Pair(x.coerceIn(-limit, limit), z.coerceIn(-limit, limit))
+  }
 
   fun resolveBoatWaterBounds(x: Float, z: Float): Triple<Float, Float, Boolean> {
-    var bx = x.coerceIn(-344f, 344f)
-    var bz = z.coerceIn(-344f, 344f)
+    val limit =
+      if (com.example.game.world.TerrainHeightfield.activeMap == com.example.game.state.GameMapId.CITY_MINI) 520f
+      else 344f
+    var bx = x.coerceIn(-limit, limit)
+    var bz = z.coerceIn(-limit, limit)
     var hit = (bx != x || bz != z)
 
     val pierBoxes =

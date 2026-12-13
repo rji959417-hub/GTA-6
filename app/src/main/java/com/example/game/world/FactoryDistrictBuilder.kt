@@ -28,10 +28,10 @@ object FactoryDistrictBuilder {
     streetLights: MutableList<StreetLightSpec>,
     interactiveDoors: MutableList<InteractiveDoorSpec> = mutableListOf(),
   ) {
-    val courtyardMinX = sewingX - 15.5f
-    val courtyardMaxX = abandonedX + 18.5f
-    val courtyardMinZ = buildingZ - 11.5f
-    val courtyardMaxZ = buildingZ + 17.5f
+    val courtyardMinX = sewingX - 18.0f
+    val courtyardMaxX = abandonedX + 36.0f
+    val courtyardMinZ = buildingZ - 18.0f
+    val courtyardMaxZ = buildingZ + 24.0f
     val courtyardCx = (courtyardMinX + courtyardMaxX) * 0.5f
     val courtyardCz = (courtyardMinZ + courtyardMaxZ) * 0.5f
     val courtyardW = courtyardMaxX - courtyardMinX
@@ -41,7 +41,7 @@ object FactoryDistrictBuilder {
     val roadAsphaltColor = floatArrayOf(0.24f, 0.26f, 0.30f)
     val hazardYellow = floatArrayOf(0.94f, 0.74f, 0.16f)
     val stairTreadColor = floatArrayOf(0.42f, 0.44f, 0.47f)
-    val wallT = 0.45f
+    val wallT = 0.65f
 
     // 1. Flat concrete factory yard pad + walkable ground surface
     staticBoxes +=
@@ -67,7 +67,7 @@ object FactoryDistrictBuilder {
       )
 
     // 2. Service road apron along the front (south side) of the yard
-    val roadZ = buildingZ + 12.8f
+    val roadZ = buildingZ + 17.5f
     staticBoxes +=
       PropBoxSpec(
         cx = courtyardCx,
@@ -75,12 +75,12 @@ object FactoryDistrictBuilder {
         cz = roadZ,
         sx = courtyardW - 1.5f,
         sy = 0.03f,
-        sz = 7.2f,
+        sz = 8.4f,
         color = roadAsphaltColor,
         surface = MaterialSurface.ASPHALT,
         roughness = 0.82f,
       )
-    for (dashIdx in -4..4) {
+    for (dashIdx in -6..6) {
       staticBoxes +=
         PropBoxSpec(
           cx = courtyardCx + dashIdx * 7.2f,
@@ -95,7 +95,7 @@ object FactoryDistrictBuilder {
         )
     }
 
-    // 3. Real 3D .GLB Architectural Models (exact GLB geometry, materials & embedded textures)
+    // 3. Real 3D .GLB Architectural Models (exact 2x scale in length, width & height)
     glbBuildings +=
       GlbBuildingSpec(
         id = "factory_sewing",
@@ -105,7 +105,7 @@ object FactoryDistrictBuilder {
         y = 0.14f,
         z = buildingZ,
         yawDeg = 0f,
-        targetMaxHorizontalMeters = 22f,
+        targetMaxHorizontalMeters = com.example.game.gl.BuildingGlbGpuModel.TARGET_SEWING_FACTORY_SPAN_METERS,
       )
     glbBuildings +=
       GlbBuildingSpec(
@@ -116,49 +116,49 @@ object FactoryDistrictBuilder {
         y = 0.14f,
         z = buildingZ,
         yawDeg = 0f,
-        targetMaxHorizontalMeters = 30f,
+        targetMaxHorizontalMeters = com.example.game.gl.BuildingGlbGpuModel.TARGET_ABANDONED_FACTORY_SPAN_METERS,
       )
 
     // =========================================================================
-    // 4. SEWING FACTORY — EXACT GLB FOOTPRINT (X = [-5.55, +2.83], Z = [-7.23, +4.77])
+    // 4. SEWING FACTORY — EXACT 2x GLB FOOTPRINT (X = [-11.10, +5.66], Z = [-14.46, +9.54])
     //    No added props/doors/decks; only real wall colliders, doorway gates & interior stairs.
     // =========================================================================
-    val sewMinX = sewingX - 5.55f
-    val sewMaxX = sewingX + 2.83f
-    val sewMinZ = buildingZ - 7.23f
-    val sewMaxZ = buildingZ + 4.77f
-    val sewH = 7.8f
-    val sew2fY = 2.84f // Matches GLB 2nd floor slab (0.14 + 2.70m)
-    val sew3fY = 5.34f // Matches GLB 3rd floor / upper roof deck (0.14 + 5.20m)
+    val sewMinX = sewingX - 11.10f
+    val sewMaxX = sewingX + 5.66f
+    val sewMinZ = buildingZ - 14.46f
+    val sewMaxZ = buildingZ + 9.54f
+    val sewH = 15.6f
+    val sew2fY = 5.54f // Matches 2x GLB 2nd floor slab (0.14 + 5.40m)
+    val sew3fY = 10.54f // Matches 2x GLB 3rd floor / upper roof deck (0.14 + 10.40m)
 
     // FIRST Sewing Factory collider MUST be solid West Wall south section
-    aabbs += AabbCollider(sewMinX, buildingZ - 1.5f, sewMinX + wallT, sewMaxZ, minY = 0f, maxY = sewH, tag = "Sewing Factory")
-    // West Wall north of West Side Doorway (gap: buildingZ - 4.3f .. buildingZ - 1.5f)
-    aabbs += AabbCollider(sewMinX, sewMinZ, sewMinX + wallT, buildingZ - 4.3f, minY = 0f, maxY = sewH, tag = "Sewing Factory")
+    aabbs += AabbCollider(sewMinX, buildingZ - 3.0f, sewMinX + wallT, sewMaxZ, minY = 0f, maxY = sewH, tag = "Sewing Factory")
+    // West Wall north of West Side Doorway (gap: buildingZ - 8.6f .. buildingZ - 3.0f)
+    aabbs += AabbCollider(sewMinX, sewMinZ, sewMinX + wallT, buildingZ - 8.6f, minY = 0f, maxY = sewH, tag = "Sewing Factory")
 
-    // South Front Entrance Wall (gap at real GLB front entrance: sewingX - 2.6f .. sewingX + 0.4f)
-    aabbs += AabbCollider(sewMinX, sewMaxZ - wallT, sewingX - 2.6f, sewMaxZ, minY = 0f, maxY = sewH, tag = "Sewing Factory")
-    aabbs += AabbCollider(sewingX + 0.4f, sewMaxZ - wallT, sewMaxX, sewMaxZ, minY = 0f, maxY = sewH, tag = "Sewing Factory")
+    // South Front Entrance Wall (gap at real GLB front entrance: sewingX - 5.2f .. sewingX + 0.8f)
+    aabbs += AabbCollider(sewMinX, sewMaxZ - wallT, sewingX - 5.2f, sewMaxZ, minY = 0f, maxY = sewH, tag = "Sewing Factory")
+    aabbs += AabbCollider(sewingX + 0.8f, sewMaxZ - wallT, sewMaxX, sewMaxZ, minY = 0f, maxY = sewH, tag = "Sewing Factory")
 
-    // North Rear Entrance Wall (gap at real GLB rear steps: sewingX - 3.6f .. sewingX - 0.8f)
-    aabbs += AabbCollider(sewMinX, sewMinZ, sewingX - 3.6f, sewMinZ + wallT, minY = 0f, maxY = sewH, tag = "Sewing Factory")
-    aabbs += AabbCollider(sewingX - 0.8f, sewMinZ, sewMaxX, sewMinZ + wallT, minY = 0f, maxY = sewH, tag = "Sewing Factory")
+    // North Rear Entrance Wall (gap at real GLB rear steps: sewingX - 7.2f .. sewingX - 1.6f)
+    aabbs += AabbCollider(sewMinX, sewMinZ, sewingX - 7.2f, sewMinZ + wallT, minY = 0f, maxY = sewH, tag = "Sewing Factory")
+    aabbs += AabbCollider(sewingX - 1.6f, sewMinZ, sewMaxX, sewMinZ + wallT, minY = 0f, maxY = sewH, tag = "Sewing Factory")
 
-    // East Side Wall (gap: buildingZ - 1.6f .. buildingZ + 1.2f)
-    aabbs += AabbCollider(sewMaxX - wallT, sewMinZ, sewMaxX, buildingZ - 1.6f, minY = 0f, maxY = sewH, tag = "Sewing Factory")
-    aabbs += AabbCollider(sewMaxX - wallT, buildingZ + 1.2f, sewMaxX, sewMaxZ, minY = 0f, maxY = sewH, tag = "Sewing Factory")
+    // East Side Wall (gap: buildingZ - 3.2f .. buildingZ + 2.4f)
+    aabbs += AabbCollider(sewMaxX - wallT, sewMinZ, sewMaxX, buildingZ - 3.2f, minY = 0f, maxY = sewH, tag = "Sewing Factory")
+    aabbs += AabbCollider(sewMaxX - wallT, buildingZ + 2.4f, sewMaxX, sewMaxZ, minY = 0f, maxY = sewH, tag = "Sewing Factory")
 
-    // Openable doorway gates aligned strictly to the real Sewing Factory GLB openings
+    // Openable doorway gates aligned strictly to the real 2x Sewing Factory GLB openings
     interactiveDoors +=
       InteractiveDoorSpec(
         id = "sewing_door_south",
         buildingTag = "Sewing Factory",
         label = "SEWING MAIN DOOR",
-        hingeX = sewingX - 2.55f,
+        hingeX = sewingX - 5.10f,
         hingeY = 0.14f,
-        hingeZ = sewMaxZ - 0.22f,
-        width = 2.9f,
-        height = 2.55f,
+        hingeZ = sewMaxZ - 0.32f,
+        width = 5.8f,
+        height = 5.1f,
         closedYawDeg = 0f,
         openYawDeg = 96f,
       )
@@ -167,11 +167,11 @@ object FactoryDistrictBuilder {
         id = "sewing_door_north",
         buildingTag = "Sewing Factory",
         label = "SEWING BACK DOOR",
-        hingeX = sewingX - 3.55f,
+        hingeX = sewingX - 7.10f,
         hingeY = 0.14f,
-        hingeZ = sewMinZ + 0.22f,
-        width = 2.7f,
-        height = 2.55f,
+        hingeZ = sewMinZ + 0.32f,
+        width = 5.4f,
+        height = 5.1f,
         closedYawDeg = 0f,
         openYawDeg = -96f,
       )
@@ -180,11 +180,11 @@ object FactoryDistrictBuilder {
         id = "sewing_door_east",
         buildingTag = "Sewing Factory",
         label = "SEWING EAST DOOR",
-        hingeX = sewMaxX - 0.22f,
+        hingeX = sewMaxX - 0.32f,
         hingeY = 0.14f,
-        hingeZ = buildingZ - 1.55f,
-        width = 2.7f,
-        height = 2.55f,
+        hingeZ = buildingZ - 3.10f,
+        width = 5.4f,
+        height = 5.1f,
         closedYawDeg = -90f,
         openYawDeg = -186f,
       )
@@ -193,21 +193,21 @@ object FactoryDistrictBuilder {
         id = "sewing_door_west",
         buildingTag = "Sewing Factory",
         label = "SEWING WEST DOOR",
-        hingeX = sewMinX + 0.22f,
+        hingeX = sewMinX + 0.32f,
         hingeY = 0.14f,
-        hingeZ = buildingZ - 4.25f,
-        width = 2.7f,
-        height = 2.55f,
+        hingeZ = buildingZ - 8.50f,
+        width = 5.4f,
+        height = 5.1f,
         closedYawDeg = -90f,
         openYawDeg = 6f,
       )
 
     // Sewing Factory 1F -> 2F Interior Staircase (along interior West wall, rises South -> North NEG_Z)
     buildCleanInteriorStaircase(
-      minX = sewMinX + 0.55f,
-      maxX = sewMinX + 2.25f,
-      minZ = buildingZ - 3.6f,
-      maxZ = buildingZ + 1.2f,
+      minX = sewMinX + 0.70f,
+      maxX = sewMinX + 3.60f,
+      minZ = buildingZ - 7.2f,
+      maxZ = buildingZ + 2.4f,
       baseY = 0.14f,
       topY = sew2fY,
       rampAxis = RampAxis.NEG_Z,
@@ -215,34 +215,35 @@ object FactoryDistrictBuilder {
       tag = "Sewing Factory 1F-2F Stairs",
       staticBoxes = staticBoxes,
       walkableFloors = walkableFloors,
+      steps = 20,
     )
 
-    // Sewing Factory 2F Walkable Floor (pure collision floor aligned to GLB 2F slab; open stairwell above 1F->2F stairs)
+    // Sewing Factory 2F Walkable Floor (pure collision floor aligned to 2x GLB 2F slab; open stairwell above 1F->2F stairs)
     walkableFloors +=
       WalkableFloorSpec(
-        minX = sewMinX + 2.25f,
-        minZ = sewMinZ + 0.45f,
-        maxX = sewMaxX - 0.45f,
-        maxZ = sewMaxZ - 0.45f,
+        minX = sewMinX + 3.60f,
+        minZ = sewMinZ + 0.65f,
+        maxX = sewMaxX - 0.65f,
+        maxZ = sewMaxZ - 0.65f,
         baseElevationY = sew2fY,
         tag = "Sewing Factory 2F Floor",
       )
     walkableFloors +=
       WalkableFloorSpec(
-        minX = sewMinX + 0.45f,
-        minZ = sewMinZ + 0.45f,
-        maxX = sewMinX + 2.25f,
-        maxZ = buildingZ - 3.55f,
+        minX = sewMinX + 0.65f,
+        minZ = sewMinZ + 0.65f,
+        maxX = sewMinX + 3.60f,
+        maxZ = buildingZ - 7.15f,
         baseElevationY = sew2fY,
         tag = "Sewing Factory 2F Landing",
       )
 
     // Sewing Factory 2F -> 3F Interior Staircase (along interior East wall, rises South -> North NEG_Z)
     buildCleanInteriorStaircase(
-      minX = sewMaxX - 2.25f,
-      maxX = sewMaxX - 0.55f,
-      minZ = buildingZ - 3.6f,
-      maxZ = buildingZ + 1.2f,
+      minX = sewMaxX - 3.60f,
+      maxX = sewMaxX - 0.70f,
+      minZ = buildingZ - 7.2f,
+      maxZ = buildingZ + 2.4f,
       baseY = sew2fY,
       topY = sew3fY,
       rampAxis = RampAxis.NEG_Z,
@@ -250,74 +251,75 @@ object FactoryDistrictBuilder {
       tag = "Sewing Factory 2F-3F Stairs",
       staticBoxes = staticBoxes,
       walkableFloors = walkableFloors,
+      steps = 20,
     )
 
-    // Sewing Factory 3F Upper Deck (pure collision floor aligned to GLB 3F roof slab; open stairwell above 2F->3F stairs)
+    // Sewing Factory 3F Upper Deck (pure collision floor aligned to 2x GLB 3F roof slab; open stairwell above 2F->3F stairs)
     walkableFloors +=
       WalkableFloorSpec(
-        minX = sewMinX + 0.45f,
-        minZ = sewMinZ + 0.45f,
-        maxX = sewMaxX - 0.45f,
-        maxZ = buildingZ - 3.55f,
+        minX = sewMinX + 0.65f,
+        minZ = sewMinZ + 0.65f,
+        maxX = sewMaxX - 0.65f,
+        maxZ = buildingZ - 7.15f,
         baseElevationY = sew3fY,
         tag = "Sewing Factory 3F Floor",
       )
     walkableFloors +=
       WalkableFloorSpec(
-        minX = sewMinX + 0.45f,
-        minZ = buildingZ - 3.55f,
-        maxX = sewMaxX - 2.25f,
-        maxZ = sewMaxZ - 0.45f,
+        minX = sewMinX + 0.65f,
+        minZ = buildingZ - 7.15f,
+        maxX = sewMaxX - 3.60f,
+        maxZ = sewMaxZ - 0.65f,
         baseElevationY = sew3fY,
         tag = "Sewing Factory 3F Floor",
       )
 
     // =========================================================================
-    // 5. ABANDONED FACTORY — EXACT GLB FOOTPRINT (Main Hall + West Annex)
+    // 5. ABANDONED FACTORY — EXACT 2x GLB FOOTPRINT (Main Hall + West Annex)
     //    No added props/doors/decks; only real wall colliders, doorway gates & interior stairs.
     // =========================================================================
-    val abMinX = abandonedX - 14.8f
-    val abMaxX = abandonedX + 14.8f
-    val abMinZ = buildingZ - 5.5f
-    val abMidZ = buildingZ + 1.8f
-    val abAnnexMaxZ = buildingZ + 5.5f
-    val abAnnexSplitX = abandonedX - 5.4f
-    val abH = 5.8f
-    val ab2fY = 3.39f // Matches GLB 2nd floor slab (0.14 + 3.25m)
+    val abMinX = abandonedX - 29.6f
+    val abMaxX = abandonedX + 29.6f
+    val abMinZ = buildingZ - 11.0f
+    val abMidZ = buildingZ + 3.6f
+    val abAnnexMaxZ = buildingZ + 11.0f
+    val abAnnexSplitX = abandonedX - 10.8f
+    val abH = 11.6f
+    val ab2fY = 6.64f // Matches 2x GLB 2nd floor slab (0.14 + 6.50m)
 
     // FIRST Abandoned Factory collider MUST be solid North Wall
     aabbs += AabbCollider(abMinX, abMinZ, abMaxX, abMinZ + wallT, minY = 0f, maxY = abH, tag = "Abandoned Factory")
 
-    // Main Hall South Wall (gap: abandonedX + 2.4f .. abandonedX + 5.6f)
-    aabbs += AabbCollider(abAnnexSplitX, abMidZ - wallT, abandonedX + 2.4f, abMidZ, minY = 0f, maxY = abH, tag = "Abandoned Factory")
-    aabbs += AabbCollider(abandonedX + 5.6f, abMidZ - wallT, abMaxX, abMidZ, minY = 0f, maxY = abH, tag = "Abandoned Factory")
+    // Main Hall South Wall (gap: abandonedX + 4.8f .. abandonedX + 11.2f)
+    aabbs += AabbCollider(abAnnexSplitX, abMidZ - wallT, abandonedX + 4.8f, abMidZ, minY = 0f, maxY = abH, tag = "Abandoned Factory")
+    aabbs += AabbCollider(abandonedX + 11.2f, abMidZ - wallT, abMaxX, abMidZ, minY = 0f, maxY = abH, tag = "Abandoned Factory")
 
-    // East Loading Bay Wall (gap: buildingZ - 3.0f .. buildingZ - 0.2f)
-    aabbs += AabbCollider(abMaxX - wallT, abMinZ, abMaxX, buildingZ - 3.0f, minY = 0f, maxY = abH, tag = "Abandoned Factory")
-    aabbs += AabbCollider(abMaxX - wallT, buildingZ - 0.2f, abMaxX, abMidZ, minY = 0f, maxY = abH, tag = "Abandoned Factory")
+    // East Loading Bay Wall (gap: buildingZ - 6.0f .. buildingZ - 0.4f)
+    aabbs += AabbCollider(abMaxX - wallT, abMinZ, abMaxX, buildingZ - 6.0f, minY = 0f, maxY = abH, tag = "Abandoned Factory")
+    aabbs += AabbCollider(abMaxX - wallT, buildingZ - 0.4f, abMaxX, abMidZ, minY = 0f, maxY = abH, tag = "Abandoned Factory")
 
-    // West Outer Wall spanning Main Hall + West Annex (gap: buildingZ - 3.2f .. buildingZ - 0.4f)
-    aabbs += AabbCollider(abMinX, abMinZ, abMinX + wallT, buildingZ - 3.2f, minY = 0f, maxY = abH, tag = "Abandoned Factory")
-    aabbs += AabbCollider(abMinX, buildingZ - 0.4f, abMinX + wallT, abAnnexMaxZ, minY = 0f, maxY = abH, tag = "Abandoned Factory")
+    // West Outer Wall spanning Main Hall + West Annex (gap: buildingZ - 6.4f .. buildingZ - 0.8f)
+    aabbs += AabbCollider(abMinX, abMinZ, abMinX + wallT, buildingZ - 6.4f, minY = 0f, maxY = abH, tag = "Abandoned Factory")
+    aabbs += AabbCollider(abMinX, buildingZ - 0.8f, abMinX + wallT, abAnnexMaxZ, minY = 0f, maxY = abH, tag = "Abandoned Factory")
 
-    // West Annex South Front Wall (gap: abandonedX - 11.4f .. abandonedX - 8.4f)
-    aabbs += AabbCollider(abMinX, abAnnexMaxZ - wallT, abandonedX - 11.4f, abAnnexMaxZ, minY = 0f, maxY = abH, tag = "Abandoned Factory")
-    aabbs += AabbCollider(abandonedX - 8.4f, abAnnexMaxZ - wallT, abAnnexSplitX, abAnnexMaxZ, minY = 0f, maxY = abH, tag = "Abandoned Factory")
+    // West Annex South Front Wall (gap: abandonedX - 22.8f .. abandonedX - 16.8f)
+    aabbs += AabbCollider(abMinX, abAnnexMaxZ - wallT, abandonedX - 22.8f, abAnnexMaxZ, minY = 0f, maxY = abH, tag = "Abandoned Factory")
+    aabbs += AabbCollider(abandonedX - 16.8f, abAnnexMaxZ - wallT, abAnnexSplitX, abAnnexMaxZ, minY = 0f, maxY = abH, tag = "Abandoned Factory")
 
     // West Annex East Wall (exterior jog between main hall south wall & annex south wall)
     aabbs += AabbCollider(abAnnexSplitX - wallT, abMidZ, abAnnexSplitX, abAnnexMaxZ, minY = 0f, maxY = abH, tag = "Abandoned Factory")
 
-    // Openable doorway gates aligned strictly to the real Abandoned Factory GLB openings
+    // Openable doorway gates aligned strictly to the real 2x Abandoned Factory GLB openings
     interactiveDoors +=
       InteractiveDoorSpec(
         id = "abandoned_door_main",
         buildingTag = "Abandoned Factory",
         label = "FACTORY MAIN DOOR",
-        hingeX = abandonedX + 2.45f,
+        hingeX = abandonedX + 4.90f,
         hingeY = 0.14f,
-        hingeZ = abMidZ - 0.22f,
-        width = 3.1f,
-        height = 2.65f,
+        hingeZ = abMidZ - 0.32f,
+        width = 6.2f,
+        height = 5.3f,
         closedYawDeg = 0f,
         openYawDeg = 96f,
       )
@@ -326,11 +328,11 @@ object FactoryDistrictBuilder {
         id = "abandoned_door_annex",
         buildingTag = "Abandoned Factory",
         label = "ANNEX FRONT DOOR",
-        hingeX = abandonedX - 11.35f,
+        hingeX = abandonedX - 22.70f,
         hingeY = 0.14f,
-        hingeZ = abAnnexMaxZ - 0.22f,
-        width = 2.9f,
-        height = 2.65f,
+        hingeZ = abAnnexMaxZ - 0.32f,
+        width = 5.8f,
+        height = 5.3f,
         closedYawDeg = 0f,
         openYawDeg = 96f,
       )
@@ -339,11 +341,11 @@ object FactoryDistrictBuilder {
         id = "abandoned_door_east",
         buildingTag = "Abandoned Factory",
         label = "FACTORY EAST DOOR",
-        hingeX = abMaxX - 0.22f,
+        hingeX = abMaxX - 0.32f,
         hingeY = 0.14f,
-        hingeZ = buildingZ - 2.95f,
-        width = 2.7f,
-        height = 2.65f,
+        hingeZ = buildingZ - 5.90f,
+        width = 5.4f,
+        height = 5.3f,
         closedYawDeg = -90f,
         openYawDeg = -186f,
       )
@@ -352,21 +354,21 @@ object FactoryDistrictBuilder {
         id = "abandoned_door_west",
         buildingTag = "Abandoned Factory",
         label = "FACTORY WEST DOOR",
-        hingeX = abMinX + 0.22f,
+        hingeX = abMinX + 0.32f,
         hingeY = 0.14f,
-        hingeZ = buildingZ - 3.15f,
-        width = 2.7f,
-        height = 2.65f,
+        hingeZ = buildingZ - 6.30f,
+        width = 5.4f,
+        height = 5.3f,
         closedYawDeg = -90f,
         openYawDeg = 6f,
       )
 
     // Abandoned Factory 1F -> 2F Interior Staircase (East interior, rises East -> West NEG_X)
     buildCleanInteriorStaircase(
-      minX = abandonedX + 6.4f,
-      maxX = abandonedX + 12.2f,
-      minZ = buildingZ - 4.7f,
-      maxZ = buildingZ - 2.5f,
+      minX = abandonedX + 12.8f,
+      maxX = abandonedX + 24.4f,
+      minZ = buildingZ - 9.4f,
+      maxZ = buildingZ - 5.0f,
       baseY = 0.14f,
       topY = ab2fY,
       rampAxis = RampAxis.NEG_X,
@@ -374,24 +376,25 @@ object FactoryDistrictBuilder {
       tag = "Abandoned Factory 1F-2F Stairs",
       staticBoxes = staticBoxes,
       walkableFloors = walkableFloors,
+      steps = 22,
     )
 
-    // Abandoned Factory 2F Walkable Floors (pure collision floors aligned to GLB 2F level; open stairwell East of +6.45f)
+    // Abandoned Factory 2F Walkable Floors (pure collision floors aligned to 2x GLB 2F level; open stairwell East of +12.9f)
     walkableFloors +=
       WalkableFloorSpec(
-        minX = abandonedX - 14.2f,
-        minZ = buildingZ - 4.9f,
-        maxX = abandonedX + 6.45f,
-        maxZ = buildingZ + 1.2f,
+        minX = abandonedX - 28.4f,
+        minZ = buildingZ - 9.8f,
+        maxX = abandonedX + 12.9f,
+        maxZ = buildingZ + 2.4f,
         baseElevationY = ab2fY,
         tag = "Abandoned Factory 2F Gallery",
       )
     walkableFloors +=
       WalkableFloorSpec(
-        minX = abandonedX - 14.2f,
-        minZ = buildingZ + 1.2f,
-        maxX = abandonedX - 5.9f,
-        maxZ = buildingZ + 4.9f,
+        minX = abandonedX - 28.4f,
+        minZ = buildingZ + 2.4f,
+        maxX = abandonedX - 11.8f,
+        maxZ = buildingZ + 9.8f,
         baseElevationY = ab2fY,
         tag = "Abandoned Factory 2F Armory",
       )
@@ -399,16 +402,16 @@ object FactoryDistrictBuilder {
     // 6. Industrial Yard Floodlights along road edge
     val betweenX = (sewMaxX + abMinX) * 0.5f
     val lampColor = floatArrayOf(1.0f, 0.86f, 0.56f)
-    streetLights += StreetLightSpec(sewingX - 8.5f, roadZ + 4.0f, 180f, lampColor)
-    streetLights += StreetLightSpec(betweenX, roadZ + 4.0f, 180f, lampColor)
-    streetLights += StreetLightSpec(abandonedX + 9.5f, roadZ + 4.0f, 180f, lampColor)
-    streetLights += StreetLightSpec(betweenX, courtyardMinZ + 1.6f, 0f, lampColor)
+    streetLights += StreetLightSpec(sewingX - 12.5f, roadZ + 4.8f, 180f, lampColor)
+    streetLights += StreetLightSpec(betweenX, roadZ + 4.8f, 180f, lampColor)
+    streetLights += StreetLightSpec(abandonedX + 18.5f, roadZ + 4.8f, 180f, lampColor)
+    streetLights += StreetLightSpec(betweenX, courtyardMinZ + 2.0f, 0f, lampColor)
 
     // 7. Perimeter shade trees framing the industrial complex outside the concrete yard
-    trees += TreeSpec(courtyardMinX - 4.2f, buildingZ - 5.5f, 8.8f, 18f, TreeKind.TROPICAL_SHADE)
-    trees += TreeSpec(courtyardMinX - 4.0f, buildingZ + 8.5f, 8.2f, 64f, TreeKind.TROPICAL_SHADE)
-    trees += TreeSpec(courtyardMaxX + 4.2f, buildingZ - 4.5f, 9.0f, 112f, TreeKind.TROPICAL_SHADE)
-    trees += TreeSpec(courtyardMaxX + 4.4f, buildingZ + 9.0f, 8.5f, 154f, TreeKind.TROPICAL_SHADE)
+    trees += TreeSpec(courtyardMinX - 4.2f, buildingZ - 8.5f, 8.8f, 18f, TreeKind.TROPICAL_SHADE)
+    trees += TreeSpec(courtyardMinX - 4.0f, buildingZ + 12.5f, 8.2f, 64f, TreeKind.TROPICAL_SHADE)
+    trees += TreeSpec(courtyardMaxX + 4.2f, buildingZ - 7.5f, 9.0f, 112f, TreeKind.TROPICAL_SHADE)
+    trees += TreeSpec(courtyardMaxX + 4.4f, buildingZ + 13.0f, 8.5f, 154f, TreeKind.TROPICAL_SHADE)
   }
 
   private fun buildCleanInteriorStaircase(
@@ -423,6 +426,7 @@ object FactoryDistrictBuilder {
     tag: String,
     staticBoxes: MutableList<PropBoxSpec>,
     walkableFloors: MutableList<WalkableFloorSpec>,
+    steps: Int = 12,
   ) {
     walkableFloors +=
       WalkableFloorSpec(
@@ -435,7 +439,6 @@ object FactoryDistrictBuilder {
         rampAxis = rampAxis,
         tag = tag,
       )
-    val steps = 12
     val visualBaseY = baseY + 0.035f
     val rise = (topY - visualBaseY) / steps
     val spanX = (maxX - minX - 0.16f).coerceAtLeast(0.5f)

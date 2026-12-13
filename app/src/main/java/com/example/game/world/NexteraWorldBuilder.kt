@@ -139,9 +139,9 @@ object NexteraWorldBuilder {
     // 4c. PLAYABLE INDUSTRIAL FACTORY DISTRICT (Enterable Sewing Factory & Abandoned Factory with doors & upper floors)
     val interactiveDoors = mutableListOf<InteractiveDoorSpec>()
     FactoryDistrictBuilder.build(
-      sewingX = 113f,
-      abandonedX = 144f,
-      buildingZ = -21f,
+      sewingX = 104f,
+      abandonedX = 150f,
+      buildingZ = -26f,
       glbBuildings = glbBuildings,
       staticBoxes = staticBoxes,
       staticCylinders = staticCylinders,

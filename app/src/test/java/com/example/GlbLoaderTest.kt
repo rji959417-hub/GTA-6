@@ -883,12 +883,12 @@ class GlbLoaderTest {
     assertTrue("low_poly_city_v2.glb must preserve embedded specular-glossiness texture", cityParsed.usedImageIndices.isNotEmpty())
     assertEquals("low_poly_city_v2.glb must ground to y=0", 0f, cityParsed.normalizedBounds.minY, 0.05f)
     assertTrue(
-      "low_poly_city_v2.glb must stay upright (+Y up, height < 10m, NOT flipped sideways; got ${cityParsed.normalizedBounds.height})",
-      cityParsed.normalizedBounds.height in 4.0f..10.0f,
+      "low_poly_city_v2.glb must stay upright (+Y up, 2x height ~8..20m, NOT flipped sideways; got ${cityParsed.normalizedBounds.height})",
+      cityParsed.normalizedBounds.height in 8.0f..20.0f,
     )
     assertEquals(
-      "low_poly_city_v2.glb max horizontal span must normalize to 210m",
-      210.0f,
+      "low_poly_city_v2.glb max horizontal span must normalize to 420m (2x)",
+      420.0f,
       maxOf(cityParsed.normalizedBounds.width, cityParsed.normalizedBounds.depth),
       0.5f,
     )
@@ -910,12 +910,12 @@ class GlbLoaderTest {
     assertTrue("pack_-_low_poly_-_15_building.glb must preserve embedded textures (>=4, got ${townParsed.usedImageIndices.size})", townParsed.usedImageIndices.size >= 4)
     assertEquals("pack_-_low_poly_-_15_building.glb must ground to y=0", 0f, townParsed.normalizedBounds.minY, 0.05f)
     assertTrue(
-      "pack_-_low_poly_-_15_building.glb must stay upright (~18..22m tall, got ${townParsed.normalizedBounds.height})",
-      townParsed.normalizedBounds.height in 18.0f..22.5f,
+      "pack_-_low_poly_-_15_building.glb must stay upright (2x ~36..45m tall, got ${townParsed.normalizedBounds.height})",
+      townParsed.normalizedBounds.height in 36.0f..45.0f,
     )
     assertEquals(
-      "pack_-_low_poly_-_15_building.glb max horizontal span must normalize to 112m",
-      112.0f,
+      "pack_-_low_poly_-_15_building.glb max horizontal span must normalize to 224m (2x)",
+      224.0f,
       maxOf(townParsed.normalizedBounds.width, townParsed.normalizedBounds.depth),
       0.5f,
     )

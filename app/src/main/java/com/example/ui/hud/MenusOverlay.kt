@@ -808,8 +808,11 @@ private fun TacticalBrPanel(
   onResetRunProgress: () -> Unit,
   onTapTacticalMapAutoSprint: (Float, Float) -> Unit,
 ) {
+  val isCityMini = hud.activeMapId == com.example.game.state.GameMapId.CITY_MINI
+  val defaultPanX = if (isCityMini) -50f else 0f
+  val panBound = if (isCityMini) 360f else 210f
   var mapZoom by remember(hud.activeMapId) { mutableFloatStateOf(1.0f) }
-  var panX by remember(hud.activeMapId) { mutableFloatStateOf(0f) }
+  var panX by remember(hud.activeMapId) { mutableFloatStateOf(defaultPanX) }
   var panZ by remember(hud.activeMapId) { mutableFloatStateOf(0f) }
   var expandedPanorama by remember { mutableStateOf(false) }
 
@@ -851,20 +854,20 @@ private fun TacticalBrPanel(
         panZ = panZ,
         expanded = expandedPanorama,
         onPanDelta = { dx, dz ->
-          panX = (panX + dx).coerceIn(-210f, 210f)
-          panZ = (panZ + dz).coerceIn(-210f, 210f)
+          panX = (panX + dx).coerceIn(-panBound, panBound)
+          panZ = (panZ + dz).coerceIn(-panBound, panBound)
         },
         onZoomIn = { mapZoom = (mapZoom + 0.35f).coerceAtMost(2.8f) },
         onZoomOut = {
           mapZoom = (mapZoom - 0.35f).coerceAtLeast(1.0f)
           if (mapZoom <= 1.02f) {
-            panX = 0f
+            panX = defaultPanX
             panZ = 0f
           }
         },
         onResetView = {
           mapZoom = 1.0f
-          panX = 0f
+          panX = defaultPanX
           panZ = 0f
         },
         onToggleExpand = { expandedPanorama = !expandedPanorama },

@@ -482,9 +482,9 @@ enum class CityMiniDropZone(
   val spawnPlaneX: Float,
   val spawnPlaneZ: Float,
 ) {
-  CITY_MINI_FULL("CITY MINI DROP", "Both Cities", -210f, 0f),
-  LOW_POLY_CITY("LOW POLY CITY", "West Zone", -190f, 0f),
-  FIFTEEN_BUILDINGS("15 BUILDING TOWN", "East Zone", 15f, 0f),
+  CITY_MINI_FULL("CITY MINI DROP", "Both Cities", -360f, 0f),
+  LOW_POLY_CITY("LOW POLY CITY", "West Zone", -280f, 0f),
+  FIFTEEN_BUILDINGS("15 BUILDING TOWN", "East Zone", 110f, 0f),
 }
 
 data class LobbySquadMember(

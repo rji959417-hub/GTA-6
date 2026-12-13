@@ -4326,24 +4326,32 @@ class GameSimulationTest {
         java.io.File("../public/assets/aistudio/$name"),
       ).firstOrNull { it.isFile }
 
-    // 1. Parse Sewing Factory & Abandoned Factory architectural GLBs directly
+    // 1. Parse Sewing Factory & Abandoned Factory architectural GLBs directly at exact 2x scale
     val sewingFile = resolveAsset(com.example.game.gl.BuildingGlbGpuModel.SEWING_FACTORY_GLB_ASSET)
     assertNotNull("Expected sewing_factory.glb in public/assets/aistudio/", sewingFile)
-    val sewingParsed = com.example.game.gl.GlbLoader.parseBuildingGlbBytes(sewingFile!!.readBytes(), targetMaxHorizontalMeters = 22f)
+    val sewingParsed =
+      com.example.game.gl.GlbLoader.parseBuildingGlbBytes(
+        sewingFile!!.readBytes(),
+        targetMaxHorizontalMeters = com.example.game.gl.BuildingGlbGpuModel.TARGET_SEWING_FACTORY_SPAN_METERS,
+      )
     assertTrue("Sewing factory GLB must produce geometry parts", sewingParsed.parts.isNotEmpty())
     assertTrue("Sewing factory triangle count must be substantial", sewingParsed.totalTriangles > 100)
     assertTrue("Sewing factory must reference embedded textures", sewingParsed.usedImageIndices.isNotEmpty())
     assertEquals(0f, sewingParsed.normalizedBounds.minY, 0.02f)
-    assertEquals(22f, maxOf(sewingParsed.normalizedBounds.width, sewingParsed.normalizedBounds.depth), 0.1f)
+    assertEquals(44f, maxOf(sewingParsed.normalizedBounds.width, sewingParsed.normalizedBounds.depth), 0.1f)
 
     val abandonedFile = resolveAsset(com.example.game.gl.BuildingGlbGpuModel.ABANDONED_FACTORY_GLB_ASSET)
     assertNotNull("Expected abandoned_factory.glb in public/assets/aistudio/", abandonedFile)
-    val abandonedParsed = com.example.game.gl.GlbLoader.parseBuildingGlbBytes(abandonedFile!!.readBytes(), targetMaxHorizontalMeters = 30f)
+    val abandonedParsed =
+      com.example.game.gl.GlbLoader.parseBuildingGlbBytes(
+        abandonedFile!!.readBytes(),
+        targetMaxHorizontalMeters = com.example.game.gl.BuildingGlbGpuModel.TARGET_ABANDONED_FACTORY_SPAN_METERS,
+      )
     assertTrue("Abandoned factory GLB must produce geometry parts", abandonedParsed.parts.isNotEmpty())
     assertTrue("Abandoned factory triangle count must be substantial", abandonedParsed.totalTriangles > 1000)
     assertTrue("Abandoned factory must reference embedded textures", abandonedParsed.usedImageIndices.isNotEmpty())
     assertEquals(0f, abandonedParsed.normalizedBounds.minY, 0.02f)
-    assertEquals(30f, maxOf(abandonedParsed.normalizedBounds.width, abandonedParsed.normalizedBounds.depth), 0.1f)
+    assertEquals(60f, maxOf(abandonedParsed.normalizedBounds.width, abandonedParsed.normalizedBounds.depth), 0.1f)
     assertTrue(
       "Abandoned factory should preserve translucent window glass materials",
       abandonedParsed.parts.any { (it.material.baseColor.getOrElse(3) { 1f }) < 0.85f },
@@ -4639,7 +4647,9 @@ class GameSimulationTest {
       // Verify stair-only ascent: jumping & pressing parkour underneath 2F floor must NEVER clip onto 2F!
       val sewingSpec = sim.world.glbBuildings.first { it.id == "factory_sewing" }
       val abandonedSpec = sim.world.glbBuildings.first { it.id == "factory_abandoned" }
-      sim.teleportOnFootTo(sewingSpec.x - 0.5f, sewingSpec.z + 1.5f, 0f)
+      assertEquals(44f, sewingSpec.targetMaxHorizontalMeters, 0.1f)
+      assertEquals(60f, abandonedSpec.targetMaxHorizontalMeters, 0.1f)
+      sim.teleportOnFootTo(sewingSpec.x - 1.0f, sewingSpec.z + 3.0f, 0f)
       sim.input.moveX = 0f
       sim.input.moveY = -1f
       sim.input.jumpQueued = true
@@ -4652,36 +4662,36 @@ class GameSimulationTest {
         sim.playerY < 1.5f,
       )
 
-      // Verify walking up the interior staircase DOES smoothly climb to 2F!
-      sim.teleportOnFootTo(sewingSpec.x - 4.15f, sewingSpec.z + 1.4f, 0f)
+      // Verify walking up the 2x interior staircase DOES smoothly climb to 2F (~5.54m)!
+      sim.teleportOnFootTo(sewingSpec.x - 8.95f, sewingSpec.z + 2.6f, 0f)
       sim.input.sprintHeld = true
-      repeat(55) {
+      repeat(95) {
         sim.camYawRad = 0f // walk North (-Z) up Sewing Factory 1F->2F staircase
         sim.input.moveX = 0f
         sim.input.moveY = -1f
         sim.step(0.03f)
       }
       assertTrue(
-        "$mapId walking up Sewing Factory interior staircase must reach 2F (playerY=${sim.playerY})",
-        sim.playerY >= 2.75f,
+        "$mapId walking up 2x Sewing Factory interior staircase must reach 2F (playerY=${sim.playerY})",
+        sim.playerY >= 5.45f,
       )
 
-      // Verify walkable 2F & 3F upper floors inside both factories aligned to real GLB heights
+      // Verify walkable 2F & 3F upper floors inside both 2x factories aligned to real GLB heights
       assertTrue(
-        "$mapId Sewing Factory 2F floor must be walkable (~2.84m)",
-        sim.computeGroundHeight(sewingSpec.x - 0.5f, sewingSpec.z + 1.5f, 3.0f) >= 2.80f,
+        "$mapId Sewing Factory 2F floor must be walkable (~5.54m)",
+        sim.computeGroundHeight(sewingSpec.x - 1.0f, sewingSpec.z + 3.0f, 5.7f) >= 5.50f,
       )
       assertTrue(
-        "$mapId Sewing Factory 3F upper deck must be walkable (~5.34m)",
-        sim.computeGroundHeight(sewingSpec.x - 1.0f, sewingSpec.z - 5.2f, 5.5f) >= 5.30f,
+        "$mapId Sewing Factory 3F upper deck must be walkable (~10.54m)",
+        sim.computeGroundHeight(sewingSpec.x - 2.0f, sewingSpec.z - 10.4f, 10.7f) >= 10.50f,
       )
       assertTrue(
-        "$mapId Abandoned Factory 2F gallery must be walkable (~3.39m)",
-        sim.computeGroundHeight(abandonedSpec.x - 2.0f, abandonedSpec.z - 2.0f, 3.6f) >= 3.35f,
+        "$mapId Abandoned Factory 2F gallery must be walkable (~6.64m)",
+        sim.computeGroundHeight(abandonedSpec.x - 4.0f, abandonedSpec.z - 4.0f, 6.8f) >= 6.60f,
       )
       assertTrue(
-        "$mapId Abandoned Factory 2F armory must be walkable (~3.39m)",
-        sim.computeGroundHeight(abandonedSpec.x - 10.0f, abandonedSpec.z + 3.0f, 3.6f) >= 3.35f,
+        "$mapId Abandoned Factory 2F armory must be walkable (~6.64m)",
+        sim.computeGroundHeight(abandonedSpec.x - 20.0f, abandonedSpec.z + 6.0f, 6.8f) >= 6.60f,
       )
 
       // Verify rich multi-floor loot (guns, armor, ammo, medkits) inside both factories on 1F and upper floors
@@ -4694,7 +4704,7 @@ class GameSimulationTest {
         assertTrue("$mapId $name must spawn ammo", loot.any { it.kind.category == LootCategory.AMMO })
         assertTrue("$mapId $name must spawn medkits", loot.any { it.kind.category == LootCategory.MEDICAL })
         assertTrue("$mapId $name must spawn ground-floor loot", loot.any { it.y < 1.2f })
-        assertTrue("$mapId $name must spawn upper-floor loot (> 2.6m)", loot.any { it.y > 2.6f })
+        assertTrue("$mapId $name must spawn upper-floor loot (> 5.4m)", loot.any { it.y > 5.4f })
       }
     }
   }
@@ -4792,11 +4802,14 @@ class GameSimulationTest {
     assertNotNull("low_poly_city_v2.glb must be placed in CITY_MINI", lowPolyCity)
     assertNotNull("pack_-_low_poly_-_15_building.glb must be placed in CITY_MINI", fifteenBuildings)
 
-    val centerDist = CollisionSolver.distXZ(lowPolyCity!!.x, lowPolyCity.z, fifteenBuildings!!.x, fifteenBuildings.z)
-    assertTrue("The two GLB packs must be cleanly separated (>=200m center-to-center, got $centerDist)", centerDist >= 200f)
+    assertEquals(420f, lowPolyCity!!.targetMaxHorizontalMeters, 0.5f)
+    assertEquals(224f, fifteenBuildings!!.targetMaxHorizontalMeters, 0.5f)
+
+    val centerDist = CollisionSolver.distXZ(lowPolyCity.x, lowPolyCity.z, fifteenBuildings.x, fifteenBuildings.z)
+    assertTrue("The two 2x GLB packs must be cleanly separated (>=380m center-to-center, got $centerDist)", centerDist >= 380f)
     val westMaxX = lowPolyCity.x + lowPolyCity.targetMaxHorizontalMeters * 0.5f
-    val eastMinX = fifteenBuildings.x - fifteenBuildings.targetMaxHorizontalMeters * 0.5f
-    assertTrue("West Low Poly City ($westMaxX) and East 15 Building Town ($eastMinX) must NEVER overlap", westMaxX < eastMinX - 30f)
+    val eastMinX = fifteenBuildings.x - (fifteenBuildings.targetMaxHorizontalMeters * (198f / 224f)) * 0.5f
+    assertTrue("West Low Poly City ($westMaxX) and East 15 Building Town ($eastMinX) must NEVER overlap", westMaxX < eastMinX - 60f)
 
     // 2. Zero self-added procedural buildings, doors, walls, props, or solid blocking colliders
     assertTrue("CITY_MINI must have ZERO self-added houses", sim.world.houses.isEmpty())
@@ -4820,7 +4833,7 @@ class GameSimulationTest {
     sim.input.moveY = -1f
     val startWestZ = sim.playerZ
     repeat(30) { sim.step(0.03f) }
-    assertTrue("Player must walk freely inside Low Poly City without getting blocked", sim.playerZ < startWestZ - 3.0f)
+    assertTrue("Player must walk freely inside 2x Low Poly City without getting blocked", sim.playerZ < startWestZ - 3.0f)
     assertEquals("LOW POLY CITY", sim.snapshotHud(isMuted = false).zoneName)
 
     sim.teleportOnFootTo(fifteenBuildings.x, fifteenBuildings.z, 0f)
@@ -4829,12 +4842,12 @@ class GameSimulationTest {
     sim.input.moveY = -1f
     val startEastZ = sim.playerZ
     repeat(30) { sim.step(0.03f) }
-    assertTrue("Player must walk freely inside 15 Building Town without getting blocked", sim.playerZ < startEastZ - 3.0f)
+    assertTrue("Player must walk freely inside 2x 15 Building Town without getting blocked", sim.playerZ < startEastZ - 3.0f)
     assertEquals("15 BUILDING TOWN", sim.snapshotHud(isMuted = false).zoneName)
 
-    // 4. Loot spawns in both separate zones + Air Force One drop supports CityMiniDropZone
-    assertTrue("Low Poly City (West) must have loot items", sim.worldLootItems.any { it.x < -10f })
-    assertTrue("15 Building Town (East) must have loot items", sim.worldLootItems.any { it.x > 55f })
+    // 4. Loot spawns in both separate 2x zones + Air Force One drop supports CityMiniDropZone
+    assertTrue("Low Poly City (West) must have loot items", sim.worldLootItems.any { it.x < 20f })
+    assertTrue("15 Building Town (East) must have loot items", sim.worldLootItems.any { it.x > 101f })
 
     sim.selectCityMiniDropZone(com.example.game.state.CityMiniDropZone.FIFTEEN_BUILDINGS)
     sim.startAirplaneDrop()
