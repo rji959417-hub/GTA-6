@@ -181,17 +181,6 @@ internal fun FreeFireDisplayTab(
         onToggle = { onUpdate(data.copy(displayTeamLeaderLobby = it)) },
       )
 
-      DisplayToggleRow(
-        title = "Gyroscope Effect in Lobby",
-        enabled = data.gyroscopeEffectInLobby,
-        showHelpIcon = false,
-        showHelpBanner = false,
-        helpText = "",
-        onToggleHelp = {},
-        testTagPrefix = "disp_gyro_lobby",
-        onToggle = { onUpdate(data.copy(gyroscopeEffectInLobby = it)) },
-      )
-
       Spacer(modifier = Modifier.height(4.dp))
 
       // Bottom Reset Icon Button matching other tabs

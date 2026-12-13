@@ -2255,7 +2255,7 @@ class GameSimulationTest {
     assertEquals("Classic", defaults.lobbyStyle)
     assertFalse(defaults.displayOwnLobby)
     assertFalse(defaults.displayTeamLeaderLobby)
-    assertTrue(defaults.gyroscopeEffectInLobby)
+    assertFalse(defaults.gyroscopeEffectInLobby)
 
     val modified =
       defaults.copy(
@@ -2269,7 +2269,7 @@ class GameSimulationTest {
         lobbyStyle = "Dynamic",
         displayOwnLobby = true,
         displayTeamLeaderLobby = true,
-        gyroscopeEffectInLobby = false,
+        gyroscopeEffectInLobby = true,
       )
     val reset = modified.resetDisplayToDefaults()
     assertEquals("Smooth", reset.graphicsQuality)
@@ -2282,9 +2282,9 @@ class GameSimulationTest {
     assertEquals("Classic", reset.lobbyStyle)
     assertFalse(reset.displayOwnLobby)
     assertFalse(reset.displayTeamLeaderLobby)
-    assertTrue(reset.gyroscopeEffectInLobby)
+    assertFalse(reset.gyroscopeEffectInLobby)
 
-    // 2. Verify Lobby Style Dynamic & Gyroscope Effect in Lobby move lobby camera
+    // 2. Verify Lobby Style Dynamic animates sway while phone-tilt gyro NEVER moves lobby camera
     val sim = GameSimulation(WorldBuilder.buildKeyBayside())
     sim.isPlaying = false
     sim.input.lobbyStyleDynamic = false
@@ -2293,12 +2293,12 @@ class GameSimulationTest {
     sim.step(0.05f)
     val classicCamX = sim.camPos.x
     sim.step(0.05f)
-    assertEquals("Classic static lobby without gyro should not drift camX", classicCamX, sim.camPos.x, 0.001f)
+    assertEquals("Classic static lobby should not drift camX", classicCamX, sim.camPos.x, 0.001f)
 
     sim.input.gyroscopeEffectInLobby = true
     sim.input.lobbyGyroYawOffset = 0.25f
     sim.step(0.05f)
-    assertTrue("Lobby gyroscope offset should shift camPos.x", sim.camPos.x > classicCamX + 0.15f)
+    assertEquals("Phone-tilt gyro offset must NEVER shift lobby camPos.x", classicCamX, sim.camPos.x, 0.001f)
 
     sim.input.lobbyGyroYawOffset = 0f
     sim.input.lobbyStyleDynamic = true
@@ -2755,7 +2755,7 @@ class GameSimulationTest {
   }
 
   @Test
-  fun inMatchGyroscopeMovesCameraInAlwaysOnAndScopeOnModes() {
+  fun phoneTiltGyroscopeIsDisabledAndCameraMovesOnlyViaTouchDrag() {
     val sim = GameSimulation(WorldBuilder.buildKeyBayside())
     sim.isPlaying = true
     sim.dropPhase = DropPhase.GROUND
@@ -2764,33 +2764,27 @@ class GameSimulationTest {
 
     val startYaw = sim.camYawRad
     val startPitch = sim.camPitchRad
-    sim.input.addGyroDelta(0.25f, -0.15f)
+    sim.input.addGyroDelta(0.35f, -0.20f)
     sim.step(0.016f)
 
-    assertTrue("Gyroscope yaw should rotate camera in Always On mode", kotlin.math.abs(sim.camYawRad - startYaw) > 0.1f)
-    assertTrue("Gyroscope pitch should tilt camera upward when negative delta", sim.camPitchRad < startPitch)
+    assertEquals("Phone-tilt gyroscope must NEVER rotate camera yaw", startYaw, sim.camYawRad, 0.0001f)
+    assertEquals("Phone-tilt gyroscope must NEVER rotate camera pitch", startPitch, sim.camPitchRad, 0.0001f)
 
-    // Off mode should ignore gyro deltas
-    sim.input.inMatchGyroMode = "Off"
-    val frozenYaw = sim.camYawRad
-    sim.input.addGyroDelta(0.30f, 0.20f)
-    sim.step(0.016f)
-    assertEquals("Gyroscope Off mode must not move camera", frozenYaw, sim.camYawRad, 0.0001f)
-
-    // Scope On mode should apply only while scoped and also rotate playerYawRad
+    // Scoped state must also ignore any phone-tilt deltas
     sim.input.inMatchGyroMode = "Scope On"
     sim.playerCash = 2000
     assertTrue(sim.buyOrEquipWeapon(WeaponType.ASSAULT_RIFLE))
-    val unScopedYaw = sim.camYawRad
-    sim.input.addGyroDelta(0.25f, 0f)
-    sim.step(0.016f)
-    assertEquals("Scope On mode must stay stationary while hip-fire", unScopedYaw, sim.camYawRad, 0.0001f)
-
     assertTrue(sim.toggleScope())
     sim.step(0.016f)
-    sim.input.addGyroDelta(0.35f, 0.10f)
+    val scopedYaw = sim.camYawRad
+    sim.input.addGyroDelta(0.40f, 0.15f)
     sim.step(0.016f)
-    assertTrue("Scope On mode must rotate camera & aim when scoped", kotlin.math.abs(sim.camYawRad - unScopedYaw) > 0.1f)
+    assertEquals("Scoped camera must ignore phone-tilt gyroscope deltas", scopedYaw, sim.camYawRad, 0.0001f)
+
+    // Touch screen drag (left/right swipe) MUST rotate the camera smoothly
+    sim.input.addOrbitDelta(80f, 0f)
+    sim.step(0.016f)
+    assertTrue("Touch drag left/right must rotate camera yaw", kotlin.math.abs(sim.camYawRad - scopedYaw) > 0.1f)
   }
 
   @Test

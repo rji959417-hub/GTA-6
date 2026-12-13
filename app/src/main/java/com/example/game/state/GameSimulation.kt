@@ -672,13 +672,11 @@ class GameSimulation(var world: WorldData) {
       val dynSwayX = if (input.lobbyStyleDynamic && !isProfileScreenOpen) sin(worldTimeSec * 0.72f) * 0.12f else 0f
       val dynSwayY = if (input.lobbyStyleDynamic && !isProfileScreenOpen) cos(worldTimeSec * 1.05f) * 0.04f else 0f
       val dynZoom = if (input.lobbyStyleDynamic && !isProfileScreenOpen) sin(worldTimeSec * 0.58f) * 0.09f else 0f
-      val gyroX = if (input.gyroscopeEffectInLobby && !isProfileScreenOpen) input.lobbyGyroYawOffset.coerceIn(-0.42f, 0.42f) else 0f
-      val gyroY = if (input.gyroscopeEffectInLobby && !isProfileScreenOpen) input.lobbyGyroPitchOffset.coerceIn(-0.22f, 0.22f) else 0f
-      val camX = lobbyStageX + camShiftX + dynSwayX + gyroX
-      val camY = lobbyGroundY + (if (isProfileScreenOpen) 0.86f else 0.90f) + dynSwayY + gyroY
+      val camX = lobbyStageX + camShiftX + dynSwayX
+      val camY = lobbyGroundY + (if (isProfileScreenOpen) 0.86f else 0.90f) + dynSwayY
       val camZ = lobbyStageZ + camDist + dynZoom
       camPos = Vec3(camX, camY, camZ)
-      camLookAt = Vec3(lobbyStageX + camShiftX + dynSwayX * 0.25f + gyroX * 0.20f, lobbyGroundY + 0.68f + gyroY * 0.14f, lobbyStageZ - 1.2f)
+      camLookAt = Vec3(lobbyStageX + camShiftX + dynSwayX * 0.25f, lobbyGroundY + 0.68f, lobbyStageZ - 1.2f)
       camFovDeg = 50f
       return
     }
@@ -789,16 +787,8 @@ class GameSimulation(var world: WorldData) {
     val baseSensScale = (activeSens / input.sensitivityMultiplier.coerceIn(0.35f, 2.2f)).coerceIn(0.30f, 2.2f)
     val (dYaw, dPitch) = input.consumeOrbitDelta()
     val (fDragX, fDragY) = input.consumeFireDragDelta()
-    val (gyroYaw, gyroPitch) = input.consumeGyroDelta()
-    val applyGyro =
-      dropPhase != DropPhase.AIRPLANE &&
-        when (input.inMatchGyroMode) {
-          "Always On" -> true
-          "Scope On" -> isScoped
-          else -> false
-        }
-    val gYaw = if (applyGyro) gyroYaw else 0f
-    val gPitch = if (applyGyro) gyroPitch else 0f
+    // Phone-tilt / gyroscope camera control is disabled; camera rotates strictly via touch drag.
+    input.consumeGyroDelta()
 
     val canUseFireDrag =
       dropPhase == DropPhase.GROUND &&
@@ -816,24 +806,19 @@ class GameSimulation(var world: WorldData) {
       abs(dYaw) > 0.0005f ||
         abs(dPitch) > 0.0005f ||
         abs(effFireDragX) > 0.05f ||
-        abs(effFireDragY) > 0.05f ||
-        abs(gYaw) > 0.0003f ||
-        abs(gPitch) > 0.0003f
+        abs(effFireDragY) > 0.05f
     ) {
       val yawSensitivity = (if (isScoped) 0.0028f else 0.0065f) * baseSensScale
       val pitchSensitivity = (if (isScoped) 0.0024f else 0.0052f) * baseSensScale
       val fireYawGain = (if (isScoped) 0.0026f else 0.0050f) * activeSens
       val firePitchGain = (if (isScoped) 0.0028f else 0.0058f) * activeSens
-      val gyroScale = (if (isScoped) 0.62f else 1.0f) * baseSensScale.coerceIn(0.6f, 1.4f)
 
-      camYawRad = normalizeAngleRad(camYawRad - dYaw * yawSensitivity - effFireDragX * fireYawGain - gYaw * gyroScale)
+      camYawRad = normalizeAngleRad(camYawRad - dYaw * yawSensitivity - effFireDragX * fireYawGain)
       camPitchRad =
-        (camPitchRad + dPitch * pitchSensitivity + effFireDragY * firePitchGain + gPitch * gyroScale)
+        (camPitchRad + dPitch * pitchSensitivity + effFireDragY * firePitchGain)
           .coerceIn(minPitch, maxPitch)
 
-      if (abs(dYaw) > 0.0005f || abs(dPitch) > 0.0005f || abs(effFireDragX) > 0.05f || abs(effFireDragY) > 0.05f || abs(gYaw) > 0.002f || abs(gPitch) > 0.002f) {
-        userLookCooldown = 1.2f
-      }
+      userLookCooldown = 1.2f
       if ((isScoped || abs(effFireDragX) > 0.05f || abs(effFireDragY) > 0.05f) && activeVehicle == null && activeBoat == null) {
         playerYawRad = normalizeAngleRad(camYawRad + PI.toFloat())
       }

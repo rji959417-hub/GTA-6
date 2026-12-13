@@ -64,8 +64,8 @@ data class FreeFireSettingsData(
   val scope4xSens: Int = 72,
   val sniperSens: Int = 60,
   val freeLookSens: Int = 75,
-  val gyroscopeMode: String = "Always On",
-  val gyroscopeSens: Int = 100,
+  val gyroscopeMode: String = "Off",
+  val gyroscopeSens: Int = 0,
   // AUTO PICKUP (Classic Modes & Team Clash Modes)
   val autoPickupModeTab: String = "Classic Modes",
   val autoPickupWeapons: Boolean = true,
@@ -103,7 +103,7 @@ data class FreeFireSettingsData(
   val lobbyStyle: String = "Classic",
   val displayOwnLobby: Boolean = false,
   val displayTeamLeaderLobby: Boolean = false,
-  val gyroscopeEffectInLobby: Boolean = true,
+  val gyroscopeEffectInLobby: Boolean = false,
   val replayEnabled: Boolean = true,
   val highlightsEnabled: Boolean = true,
   val recordVoiceEnabled: Boolean = false,
@@ -214,7 +214,7 @@ data class FreeFireSettingsData(
       leftWheelSetting = "Dynamic",
       runMode = "Mixed",
       vehicleControlMode = "Two-handed",
-      gyroscopeMode = "Always On",
+      gyroscopeMode = "Off",
     )
 
   fun resetInformationToDefaults(): FreeFireSettingsData =
@@ -271,7 +271,7 @@ data class FreeFireSettingsData(
       lobbyStyle = "Classic",
       displayOwnLobby = false,
       displayTeamLeaderLobby = false,
-      gyroscopeEffectInLobby = true,
+      gyroscopeEffectInLobby = false,
     )
 
   fun resetSoundToDefaults(): FreeFireSettingsData =
@@ -559,12 +559,8 @@ object FreeFireSettingsStore {
       scope4xSens = prefs.getInt(K_SENS_4X, 72).coerceIn(0, 200),
       sniperSens = prefs.getInt(K_SENS_SNIPER, 60).coerceIn(0, 200),
       freeLookSens = prefs.getInt(K_SENS_FREE, 75).coerceIn(0, 200),
-      gyroscopeMode =
-        when (prefs.getString(K_GYRO_MODE, "Always On")) {
-          "Always On", "Scope On", "Off" -> prefs.getString(K_GYRO_MODE, "Always On") ?: "Always On"
-          else -> "Always On"
-        },
-      gyroscopeSens = prefs.getInt(K_SENS_GYRO, 100).coerceIn(0, 200),
+      gyroscopeMode = "Off",
+      gyroscopeSens = 0,
       autoPickupModeTab = normalizedModeTab,
       autoPickupWeapons = prefs.getBoolean(K_PU_WEAPONS, true),
       autoPickupAmmo = prefs.getBoolean(K_PU_AMMO, true),
@@ -618,7 +614,7 @@ object FreeFireSettingsStore {
         if (prefs.getString(K_LOBBY_STYLE, "Classic") == "Dynamic") "Dynamic" else "Classic",
       displayOwnLobby = prefs.getBoolean(K_DISPLAY_OWN_LOBBY, false),
       displayTeamLeaderLobby = prefs.getBoolean(K_DISPLAY_LEADER_LOBBY, false),
-      gyroscopeEffectInLobby = prefs.getBoolean(K_GYRO_LOBBY, true),
+      gyroscopeEffectInLobby = false,
       replayEnabled = prefs.getBoolean(K_REC_REPLAY, true),
       highlightsEnabled = prefs.getBoolean(K_REC_HIGHLIGHT, true),
       recordVoiceEnabled = prefs.getBoolean(K_REC_VOICE, false),
@@ -704,8 +700,8 @@ object FreeFireSettingsStore {
       putInt(K_SENS_4X, data.scope4xSens)
       putInt(K_SENS_SNIPER, data.sniperSens)
       putInt(K_SENS_FREE, data.freeLookSens)
-      putString(K_GYRO_MODE, data.gyroscopeMode)
-      putInt(K_SENS_GYRO, data.gyroscopeSens)
+      putString(K_GYRO_MODE, "Off")
+      putInt(K_SENS_GYRO, 0)
       putString(K_PU_MODE_TAB, data.autoPickupModeTab)
       putBoolean(K_PU_WEAPONS, data.autoPickupWeapons)
       putBoolean(K_PU_AMMO, data.autoPickupAmmo)
@@ -741,7 +737,7 @@ object FreeFireSettingsStore {
       putString(K_LOBBY_STYLE, data.lobbyStyle)
       putBoolean(K_DISPLAY_OWN_LOBBY, data.displayOwnLobby)
       putBoolean(K_DISPLAY_LEADER_LOBBY, data.displayTeamLeaderLobby)
-      putBoolean(K_GYRO_LOBBY, data.gyroscopeEffectInLobby)
+      putBoolean(K_GYRO_LOBBY, false)
       putBoolean(K_REC_REPLAY, data.replayEnabled)
       putBoolean(K_REC_HIGHLIGHT, data.highlightsEnabled)
       putBoolean(K_REC_VOICE, data.recordVoiceEnabled)

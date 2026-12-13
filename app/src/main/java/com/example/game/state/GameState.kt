@@ -760,9 +760,9 @@ class InputState {
   @Volatile var lobbyStyleDynamic: Boolean = false
   @Volatile var displayOwnLobby: Boolean = false
   @Volatile var displayTeamLeaderLobby: Boolean = false
-  @Volatile var gyroscopeEffectInLobby: Boolean = true
-  @Volatile var inMatchGyroMode: String = "Always On" // "Always On", "Scope On", "Off"
-  @Volatile var gyroSensitivityMultiplier: Float = 1.0f
+  @Volatile var gyroscopeEffectInLobby: Boolean = false
+  @Volatile var inMatchGyroMode: String = "Off"
+  @Volatile var gyroSensitivityMultiplier: Float = 0f
   @Volatile var lobbyGyroYawOffset: Float = 0f
   @Volatile var lobbyGyroPitchOffset: Float = 0f
   @Volatile var autoPickupWeapons: Boolean = true
@@ -849,9 +849,9 @@ class InputState {
 
   @Synchronized
   fun addGyroDelta(dYawRad: Float, dPitchRad: Float) {
-    val mult = gyroSensitivityMultiplier.coerceIn(0f, 2.2f)
-    pendingGyroYaw += dYawRad * mult
-    pendingGyroPitch += dPitchRad * mult
+    // Phone-tilt / gyroscope camera control removed: ignore sensor deltas.
+    pendingGyroYaw = 0f
+    pendingGyroPitch = 0f
   }
 
   @Synchronized
