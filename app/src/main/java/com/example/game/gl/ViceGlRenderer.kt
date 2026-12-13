@@ -1240,15 +1240,7 @@ class ViceGlRenderer(
     }
     GLES20.glUniform1f(uEmissive, 0f)
 
-    // 1B-3. Interactive Hinged Openable Factory Doors (Sewing Factory & Abandoned Factory)
-    drawInteractiveDoors(
-      uModel = uModel,
-      uBaseColor = uBaseColor,
-      uMaterialType = uMaterialType,
-      uEmissive = uEmissive,
-      uMetallic = uMetallic,
-      uRoughness = uRoughness,
-    )
+    // Interactive factory doorways use the real GLB architectural openings directly (no extra procedural door boxes drawn).
 
     // 1C. Rugged Rocky Boulder Outcrops
     GLES20.glUniform1i(uMaterialType, MaterialSurface.SLATE.id)
@@ -3845,102 +3837,6 @@ class ViceGlRenderer(
     n = (n xor (n ushr 13)) * 1274126177
     n = n xor (n ushr 16)
     return ((n and 0x7FFF).toFloat()) / 32767f
-  }
-
-  private fun drawInteractiveDoors(
-    uModel: Int,
-    uBaseColor: Int,
-    uMaterialType: Int,
-    uEmissive: Int,
-    uMetallic: Int,
-    uRoughness: Int,
-  ) {
-    val doors = sim.interactiveDoors
-    if (doors.isEmpty()) return
-    val nearbyDoorId = sim.nearbyDoor?.id
-    val handleColor = floatArrayOf(0.92f, 0.94f, 0.96f)
-    val trimDark = floatArrayOf(0.16f, 0.18f, 0.22f)
-    val openGlow = floatArrayOf(0.22f, 0.96f, 0.62f)
-    val closedGlow = floatArrayOf(1.0f, 0.72f, 0.18f)
-
-    for (door in doors) {
-      val frameDepth = 0.84f
-      val postW = 0.22f
-      val lintelH = 0.28f
-      val halfH = door.height * 0.5f
-
-      // 1. Fixed industrial steel doorframe anchored at closedYawDeg (visible from both exterior & interior)
-      GLES20.glUniform1i(uMaterialType, MaterialSurface.SLATE.id)
-      GLES20.glUniform1f(uEmissive, 0f)
-      GLES20.glUniform1f(uMetallic, 0.55f)
-      GLES20.glUniform1f(uRoughness, 0.38f)
-      GLES20.glUniform3fv(uBaseColor, 1, door.frameColor, 0)
-
-      // Hinge jamb post
-      Matrix.setIdentityM(modelMat, 0)
-      Matrix.translateM(modelMat, 0, door.hingeX, door.hingeY, door.hingeZ)
-      Matrix.rotateM(modelMat, 0, door.closedYawDeg, 0f, 1f, 0f)
-      Matrix.translateM(tmpMat, 0, modelMat, 0, -postW * 0.45f, halfH, 0f)
-      Matrix.scaleM(tmpMat, 0, postW, door.height + lintelH, frameDepth)
-      GLES20.glUniformMatrix4fv(uModel, 1, false, tmpMat, 0)
-      boxMesh.draw()
-
-      // Latch jamb post
-      Matrix.translateM(tmpMat, 0, modelMat, 0, door.width + postW * 0.45f, halfH, 0f)
-      Matrix.scaleM(tmpMat, 0, postW, door.height + lintelH, frameDepth)
-      GLES20.glUniformMatrix4fv(uModel, 1, false, tmpMat, 0)
-      boxMesh.draw()
-
-      // Top lintel header beam
-      Matrix.translateM(tmpMat, 0, modelMat, 0, door.width * 0.5f, door.height + lintelH * 0.5f, 0f)
-      Matrix.scaleM(tmpMat, 0, door.width + postW * 2f, lintelH, frameDepth + 0.08f)
-      GLES20.glUniformMatrix4fv(uModel, 1, false, tmpMat, 0)
-      boxMesh.draw()
-
-      // Glowing open/close status indicator strip on both sides of the lintel
-      val isNear = door.id == nearbyDoorId
-      GLES20.glUniform1i(uMaterialType, MaterialSurface.EMISSIVE.id)
-      GLES20.glUniform1f(uEmissive, if (isNear || door.isOpen) 1.05f else 0.55f)
-      GLES20.glUniform3fv(uBaseColor, 1, if (door.isOpen || isNear) openGlow else closedGlow, 0)
-      Matrix.translateM(tmpMat, 0, modelMat, 0, door.width * 0.5f, door.height + lintelH * 0.5f, 0f)
-      Matrix.scaleM(tmpMat, 0, door.width * 0.55f, 0.10f, frameDepth + 0.14f)
-      GLES20.glUniformMatrix4fv(uModel, 1, false, tmpMat, 0)
-      boxMesh.draw()
-
-      // 2. Smoothly swinging hinged steel door leaf
-      val swingYawDeg = door.currentYawDeg()
-      Matrix.setIdentityM(modelMat, 0)
-      Matrix.translateM(modelMat, 0, door.hingeX, door.hingeY, door.hingeZ)
-      Matrix.rotateM(modelMat, 0, swingYawDeg, 0f, 1f, 0f)
-
-      GLES20.glUniform1i(uMaterialType, MaterialSurface.SLATE.id)
-      GLES20.glUniform1f(uEmissive, if (isNear) 0.12f else 0f)
-      GLES20.glUniform1f(uMetallic, 0.48f)
-      GLES20.glUniform1f(uRoughness, 0.42f)
-      GLES20.glUniform3fv(uBaseColor, 1, door.doorColor, 0)
-
-      Matrix.translateM(tmpMat, 0, modelMat, 0, door.width * 0.5f, halfH, 0f)
-      Matrix.scaleM(tmpMat, 0, door.width - 0.08f, door.height - 0.06f, door.thickness)
-      GLES20.glUniformMatrix4fv(uModel, 1, false, tmpMat, 0)
-      boxMesh.draw()
-
-      // Horizontal reinforcement steel crossbar
-      GLES20.glUniform3fv(uBaseColor, 1, trimDark, 0)
-      Matrix.translateM(tmpMat, 0, modelMat, 0, door.width * 0.5f, door.height * 0.42f, 0f)
-      Matrix.scaleM(tmpMat, 0, door.width - 0.14f, 0.18f, door.thickness + 0.06f)
-      GLES20.glUniformMatrix4fv(uModel, 1, false, tmpMat, 0)
-      boxMesh.draw()
-
-      // Metallic push/pull handles on both faces of the door leaf
-      GLES20.glUniform1f(uMetallic, 0.82f)
-      GLES20.glUniform1f(uRoughness, 0.22f)
-      GLES20.glUniform3fv(uBaseColor, 1, handleColor, 0)
-      Matrix.translateM(tmpMat, 0, modelMat, 0, door.width - 0.34f, door.height * 0.44f, 0f)
-      Matrix.scaleM(tmpMat, 0, 0.24f, 0.10f, door.thickness + 0.24f)
-      GLES20.glUniformMatrix4fv(uModel, 1, false, tmpMat, 0)
-      boxMesh.draw()
-    }
-    GLES20.glUniform1f(uEmissive, 0f)
   }
 
   private fun setVec3(dst: FloatArray, x: Float, y: Float, z: Float) {

@@ -9,6 +9,7 @@ import com.example.game.math.angleBetweenXZ
 import com.example.game.math.lerpAngleRad
 import com.example.game.math.normalizeAngleRad
 import com.example.game.world.HouseSpec
+import com.example.game.world.RampAxis
 import com.example.game.world.TerrainHeightfield
 import com.example.game.world.WorldBuilder
 import com.example.game.world.WorldData
@@ -4606,6 +4607,7 @@ class GameSimulation(var world: WorldData) {
 
     // 1. Scan Thin Barriers / Railings / Rooftop Parapets / Yard & Enclave Walls for VAULT_OVER
     for (box in world.aabbColliders) {
+      if (isFactoryTag(box.tag)) continue
       val topDelta = box.maxY - playerY
       if (topDelta < 0.38f || topDelta > 2.35f) continue
       if (box.minY > playerY + 1.32f) continue
@@ -4694,6 +4696,7 @@ class GameSimulation(var world: WorldData) {
 
       // 2A. WalkableFloors (2F balconies, porches, crates, gun shop roof, clubhouse, gatehouse, rooftops)
       for (surface in world.walkableFloors) {
+        if (isFactoryTag(surface.tag)) continue
         if (px !in surface.minX..surface.maxX || pz !in surface.minZ..surface.maxZ) continue
         val elev = surface.elevationAt(px, pz)
         val h = elev - playerY
@@ -4751,6 +4754,7 @@ class GameSimulation(var world: WorldData) {
 
       // 2B. Wide AabbColliders (Tables, Sofas, Enclave Gate Piers, Water Tanks, etc.)
       for (box in world.aabbColliders) {
+        if (isFactoryTag(box.tag)) continue
         val bw = box.maxX - box.minX
         val bd = box.maxZ - box.minZ
         if (bw < 0.65f || bd < 0.65f) continue
@@ -5351,8 +5355,25 @@ class GameSimulation(var world: WorldData) {
           airPeakY = playerY
           airStartY = playerY
         }
+        val prevPlayerY = playerY
         playerVelY -= 22.0f * dt
         playerY += playerVelY * dt
+        // Overhead ceiling collision under flat factory upper floors so jumping NEVER clips upstairs (stairs only!)
+        if (playerVelY > 0f) {
+          for (surface in world.walkableFloors) {
+            if (surface.rampAxis != RampAxis.NONE || !isFactoryTag(surface.tag)) continue
+            if (playerX in surface.minX..surface.maxX && playerZ in surface.minZ..surface.maxZ) {
+              val ceilingY = surface.baseElevationY
+              if (ceilingY > prevPlayerY + 1.15f) {
+                val maxFeetY = (ceilingY - 1.65f).coerceAtLeast(floorHeight)
+                if (playerY > maxFeetY) {
+                  playerY = maxFeetY
+                  playerVelY = 0f
+                }
+              }
+            }
+          }
+        }
         airPeakY = max(airPeakY, playerY)
 
         if (playerY <= floorHeight) {
@@ -5713,7 +5734,10 @@ class GameSimulation(var world: WorldData) {
     for (surface in world.walkableFloors) {
       if (x in surface.minX..surface.maxX && z in surface.minZ..surface.maxZ) {
         val elev = surface.elevationAt(x, z)
-        if (elev <= curY + 0.72f && elev > bestHeight) {
+        // Flat upper factory floors require already reaching stair-top height (never snap up from jumping below)
+        val stepAllowance =
+          if (surface.rampAxis == RampAxis.NONE && elev > 1.2f && isFactoryTag(surface.tag)) 0.32f else 0.72f
+        if (elev <= curY + stepAllowance && elev > bestHeight) {
           bestHeight = elev
         }
       }
@@ -5749,6 +5773,11 @@ class GameSimulation(var world: WorldData) {
     }
     return bestHeight
   }
+
+  private fun isFactoryTag(tag: String): Boolean =
+    tag.contains("Factory", ignoreCase = true) ||
+      tag.contains("Sewing", ignoreCase = true) ||
+      tag.contains("Abandoned", ignoreCase = true)
 
   private fun updateHouseDetection() {
     if (dropPhase != DropPhase.GROUND || activeVehicle != null || activeBoat != null || activeCarjack != null) {
@@ -7037,33 +7066,33 @@ class GameSimulation(var world: WorldData) {
         "factory_sewing" -> {
           val sx = b.x
           val sz = b.z
-          // 1F Sewing Hall loot (guns, vest, helmet, ammo, medkits, gloo walls, coins)
-          spawnLootSafely(LootItemKind.ASSAULT_M416_ARCANE, sx - 1.5f, sz + 2.6f, 0.45f, b.id)
-          spawnLootSafely(LootItemKind.SHOTGUN, sx + 4.4f, sz - 0.8f, 0.45f, b.id)
-          spawnLootSafely(LootItemKind.MEDKIT, sx - 4.2f, sz - 1.2f, 0.45f, b.id)
-          spawnLootSafely(LootItemKind.MEDKIT, sx + 2.2f, sz + 4.5f, 0.45f, b.id)
-          spawnLootSafely(LootItemKind.VEST_LV3, sx - 6.6f, sz + 0.5f, 0.45f, b.id)
-          spawnLootSafely(LootItemKind.HELMET_LV3, sx + 6.4f, sz + 1.2f, 0.45f, b.id)
-          spawnLootSafely(LootItemKind.AMMO_PACK, sx - 0.4f, sz - 3.6f, 0.45f, b.id)
-          spawnLootSafely(LootItemKind.GLOO_WALL, sx + 1.8f, sz + 0.6f, 0.45f, b.id)
-          spawnLootSafely(LootItemKind.FRAG_GRENADE, sx - 7.0f, sz - 2.6f, 0.45f, b.id)
-          spawnLootSafely(LootItemKind.COIN, sx + 0.0f, sz + 4.8f, 0.45f, b.id)
+          // 1F Sewing Hall loot strictly inside real GLB footprint X=[-5.55,+2.83], Z=[-7.23,+4.77]
+          spawnLootSafely(LootItemKind.ASSAULT_M416_ARCANE, sx - 1.2f, sz + 2.4f, 0.45f, b.id)
+          spawnLootSafely(LootItemKind.SHOTGUN, sx + 1.1f, sz - 0.8f, 0.45f, b.id)
+          spawnLootSafely(LootItemKind.MEDKIT, sx - 1.8f, sz - 1.4f, 0.45f, b.id)
+          spawnLootSafely(LootItemKind.MEDKIT, sx + 0.8f, sz + 2.8f, 0.45f, b.id)
+          spawnLootSafely(LootItemKind.VEST_LV3, sx - 2.4f, sz + 0.6f, 0.45f, b.id)
+          spawnLootSafely(LootItemKind.HELMET_LV3, sx + 1.2f, sz - 4.8f, 0.45f, b.id)
+          spawnLootSafely(LootItemKind.AMMO_PACK, sx - 0.4f, sz - 3.2f, 0.45f, b.id)
+          spawnLootSafely(LootItemKind.GLOO_WALL, sx + 0.9f, sz + 1.4f, 0.45f, b.id)
+          spawnLootSafely(LootItemKind.FRAG_GRENADE, sx - 3.4f, sz - 5.2f, 0.45f, b.id)
+          spawnLootSafely(LootItemKind.COIN, sx - 1.0f, sz + 0.2f, 0.45f, b.id)
 
-          // 2F Mezzanine & 2F Supervisor Office high-tier loot
-          spawnLootSafely(LootItemKind.ASSAULT_AK15, sx + 0.5f, sz - 2.5f, 3.85f, b.id)
-          spawnLootSafely(LootItemKind.SMG_MICRO, sx - 6.6f, sz + 3.8f, 3.85f, b.id)
-          spawnLootSafely(LootItemKind.VEST_LV4, sx + 6.4f, sz + 3.8f, 3.85f, b.id)
-          spawnLootSafely(LootItemKind.HELMET_LV4, sx + 6.6f, sz + 5.2f, 3.85f, b.id)
-          spawnLootSafely(LootItemKind.MEDKIT, sx + 5.2f, sz + 2.6f, 3.85f, b.id)
-          spawnLootSafely(LootItemKind.AMMO_PACK, sx + 0.2f, sz + 3.4f, 3.85f, b.id)
-          spawnLootSafely(LootItemKind.ATTACHMENT_OPTIC, sx + 7.6f, sz + 2.4f, 3.85f, b.id)
-          spawnLootSafely(LootItemKind.GLOO_WALL, sx - 1.2f, sz + 4.8f, 3.85f, b.id)
+          // 2F Floor high-tier loot (aligned to real GLB 2F level y=2.84m)
+          spawnLootSafely(LootItemKind.ASSAULT_AK15, sx - 0.6f, sz - 2.2f, 3.05f, b.id)
+          spawnLootSafely(LootItemKind.SMG_MICRO, sx - 2.0f, sz + 2.6f, 3.05f, b.id)
+          spawnLootSafely(LootItemKind.VEST_LV4, sx + 0.8f, sz + 2.6f, 3.05f, b.id)
+          spawnLootSafely(LootItemKind.HELMET_LV4, sx - 1.8f, sz - 5.2f, 3.05f, b.id)
+          spawnLootSafely(LootItemKind.MEDKIT, sx - 0.4f, sz + 1.2f, 3.05f, b.id)
+          spawnLootSafely(LootItemKind.AMMO_PACK, sx + 1.2f, sz - 5.0f, 3.05f, b.id)
+          spawnLootSafely(LootItemKind.ATTACHMENT_OPTIC, sx - 2.2f, sz - 0.6f, 3.05f, b.id)
+          spawnLootSafely(LootItemKind.GLOO_WALL, sx + 0.2f, sz + 3.0f, 3.05f, b.id)
 
-          // 3F Upper Sniper Catwalk elite loot
-          spawnLootSafely(LootItemKind.SNIPER_RIFLE, sx - 2.4f, sz - 5.6f, 7.05f, b.id)
-          spawnLootSafely(LootItemKind.MEDKIT, sx + 2.6f, sz - 5.6f, 7.05f, b.id)
-          spawnLootSafely(LootItemKind.AMMO_PACK, sx - 6.0f, sz - 5.6f, 7.05f, b.id)
-          spawnLootSafely(LootItemKind.COIN, sx + 5.8f, sz - 5.6f, 7.05f, b.id)
+          // 3F Upper Deck elite loot (aligned to real GLB 3F level y=5.34m)
+          spawnLootSafely(LootItemKind.SNIPER_RIFLE, sx - 1.4f, sz - 5.2f, 5.55f, b.id)
+          spawnLootSafely(LootItemKind.MEDKIT, sx + 0.8f, sz - 5.2f, 5.55f, b.id)
+          spawnLootSafely(LootItemKind.AMMO_PACK, sx - 2.2f, sz + 1.8f, 5.55f, b.id)
+          spawnLootSafely(LootItemKind.COIN, sx - 0.6f, sz + 2.2f, 5.55f, b.id)
         }
         "factory_abandoned" -> {
           val ax = b.x

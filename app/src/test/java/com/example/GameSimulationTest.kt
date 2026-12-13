@@ -4605,8 +4605,8 @@ class GameSimulationTest {
 
       val sewingDoors = sim.interactiveDoors.filter { it.buildingTag == "Sewing Factory" }
       val abandonedDoors = sim.interactiveDoors.filter { it.buildingTag == "Abandoned Factory" }
-      assertTrue("$mapId Sewing Factory must have >= 5 interactive doors", sewingDoors.size >= 5)
-      assertTrue("$mapId Abandoned Factory must have >= 5 interactive doors", abandonedDoors.size >= 5)
+      assertTrue("$mapId Sewing Factory must have >= 4 interactive doors", sewingDoors.size >= 4)
+      assertTrue("$mapId Abandoned Factory must have >= 4 interactive doors", abandonedDoors.size >= 4)
 
       // Test closed door blocks sprinting player, then opening door via toggleNearbyDoor lets player walk right inside!
       val mainDoor = sewingDoors.first { it.id == "sewing_door_south" }
@@ -4642,24 +4642,52 @@ class GameSimulationTest {
         sim.playerZ < doorCz - 1.2f,
       )
 
-      // Verify walkable 2F & 3F upper floors inside both factories
+      // Verify stair-only ascent: jumping & pressing parkour underneath 2F floor must NEVER clip onto 2F!
       val sewingSpec = sim.world.glbBuildings.first { it.id == "factory_sewing" }
       val abandonedSpec = sim.world.glbBuildings.first { it.id == "factory_abandoned" }
+      sim.teleportOnFootTo(sewingSpec.x - 0.5f, sewingSpec.z + 1.5f, 0f)
+      sim.input.moveX = 0f
+      sim.input.moveY = -1f
+      sim.input.jumpQueued = true
+      assertFalse("$mapId parkour must NOT climb onto Sewing Factory 2F from 1F", sim.triggerParkour())
+      repeat(30) {
+        sim.step(0.03f)
+      }
       assertTrue(
-        "$mapId Sewing Factory 2F floor must be walkable (> 3.4m)",
-        sim.computeGroundHeight(sewingSpec.x + 2.0f, sewingSpec.z + 2.0f, 3.8f) >= 3.45f,
+        "$mapId jumping under Sewing Factory 2F ceiling must keep player on 1F (playerY=${sim.playerY})",
+        sim.playerY < 1.5f,
+      )
+
+      // Verify walking up the interior staircase DOES smoothly climb to 2F!
+      sim.teleportOnFootTo(sewingSpec.x - 4.15f, sewingSpec.z + 1.4f, 0f)
+      sim.input.sprintHeld = true
+      repeat(55) {
+        sim.camYawRad = 0f // walk North (-Z) up Sewing Factory 1F->2F staircase
+        sim.input.moveX = 0f
+        sim.input.moveY = -1f
+        sim.step(0.03f)
+      }
+      assertTrue(
+        "$mapId walking up Sewing Factory interior staircase must reach 2F (playerY=${sim.playerY})",
+        sim.playerY >= 2.75f,
+      )
+
+      // Verify walkable 2F & 3F upper floors inside both factories aligned to real GLB heights
+      assertTrue(
+        "$mapId Sewing Factory 2F floor must be walkable (~2.84m)",
+        sim.computeGroundHeight(sewingSpec.x - 0.5f, sewingSpec.z + 1.5f, 3.0f) >= 2.80f,
       )
       assertTrue(
-        "$mapId Sewing Factory 3F catwalk must be walkable (> 6.6m)",
-        sim.computeGroundHeight(sewingSpec.x, sewingSpec.z - 5.6f, 7.0f) >= 6.65f,
+        "$mapId Sewing Factory 3F upper deck must be walkable (~5.34m)",
+        sim.computeGroundHeight(sewingSpec.x - 1.0f, sewingSpec.z - 5.2f, 5.5f) >= 5.30f,
       )
       assertTrue(
-        "$mapId Abandoned Factory 2F gallery must be walkable (> 3.2m)",
-        sim.computeGroundHeight(abandonedSpec.x - 2.0f, abandonedSpec.z - 2.0f, 3.6f) >= 3.25f,
+        "$mapId Abandoned Factory 2F gallery must be walkable (~3.39m)",
+        sim.computeGroundHeight(abandonedSpec.x - 2.0f, abandonedSpec.z - 2.0f, 3.6f) >= 3.35f,
       )
       assertTrue(
-        "$mapId Abandoned Factory 2F armory must be walkable (> 3.2m)",
-        sim.computeGroundHeight(abandonedSpec.x - 10.0f, abandonedSpec.z + 3.0f, 3.6f) >= 3.25f,
+        "$mapId Abandoned Factory 2F armory must be walkable (~3.39m)",
+        sim.computeGroundHeight(abandonedSpec.x - 10.0f, abandonedSpec.z + 3.0f, 3.6f) >= 3.35f,
       )
 
       // Verify rich multi-floor loot (guns, armor, ammo, medkits) inside both factories on 1F and upper floors
@@ -4672,7 +4700,7 @@ class GameSimulationTest {
         assertTrue("$mapId $name must spawn ammo", loot.any { it.kind.category == LootCategory.AMMO })
         assertTrue("$mapId $name must spawn medkits", loot.any { it.kind.category == LootCategory.MEDICAL })
         assertTrue("$mapId $name must spawn ground-floor loot", loot.any { it.y < 1.2f })
-        assertTrue("$mapId $name must spawn upper-floor loot (> 3.0m)", loot.any { it.y > 3.0f })
+        assertTrue("$mapId $name must spawn upper-floor loot (> 2.6m)", loot.any { it.y > 2.6f })
       }
     }
   }

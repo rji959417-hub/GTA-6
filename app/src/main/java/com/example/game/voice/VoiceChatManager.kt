@@ -9,9 +9,12 @@ import android.media.AudioManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.util.Log
+import android.view.ViewGroup
 import android.webkit.ConsoleMessage
 import android.webkit.JavascriptInterface
 import android.webkit.PermissionRequest
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
@@ -103,6 +106,10 @@ class VoiceChatManager {
 
   fun activateVoiceBridge() {
     _bridgeActivated.value = true
+  }
+
+  fun deactivateVoiceBridge() {
+    _bridgeActivated.value = false
   }
 
   var onRemoteStartMatch: ((String) -> Unit)? = null
@@ -2137,6 +2144,7 @@ class VoiceChatManager {
 fun VoiceWebViewHost(
   manager: VoiceChatManager,
   modifier: Modifier = Modifier,
+  onRendererGone: () -> Unit = {},
 ) {
   val readyToMount = remember { androidx.compose.runtime.mutableStateOf(false) }
   androidx.compose.runtime.LaunchedEffect(Unit) {
@@ -2156,6 +2164,9 @@ fun VoiceWebViewHost(
         settings.cacheMode = WebSettings.LOAD_DEFAULT
         settings.allowFileAccess = false
         settings.allowContentAccess = false
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+          setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_WAIVED, true)
+        }
 
         addJavascriptInterface(manager.JsBridge(), "AndroidVoice")
 
@@ -2165,6 +2176,26 @@ fun VoiceWebViewHost(
               view: WebView?,
               request: WebResourceRequest?,
             ): Boolean = true
+
+            override fun onRenderProcessGone(
+              view: WebView?,
+              detail: RenderProcessGoneDetail?,
+            ): Boolean {
+              Log.w(
+                "ViceVoice",
+                "Voice WebView renderer gone (didCrash=${detail?.didCrash()}); detaching cleanly",
+              )
+              if (view != null) {
+                manager.detachWebView(view)
+                runCatching {
+                  (view.parent as? ViewGroup)?.removeView(view)
+                  view.stopLoading()
+                  view.destroy()
+                }
+              }
+              onRendererGone()
+              return true
+            }
           }
 
         webChromeClient =

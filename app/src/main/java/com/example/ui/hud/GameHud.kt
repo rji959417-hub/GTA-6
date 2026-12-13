@@ -560,17 +560,19 @@ fun ViceHorizonScreen(
   }
 
   Box(modifier = Modifier.fillMaxSize()) {
-    // 0. Headless PeerJS WebRTC Voice WebView Bridge (lazy-mounted so startup never stalls on Chromium cold init)
+    // 0. Headless PeerJS WebRTC Voice WebView Bridge (strictly on-demand so unused Chromium renderer never eats RAM or crashes under 3D GLB load)
     val shouldMountVoiceWebView =
       voiceBridgeActivated ||
-        hud.isPlaying ||
         voiceState.remotePeerIdInput.isNotBlank() ||
         voiceState.incomingInvite != null ||
         voiceState.remoteSquadPeers.isNotEmpty() ||
-        !voiceState.isMicMuted ||
-        voiceState.isSpeakerMuted
+        !voiceState.isMicMuted
     if (shouldMountVoiceWebView) {
-      VoiceWebViewHost(manager = voiceManager, modifier = Modifier.align(Alignment.TopStart))
+      VoiceWebViewHost(
+        manager = voiceManager,
+        modifier = Modifier.align(Alignment.TopStart),
+        onRendererGone = { voiceManager.deactivateVoiceBridge() },
+      )
     }
 
     // 1. Fullscreen OpenGL ES 3.0 3D World Viewport
