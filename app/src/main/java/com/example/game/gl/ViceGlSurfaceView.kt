@@ -18,14 +18,22 @@ import javax.microedition.khronos.egl.EGL10
 import javax.microedition.khronos.egl.EGLConfig
 import javax.microedition.khronos.egl.EGLDisplay
 
-class ViceGlSurfaceView(context: Context, renderer: ViceGlRenderer) : GLSurfaceView(context) {
+class ViceGlSurfaceView(
+  context: Context,
+  private val renderer: ViceGlRenderer,
+) : GLSurfaceView(context) {
   companion object {
     // Free Fire style mobile GPU cap: equivalent to renderer.setPixelRatio(Math.min(dpr, 1.5))
     const val MAX_RENDER_PIXEL_RATIO = 1.5f
+    const val MIN_DYNAMIC_RES_SCALE = 0.68f
+    const val MAX_DYNAMIC_RES_SCALE = 1.0f
   }
 
   private var lastFixedW = 0
   private var lastFixedH = 0
+  private var lastViewW = 0
+  private var lastViewH = 0
+  private var dynamicResScale = 1.0f
 
   init {
     holder.setFormat(PixelFormat.OPAQUE)
@@ -34,10 +42,29 @@ class ViceGlSurfaceView(context: Context, renderer: ViceGlRenderer) : GLSurfaceV
     preserveEGLContextOnPause = true
     setRenderer(renderer)
     renderMode = RENDERMODE_CONTINUOUSLY
+    renderer.onDynamicResolutionScaleChanged = { newScale ->
+      post { setDynamicResolutionScale(newScale) }
+    }
+  }
+
+  override fun onDetachedFromWindow() {
+    renderer.onDynamicResolutionScaleChanged = null
+    super.onDetachedFromWindow()
+  }
+
+  fun setDynamicResolutionScale(scale: Float) {
+    val clamped = scale.coerceIn(MIN_DYNAMIC_RES_SCALE, MAX_DYNAMIC_RES_SCALE)
+    if (kotlin.math.abs(clamped - dynamicResScale) < 0.05f) return
+    dynamicResScale = clamped
+    if (lastViewW > 0 && lastViewH > 0) {
+      applyClampedPixelRatioSize(lastViewW, lastViewH)
+    }
   }
 
   override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
     super.onSizeChanged(w, h, oldw, oldh)
+    lastViewW = w
+    lastViewH = h
     applyClampedPixelRatioSize(w, h)
   }
 
@@ -45,14 +72,17 @@ class ViceGlSurfaceView(context: Context, renderer: ViceGlRenderer) : GLSurfaceV
     if (viewW <= 0 || viewH <= 0) return
     val dpr = resources.displayMetrics.density.coerceAtLeast(1f)
     val effectiveDpr = dpr.coerceAtMost(MAX_RENDER_PIXEL_RATIO)
-    val scale = (effectiveDpr / dpr).coerceIn(0.45f, 1.0f)
+    val scale = ((effectiveDpr / dpr) * dynamicResScale).coerceIn(0.38f, 1.0f)
     val targetW = ((viewW * scale).toInt() and 0x7FFFFFFE).coerceAtLeast(320)
     val targetH = ((viewH * scale).toInt() and 0x7FFFFFFE).coerceAtLeast(240)
     if (targetW != lastFixedW || targetH != lastFixedH) {
       lastFixedW = targetW
       lastFixedH = targetH
       holder.setFixedSize(targetW, targetH)
-      Log.i("ViceGL", "Clamped GL surface size=${targetW}x${targetH} (view=${viewW}x${viewH}, dpr=$dpr -> $effectiveDpr)")
+      Log.i(
+        "ViceGL",
+        "Adaptive GL surface=${targetW}x${targetH} (view=${viewW}x${viewH}, dpr=$dpr->$effectiveDpr, dynScale=$dynamicResScale)",
+      )
     }
   }
 }

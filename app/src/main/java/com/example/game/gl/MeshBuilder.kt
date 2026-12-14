@@ -499,6 +499,10 @@ object MeshBuilder {
   data class TerrainChunkCpuData(
     val verts: FloatArray,
     val indices: ShortArray,
+    val centerX: Float = 0f,
+    val centerY: Float = 0f,
+    val centerZ: Float = 0f,
+    val boundRadius: Float = 260f,
   )
 
   /**
@@ -519,6 +523,8 @@ object MeshBuilder {
     val verts = FloatArray(vertCount * 8)
     val n = FloatArray(3)
     var vi = 0
+    var minY = Float.POSITIVE_INFINITY
+    var maxY = Float.NEGATIVE_INFINITY
     for (rz in 0..segsZ) {
       val v = rz.toFloat() / segsZ
       val z = minZ + (maxZ - minZ) * v
@@ -526,6 +532,8 @@ object MeshBuilder {
         val u = cx.toFloat() / segsX
         val x = minX + (maxX - minX) * u
         val y = TerrainHeightfield.elevationAt(x, z, mapId)
+        if (y < minY) minY = y
+        if (y > maxY) maxY = y
         TerrainHeightfield.normalAt(x, z, n, mapId)
         verts[vi++] = x
         verts[vi++] = y
@@ -551,7 +559,14 @@ object MeshBuilder {
         indices[ii++] = i1; indices[ii++] = i2; indices[ii++] = i3
       }
     }
-    return TerrainChunkCpuData(verts, indices)
+    val cx = (minX + maxX) * 0.5f
+    val cy = ((if (minY.isFinite()) minY else 0f) + (if (maxY.isFinite()) maxY else 0f)) * 0.5f
+    val cz = (minZ + maxZ) * 0.5f
+    val hx = (maxX - minX) * 0.5f
+    val hy = (((if (maxY.isFinite()) maxY else 10f) - (if (minY.isFinite()) minY else -10f)) * 0.5f).coerceAtLeast(8f)
+    val hz = (maxZ - minZ) * 0.5f
+    val radius = kotlin.math.sqrt(hx * hx + hy * hy + hz * hz) + 6f
+    return TerrainChunkCpuData(verts, indices, cx, cy, cz, radius)
   }
 
   fun createTerrainChunkMesh(

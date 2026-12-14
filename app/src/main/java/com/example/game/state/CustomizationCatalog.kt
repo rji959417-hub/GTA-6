@@ -36,6 +36,13 @@ enum class HeroCharacterModel(
     subtitle = "Brazilian Striker · Pro Sprint Legend",
     assetPath = "/neymar_runing.glb",
     posterResName = "img_char_neymar_poster",
+  ),
+  FAST_RUN_ORIGINAL_FBX(
+    id = "fast_run_original_fbx",
+    displayName = "FAST RUN",
+    subtitle = "Original Fast Run FBX Character",
+    assetPath = "/Fast Run.fbx",
+    posterResName = "img_char_fastrun_poster",
   );
 
   companion object {

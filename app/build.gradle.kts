@@ -81,6 +81,10 @@ abstract class SyncPublicGlbTask : DefaultTask() {
 
   @get:InputFiles
   @get:PathSensitive(PathSensitivity.RELATIVE)
+  abstract val priorityRootFiles: ConfigurableFileCollection
+
+  @get:InputFiles
+  @get:PathSensitive(PathSensitivity.RELATIVE)
   abstract val mainAssetFiles: ConfigurableFileCollection
 
   @get:OutputDirectory
@@ -108,6 +112,13 @@ abstract class SyncPublicGlbTask : DefaultTask() {
         file.copyTo(File(out, file.name), overwrite = true)
       }
     }
+    // Root-level user-uploaded FBX/GLB assets take priority over older public/ copies
+    val rootFiles = priorityRootFiles.files.filter { it.isFile }.sortedBy { it.name }
+    for (file in rootFiles) {
+      if (file.name !in existingNames) {
+        file.copyTo(File(out, file.name), overwrite = true)
+      }
+    }
   }
 }
 
@@ -117,11 +128,15 @@ val syncPublicGlbAssets =
       fileTree("${rootDir}/public") {
         include("**/*.glb", "**/*.gltf", "**/*.fbx", "**/*.mp3", "**/*.mpeg", "**/*.wav", "**/*.ogg", "**/*.m4a", "**/*.aac")
       },
+    )
+    priorityRootFiles.from(
       fileTree(rootDir) {
         include(
           "air_force_one.glb",
           "low_poly_city_v2.glb",
           "pack_-_low_poly_-_15_building.glb",
+          "Fast Run.fbx",
+          "Fast Run (1).fbx",
         )
       },
     )

@@ -38,14 +38,23 @@ class ShaderProgram(vertexSrc: String, fragmentSrc: String) {
     if (fs != 0) GLES20.glDeleteShader(fs)
   }
 
+  private val uniformLocCache = HashMap<String, Int>(40)
+
   fun use() {
     if (programId != 0) GLES20.glUseProgram(programId)
   }
 
-  fun loc(name: String): Int =
-    if (programId != 0) GLES20.glGetUniformLocation(programId, name) else -1
+  fun loc(name: String): Int {
+    if (programId == 0) return -1
+    val cached = uniformLocCache[name]
+    if (cached != null) return cached
+    val resolved = GLES20.glGetUniformLocation(programId, name)
+    uniformLocCache[name] = resolved
+    return resolved
+  }
 
   fun release() {
+    uniformLocCache.clear()
     if (programId != 0) GLES20.glDeleteProgram(programId)
   }
 
@@ -655,6 +664,17 @@ void main() {
     vec3 specular = (NDF * G * F) / max(4.0 * NdotV * NdotL, 0.001);
     vec3 kD = (vec3(1.0) - F) * (1.0 - metallic);
     directLight = (kD * albedoLin / PI + specular) * sunRadiance * NdotL * shadow;
+
+    // Automotive clearcoat gloss lobe on sports cars (Bugatti Divo / Nissan GT-R GT1)
+    if (uMaterialType == 10) {
+      float ccNdf = distributionGGX(NdotH, 0.08);
+      float ccF = 0.04 + 0.96 * pow(clamp(1.0 - HdotV, 0.0, 1.0), 5.0);
+      directLight += sunRadiance * (ccNdf * ccF * 0.22) * NdotL * shadow;
+    } else if (uMaterialType == 7) {
+      // Sunlit foliage subsurface translucency when backlit (palms, trees, 3D grass)
+      float backLight = pow(clamp(dot(V, -L), 0.0, 1.0), 3.0) * 0.48 + max(dot(-N, L), 0.0) * 0.22;
+      directLight += albedoLin * sunRadiance * backLight * mix(0.45, 1.0, shadow);
+    }
   }
 
   // Bright Coastal Skybox Environment Lighting (Hemisphere Diffuse IBL + GGX Specular)
@@ -670,8 +690,18 @@ void main() {
 
   vec3 R = reflect(-V, N);
   vec3 envRad = sampleEnvRadiance(R, roughness, L, sunLin, skyZLin, skyHLin, uNightFactor);
-  float envSpecWeight = (uMaterialType == 10) ? 1.05 : mix(0.78, 0.16, roughness * roughness);
+  float envSpecWeight = (uMaterialType == 10) ? 1.18 : mix(0.78, 0.16, roughness * roughness);
   vec3 ambientSpec = F_env * envRad * envSpecWeight * mix(0.45, 1.0, shadow * 0.4 + 0.6);
+
+  // Subtle Free Fire-inspired Fresnel rim highlight for crisp character, weapon, and supercar silhouettes
+  vec3 rimAdd = vec3(0.0);
+  if (uMaterialType == 12 || uMaterialType == 13 || uMaterialType == 10 || uMaterialType == 11) {
+    float rimPow = (uMaterialType == 10) ? 3.2 : 3.6;
+    float rimStr = (uMaterialType == 12 || uMaterialType == 13) ? 0.26 : ((uMaterialType == 10) ? 0.34 : 0.16);
+    float fresnelRim = pow(clamp(1.0 - NdotV, 0.0, 1.0), rimPow) * (0.35 + 0.65 * hemi);
+    vec3 rimTint = mix(skyHLin, sunLin, 0.58);
+    rimAdd = rimTint * fresnelRim * rimStr * mix(1.0, 0.55, uNightFactor);
+  }
 
   if (uGraphicsQuality < 0.5) {
     ambientDiffuse *= 1.12;
@@ -694,7 +724,7 @@ void main() {
   }
 
   vec3 emissiveAdd = (uEmissive > 0.01) ? albedoLin * (1.1 + uEmissive * 2.2) : vec3(0.0);
-  vec3 colorLin = ambientDiffuse + ambientSpec + directLight + headlightAdd + emissiveAdd;
+  vec3 colorLin = ambientDiffuse + ambientSpec + directLight + rimAdd + headlightAdd + emissiveAdd;
 
   // Clear Panoramic Coastal Horizon Aerial Perspective
   float distCam = length(uCamPos - vWorldPos);
@@ -706,6 +736,9 @@ void main() {
 
   float exposure = (uToneMappingExposure > 0.01) ? uToneMappingExposure : 1.0;
   vec3 mapped = acesFilmicToneMap(colorLin * exposure);
+  // Subtle vibrant color grading for crisp sunny battlefield readability
+  float luma = dot(mapped, vec3(0.2126, 0.7152, 0.0722));
+  mapped = clamp(mix(vec3(luma), mapped, 1.08), 0.0, 1.0);
   gl_FragColor = vec4(toSrgb(mapped), fragAlpha);
 }
 """

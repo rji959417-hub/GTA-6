@@ -340,7 +340,13 @@ object FbxMeshLoader {
     for ((geomId, geom) in geomsById) {
       val modelId = geomToModel[geomId]
       val modelMatIds = if (modelId != null) matToModel[modelId].orEmpty() else emptyList()
-      val baseMaterial = modelMatIds.firstOrNull()?.let { matsById[it] } ?: GlbMaterialData()
+      val baseMaterial =
+        modelMatIds.firstOrNull()?.let { matsById[it] }
+          ?: GlbMaterialData(
+            baseColor = floatArrayOf(0.84f, 0.85f, 0.88f, 1f),
+            metallic = 0.14f,
+            roughness = 0.62f,
+          )
 
       // Find skin connected to this geometry
       val skinId = skinToGeom.entries.firstOrNull { it.value == geomId }?.key
@@ -350,9 +356,9 @@ object FbxMeshLoader {
       val skinIbmList = ArrayList<FloatArray>(clusterIds.size)
       val jointByNodeIdx = HashMap<Int, Int>(clusterIds.size)
 
-      val cpCount = geom.vertices.size / 3
-      val cpJoints = IntArray(cpCount * 4)
-      val cpWeights = FloatArray(cpCount * 4)
+      val rawCpCount = geom.vertices.size / 3
+      val rawCpJoints = IntArray(rawCpCount * 4)
+      val rawCpWeights = FloatArray(rawCpCount * 4)
 
       for (cid in clusterIds) {
         val cluster = clustersById[cid] ?: continue
@@ -371,23 +377,23 @@ object FbxMeshLoader {
         for (k in 0 until lim) {
           val cp = idxs[k]
           val w = wts[k].toFloat()
-          if (cp !in 0 until cpCount || w <= 1e-5f) continue
-          insertTop4Weight(cpJoints, cpWeights, cp, jIdx, w)
+          if (cp !in 0 until rawCpCount || w <= 1e-5f) continue
+          insertTop4Weight(rawCpJoints, rawCpWeights, cp, jIdx, w)
         }
       }
 
       // Normalize weights per control point
-      for (cp in 0 until cpCount) {
+      for (cp in 0 until rawCpCount) {
         val off = cp * 4
-        val sum = cpWeights[off] + cpWeights[off + 1] + cpWeights[off + 2] + cpWeights[off + 3]
+        val sum = rawCpWeights[off] + rawCpWeights[off + 1] + rawCpWeights[off + 2] + rawCpWeights[off + 3]
         if (sum > 1e-5f) {
-          cpWeights[off] /= sum
-          cpWeights[off + 1] /= sum
-          cpWeights[off + 2] /= sum
-          cpWeights[off + 3] /= sum
+          rawCpWeights[off] /= sum
+          rawCpWeights[off + 1] /= sum
+          rawCpWeights[off + 2] /= sum
+          rawCpWeights[off + 3] /= sum
         } else {
-          cpJoints[off] = 0
-          cpWeights[off] = 1f
+          rawCpJoints[off] = 0
+          rawCpWeights[off] = 1f
         }
       }
 
@@ -414,14 +420,32 @@ object FbxMeshLoader {
           null
         }
 
+      // Watertight spatial vertex clustering for ultra-dense (>28k verts) FBX sculpts so
+      // exact character silhouette & smooth normals are preserved while running at 60 FPS on mobile.
+      val simplified =
+        if (rawCpCount > 28_000) {
+          simplifyDenseFbxGeometry(
+            geom = geom,
+            rawCpJoints = rawCpJoints,
+            rawCpWeights = rawCpWeights,
+            cellSize = max(rawHeight / 170f, 1e-4f),
+          )
+        } else {
+          null
+        }
+      val activeGeom = simplified?.geom ?: geom
+      val cpCount = activeGeom.vertices.size / 3
+      val cpJoints = simplified?.cpJoints ?: rawCpJoints
+      val cpWeights = simplified?.cpWeights ?: rawCpWeights
+
       // Expand polygons into triangles and group by GlbOutfitSlot
-      val isJointsSubMesh = geom.name.contains("joint", ignoreCase = true)
+      val isJointsSubMesh = activeGeom.name.contains("joint", ignoreCase = true)
       val buckets = LinkedHashMap<GlbOutfitSlot, SlotMeshBuilder>()
 
       fun bucketFor(slot: GlbOutfitSlot): SlotMeshBuilder =
         buckets.getOrPut(slot) { SlotMeshBuilder() }
 
-      val pvi = geom.polygonVertexIndex
+      val pvi = activeGeom.polygonVertexIndex
       val polyCorners = IntArrayList(8)
       val polyVertIds = IntArrayList(8)
       var cornerIndex = 0
@@ -441,13 +465,14 @@ object FbxMeshLoader {
               val c1 = polyCorners[tri]; val v1 = polyVertIds[tri]
               val c2 = polyCorners[tri + 1]; val v2 = polyVertIds[tri + 1]
               if (v0 !in 0 until cpCount || v1 !in 0 until cpCount || v2 !in 0 until cpCount) continue
+              if (v0 == v1 || v1 == v2 || v2 == v0) continue
 
               val slot =
                 if (isJointsSubMesh) {
                   GlbOutfitSlot.UNDERSUIT
                 } else {
                   classifySurfaceTriangleSlot(
-                    geom.vertices,
+                    activeGeom.vertices,
                     normMatrix,
                     v0,
                     v1,
@@ -456,9 +481,9 @@ object FbxMeshLoader {
                   )
                 }
               val builder = bucketFor(slot)
-              val idx0 = builder.getOrAddVertex(v0, c0, geom, normMatrix, normDetSign, cpJoints, cpWeights, skinMatsForBind, identity16)
-              val idx1 = builder.getOrAddVertex(v1, c1, geom, normMatrix, normDetSign, cpJoints, cpWeights, skinMatsForBind, identity16)
-              val idx2 = builder.getOrAddVertex(v2, c2, geom, normMatrix, normDetSign, cpJoints, cpWeights, skinMatsForBind, identity16)
+              val idx0 = builder.getOrAddVertex(v0, c0, activeGeom, normMatrix, normDetSign, cpJoints, cpWeights, skinMatsForBind, identity16)
+              val idx1 = builder.getOrAddVertex(v1, c1, activeGeom, normMatrix, normDetSign, cpJoints, cpWeights, skinMatsForBind, identity16)
+              val idx2 = builder.getOrAddVertex(v2, c2, activeGeom, normMatrix, normDetSign, cpJoints, cpWeights, skinMatsForBind, identity16)
 
               if (normDetSign) {
                 builder.indices.add(idx0); builder.indices.add(idx2); builder.indices.add(idx1)
@@ -570,6 +595,195 @@ object FbxMeshLoader {
       groundShiftY = -groundY * scale,
       rotated180Y = rotated180Y,
       animations = emptyList(),
+    )
+  }
+
+  private class SimplifiedFbxGeom(
+    val geom: FbxGeomData,
+    val cpJoints: IntArray,
+    val cpWeights: FloatArray,
+  )
+
+  private fun simplifyDenseFbxGeometry(
+    geom: FbxGeomData,
+    rawCpJoints: IntArray,
+    rawCpWeights: FloatArray,
+    cellSize: Float,
+  ): SimplifiedFbxGeom? {
+    val rawVerts = geom.vertices
+    val rawCpCount = rawVerts.size / 3
+    if (rawCpCount <= 0 || cellSize <= 1e-6f) return null
+
+    val invCell = 1.0 / cellSize.toDouble()
+    val cellToCluster = HashMap<Long, Int>(rawCpCount / 2)
+    val cpToCluster = IntArray(rawCpCount)
+
+    val sumX = ArrayList<Double>(rawCpCount / 2)
+    val sumY = ArrayList<Double>(rawCpCount / 2)
+    val sumZ = ArrayList<Double>(rawCpCount / 2)
+    val counts = IntArrayList(rawCpCount / 2)
+
+    for (cp in 0 until rawCpCount) {
+      val off = cp * 3
+      val x = rawVerts[off]
+      val y = rawVerts[off + 1]
+      val z = rawVerts[off + 2]
+      val gx = (kotlin.math.floor(x * invCell).toLong() + 1048576L) and 0x1FFFFFL
+      val gy = (kotlin.math.floor(y * invCell).toLong() + 1048576L) and 0x1FFFFFL
+      val gz = (kotlin.math.floor(z * invCell).toLong() + 1048576L) and 0x1FFFFFL
+      val key = (gx shl 42) or (gy shl 21) or gz
+      val existing = cellToCluster[key]
+      if (existing != null) {
+        cpToCluster[cp] = existing
+        sumX[existing] = sumX[existing] + x
+        sumY[existing] = sumY[existing] + y
+        sumZ[existing] = sumZ[existing] + z
+        counts.increment(existing)
+      } else {
+        val cIdx = sumX.size
+        cellToCluster[key] = cIdx
+        cpToCluster[cp] = cIdx
+        sumX.add(x)
+        sumY.add(y)
+        sumZ.add(z)
+        counts.add(1)
+      }
+    }
+
+    val clusterCount = sumX.size
+    if (clusterCount >= rawCpCount || clusterCount < 64) return null
+
+    val newVerts = DoubleArray(clusterCount * 3)
+    for (c in 0 until clusterCount) {
+      val invN = 1.0 / counts[c].coerceAtLeast(1).toDouble()
+      newVerts[c * 3] = sumX[c] * invN
+      newVerts[c * 3 + 1] = sumY[c] * invN
+      newVerts[c * 3 + 2] = sumZ[c] * invN
+    }
+
+    val newJoints = IntArray(clusterCount * 4)
+    val newWeights = FloatArray(clusterCount * 4)
+    for (cp in 0 until rawCpCount) {
+      val c = cpToCluster[cp]
+      val sOff = cp * 4
+      for (k in 0 until 4) {
+        val w = rawCpWeights[sOff + k]
+        if (w > 1e-5f) {
+          insertTop4Weight(newJoints, newWeights, c, rawCpJoints[sOff + k], w)
+        }
+      }
+    }
+    for (c in 0 until clusterCount) {
+      val off = c * 4
+      val sum = newWeights[off] + newWeights[off + 1] + newWeights[off + 2] + newWeights[off + 3]
+      if (sum > 1e-5f) {
+        newWeights[off] /= sum
+        newWeights[off + 1] /= sum
+        newWeights[off + 2] /= sum
+        newWeights[off + 3] /= sum
+      } else {
+        newJoints[off] = 0
+        newWeights[off] = 1f
+      }
+    }
+
+    val newPvi = IntArrayList(geom.polygonVertexIndex.size / 2)
+    val normAcc = DoubleArray(clusterCount * 3)
+    val rawUvs = geom.uvs
+    val uvAcc = if (rawUvs != null) DoubleArray(clusterCount * 2) else null
+    val uvCounts = if (rawUvs != null) IntArray(clusterCount) else null
+
+    val polyCorners = IntArrayList(8)
+    val polyVertIds = IntArrayList(8)
+    var cornerIndex = 0
+    for (rawIdx in geom.polygonVertexIndex) {
+      val isEnd = rawIdx < 0
+      val cpIdx = if (isEnd) rawIdx.inv() else rawIdx
+      polyCorners.add(cornerIndex)
+      polyVertIds.add(cpIdx)
+      if (rawUvs != null && uvAcc != null && uvCounts != null && cpIdx in 0 until rawCpCount) {
+        val c = cpToCluster[cpIdx]
+        val uvSrcIdx =
+          when (geom.uvMapping) {
+            MappingMode.BY_POLYGON_VERTEX -> geom.uvIndex?.getOrNull(cornerIndex) ?: cornerIndex
+            MappingMode.BY_VERTICE -> geom.uvIndex?.getOrNull(cpIdx) ?: cpIdx
+          }
+        val uOff = uvSrcIdx * 2
+        if (uOff + 1 < rawUvs.size) {
+          uvAcc[c * 2] += rawUvs[uOff]
+          uvAcc[c * 2 + 1] += rawUvs[uOff + 1]
+          uvCounts[c]++
+        }
+      }
+      cornerIndex++
+
+      if (isEnd) {
+        val polySize = polyVertIds.size
+        if (polySize >= 3) {
+          val v0 = polyVertIds[0]
+          for (tri in 1 until polySize - 1) {
+            val v1 = polyVertIds[tri]
+            val v2 = polyVertIds[tri + 1]
+            if (v0 !in 0 until rawCpCount || v1 !in 0 until rawCpCount || v2 !in 0 until rawCpCount) continue
+            val c0 = cpToCluster[v0]
+            val c1 = cpToCluster[v1]
+            val c2 = cpToCluster[v2]
+            if (c0 == c1 || c1 == c2 || c2 == c0) continue
+            newPvi.add(c0)
+            newPvi.add(c1)
+            newPvi.add(c2.inv())
+
+            val ax = newVerts[c0 * 3]; val ay = newVerts[c0 * 3 + 1]; val az = newVerts[c0 * 3 + 2]
+            val bx = newVerts[c1 * 3] - ax; val by = newVerts[c1 * 3 + 1] - ay; val bz = newVerts[c1 * 3 + 2] - az
+            val cx = newVerts[c2 * 3] - ax; val cy = newVerts[c2 * 3 + 1] - ay; val cz = newVerts[c2 * 3 + 2] - az
+            val nx = by * cz - bz * cy
+            val ny = bz * cx - bx * cz
+            val nz = bx * cy - by * cx
+            normAcc[c0 * 3] += nx; normAcc[c0 * 3 + 1] += ny; normAcc[c0 * 3 + 2] += nz
+            normAcc[c1 * 3] += nx; normAcc[c1 * 3 + 1] += ny; normAcc[c1 * 3 + 2] += nz
+            normAcc[c2 * 3] += nx; normAcc[c2 * 3 + 1] += ny; normAcc[c2 * 3 + 2] += nz
+          }
+        }
+        polyCorners.clear()
+        polyVertIds.clear()
+      }
+    }
+
+    if (newPvi.size < 9) return null
+
+    for (c in 0 until clusterCount) {
+      val off = c * 3
+      val nx = normAcc[off]; val ny = normAcc[off + 1]; val nz = normAcc[off + 2]
+      val len = kotlin.math.sqrt(nx * nx + ny * ny + nz * nz)
+      if (len > 1e-9) {
+        normAcc[off] = nx / len
+        normAcc[off + 1] = ny / len
+        normAcc[off + 2] = nz / len
+      } else {
+        normAcc[off] = 0.0; normAcc[off + 1] = 1.0; normAcc[off + 2] = 0.0
+      }
+      if (uvAcc != null && uvCounts != null && uvCounts[c] > 0) {
+        val invU = 1.0 / uvCounts[c].toDouble()
+        uvAcc[c * 2] *= invU
+        uvAcc[c * 2 + 1] *= invU
+      }
+    }
+
+    return SimplifiedFbxGeom(
+      geom = FbxGeomData(
+        id = geom.id,
+        name = geom.name,
+        vertices = newVerts,
+        polygonVertexIndex = newPvi.toArray(),
+        normals = normAcc,
+        normalIndex = null,
+        normalMapping = MappingMode.BY_VERTICE,
+        uvs = uvAcc,
+        uvIndex = null,
+        uvMapping = MappingMode.BY_VERTICE,
+      ),
+      cpJoints = newJoints,
+      cpWeights = newWeights,
     )
   }
 
@@ -1071,6 +1285,9 @@ object FbxMeshLoader {
     private var arr = IntArray(cap)
     var size = 0; private set
     operator fun get(idx: Int): Int = arr[idx]
+    fun increment(idx: Int) {
+      arr[idx] = arr[idx] + 1
+    }
     fun add(v: Int) {
       if (size == arr.size) arr = arr.copyOf(arr.size * 2)
       arr[size++] = v

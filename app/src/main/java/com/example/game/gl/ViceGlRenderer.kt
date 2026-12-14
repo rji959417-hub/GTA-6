@@ -1,5 +1,6 @@
 package com.example.game.gl
 
+import android.app.ActivityManager
 import android.content.Context
 import android.opengl.GLES20
 import android.opengl.GLSurfaceView
@@ -38,11 +39,99 @@ import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.sin
 
+enum class AdaptivePerformanceTier {
+  LOW,
+  MEDIUM,
+  HIGH,
+}
+
 class ViceGlRenderer(
   private val sim: GameSimulation,
   private val onHudTick: () -> Unit,
   private val appContext: Context? = null,
 ) : GLSurfaceView.Renderer {
+
+  private data class TerrainChunkRenderEntry(
+    val mesh: Mesh,
+    val centerX: Float,
+    val centerY: Float,
+    val centerZ: Float,
+    val boundRadius: Float,
+  )
+
+  @Volatile var onDynamicResolutionScaleChanged: ((Float) -> Unit)? = null
+  @Volatile var currentAdaptiveTier: AdaptivePerformanceTier = AdaptivePerformanceTier.MEDIUM
+    private set
+  @Volatile var currentDynamicResScale: Float = 1.0f
+    private set
+  @Volatile var currentFpsEstimate: Float = 60f
+    private set
+
+  private var adaptiveLodScale: Float = 1.0f
+  private var shadowUpdateIntervalFrames: Int = 1
+  private var shadowRenderedOnce: Boolean = false
+  private var emaFrameMs: Float = 16.67f
+  private var governorFrameAccum: Int = 0
+  private var stableFastFrames: Int = 0
+
+  // Allocation-free 6-plane Gribb-Hartmann view frustum (A, B, C, D * 6 planes)
+  private val frustumPlanes = FloatArray(24)
+
+  // Hoisted scratch matrices & palette arrays to eliminate per-frame GC stutter in onDrawFrame
+  private val carBaseMat = FloatArray(16)
+  private val nacelleBaseMat = FloatArray(16)
+  private val lootItemBaseMat = FloatArray(16)
+  private val smokeColorBuf = FloatArray(3)
+
+  private val terrainBaseColor = floatArrayOf(0.26f, 0.48f, 0.24f)
+  private val whiteTowerColor = floatArrayOf(0.92f, 0.94f, 0.96f)
+  private val darkHubColor = floatArrayOf(0.22f, 0.25f, 0.30f)
+  private val trunkColor = floatArrayOf(0.35f, 0.30f, 0.25f)
+  private val palmBarkA = floatArrayOf(0.39f, 0.35f, 0.30f)
+  private val palmBarkB = floatArrayOf(0.32f, 0.28f, 0.24f)
+  private val pineTrunk = floatArrayOf(0.28f, 0.23f, 0.19f)
+  private val palmGreenOuter = floatArrayOf(0.28f, 0.42f, 0.14f)
+  private val palmGreenInner = floatArrayOf(0.36f, 0.50f, 0.18f)
+  private val shadeGreen1 = floatArrayOf(0.28f, 0.41f, 0.13f)
+  private val shadeGreen2 = floatArrayOf(0.36f, 0.48f, 0.16f)
+  private val pineGreen1 = floatArrayOf(0.16f, 0.27f, 0.11f)
+  private val pineGreen2 = floatArrayOf(0.22f, 0.34f, 0.15f)
+  private val acaciaGreen = floatArrayOf(0.32f, 0.42f, 0.14f)
+  private val poleColor = floatArrayOf(0.18f, 0.20f, 0.26f)
+  private val beaconGoldColor = floatArrayOf(1.0f, 0.72f, 0.16f)
+  private val companionRingColor = floatArrayOf(0.20f, 0.94f, 0.72f)
+  private val rivalRingColor = floatArrayOf(1.0f, 0.26f, 0.28f)
+  private val sosRedColor = floatArrayOf(1.0f, 0.25f, 0.22f)
+  private val enemyOutlineColorA = floatArrayOf(1.0f, 0.22f, 0.10f)
+  private val enemyOutlineColorB = floatArrayOf(1.0f, 0.36f, 0.12f)
+  private val leaderLobbyRingColor = floatArrayOf(1.0f, 0.40f, 0.74f)
+  private val glooHandColorA = floatArrayOf(0.24f, 0.92f, 1.0f)
+  private val glooHandColorB = floatArrayOf(0.84f, 0.98f, 1.0f)
+  private val brassSlugColor = floatArrayOf(0.96f, 0.76f, 0.28f)
+  private val hotTrailColor = floatArrayOf(1.0f, 0.90f, 0.45f)
+  private val enemyTrailColor = floatArrayOf(1.0f, 0.24f, 0.20f)
+  private val windshieldTintColor = floatArrayOf(0.45f, 0.78f, 0.92f)
+  private val glooPlayerTintColor = floatArrayOf(0.24f, 0.90f, 1.0f)
+  private val glooBotTintColor = floatArrayOf(0.18f, 0.78f, 0.96f)
+  private val glooRibTintColor = floatArrayOf(0.84f, 0.98f, 1.0f)
+  private val glooPreviewColorA = floatArrayOf(0.24f, 0.94f, 1.0f)
+  private val glooPreviewColorB = floatArrayOf(0.76f, 0.99f, 1.0f)
+  private val muzzleFlashCoreColor = floatArrayOf(1.0f, 0.96f, 0.76f)
+  private val muzzleFlashOuterColor = floatArrayOf(1.0f, 0.62f, 0.16f)
+  private val lootGoldColor = floatArrayOf(1.0f, 0.80f, 0.18f)
+  private val lootCyanColor = floatArrayOf(0.18f, 0.90f, 0.98f)
+  private val lootMintColor = floatArrayOf(0.22f, 0.94f, 0.62f)
+  private val lootWhiteColor = floatArrayOf(0.95f, 0.96f, 0.98f)
+  private val lootRedColor = floatArrayOf(0.96f, 0.20f, 0.24f)
+  private val lootGunDark = floatArrayOf(0.14f, 0.15f, 0.19f)
+  private val lootGunSteel = floatArrayOf(0.38f, 0.42f, 0.48f)
+  private val lootKevlarSlate = floatArrayOf(0.18f, 0.22f, 0.30f)
+  private val lootTitanObsidian = floatArrayOf(0.12f, 0.13f, 0.18f)
+  private val lootAmmoRingColor = floatArrayOf(0.95f, 0.72f, 0.22f)
+  private val lootAttachRingColor = floatArrayOf(0.32f, 0.92f, 0.85f)
+  private val lootGrenadeRingColor = floatArrayOf(0.96f, 0.36f, 0.24f)
+  private val lootAmmoBoxColor = floatArrayOf(0.24f, 0.32f, 0.22f)
+  private val lootGrenadeBodyColor = floatArrayOf(0.22f, 0.34f, 0.22f)
 
   private lateinit var worldShader: ShaderProgram
   private lateinit var shadowShader: ShaderProgram
@@ -59,7 +148,7 @@ class ViceGlRenderer(
   private lateinit var rightWingMesh: Mesh
   private lateinit var skyMesh: Mesh
   private lateinit var waterOceanMesh: Mesh
-  private var terrainChunks: List<Mesh> = emptyList()
+  private var terrainChunks: List<TerrainChunkRenderEntry> = emptyList()
   private lateinit var gabledRoofMesh: Mesh
   private lateinit var coneMesh: Mesh
   private lateinit var boulderMesh: Mesh
@@ -130,7 +219,7 @@ class ViceGlRenderer(
   private val farPlane = 1500f
   private val logDepthBufFC = (2.0 / kotlin.math.log2((farPlane + 1f).toDouble())).toFloat()
 
-  private val stagedTerrainChunks = mutableListOf<Mesh>()
+  private val stagedTerrainChunks = mutableListOf<TerrainChunkRenderEntry>()
   @Volatile private var preloadedTerrain: List<MeshBuilder.TerrainChunkCpuData>? = null
   @Volatile private var preloadedTerrainVersion = -1
   private var loadedTerrainWorldVersion = -1
@@ -204,6 +293,7 @@ class ViceGlRenderer(
   override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
     surfaceReady = false
     hasShadowMap = false
+    shadowRenderedOnce = false
     worldInitStage = 0
     stage11StartNs = 0L
     stagedTerrainChunks.clear()
@@ -237,7 +327,11 @@ class ViceGlRenderer(
       val extensions = GLES20.glGetString(GLES20.GL_EXTENSIONS).orEmpty()
       supportsFragDepth = extensions.contains("GL_EXT_frag_depth")
       val renderer = GLES20.glGetString(GLES20.GL_RENDERER).orEmpty()
-      Log.i("ViceGL", "GL_VERSION=$glVersionCached | GL_RENDERER=$renderer | frag_depth=$supportsFragDepth")
+      configureAdaptiveTierForHardware(renderer)
+      Log.i(
+        "ViceGL",
+        "GL_VERSION=$glVersionCached | GL_RENDERER=$renderer | frag_depth=$supportsFragDepth | tier=$currentAdaptiveTier",
+      )
 
       GLES20.glEnable(GLES20.GL_DEPTH_TEST)
       GLES20.glEnable(GLES20.GL_CULL_FACE)
@@ -357,8 +451,11 @@ class ViceGlRenderer(
       val needNeymar =
         !heroModels.containsKey(HeroCharacterModel.NEYMAR_GLB) &&
           !preloadedHeroModels.containsKey(HeroCharacterModel.NEYMAR_GLB)
+      val needFastRunOriginal =
+        !heroModels.containsKey(HeroCharacterModel.FAST_RUN_ORIGINAL_FBX) &&
+          !preloadedHeroModels.containsKey(HeroCharacterModel.FAST_RUN_ORIGINAL_FBX)
       val needExtra = !extraAssetsPreloadAttempted
-      if (needClassic || needFastRun || needShifu || needNeymar || needExtra) {
+      if (needClassic || needFastRun || needShifu || needNeymar || needFastRunOriginal || needExtra) {
         glbPreloadRunning = true
         extraAssetsPreloadAttempted = true
         val ctx = appContext
@@ -395,6 +492,14 @@ class ViceGlRenderer(
                     targetHeightMeters = GlbGpuModel.TARGET_HERO_HEIGHT_METERS,
                     isPrimaryHeroAsset = false,
                   )?.let { preloadedHeroModels[HeroCharacterModel.NEYMAR_GLB] = it }
+                }
+                if (needFastRunOriginal) {
+                  GlbGpuModel.preloadFromAssets(
+                    context = ctx,
+                    assetPath = GlbGpuModel.FAST_RUN_ORIGINAL_FBX_ASSET,
+                    targetHeightMeters = GlbGpuModel.TARGET_HERO_HEIGHT_METERS,
+                    isPrimaryHeroAsset = false,
+                  )?.let { preloadedHeroModels[HeroCharacterModel.FAST_RUN_ORIGINAL_FBX] = it }
                 }
                 if (!supercarsPreloadRunning) {
                   val vehicleTargets =
@@ -761,7 +866,14 @@ class ViceGlRenderer(
                 val nextIdx = stagedTerrainChunks.size
                 if (nextIdx < terrainData.size) {
                   val chunk = terrainData[nextIdx]
-                  stagedTerrainChunks += Mesh(chunk.verts, chunk.indices)
+                  stagedTerrainChunks +=
+                    TerrainChunkRenderEntry(
+                      mesh = Mesh(chunk.verts, chunk.indices),
+                      centerX = chunk.centerX,
+                      centerY = chunk.centerY,
+                      centerZ = chunk.centerZ,
+                      boundRadius = chunk.boundRadius,
+                    )
                 }
               }
               if (stagedTerrainChunks.size >= terrainData.size) {
@@ -770,7 +882,7 @@ class ViceGlRenderer(
                 loadedTerrainWorldVersion = preloadedTerrainVersion
                 Log.i(
                   "ViceGL",
-                  "Shaders ready: world=${worldShader.programId}, sky=${skyShader.programId}, water=${waterShader.programId}, shadow=$hasShadowMap (${shadowSize}px)",
+                  "Shaders ready: world=${worldShader.programId}, sky=${skyShader.programId}, water=${waterShader.programId}, shadow=$hasShadowMap (${shadowSize}px, tier=$currentAdaptiveTier)",
                 )
                 worldInitStage = 12
               }
@@ -781,10 +893,19 @@ class ViceGlRenderer(
               if (stage11StartNs == 0L) stage11StartNs = System.nanoTime()
               if (System.nanoTime() - stage11StartNs > 2_500_000_000L) {
                 Log.w("ViceGL", "Terrain preload exceeded 2.5s; booting with quick fallback terrain")
-                stagedTerrainChunks.forEach { it.release() }
+                stagedTerrainChunks.forEach { it.mesh.release() }
                 stagedTerrainChunks.clear()
                 val quickChunks = MeshBuilder.buildQuickFallbackTerrainChunksCpuData(sim.activeMapId)
-                terrainChunks = quickChunks.map { Mesh(it.verts, it.indices) }
+                terrainChunks =
+                  quickChunks.map {
+                    TerrainChunkRenderEntry(
+                      mesh = Mesh(it.verts, it.indices),
+                      centerX = it.centerX,
+                      centerY = it.centerY,
+                      centerZ = it.centerZ,
+                      boundRadius = it.boundRadius,
+                    )
+                  }
                 loadedTerrainWorldVersion = -1
                 worldInitStage = 12
               }
@@ -876,17 +997,28 @@ class ViceGlRenderer(
     val readyTerrainReload = pendingTerrainReload
     if (readyTerrainReload != null) {
       pendingTerrainReload = null
-      terrainChunks.forEach { it.release() }
-      terrainChunks = readyTerrainReload.second.map { Mesh(it.verts, it.indices) }
+      terrainChunks.forEach { it.mesh.release() }
+      terrainChunks =
+        readyTerrainReload.second.map {
+          TerrainChunkRenderEntry(
+            mesh = Mesh(it.verts, it.indices),
+            centerX = it.centerX,
+            centerY = it.centerY,
+            centerZ = it.centerZ,
+            boundRadius = it.boundRadius,
+          )
+        }
       loadedTerrainWorldVersion = readyTerrainReload.first
     }
 
     val now = System.nanoTime()
+    val rawFrameMs = ((now - lastFrameNs) / 1_000_000f).coerceIn(4f, 120f)
     val dt = ((now - lastFrameNs) / 1_000_000_000f).coerceIn(0.001f, 0.05f)
     lastFrameNs = now
     elapsedTimeSec += dt
     lastFrameDtSec = dt
     frameCounter++
+    updateAdaptivePerformanceGovernor(rawFrameMs)
 
     sim.step(dt)
     startTerrainReloadIfNeeded()
@@ -920,6 +1052,7 @@ class ViceGlRenderer(
         0f,
       )
       Matrix.multiplyMM(viewProjMat, 0, projMat, 0, viewMat, 0)
+      extractFrustumPlanes(viewProjMat)
 
       val focusX =
         when {
@@ -971,7 +1104,10 @@ class ViceGlRenderer(
       updateGlbHeroPoseForFrame(dt)
 
       val shadowsEnabled = hasShadowMap && sim.input.graphicsQualityLevel >= 1
-      if (shadowsEnabled) {
+      val shouldRenderShadowsThisFrame =
+        shadowsEnabled &&
+          (!shadowRenderedOnce || sim.isScoped || (frameCounter % shadowUpdateIntervalFrames == 0))
+      if (shouldRenderShadowsThisFrame) {
         GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, shadowFbo)
         GLES20.glViewport(0, 0, shadowSize, shadowSize)
         GLES20.glClear(GLES20.GL_DEPTH_BUFFER_BIT)
@@ -988,6 +1124,7 @@ class ViceGlRenderer(
 
         GLES20.glDisable(GLES20.GL_POLYGON_OFFSET_FILL)
         GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0)
+        shadowRenderedOnce = true
       }
 
       GLES20.glViewport(0, 0, viewWidth, viewHeight)
@@ -1272,10 +1409,10 @@ class ViceGlRenderer(
     GLES20.glUniform1f(uAlpha, 1.0f)
     GLES20.glUniform1f(uWind, 0f)
 
-    // 0. Continuous 3D Undulating Terrain Heightfield Chunks (PBR ground)
+    // 0. Continuous 3D Undulating Terrain Heightfield Chunks (6-plane frustum culled)
     Matrix.setIdentityM(modelMat, 0)
     GLES20.glUniformMatrix4fv(uModel, 1, false, modelMat, 0)
-    GLES20.glUniform3fv(uBaseColor, 1, floatArrayOf(0.26f, 0.48f, 0.24f), 0)
+    GLES20.glUniform3fv(uBaseColor, 1, terrainBaseColor, 0)
     GLES20.glUniform1i(uMaterialType, MaterialSurface.TERRAIN.id)
     GLES20.glUniform1f(uEmissive, 0f)
     GLES20.glUniform1f(uMetallic, 0.02f)
@@ -1284,13 +1421,23 @@ class ViceGlRenderer(
     GLES20.glEnable(GLES20.GL_POLYGON_OFFSET_FILL)
     GLES20.glPolygonOffset(1.5f, 2.0f)
     for (chunk in terrainChunks) {
-      chunk.draw()
+      if (!isSphereInFrustum(chunk.centerX, chunk.centerY, chunk.centerZ, chunk.boundRadius)) continue
+      chunk.mesh.draw()
     }
     GLES20.glDisable(GLES20.GL_POLYGON_OFFSET_FILL)
 
-    // 1. Static Boxes & Static Cylinders (Gazebos, Water Tanks, Water Tower, POI Foundations)
+    val lodScale = adaptiveLodScale
+    val smallPropMaxDistSq = (210f * lodScale) * (210f * lodScale)
+    val farStaticMaxDistSq = (520f * lodScale) * (520f * lodScale)
+
+    // 1. Static Boxes & Static Cylinders (Frustum + Adaptive Distance Culled)
     for (box in sim.world.staticBoxes) {
       if (box.surface == MaterialSurface.WATER) continue
+      val boundR = maxOf(box.sx, maxOf(box.sy, box.sz)) * 0.72f + 1.5f
+      if (!isSphereInFrustum(box.cx, box.cy, box.cz, boundR)) continue
+      val dSq = distSqToCam(box.cx, box.cz)
+      if (boundR < 4.5f && dSq > smallPropMaxDistSq) continue
+      if (boundR < 18f && dSq > farStaticMaxDistSq) continue
       setBoxModel(box.cx, box.cy, box.cz, box.sx, box.sy, box.sz, box.yawDeg)
       GLES20.glUniformMatrix4fv(uModel, 1, false, modelMat, 0)
       GLES20.glUniform3fv(uBaseColor, 1, box.color, 0)
@@ -1301,6 +1448,9 @@ class ViceGlRenderer(
       boxMesh.draw()
     }
     for (cyl in sim.world.staticCylinders) {
+      val boundR = maxOf(cyl.radius, cyl.height * 0.5f) * 1.25f + 1.2f
+      if (!isSphereInFrustum(cyl.cx, cyl.cy, cyl.cz, boundR)) continue
+      if (boundR < 4.5f && distSqToCam(cyl.cx, cyl.cz) > smallPropMaxDistSq) continue
       setBoxModel(cyl.cx, cyl.cy, cyl.cz, cyl.radius * 2f, cyl.height, cyl.radius * 2f, 0f)
       GLES20.glUniformMatrix4fv(uModel, 1, false, modelMat, 0)
       GLES20.glUniform3fv(uBaseColor, 1, cyl.color, 0)
@@ -1311,9 +1461,11 @@ class ViceGlRenderer(
       cylinderMesh.draw()
     }
 
-    // 1B. Pitched Gabled Roofs (Farmtopia Barn, Cottages, Watchtowers, Rust Hangar)
+    // 1B. Pitched Gabled Roofs (Frustum Culled)
     GLES20.glUniform1f(uEmissive, 0f)
     for (roof in sim.world.gabledRoofs) {
+      val boundR = maxOf(roof.width, maxOf(roof.height, roof.length)) * 0.72f + 1.5f
+      if (!isSphereInFrustum(roof.cx, roof.cy, roof.cz, boundR)) continue
       val isMetalRoof = (roof.surface == MaterialSurface.SLATE)
       GLES20.glUniform1f(uMetallic, if (isMetalRoof) 0.28f else 0.02f)
       GLES20.glUniform1f(uRoughness, if (isMetalRoof) 0.44f else 0.66f)
@@ -1324,14 +1476,9 @@ class ViceGlRenderer(
       gabledRoofMesh.draw()
     }
 
-    // 1B-2. Real 3D .GLB Architectural Complexes (Sewing Factory & Abandoned Factory) with frustum + distance culling
+    // 1B-2. Real 3D .GLB Architectural Complexes (Factories & Low Poly Cities) with 6-plane frustum + distance culling
     val bCamX = sim.camPos.x
     val bCamZ = sim.camPos.z
-    val bLookDx = sim.camLookAt.x - bCamX
-    val bLookDz = sim.camLookAt.z - bCamZ
-    val bLookLen = hypot(bLookDx, bLookDz).coerceAtLeast(0.001f)
-    val bFwdX = bLookDx / bLookLen
-    val bFwdZ = bLookDz / bLookLen
     val uUseBaseTexCached = worldShader.loc("uUseBaseTex")
     val uBaseTexCached = worldShader.loc("uBaseTex")
     for (b in sim.world.glbBuildings) {
@@ -1340,10 +1487,10 @@ class ViceGlRenderer(
       val dSq = dx * dx + dz * dz
       val maxDrawDist = kotlin.math.max(235f, b.targetMaxHorizontalMeters + 340f)
       if (dSq > maxDrawDist * maxDrawDist) continue
-      val nearBypassRadius = kotlin.math.max(42f, b.targetMaxHorizontalMeters * 0.78f)
+      val nearBypassRadius = kotlin.math.max(46f, b.targetMaxHorizontalMeters * 0.80f)
       if (dSq > nearBypassRadius * nearBypassRadius) {
-        val dist = kotlin.math.sqrt(dSq)
-        if ((dx * bFwdX + dz * bFwdZ) / dist < -0.22f) continue
+        val frustumR = kotlin.math.max(26f, b.targetMaxHorizontalMeters * 0.76f)
+        if (!isSphereInFrustum(b.x, b.y + 18f, b.z, frustumR)) continue
       }
       val buildingModel = resolveBuildingGlbModel(b.assetPath) ?: continue
       Matrix.setIdentityM(modelMat, 0)
@@ -1366,11 +1513,15 @@ class ViceGlRenderer(
 
     // Interactive factory doorways use the real GLB architectural openings directly (no extra procedural door boxes drawn).
 
-    // 1C. Rugged Rocky Boulder Outcrops
+    // 1C. Rugged Rocky Boulder Outcrops (Frustum + Distance Culled)
+    val boulderMaxDistSq = (255f * lodScale) * (255f * lodScale)
     GLES20.glUniform1i(uMaterialType, MaterialSurface.SLATE.id)
     GLES20.glUniform1f(uMetallic, 0.02f)
     GLES20.glUniform1f(uRoughness, 0.92f)
     for (boulder in sim.world.boulders) {
+      val boundR = maxOf(boulder.rx, maxOf(boulder.ry, boulder.rz)) * 1.4f + 1.0f
+      if (!isSphereInFrustum(boulder.x, boulder.y, boulder.z, boundR)) continue
+      if (boundR < 6f && distSqToCam(boulder.x, boulder.z) > boulderMaxDistSq) continue
       Matrix.setIdentityM(modelMat, 0)
       Matrix.translateM(modelMat, 0, boulder.x, boulder.y, boulder.z)
       Matrix.rotateM(modelMat, 0, boulder.yawDeg, 0f, 1f, 0f)
@@ -1381,56 +1532,56 @@ class ViceGlRenderer(
       boulderMesh.draw()
     }
 
-    // 1D. Spinning Wind Turbines on Coastal Bluffs
-    val whiteTower = floatArrayOf(0.92f, 0.94f, 0.96f)
-    val darkHub = floatArrayOf(0.22f, 0.25f, 0.30f)
+    // 1D. Spinning Wind Turbines on Coastal Bluffs (Frustum Culled, Zero-Alloc Scratch Matrix)
     for ((idx, wt) in sim.world.windTurbines.withIndex()) {
+      if (!isSphereInFrustum(wt.x, wt.y + wt.towerHeight * 0.65f, wt.z, wt.towerHeight + wt.bladeRadius)) continue
       GLES20.glUniform1i(uMaterialType, MaterialSurface.SLATE.id)
       GLES20.glUniform1f(uMetallic, 0.55f)
       GLES20.glUniform1f(uRoughness, 0.30f)
-      GLES20.glUniform3fv(uBaseColor, 1, whiteTower, 0)
+      GLES20.glUniform3fv(uBaseColor, 1, whiteTowerColor, 0)
       setBoxModel(wt.x, wt.y + wt.towerHeight * 0.5f, wt.z, 0.85f, wt.towerHeight, 0.85f, wt.yawDeg)
       GLES20.glUniformMatrix4fv(uModel, 1, false, modelMat, 0)
       cylinderMesh.draw()
 
-      val nacelleBase = FloatArray(16)
-      Matrix.setIdentityM(nacelleBase, 0)
-      Matrix.translateM(nacelleBase, 0, wt.x, wt.y + wt.towerHeight, wt.z)
-      Matrix.rotateM(nacelleBase, 0, wt.yawDeg, 0f, 1f, 0f)
-      drawChildBox(nacelleBase, 0f, 0f, 0f, 1.05f, 1.05f, 2.5f, uModel)
-      GLES20.glUniform3fv(uBaseColor, 1, darkHub, 0)
+      Matrix.setIdentityM(nacelleBaseMat, 0)
+      Matrix.translateM(nacelleBaseMat, 0, wt.x, wt.y + wt.towerHeight, wt.z)
+      Matrix.rotateM(nacelleBaseMat, 0, wt.yawDeg, 0f, 1f, 0f)
+      drawChildBox(nacelleBaseMat, 0f, 0f, 0f, 1.05f, 1.05f, 2.5f, uModel)
+      GLES20.glUniform3fv(uBaseColor, 1, darkHubColor, 0)
       boxMesh.draw()
 
       val spinDeg = (sim.worldTimeSec * 48f + idx * 120f) % 360f
-      GLES20.glUniform3fv(uBaseColor, 1, whiteTower, 0)
+      GLES20.glUniform3fv(uBaseColor, 1, whiteTowerColor, 0)
       for (b in 0 until 3) {
         Matrix.setIdentityM(tmpMat, 0)
         Matrix.translateM(tmpMat, 0, 0f, 0f, 1.32f)
         Matrix.rotateM(tmpMat, 0, spinDeg + b * 120f, 0f, 0f, 1f)
         Matrix.translateM(tmpMat, 0, 0f, wt.bladeRadius * 0.5f, 0f)
         Matrix.scaleM(tmpMat, 0, 0.32f, wt.bladeRadius, 0.12f)
-        Matrix.multiplyMM(modelMat, 0, nacelleBase, 0, tmpMat, 0)
+        Matrix.multiplyMM(modelMat, 0, nacelleBaseMat, 0, tmpMat, 0)
         GLES20.glUniformMatrix4fv(uModel, 1, false, modelMat, 0)
         boxMesh.draw()
       }
     }
 
-    // 2. Diverse Tree Species (Ringed Palms, Warm Olive Shade, Hillside Conifer, Savanna Acacia)
-    val trunkColor = floatArrayOf(0.35f, 0.30f, 0.25f)
-    val palmBarkA = floatArrayOf(0.39f, 0.35f, 0.30f)
-    val palmBarkB = floatArrayOf(0.32f, 0.28f, 0.24f)
-    val pineTrunk = floatArrayOf(0.28f, 0.23f, 0.19f)
-    val palmGreenOuter = floatArrayOf(0.28f, 0.42f, 0.14f)
-    val palmGreenInner = floatArrayOf(0.36f, 0.50f, 0.18f)
-    val shadeGreen1 = floatArrayOf(0.28f, 0.41f, 0.13f)
-    val shadeGreen2 = floatArrayOf(0.36f, 0.48f, 0.16f)
-    val pineGreen1 = floatArrayOf(0.16f, 0.27f, 0.11f)
-    val pineGreen2 = floatArrayOf(0.22f, 0.34f, 0.15f)
-    val acaciaGreen = floatArrayOf(0.32f, 0.42f, 0.14f)
-
+    // 2. Diverse Tree Species with 6-Plane Frustum Culling + 3-Tier Adaptive LOD
     ensureStaticGroundHeightCache()
+    val treeMaxDist = 255f * lodScale
+    val treeMaxDistSq = treeMaxDist * treeMaxDist
+    val treeNearDistSq = (68f * lodScale) * (68f * lodScale)
+    val treeMidDistSq = (145f * lodScale) * (145f * lodScale)
     for ((treeIdx, tree) in sim.world.trees.withIndex()) {
+      val dSq = distSqToCam(tree.x, tree.z)
+      if (dSq > treeMaxDistSq) continue
       val baseY = cachedTreeHeights[treeIdx] - 0.15f
+      val boundR = tree.height * 0.78f + 3.2f
+      if (!isSphereInFrustum(tree.x, baseY + tree.height * 0.52f, tree.z, boundR)) continue
+      val lodTier =
+        when {
+          dSq <= treeNearDistSq -> 0
+          dSq <= treeMidDistSq -> 1
+          else -> 2
+        }
       when (tree.kind) {
         TreeKind.PALM -> {
           GLES20.glUniform1f(uWind, 0f)
@@ -1440,37 +1591,63 @@ class ViceGlRenderer(
           GLES20.glUniform1f(uRoughness, 0.88f)
 
           val palmHeight = tree.height * 1.16f
-          val segH = palmHeight * 0.21f
           val leanDir = Math.toRadians(tree.yawDeg.toDouble()).toFloat()
           var curX = tree.x
           var curZ = tree.z
           var curY = baseY
-          for (s in 0 until 5) {
-            val radius = 0.32f - s * 0.036f
-            val lean = s * 0.18f
-            curX += sin(leanDir) * lean * 0.28f
-            curZ += cos(leanDir) * lean * 0.28f
-            GLES20.glUniform3fv(uBaseColor, 1, if (s % 2 == 0) palmBarkA else palmBarkB, 0)
-            Matrix.setIdentityM(modelMat, 0)
-            Matrix.translateM(modelMat, 0, curX, curY + segH * 0.5f, curZ)
-            Matrix.rotateM(modelMat, 0, tree.yawDeg, 0f, 1f, 0f)
-            Matrix.rotateM(modelMat, 0, s * 2.2f, 1f, 0f, 0f)
-            Matrix.scaleM(modelMat, 0, radius, segH * 1.06f, radius)
+          if (lodTier == 0) {
+            val segH = palmHeight * 0.21f
+            for (s in 0 until 5) {
+              val radius = 0.32f - s * 0.036f
+              val lean = s * 0.18f
+              curX += sin(leanDir) * lean * 0.28f
+              curZ += cos(leanDir) * lean * 0.28f
+              GLES20.glUniform3fv(uBaseColor, 1, if (s % 2 == 0) palmBarkA else palmBarkB, 0)
+              Matrix.setIdentityM(modelMat, 0)
+              Matrix.translateM(modelMat, 0, curX, curY + segH * 0.5f, curZ)
+              Matrix.rotateM(modelMat, 0, tree.yawDeg, 0f, 1f, 0f)
+              Matrix.rotateM(modelMat, 0, s * 2.2f, 1f, 0f, 0f)
+              Matrix.scaleM(modelMat, 0, radius, segH * 1.06f, radius)
+              GLES20.glUniformMatrix4fv(uModel, 1, false, modelMat, 0)
+              cylinderMesh.draw()
+              curY += segH * 0.96f
+            }
+          } else if (lodTier == 1) {
+            val segH = palmHeight * 0.50f
+            for (s in 0 until 2) {
+              val radius = 0.30f - s * 0.06f
+              val lean = s * 0.42f
+              curX += sin(leanDir) * lean * 0.32f
+              curZ += cos(leanDir) * lean * 0.32f
+              GLES20.glUniform3fv(uBaseColor, 1, if (s == 0) palmBarkA else palmBarkB, 0)
+              Matrix.setIdentityM(modelMat, 0)
+              Matrix.translateM(modelMat, 0, curX, curY + segH * 0.5f, curZ)
+              Matrix.rotateM(modelMat, 0, tree.yawDeg, 0f, 1f, 0f)
+              Matrix.rotateM(modelMat, 0, s * 4.0f, 1f, 0f, 0f)
+              Matrix.scaleM(modelMat, 0, radius, segH * 1.04f, radius)
+              GLES20.glUniformMatrix4fv(uModel, 1, false, modelMat, 0)
+              cylinderMesh.draw()
+              curY += segH * 0.96f
+            }
+          } else {
+            GLES20.glUniform3fv(uBaseColor, 1, palmBarkA, 0)
+            setBoxModel(tree.x, baseY + palmHeight * 0.48f, tree.z, 0.28f, palmHeight * 0.98f, 0.28f, tree.yawDeg)
             GLES20.glUniformMatrix4fv(uModel, 1, false, modelMat, 0)
             cylinderMesh.draw()
-            curY += segH * 0.96f
+            curY = baseY + palmHeight * 0.96f
           }
 
           GLES20.glDisable(GLES20.GL_CULL_FACE)
           GLES20.glUniform1i(uMaterialType, MaterialSurface.FOLIAGE.id)
           GLES20.glUniform1f(uRoughness, 0.64f)
-          GLES20.glUniform1f(uWind, 0.85f)
+          GLES20.glUniform1f(uWind, if (lodTier == 0) 0.85f else 0.40f)
 
-          // Lower 7 wider drooping palm fronds
           GLES20.glUniform3fv(uBaseColor, 1, palmGreenOuter, 0)
-          for (i in 0 until 7) {
-            val frondYaw = tree.yawDeg + i * (360f / 7f)
-            val scale = 0.92f + (i % 2) * 0.16f
+          val outerCount = if (lodTier == 0) 7 else if (lodTier == 1) 5 else 3
+          val stepDeg = 360f / outerCount.toFloat()
+          for (i in 0 until outerCount) {
+            val frondYaw = tree.yawDeg + i * stepDeg
+            val scale = (if (lodTier == 2) 1.08f else 0.92f) + (i % 2) * 0.14f
             Matrix.setIdentityM(modelMat, 0)
             Matrix.translateM(modelMat, 0, curX, curY, curZ)
             Matrix.rotateM(modelMat, 0, frondYaw, 0f, 1f, 0f)
@@ -1480,18 +1657,19 @@ class ViceGlRenderer(
             palmFrondMesh.draw()
           }
 
-          // Upper 4 lifted sun-lit crown fronds
-          GLES20.glUniform3fv(uBaseColor, 1, palmGreenInner, 0)
-          for (i in 0 until 4) {
-            val frondYaw = tree.yawDeg + 28f + i * 90f
-            val scale = 0.78f + (i % 2) * 0.12f
-            Matrix.setIdentityM(modelMat, 0)
-            Matrix.translateM(modelMat, 0, curX, curY + 0.08f, curZ)
-            Matrix.rotateM(modelMat, 0, frondYaw, 0f, 1f, 0f)
-            Matrix.rotateM(modelMat, 0, -20f, 1f, 0f, 0f)
-            Matrix.scaleM(modelMat, 0, scale, scale, scale)
-            GLES20.glUniformMatrix4fv(uModel, 1, false, modelMat, 0)
-            palmFrondMesh.draw()
+          if (lodTier == 0) {
+            GLES20.glUniform3fv(uBaseColor, 1, palmGreenInner, 0)
+            for (i in 0 until 4) {
+              val frondYaw = tree.yawDeg + 28f + i * 90f
+              val scale = 0.78f + (i % 2) * 0.12f
+              Matrix.setIdentityM(modelMat, 0)
+              Matrix.translateM(modelMat, 0, curX, curY + 0.08f, curZ)
+              Matrix.rotateM(modelMat, 0, frondYaw, 0f, 1f, 0f)
+              Matrix.rotateM(modelMat, 0, -20f, 1f, 0f, 0f)
+              Matrix.scaleM(modelMat, 0, scale, scale, scale)
+              GLES20.glUniformMatrix4fv(uModel, 1, false, modelMat, 0)
+              palmFrondMesh.draw()
+            }
           }
           GLES20.glEnable(GLES20.GL_CULL_FACE)
         }
@@ -1508,16 +1686,32 @@ class ViceGlRenderer(
 
           GLES20.glUniform1i(uMaterialType, MaterialSurface.FOLIAGE.id)
           GLES20.glUniform1f(uRoughness, 0.74f)
-          GLES20.glUniform1f(uWind, 0.25f)
-          val tiers =
-            arrayOf(
-              floatArrayOf(tree.height * 0.44f, 3.8f, tree.height * 0.34f),
-              floatArrayOf(tree.height * 0.64f, 2.9f, tree.height * 0.32f),
-              floatArrayOf(tree.height * 0.84f, 1.9f, tree.height * 0.28f),
+          GLES20.glUniform1f(uWind, if (lodTier == 0) 0.25f else 0f)
+          if (lodTier == 2) {
+            GLES20.glUniform3fv(uBaseColor, 1, pineGreen1, 0)
+            setBoxModel(tree.x, baseY + tree.height * 0.62f, tree.z, 3.8f, tree.height * 0.66f, 3.8f, tree.yawDeg)
+            GLES20.glUniformMatrix4fv(uModel, 1, false, modelMat, 0)
+            coneMesh.draw()
+          } else {
+            GLES20.glUniform3fv(uBaseColor, 1, pineGreen1, 0)
+            setBoxModel(tree.x, baseY + tree.height * 0.44f, tree.z, 3.8f, tree.height * 0.34f, 3.8f, tree.yawDeg)
+            GLES20.glUniformMatrix4fv(uModel, 1, false, modelMat, 0)
+            coneMesh.draw()
+            if (lodTier == 0) {
+              setBoxModel(tree.x, baseY + tree.height * 0.64f, tree.z, 2.9f, tree.height * 0.32f, 2.9f, tree.yawDeg)
+              GLES20.glUniformMatrix4fv(uModel, 1, false, modelMat, 0)
+              coneMesh.draw()
+            }
+            GLES20.glUniform3fv(uBaseColor, 1, pineGreen2, 0)
+            setBoxModel(
+              tree.x,
+              baseY + tree.height * (if (lodTier == 0) 0.84f else 0.74f),
+              tree.z,
+              if (lodTier == 0) 1.9f else 2.6f,
+              tree.height * (if (lodTier == 0) 0.28f else 0.42f),
+              if (lodTier == 0) 1.9f else 2.6f,
+              tree.yawDeg,
             )
-          tiers.forEachIndexed { idx, t ->
-            GLES20.glUniform3fv(uBaseColor, 1, if (idx == 2) pineGreen2 else pineGreen1, 0)
-            setBoxModel(tree.x, baseY + t[0], tree.z, t[1], t[2], t[1], tree.yawDeg)
             GLES20.glUniformMatrix4fv(uModel, 1, false, modelMat, 0)
             coneMesh.draw()
           }
@@ -1535,14 +1729,16 @@ class ViceGlRenderer(
 
           GLES20.glUniform1i(uMaterialType, MaterialSurface.FOLIAGE.id)
           GLES20.glUniform1f(uRoughness, 0.70f)
-          GLES20.glUniform1f(uWind, 0.35f)
+          GLES20.glUniform1f(uWind, if (lodTier == 0) 0.35f else 0f)
           GLES20.glUniform3fv(uBaseColor, 1, acaciaGreen, 0)
           setBoxModel(tree.x, baseY + tree.height * 0.64f, tree.z, 5.2f, 1.45f, 4.8f, tree.yawDeg)
           GLES20.glUniformMatrix4fv(uModel, 1, false, modelMat, 0)
           sphereMesh.draw()
-          setBoxModel(tree.x + 1.2f, baseY + tree.height * 0.72f, tree.z - 0.8f, 3.2f, 1.15f, 3.0f, tree.yawDeg)
-          GLES20.glUniformMatrix4fv(uModel, 1, false, modelMat, 0)
-          sphereMesh.draw()
+          if (lodTier < 2) {
+            setBoxModel(tree.x + 1.2f, baseY + tree.height * 0.72f, tree.z - 0.8f, 3.2f, 1.15f, 3.0f, tree.yawDeg)
+            GLES20.glUniformMatrix4fv(uModel, 1, false, modelMat, 0)
+            sphereMesh.draw()
+          }
         }
         TreeKind.TROPICAL_SHADE -> {
           GLES20.glUniform1f(uWind, 0f)
@@ -1558,20 +1754,23 @@ class ViceGlRenderer(
 
           GLES20.glUniform1i(uMaterialType, MaterialSurface.FOLIAGE.id)
           GLES20.glUniform1f(uRoughness, 0.72f)
-          GLES20.glUniform1f(uWind, 0.35f)
+          GLES20.glUniform1f(uWind, if (lodTier == 0) 0.35f else 0f)
 
           val crownY = baseY + tree.height * 0.64f
-          val puffs =
-            arrayOf(
-              floatArrayOf(0f, 0.35f, 0f, 3.7f, 2.8f, 3.7f),
-              floatArrayOf(-1.15f, -0.15f, 0.75f, 2.6f, 2.2f, 2.6f),
-              floatArrayOf(1.15f, -0.10f, -0.65f, 2.7f, 2.2f, 2.7f),
-            )
-          puffs.forEachIndexed { idx, p ->
-            GLES20.glUniform3fv(uBaseColor, 1, if (idx == 0) shadeGreen1 else shadeGreen2, 0)
-            setBoxModel(tree.x + p[0], crownY + p[1], tree.z + p[2], p[3], p[4], p[5], tree.yawDeg)
+          GLES20.glUniform3fv(uBaseColor, 1, shadeGreen1, 0)
+          setBoxModel(tree.x, crownY + 0.35f, tree.z, 3.7f, 2.8f, 3.7f, tree.yawDeg)
+          GLES20.glUniformMatrix4fv(uModel, 1, false, modelMat, 0)
+          sphereMesh.draw()
+          if (lodTier < 2) {
+            GLES20.glUniform3fv(uBaseColor, 1, shadeGreen2, 0)
+            setBoxModel(tree.x - 1.15f, crownY - 0.15f, tree.z + 0.75f, 2.6f, 2.2f, 2.6f, tree.yawDeg)
             GLES20.glUniformMatrix4fv(uModel, 1, false, modelMat, 0)
             sphereMesh.draw()
+            if (lodTier == 0) {
+              setBoxModel(tree.x + 1.15f, crownY - 0.10f, tree.z - 0.65f, 2.7f, 2.2f, 2.7f, tree.yawDeg)
+              GLES20.glUniformMatrix4fv(uModel, 1, false, modelMat, 0)
+              sphereMesh.draw()
+            }
           }
         }
       }
@@ -1587,16 +1786,20 @@ class ViceGlRenderer(
       uRoughness = uRoughness,
       uAlpha = uAlpha,
       uWind = uWind,
-      uUseBaseTex = worldShader.loc("uUseBaseTex"),
-      uBaseTex = worldShader.loc("uBaseTex"),
+      uUseBaseTex = uUseBaseTexCached,
+      uBaseTex = uBaseTexCached,
     )
 
-    // 3. Streetlights seated on local TerrainHeightfield elevation
+    // 3. Streetlights seated on local TerrainHeightfield elevation (Frustum + LOD Culled)
     GLES20.glUniform1f(uWind, 0f)
-    val poleColor = floatArrayOf(0.18f, 0.20f, 0.26f)
     ensureStaticGroundHeightCache()
+    val streetMaxDistSq = (175f * lodScale) * (175f * lodScale)
+    val streetDetailDistSq = (85f * lodScale) * (85f * lodScale)
     for ((slIdx, sl) in sim.world.streetLights.withIndex()) {
+      val dSq = distSqToCam(sl.x, sl.z)
+      if (dSq > streetMaxDistSq) continue
       val baseY = cachedStreetLightHeights[slIdx]
+      if (!isSphereInFrustum(sl.x, baseY + 3.0f, sl.z, 4.2f)) continue
       GLES20.glUniform1i(uMaterialType, MaterialSurface.SLATE.id)
       GLES20.glUniform1f(uEmissive, 0f)
       GLES20.glUniform1f(uMetallic, 0.6f)
@@ -1608,11 +1811,13 @@ class ViceGlRenderer(
       cylinderMesh.draw()
 
       val rad = Math.toRadians(sl.yawDeg.toDouble()).toFloat()
-      val armX = sl.x + sin(rad) * 0.75f
-      val armZ = sl.z + cos(rad) * 0.75f
-      setBoxModel(armX, baseY + 5.45f, armZ, 0.24f, 0.16f, 1.5f, sl.yawDeg)
-      GLES20.glUniformMatrix4fv(uModel, 1, false, modelMat, 0)
-      boxMesh.draw()
+      if (dSq <= streetDetailDistSq) {
+        val armX = sl.x + sin(rad) * 0.75f
+        val armZ = sl.z + cos(rad) * 0.75f
+        setBoxModel(armX, baseY + 5.45f, armZ, 0.24f, 0.16f, 1.5f, sl.yawDeg)
+        GLES20.glUniformMatrix4fv(uModel, 1, false, modelMat, 0)
+        boxMesh.draw()
+      }
 
       val lampX = sl.x + sin(rad) * 1.35f
       val lampZ = sl.z + cos(rad) * 1.35f
@@ -1629,32 +1834,38 @@ class ViceGlRenderer(
       drawOpenTopVehicle(car, uModel, uBaseColor, uMaterialType, uEmissive, uMetallic, uRoughness)
     }
 
-    // 5. Speedboats (Pier Boats + Autonomous AI Ocean Cruisers, with Visible Seated Captains!)
+    // 5. Speedboats (Frustum + Distance Culled)
+    val boatMaxDistSq = (260f * lodScale) * (260f * lodScale)
     for (boat in sim.boats) {
+      if (sim.activeBoat?.id != boat.id) {
+        if (distSqToCam(boat.x, boat.z) > boatMaxDistSq) continue
+        if (!isSphereInFrustum(boat.x, 0.4f, boat.z, 5.2f)) continue
+      }
       drawSpeedboat(boat, uModel, uBaseColor, uMaterialType, uEmissive, uMetallic, uRoughness)
     }
 
     // 5B. Pulsing Vice Arms Gun Shop Buy Beacon
     val buyX = sim.world.gunShopBuyPos.first
     val buyZ = sim.world.gunShopBuyPos.second
-    val pulse = 0.5f + 0.5f * sin(sim.worldTimeSec * 4.2f)
-    GLES20.glUniform1i(uMaterialType, MaterialSurface.EMISSIVE.id)
-    GLES20.glUniform1f(uEmissive, 0.9f + pulse * 0.6f)
-    GLES20.glUniform3fv(uBaseColor, 1, floatArrayOf(1.0f, 0.72f, 0.16f), 0)
-    setBoxModel(buyX, 0.14f, buyZ, 1.55f + pulse * 0.25f, 0.05f, 1.55f + pulse * 0.25f, 0f)
-    GLES20.glUniformMatrix4fv(uModel, 1, false, modelMat, 0)
-    cylinderMesh.draw()
-    setBoxModel(buyX, 1.28f + pulse * 0.16f, buyZ, 0.34f, 0.34f, 0.34f, sim.worldTimeSec * 70f)
-    GLES20.glUniformMatrix4fv(uModel, 1, false, modelMat, 0)
-    boxMesh.draw()
+    if (isSphereInFrustum(buyX, 0.8f, buyZ, 2.5f)) {
+      val pulse = 0.5f + 0.5f * sin(sim.worldTimeSec * 4.2f)
+      GLES20.glUniform1i(uMaterialType, MaterialSurface.EMISSIVE.id)
+      GLES20.glUniform1f(uEmissive, 0.9f + pulse * 0.6f)
+      GLES20.glUniform3fv(uBaseColor, 1, beaconGoldColor, 0)
+      setBoxModel(buyX, 0.14f, buyZ, 1.55f + pulse * 0.25f, 0.05f, 1.55f + pulse * 0.25f, 0f)
+      GLES20.glUniformMatrix4fv(uModel, 1, false, modelMat, 0)
+      cylinderMesh.draw()
+      setBoxModel(buyX, 1.28f + pulse * 0.16f, buyZ, 0.34f, 0.34f, 0.34f, sim.worldTimeSec * 70f)
+      GLES20.glUniformMatrix4fv(uModel, 1, false, modelMat, 0)
+      boxMesh.draw()
+    }
 
     // 5C. Collectible 3D House & Drop Loot Items (Guns, Medkits, Coins, Lv.3/4 Vests & Helmets)
     drawWorldLootItems(uModel, uBaseColor, uMaterialType, uEmissive, uMetallic, uRoughness)
 
-    // 6. Townsfolk & Active Companions (Strolling, Panicking/Fleeing, Fighting Back, Companion, or Knocked Down)
+    // 6. Townsfolk & Active Companions (Frustum + Adaptive Distance Culled)
     val inAnyVehicle = (sim.activeVehicle != null || sim.activeBoat != null)
-    val companionRingColor = floatArrayOf(0.20f, 0.94f, 0.72f)
-    val rivalRingColor = floatArrayOf(1.0f, 0.26f, 0.28f)
+    val npcMaxDistSq = (175f * lodScale) * (175f * lodScale)
     for (ped in sim.pedestrians) {
       if (
         (ped.isFriend && inAnyVehicle && ped.reactionState != NpcReactionState.KNOCKED_DOWN) ||
@@ -1662,6 +1873,9 @@ class ViceGlRenderer(
       ) {
         continue
       }
+      val pedDistSq = distSqToCam(ped.x, ped.z)
+      if (!ped.isFriend && pedDistSq > npcMaxDistSq) continue
+      if (pedDistSq > 16f && !isSphereInFrustum(ped.x, ped.y + 1.0f, ped.z, 2.2f)) continue
       val pedFleeing = ped.reactionState == NpcReactionState.FLEEING
       val pedFighting =
         ped.reactionState == NpcReactionState.FIGHTING_BACK ||
@@ -1685,7 +1899,7 @@ class ViceGlRenderer(
         val sosPulse = 1.05f + 0.20f * kotlin.math.sin(sim.worldTimeSec * 7f)
         GLES20.glUniform1i(uMaterialType, MaterialSurface.EMISSIVE.id)
         GLES20.glUniform1f(uEmissive, 1.35f)
-        GLES20.glUniform3fv(uBaseColor, 1, floatArrayOf(1.0f, 0.25f, 0.22f), 0)
+        GLES20.glUniform3fv(uBaseColor, 1, sosRedColor, 0)
         setBoxModel(ped.x, ped.y + 0.07f, ped.z, 1.28f * sosPulse, 0.035f, 1.28f * sosPulse, sim.worldTimeSec * 80f)
         GLES20.glUniformMatrix4fv(uModel, 1, false, modelMat, 0)
         cylinderMesh.draw()
@@ -1703,13 +1917,13 @@ class ViceGlRenderer(
         if (sim.input.enemyOutlineEnabled) {
           val pulse = 1.0f + 0.14f * kotlin.math.sin(sim.worldTimeSec * 8f)
           GLES20.glUniform1f(uEmissive, 1.35f)
-          GLES20.glUniform3fv(uBaseColor, 1, floatArrayOf(1.0f, 0.22f, 0.10f), 0)
+          GLES20.glUniform3fv(uBaseColor, 1, enemyOutlineColorA, 0)
           setBoxModel(ped.x, ped.y + 0.08f, ped.z, 1.32f * pulse, 0.045f, 1.32f * pulse, sim.worldTimeSec * 65f)
           GLES20.glUniformMatrix4fv(uModel, 1, false, modelMat, 0)
           cylinderMesh.draw()
           // Elevated target outline halo around enemy torso/head for high-visibility combat silhouette
           GLES20.glUniform1f(uEmissive, 1.15f)
-          GLES20.glUniform3fv(uBaseColor, 1, floatArrayOf(1.0f, 0.36f, 0.12f), 0)
+          GLES20.glUniform3fv(uBaseColor, 1, enemyOutlineColorB, 0)
           setBoxModel(ped.x, ped.y + 1.08f, ped.z, 0.92f, 0.03f, 0.92f, -sim.worldTimeSec * 45f)
           GLES20.glUniformMatrix4fv(uModel, 1, false, modelMat, 0)
           cylinderMesh.draw()
@@ -1862,7 +2076,7 @@ class ViceGlRenderer(
       // Glowing Free Fire-style pedestal halo ring under Hero in 3D Lobby
       val squadSnap = sim.lobbySquadSnapshot()
       val useLeaderTheme = sim.input.displayTeamLeaderLobby && squadSnap.isNotEmpty() && !sim.input.displayOwnLobby
-      val ringCol = if (useLeaderTheme) floatArrayOf(1.0f, 0.40f, 0.74f) else lobbyRingGold
+      val ringCol = if (useLeaderTheme) leaderLobbyRingColor else lobbyRingGold
       val baseGlow = if (sim.input.lobbyStyleDynamic) 1.08f else 0.90f
       val extraAura = if (sim.input.collectionSpecialEffects) 0.48f else 0f
       GLES20.glUniform1i(uMaterialType, MaterialSurface.EMISSIVE.id)
@@ -2011,11 +2225,11 @@ class ViceGlRenderer(
           GLES20.glUniform1f(uEmissive, 0.90f)
           GLES20.glUniform1f(uMetallic, 0.35f)
           GLES20.glUniform1f(uRoughness, 0.16f)
-          GLES20.glUniform3fv(uBaseColor, 1, floatArrayOf(0.24f, 0.92f, 1.0f), 0)
+          GLES20.glUniform3fv(uBaseColor, 1, glooHandColorA, 0)
           Matrix.scaleM(tmpMat, 0, glbGunWorldMat, 0, 0.095f, 0.135f, 0.095f)
           GLES20.glUniformMatrix4fv(uModel, 1, false, tmpMat, 0)
           cylinderMesh.draw()
-          GLES20.glUniform3fv(uBaseColor, 1, floatArrayOf(0.84f, 0.98f, 1.0f), 0)
+          GLES20.glUniform3fv(uBaseColor, 1, glooHandColorB, 0)
           Matrix.scaleM(tmpMat, 0, glbGunWorldMat, 0, 0.110f, 0.030f, 0.110f)
           GLES20.glUniformMatrix4fv(uModel, 1, false, tmpMat, 0)
           boxMesh.draw()
@@ -2232,10 +2446,8 @@ class ViceGlRenderer(
     val bulletsSnapshot = synchronized(sim) { sim.bulletProjectiles.toList() }
     val sparksSnapshot = if (vfxEnabled) synchronized(sim) { sim.hitSparks.toList() } else emptyList()
     if (bulletsSnapshot.isNotEmpty() || sparksSnapshot.isNotEmpty()) {
-      val brassSlugColor = floatArrayOf(0.96f, 0.76f, 0.28f)
-      val hotTrailColor = floatArrayOf(1.0f, 0.90f, 0.45f)
-
       for (b in bulletsSnapshot) {
+        if (!isSphereInFrustum(b.x, b.y, b.z, 2.2f)) continue
         val speed = hypot(hypot(b.vx, b.vz), b.vy).coerceAtLeast(1e-3f)
         val yawDeg = Math.toDegrees(atan2(b.vx.toDouble(), b.vz.toDouble())).toFloat()
         val pitchDeg = -Math.toDegrees(asin((b.vy / speed).coerceIn(-1f, 1f).toDouble())).toFloat()
@@ -2250,16 +2462,16 @@ class ViceGlRenderer(
         GLES20.glUniform1i(uMaterialType, MaterialSurface.SLATE.id)
         GLES20.glUniform1f(uMetallic, 0.92f)
         GLES20.glUniform1f(uRoughness, 0.16f)
-        GLES20.glUniform1f(uEmissive, if (vfxEnabled) 0.45f else 0.1f)
+        GLES20.glUniform1f(uEmissive, if (vfxEnabled) 0.55f else 0.1f)
         GLES20.glUniform3fv(uBaseColor, 1, brassSlugColor, 0)
         sphereMesh.draw()
 
         if (vfxEnabled) {
-          // Aerodynamic bright contrail wake behind the bullet
+          // Crisp aerodynamic glowing tracer wake behind the bullet
           val dx = b.x - b.prevX
           val dy = b.y - b.prevY
           val dz = b.z - b.prevZ
-          val segLen = hypot(hypot(dx, dz), dy).coerceIn(0.65f, 1.85f)
+          val segLen = hypot(hypot(dx, dz), dy).coerceIn(0.75f, 2.15f)
           val dirX = b.vx / speed
           val dirY = b.vy / speed
           val dirZ = b.vz / speed
@@ -2273,13 +2485,13 @@ class ViceGlRenderer(
           )
           Matrix.rotateM(modelMat, 0, yawDeg, 0f, 1f, 0f)
           Matrix.rotateM(modelMat, 0, pitchDeg, 1f, 0f, 0f)
-          Matrix.scaleM(modelMat, 0, 0.028f, 0.028f, segLen)
-          val trailColor = if (b.fromEnemy) floatArrayOf(1.0f, 0.24f, 0.20f) else hotTrailColor
+          Matrix.scaleM(modelMat, 0, 0.032f, 0.032f, segLen)
+          val trailColor = if (b.fromEnemy) enemyTrailColor else hotTrailColor
           GLES20.glUniformMatrix4fv(uModel, 1, false, modelMat, 0)
           GLES20.glUniform1i(uMaterialType, MaterialSurface.EMISSIVE.id)
           GLES20.glUniform1f(uMetallic, 0f)
-          GLES20.glUniform1f(uRoughness, 0.2f)
-          GLES20.glUniform1f(uEmissive, 1.95f)
+          GLES20.glUniform1f(uRoughness, 0.18f)
+          GLES20.glUniform1f(uEmissive, 2.15f)
           GLES20.glUniform3fv(uBaseColor, 1, trailColor, 0)
           boxMesh.draw()
         }
@@ -2289,14 +2501,15 @@ class ViceGlRenderer(
       GLES20.glUniform1f(uMetallic, 0f)
       GLES20.glUniform1f(uRoughness, 0.2f)
       for (sp in sparksSnapshot) {
+        if (!isSphereInFrustum(sp.x, sp.y, sp.z, 1.2f)) continue
         val progress = (sp.ageSec / sp.durationSec).coerceIn(0f, 1f)
-        val rad = 0.16f + progress * 0.42f
+        val rad = 0.15f + progress * 0.44f
         val fade = 1f - progress
         Matrix.setIdentityM(modelMat, 0)
         Matrix.translateM(modelMat, 0, sp.x, sp.y, sp.z)
         Matrix.scaleM(modelMat, 0, rad, rad, rad)
         GLES20.glUniformMatrix4fv(uModel, 1, false, modelMat, 0)
-        GLES20.glUniform1f(uEmissive, 1.6f * fade)
+        GLES20.glUniform1f(uEmissive, 1.85f * fade)
         GLES20.glUniform3fv(uBaseColor, 1, sp.color, 0)
         sphereMesh.draw()
       }
@@ -2322,18 +2535,12 @@ class ViceGlRenderer(
     val cDz = car.z - sim.camPos.z
     val cDistSq = cDx * cDx + cDz * cDz
     if (!isPlayerInside) {
-      // Skip distant or behind-camera cars completely so high-poly supercar GLBs never bog down FPS!
-      if (cDistSq > 170f * 170f) return
-      if (cDistSq > 14f * 14f) {
-        val cLookDx = sim.camLookAt.x - sim.camPos.x
-        val cLookDz = sim.camLookAt.z - sim.camPos.z
-        val cLookLen = hypot(cLookDx, cLookDz).coerceAtLeast(0.001f)
-        val cDist = kotlin.math.sqrt(cDistSq)
-        if ((cDx * (cLookDx / cLookLen) + cDz * (cLookDz / cLookLen)) / cDist < -0.18f) return
-      }
+      val maxCarDist = 185f * adaptiveLodScale
+      if (cDistSq > maxCarDist * maxCarDist) return
+      if (cDistSq > 16f && !isSphereInFrustum(car.x, car.y + 1.0f, car.z, 3.6f)) return
     }
 
-    val base = FloatArray(16)
+    val base = carBaseMat
     Matrix.setIdentityM(base, 0)
     Matrix.translateM(base, 0, car.x, car.y + 0.04f, car.z)
     Matrix.rotateM(base, 0, yawDeg, 0f, 1f, 0f)
@@ -2350,8 +2557,14 @@ class ViceGlRenderer(
     val headGlow =
       if (isPlayerInside || car.isAiTraffic || botDriver != null || nightFactor > 0.15f) 0.95f else 0.30f
 
-    // 1. Render full batched 3D Bugatti Divo / Nissan GT-R GT1 GLB within 76m (or while driving); distant cars use fast LOD silhouette
-    val glbLodDistSq = if (sim.input.graphicsQualityLevel == 0) 56f * 56f else 78f * 78f
+    // 1. Render full batched 3D Bugatti Divo / Nissan GT-R GT1 GLB within adaptive LOD radius; distant cars use fast LOD silhouette
+    val baseGlbDist =
+      when (sim.input.graphicsQualityLevel) {
+        0 -> 54f
+        1 -> 74f
+        else -> 92f
+      } * adaptiveLodScale
+    val glbLodDistSq = baseGlbDist * baseGlbDist
     val loadedVehicleGlb = if (isPlayerInside || cDistSq <= glbLodDistSq) resolveVehicleGlbModel(car.modelAssetPath) else null
     if (loadedVehicleGlb != null) {
       loadedVehicleGlb.drawLit(
@@ -2864,18 +3077,26 @@ class ViceGlRenderer(
     GLES20.glUniform1f(uRoughness, 0.06f)
     GLES20.glUniform1f(uAlpha, 0.34f)
 
-    // House glass windows
+    // House glass windows (Frustum + Adaptive Distance Culled)
+    val glassMaxDistSq = (155f * adaptiveLodScale) * (155f * adaptiveLodScale)
     for (g in sim.world.glassBoxes) {
+      if (distSqToCam(g.cx, g.cz) > glassMaxDistSq) continue
+      val boundR = maxOf(g.sx, maxOf(g.sy, g.sz)) * 0.72f + 1.0f
+      if (!isSphereInFrustum(g.cx, g.cy, g.cz, boundR)) continue
       setBoxModel(g.cx, g.cy, g.cz, g.sx, g.sy, g.sz, g.yawDeg)
       GLES20.glUniformMatrix4fv(uModel, 1, false, modelMat, 0)
       GLES20.glUniform3fv(uBaseColor, 1, g.color, 0)
       boxMesh.draw()
     }
 
-    // Translucent angled car windshields so seated driver is crystal clear from outside!
-    val windshieldTint = floatArrayOf(0.45f, 0.78f, 0.92f)
-    GLES20.glUniform3fv(uBaseColor, 1, windshieldTint, 0)
+    // Translucent angled car windshields (Frustum + Distance Culled)
+    GLES20.glUniform3fv(uBaseColor, 1, windshieldTintColor, 0)
+    val carGlassMaxDistSq = (145f * adaptiveLodScale) * (145f * adaptiveLodScale)
     for (car in sim.vehicles) {
+      if (sim.activeVehicle?.id != car.id) {
+        if (distSqToCam(car.x, car.z) > carGlassMaxDistSq) continue
+        if (!isSphereInFrustum(car.x, car.y + 1.0f, car.z, 3.2f)) continue
+      }
       val yawDeg = Math.toDegrees(car.yawRad.toDouble()).toFloat()
       val pitchDeg = Math.toDegrees(car.pitchRad.toDouble()).toFloat()
       val rollDeg = Math.toDegrees(car.rollRad.toDouble()).toFloat()
@@ -2891,8 +3112,10 @@ class ViceGlRenderer(
       boxMesh.draw()
     }
 
-    // Museum, Grav Labs & Intellect Center geodesic domes
+    // Museum, Grav Labs & Intellect Center geodesic domes (Frustum Culled)
     for (dome in sim.world.domes) {
+      val boundR = maxOf(dome.radiusX, maxOf(dome.height, dome.radiusZ)) * 1.2f + 2.0f
+      if (!isSphereInFrustum(dome.cx, dome.cy, dome.cz, boundR)) continue
       GLES20.glUniform1i(uMaterialType, dome.surface.id)
       GLES20.glUniform1f(uEmissive, 0.14f)
       GLES20.glUniform1f(uMetallic, dome.metallic)
@@ -2904,12 +3127,17 @@ class ViceGlRenderer(
       domeMesh.draw()
     }
 
-    // Factory .GLB translucent glass panes (e.g., Dusty_glass windows)
+    // Factory .GLB translucent glass panes (Frustum + Distance Culled)
     val uUseBaseTexGlass = worldShader.loc("uUseBaseTex")
     val uBaseTexGlass = worldShader.loc("uBaseTex")
     for (b in sim.world.glbBuildings) {
       val buildingModel = resolveBuildingGlbModel(b.assetPath) ?: continue
       if (!buildingModel.hasTranslucentParts) continue
+      val dSq = distSqToCam(b.x, b.z)
+      val maxDrawDist = kotlin.math.max(210f, b.targetMaxHorizontalMeters + 260f)
+      if (dSq > maxDrawDist * maxDrawDist) continue
+      val frustumR = kotlin.math.max(26f, b.targetMaxHorizontalMeters * 0.76f)
+      if (dSq > frustumR * frustumR && !isSphereInFrustum(b.x, b.y + 18f, b.z, frustumR)) continue
       Matrix.setIdentityM(modelMat, 0)
       Matrix.translateM(modelMat, 0, b.x, b.y, b.z)
       Matrix.rotateM(modelMat, 0, b.yawDeg, 0f, 1f, 0f)
@@ -2927,8 +3155,12 @@ class ViceGlRenderer(
       )
     }
 
-    // Translucent boat windshields
+    // Translucent boat windshields (Frustum + Distance Culled)
     for (boat in sim.boats) {
+      if (sim.activeBoat?.id != boat.id) {
+        if (distSqToCam(boat.x, boat.z) > carGlassMaxDistSq) continue
+        if (!isSphereInFrustum(boat.x, 0.6f, boat.z, 4.0f)) continue
+      }
       val yawDeg = Math.toDegrees(boat.yawRad.toDouble()).toFloat()
       Matrix.setIdentityM(tmpMat, 0)
       Matrix.translateM(tmpMat, 0, boat.x, -0.34f + boat.bobY, boat.z)
@@ -2942,13 +3174,11 @@ class ViceGlRenderer(
 
     // Translucent Free Fire-style Gloo Wall tactical shields
     val glooSnapshot = synchronized(sim) { sim.glooWalls.toList() }
-    val glooPlayerTint = floatArrayOf(0.24f, 0.90f, 1.0f)
-    val glooBotTint = floatArrayOf(0.18f, 0.78f, 0.96f)
-    val glooRibTint = floatArrayOf(0.84f, 0.98f, 1.0f)
     for (gw in glooSnapshot) {
+      if (!isSphereInFrustum(gw.x, gw.y + 1.1f, gw.z, 2.8f)) continue
       val hpRatio = (gw.hp / gw.maxHp.coerceAtLeast(1f)).coerceIn(0.15f, 1f)
       val yawDeg = Math.toDegrees(gw.yawRad.toDouble()).toFloat()
-      val baseTint = if (gw.isPlayerOwned) glooPlayerTint else glooBotTint
+      val baseTint = if (gw.isPlayerOwned) glooPlayerTintColor else glooBotTintColor
 
       // Main translucent ice-shield panel
       GLES20.glUniform1i(uMaterialType, MaterialSurface.GLASS.id)
@@ -2964,7 +3194,7 @@ class ViceGlRenderer(
       // Glowing structural top rim & armored center brace
       GLES20.glUniform1f(uEmissive, 0.55f + 0.35f * hpRatio)
       GLES20.glUniform1f(uAlpha, 0.78f)
-      GLES20.glUniform3fv(uBaseColor, 1, glooRibTint, 0)
+      GLES20.glUniform3fv(uBaseColor, 1, glooRibTintColor, 0)
       setBoxModel(gw.x, gw.y + 2.12f, gw.z, 3.38f, 0.12f, 0.30f, yawDeg)
       GLES20.glUniformMatrix4fv(uModel, 1, false, modelMat, 0)
       boxMesh.draw()
@@ -2984,7 +3214,7 @@ class ViceGlRenderer(
       GLES20.glUniform1f(uMetallic, 0.25f)
       GLES20.glUniform1f(uRoughness, 0.18f)
       GLES20.glUniform1f(uAlpha, 0.24f + 0.06f * pulse)
-      GLES20.glUniform3fv(uBaseColor, 1, floatArrayOf(0.24f, 0.94f, 1.0f), 0)
+      GLES20.glUniform3fv(uBaseColor, 1, glooPreviewColorA, 0)
       setBoxModel(glooPreview.x, glooPreview.y + 1.075f, glooPreview.z, 3.30f, 2.15f, 0.24f, previewYawDeg)
       GLES20.glUniformMatrix4fv(uModel, 1, false, modelMat, 0)
       boxMesh.draw()
@@ -2992,7 +3222,7 @@ class ViceGlRenderer(
       // Soft glowing top & base placement outline
       GLES20.glUniform1f(uEmissive, 0.72f)
       GLES20.glUniform1f(uAlpha, 0.52f)
-      GLES20.glUniform3fv(uBaseColor, 1, floatArrayOf(0.76f, 0.99f, 1.0f), 0)
+      GLES20.glUniform3fv(uBaseColor, 1, glooPreviewColorB, 0)
       setBoxModel(glooPreview.x, glooPreview.y + 2.12f, glooPreview.z, 3.34f, 0.08f, 0.28f, previewYawDeg)
       GLES20.glUniformMatrix4fv(uModel, 1, false, modelMat, 0)
       boxMesh.draw()
@@ -3001,7 +3231,7 @@ class ViceGlRenderer(
       boxMesh.draw()
     }
 
-    // Call of Duty-style volumetric skydive & parachute smoke trail rising from beneath character
+    // Call of Duty / Free Fire-style volumetric skydive, jump & parachute smoke trail
     val smokeSnapshot = synchronized(sim) { sim.skydiveSmokePuffs.toList() }
     if (smokeSnapshot.isNotEmpty()) {
       if (uUseBaseTexGlass >= 0) {
@@ -3009,13 +3239,14 @@ class ViceGlRenderer(
       }
       GLES20.glUniform1f(uMetallic, 0f)
       GLES20.glUniform1f(uRoughness, 0.92f)
-      val smokeColor = FloatArray(3)
+      val drawInnerPlume = currentAdaptiveTier != AdaptivePerformanceTier.LOW && sim.input.graphicsQualityLevel >= 1
       for (p in smokeSnapshot) {
         val t = (p.ageSec / p.maxAgeSec.coerceAtLeast(0.05f)).coerceIn(0f, 1f)
         val grow = kotlin.math.sqrt(t.toDouble()).toFloat()
         val radius = p.startRadius + (p.endRadius - p.startRadius) * grow
+        if (!isSphereInFrustum(p.x, p.y, p.z, radius * 1.4f)) continue
         val fade = (1f - t) * (1f - t)
-        val alpha = (fade * (if (p.isDiveFlare) 0.74f else 0.62f)).coerceIn(0f, 0.78f)
+        val alpha = (fade * (if (p.isDiveFlare) 0.72f else 0.58f)).coerceIn(0f, 0.76f)
         if (alpha <= 0.015f) continue
 
         // Vivid tactical orange-amber flare core transitioning into bright billowing white-gray smoke
@@ -3026,20 +3257,27 @@ class ViceGlRenderer(
         val cloudR = 0.93f
         val cloudG = 0.95f
         val cloudB = 0.98f
-        smokeColor[0] = cloudR * (1f - flareMix) + flareR * flareMix
-        smokeColor[1] = cloudG * (1f - flareMix) + flareG * flareMix
-        smokeColor[2] = cloudB * (1f - flareMix) + flareB * flareMix
+        smokeColorBuf[0] = cloudR * (1f - flareMix) + flareR * flareMix
+        smokeColorBuf[1] = cloudG * (1f - flareMix) + flareG * flareMix
+        smokeColorBuf[2] = cloudB * (1f - flareMix) + flareB * flareMix
 
         GLES20.glUniform1i(
           uMaterialType,
           if (flareMix > 0.35f) MaterialSurface.EMISSIVE.id else MaterialSurface.CLOTH.id,
         )
         GLES20.glUniform1f(uEmissive, 0.22f + flareMix * (if (p.isDiveFlare) 1.15f else 0.65f))
-        GLES20.glUniform1f(uAlpha, alpha)
-        GLES20.glUniform3fv(uBaseColor, 1, smokeColor, 0)
-        setBoxModel(p.x, p.y, p.z, radius * 2.0f, radius * 2.25f, radius * 2.0f, 0f)
+        GLES20.glUniform1f(uAlpha, alpha * 0.74f)
+        GLES20.glUniform3fv(uBaseColor, 1, smokeColorBuf, 0)
+        setBoxModel(p.x, p.y, p.z, radius * 2.05f, radius * 2.30f, radius * 2.05f, 0f)
         GLES20.glUniformMatrix4fv(uModel, 1, false, modelMat, 0)
         sphereMesh.draw()
+
+        if (drawInnerPlume && distSqToCam(p.x, p.z) < 60f * 60f) {
+          GLES20.glUniform1f(uAlpha, alpha * 0.52f)
+          setBoxModel(p.x, p.y + radius * 0.12f, p.z, radius * 1.18f, radius * 1.32f, radius * 1.18f, 0f)
+          GLES20.glUniformMatrix4fv(uModel, 1, false, modelMat, 0)
+          sphereMesh.draw()
+        }
       }
       GLES20.glUniform1f(uEmissive, 0f)
       GLES20.glUniform1f(uAlpha, 1f)
@@ -3381,28 +3619,31 @@ class ViceGlRenderer(
     val lootSnapshot = synchronized(sim) { sim.worldLootItems.toList() }
     if (lootSnapshot.isEmpty()) return
 
-    val goldColor = floatArrayOf(1.0f, 0.80f, 0.18f)
-    val cyanColor = floatArrayOf(0.18f, 0.90f, 0.98f)
-    val mintColor = floatArrayOf(0.22f, 0.94f, 0.62f)
-    val whiteColor = floatArrayOf(0.95f, 0.96f, 0.98f)
-    val redColor = floatArrayOf(0.96f, 0.20f, 0.24f)
-    val gunDark = floatArrayOf(0.14f, 0.15f, 0.19f)
-    val gunSteel = floatArrayOf(0.38f, 0.42f, 0.48f)
-    val kevlarSlate = floatArrayOf(0.18f, 0.22f, 0.30f)
-    val titanObsidian = floatArrayOf(0.12f, 0.13f, 0.18f)
-    val itemBase = FloatArray(16)
+    val goldColor = lootGoldColor
+    val cyanColor = lootCyanColor
+    val mintColor = lootMintColor
+    val whiteColor = lootWhiteColor
+    val redColor = lootRedColor
+    val gunDark = lootGunDark
+    val gunSteel = lootGunSteel
+    val kevlarSlate = lootKevlarSlate
+    val titanObsidian = lootTitanObsidian
+    val itemBase = lootItemBaseMat
+    val lootMaxDistSq = (78f * adaptiveLodScale) * (78f * adaptiveLodScale)
 
     for (item in lootSnapshot) {
+      if (distSqToCam(item.x, item.z) > lootMaxDistSq) continue
+      if (!isSphereInFrustum(item.x, item.y + 0.45f, item.z, 1.35f)) continue
       val ringColor =
         when (item.kind.category) {
           LootCategory.CURRENCY, LootCategory.EVENT_ITEM -> goldColor
           LootCategory.MEDICAL -> mintColor
           LootCategory.WEAPON -> goldColor
-          LootCategory.AMMO -> floatArrayOf(0.95f, 0.72f, 0.22f)
+          LootCategory.AMMO -> lootAmmoRingColor
           LootCategory.VEST, LootCategory.HELMET ->
             if (item.kind.armorLevel >= 4) goldColor else cyanColor
-          LootCategory.ATTACHMENT -> floatArrayOf(0.32f, 0.92f, 0.85f)
-          LootCategory.GRENADE -> floatArrayOf(0.96f, 0.36f, 0.24f)
+          LootCategory.ATTACHMENT -> lootAttachRingColor
+          LootCategory.GRENADE -> lootGrenadeRingColor
           LootCategory.GLOO_WALL -> cyanColor
         }
 
@@ -3442,7 +3683,7 @@ class ViceGlRenderer(
           GLES20.glUniform1f(uEmissive, 0.18f)
           GLES20.glUniform1f(uMetallic, 0.55f)
           GLES20.glUniform1f(uRoughness, 0.30f)
-          GLES20.glUniform3fv(uBaseColor, 1, floatArrayOf(0.24f, 0.32f, 0.22f), 0)
+          GLES20.glUniform3fv(uBaseColor, 1, lootAmmoBoxColor, 0)
           drawChildBox(itemBase, 0f, 0f, 0f, 0.46f, 0.32f, 0.28f, uModel)
           boxMesh.draw()
           GLES20.glUniform1i(uMaterialType, MaterialSurface.EMISSIVE.id)
@@ -3470,7 +3711,7 @@ class ViceGlRenderer(
           GLES20.glUniform1f(uEmissive, 0.18f)
           GLES20.glUniform1f(uMetallic, 0.60f)
           GLES20.glUniform1f(uRoughness, 0.28f)
-          GLES20.glUniform3fv(uBaseColor, 1, floatArrayOf(0.22f, 0.34f, 0.22f), 0)
+          GLES20.glUniform3fv(uBaseColor, 1, lootGrenadeBodyColor, 0)
           drawChildBox(itemBase, 0f, 0f, 0f, 0.28f, 0.32f, 0.28f, uModel)
           sphereMesh.draw()
           GLES20.glUniform1i(uMaterialType, MaterialSurface.EMISSIVE.id)
@@ -3811,9 +4052,14 @@ class ViceGlRenderer(
       )
       if (muzzleFlash > 0.05f) {
         GLES20.glUniform1i(uMaterialType, MaterialSurface.EMISSIVE.id)
-        GLES20.glUniform1f(uEmissive, 1.3f * muzzleFlash)
-        GLES20.glUniform3fv(uBaseColor, 1, floatArrayOf(1.0f, 0.78f, 0.28f), 0)
-        drawChildBox(gunMat, 0f, 0.04f, 0.44f, 0.09f * muzzleFlash, 0.09f * muzzleFlash, 0.14f, uModel)
+        // Outer amber star flare + inner hot white-gold muzzle flash core
+        GLES20.glUniform1f(uEmissive, 1.85f * muzzleFlash)
+        GLES20.glUniform3fv(uBaseColor, 1, muzzleFlashOuterColor, 0)
+        drawChildBox(gunMat, 0f, 0.04f, 0.46f, 0.12f * muzzleFlash, 0.12f * muzzleFlash, 0.22f * muzzleFlash, uModel)
+        sphereMesh.draw()
+        GLES20.glUniform1f(uEmissive, 2.35f * muzzleFlash)
+        GLES20.glUniform3fv(uBaseColor, 1, muzzleFlashCoreColor, 0)
+        drawChildBox(gunMat, 0f, 0.04f, 0.43f, 0.065f * muzzleFlash, 0.065f * muzzleFlash, 0.12f * muzzleFlash, uModel)
         sphereMesh.draw()
         GLES20.glUniform1f(uEmissive, 0f)
       }
@@ -3831,6 +4077,153 @@ class ViceGlRenderer(
       uMetallic = uMetallic,
       uRoughness = uRoughness,
     )
+  }
+
+  private fun configureAdaptiveTierForHardware(glRenderer: String) {
+    val rendererLower = glRenderer.lowercase()
+    val cpuCores = Runtime.getRuntime().availableProcessors()
+    var totalMemGb = 4.0f
+    runCatching {
+      val ctx = appContext
+      if (ctx != null) {
+        val am = ctx.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+        if (am != null) {
+          val info = ActivityManager.MemoryInfo()
+          am.getMemoryInfo(info)
+          if (info.totalMem > 0L) {
+            totalMemGb = info.totalMem.toFloat() / (1024f * 1024f * 1024f)
+          }
+        }
+      }
+    }
+    val highGpu =
+      rendererLower.contains("adreno (tm) 7") ||
+        rendererLower.contains("adreno (tm) 66") ||
+        rendererLower.contains("adreno (tm) 65") ||
+        rendererLower.contains("adreno (tm) 64") ||
+        rendererLower.contains("immortalis") ||
+        rendererLower.contains("mali-g7") ||
+        rendererLower.contains("xclipse") ||
+        rendererLower.contains("apple") ||
+        rendererLower.contains("nvidia")
+    val lowGpu =
+      isEmulator ||
+        rendererLower.contains("swiftshader") ||
+        rendererLower.contains("llvmpipe") ||
+        rendererLower.contains("powervr ge") ||
+        rendererLower.contains("mali-4") ||
+        rendererLower.contains("adreno (tm) 5") ||
+        rendererLower.contains("adreno (tm) 4")
+
+    val tier =
+      when {
+        lowGpu || totalMemGb < 3.2f || cpuCores <= 4 -> AdaptivePerformanceTier.LOW
+        highGpu && totalMemGb >= 5.5f && cpuCores >= 8 -> AdaptivePerformanceTier.HIGH
+        else -> AdaptivePerformanceTier.MEDIUM
+      }
+    currentAdaptiveTier = tier
+    adaptiveLodScale =
+      when (tier) {
+        AdaptivePerformanceTier.HIGH -> 1.0f
+        AdaptivePerformanceTier.MEDIUM -> 0.94f
+        AdaptivePerformanceTier.LOW -> 0.80f
+      }
+    shadowUpdateIntervalFrames = if (tier == AdaptivePerformanceTier.LOW) 2 else 1
+    currentDynamicResScale = if (tier == AdaptivePerformanceTier.LOW) 0.86f else 1.0f
+    onDynamicResolutionScaleChanged?.invoke(currentDynamicResScale)
+  }
+
+  private fun updateAdaptivePerformanceGovernor(rawFrameMs: Float) {
+    emaFrameMs = emaFrameMs * 0.92f + rawFrameMs * 0.08f
+    currentFpsEstimate = (1000f / emaFrameMs.coerceAtLeast(4f)).coerceIn(5f, 120f)
+    governorFrameAccum++
+    if (governorFrameAccum < 45) return
+    governorFrameAccum = 0
+
+    // Do not downgrade when user deliberately capped FPS at 30 (highFpsLevel == 0)
+    if (sim.input.highFpsLevel == 0) return
+
+    val maxTierLod =
+      when (currentAdaptiveTier) {
+        AdaptivePerformanceTier.HIGH -> 1.0f
+        AdaptivePerformanceTier.MEDIUM -> 0.96f
+        AdaptivePerformanceTier.LOW -> 0.84f
+      }
+
+    if (emaFrameMs > 20.5f) {
+      // Sustained < 49 FPS: adaptively step down LOD, shadow cadence, and dynamic resolution scale
+      stableFastFrames = 0
+      shadowUpdateIntervalFrames = 2
+      adaptiveLodScale = (adaptiveLodScale - 0.07f).coerceAtLeast(0.66f)
+      val nextRes = (currentDynamicResScale - 0.08f).coerceAtLeast(ViceGlSurfaceView.MIN_DYNAMIC_RES_SCALE)
+      if (abs(nextRes - currentDynamicResScale) >= 0.05f) {
+        currentDynamicResScale = nextRes
+        onDynamicResolutionScaleChanged?.invoke(currentDynamicResScale)
+      }
+    } else if (emaFrameMs < 14.8f) {
+      // Sustained > 60 FPS: gently restore resolution and LOD headroom
+      stableFastFrames += 45
+      if (stableFastFrames >= 180) {
+        stableFastFrames = 0
+        adaptiveLodScale = (adaptiveLodScale + 0.06f).coerceAtMost(maxTierLod)
+        val nextRes = (currentDynamicResScale + 0.06f).coerceAtMost(ViceGlSurfaceView.MAX_DYNAMIC_RES_SCALE)
+        if (abs(nextRes - currentDynamicResScale) >= 0.05f) {
+          currentDynamicResScale = nextRes
+          onDynamicResolutionScaleChanged?.invoke(currentDynamicResScale)
+        }
+        if (currentAdaptiveTier != AdaptivePerformanceTier.LOW && currentDynamicResScale >= 0.96f) {
+          shadowUpdateIntervalFrames = 1
+        }
+      }
+    } else {
+      stableFastFrames = 0
+    }
+  }
+
+  private fun setFrustumPlane(idx: Int, a: Float, b: Float, c: Float, d: Float) {
+    val len = kotlin.math.sqrt((a * a + b * b + c * c).toDouble()).toFloat().coerceAtLeast(1e-6f)
+    val inv = 1f / len
+    val base = idx * 4
+    frustumPlanes[base] = a * inv
+    frustumPlanes[base + 1] = b * inv
+    frustumPlanes[base + 2] = c * inv
+    frustumPlanes[base + 3] = d * inv
+  }
+
+  private fun extractFrustumPlanes(m: FloatArray) {
+    // Column-major OpenGL VP matrix (Gribb-Hartmann plane extraction)
+    // Left:   row3 + row0
+    setFrustumPlane(0, m[3] + m[0], m[7] + m[4], m[11] + m[8], m[15] + m[12])
+    // Right:  row3 - row0
+    setFrustumPlane(1, m[3] - m[0], m[7] - m[4], m[11] - m[8], m[15] - m[12])
+    // Bottom: row3 + row1
+    setFrustumPlane(2, m[3] + m[1], m[7] + m[5], m[11] + m[9], m[15] + m[13])
+    // Top:    row3 - row1
+    setFrustumPlane(3, m[3] - m[1], m[7] - m[5], m[11] - m[9], m[15] - m[13])
+    // Near:   row3 + row2
+    setFrustumPlane(4, m[3] + m[2], m[7] + m[6], m[11] + m[10], m[15] + m[14])
+    // Far:    row3 - row2
+    setFrustumPlane(5, m[3] - m[2], m[7] - m[6], m[11] - m[10], m[15] - m[14])
+  }
+
+  private fun isSphereInFrustum(x: Float, y: Float, z: Float, radius: Float): Boolean {
+    var i = 0
+    while (i < 24) {
+      val dist =
+        frustumPlanes[i] * x +
+          frustumPlanes[i + 1] * y +
+          frustumPlanes[i + 2] * z +
+          frustumPlanes[i + 3]
+      if (dist < -radius) return false
+      i += 4
+    }
+    return true
+  }
+
+  private fun distSqToCam(x: Float, z: Float): Float {
+    val dx = x - sim.camPos.x
+    val dz = z - sim.camPos.z
+    return dx * dx + dz * dz
   }
 
   private fun drawGroundGrassTufts(
@@ -3855,7 +4248,7 @@ class ViceGlRenderer(
         0 -> 20f
         1 -> 28f
         else -> 36f
-      }
+      } * adaptiveLodScale
     val maxDistSq = maxDist * maxDist
     val camX = sim.camPos.x
     val camZ = sim.camPos.z
@@ -3884,7 +4277,7 @@ class ViceGlRenderer(
       GLES20.glUniform1f(uWind, -0.32f)
 
       var patchDrawn = 0
-      val maxPatches = if (sim.input.graphicsQualityLevel == 0) 24 else 44
+      val maxPatches = ((if (sim.input.graphicsQualityLevel == 0) 24 else 44) * adaptiveLodScale).toInt().coerceAtLeast(14)
       patchLoop@ for (ix in cxMin..cxMax) {
         for (iz in czMin..czMax) {
           if (patchDrawn >= maxPatches) break@patchLoop
@@ -3936,7 +4329,7 @@ class ViceGlRenderer(
     // Pass 2: Individual 3D grass chunk variants from simple_grass_chunks.glb (intact original geometry & textures, frame-budgeted)
     if (grassChunksModel != null && grassChunksModel.variantCount > 0) {
       val cellStep = 4.2f
-      val chunkDist = (maxDist * 0.90f).coerceAtLeast(18f)
+      val chunkDist = (maxDist * 0.90f).coerceAtLeast(16f)
       val chunkDistSq = chunkDist * chunkDist
       val cxMin = kotlin.math.floor((camX - chunkDist) / cellStep).toInt()
       val cxMax = kotlin.math.ceil((camX + chunkDist) / cellStep).toInt()
@@ -3954,7 +4347,7 @@ class ViceGlRenderer(
       GLES20.glUniform1f(uWind, -0.38f)
 
       var chunksDrawn = 0
-      val maxChunks = if (sim.input.graphicsQualityLevel == 0) 45 else 80
+      val maxChunks = ((if (sim.input.graphicsQualityLevel == 0) 45 else 80) * adaptiveLodScale).toInt().coerceAtLeast(24)
       chunkLoop@ for (ix in cxMin..cxMax) {
         for (iz in czMin..czMax) {
           if (chunksDrawn >= maxChunks) break@chunkLoop

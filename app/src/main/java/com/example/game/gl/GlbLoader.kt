@@ -2526,26 +2526,83 @@ object GlbLoader {
             val px = src[o]; val py = src[o + 1]; val pz = src[o + 2]
             val nx = src[o + 3]; val ny = src[o + 4]; val nz = src[o + 5]
             val jOff = v * 4
-            var wx = 0f; var wy = 0f; var wz = 0f
-            var wnx = 0f; var wny = 0f; var wnz = 0f
-            for (k in 0 until 4) {
-              val w = wArr[jOff + k]
-              if (w <= 1e-6f) continue
-              val m = skinMats[jArr[jOff + k].coerceIn(0, maxJoint)]
-              wx += (m[0] * px + m[4] * py + m[8] * pz + m[12]) * w
-              wy += (m[1] * px + m[5] * py + m[9] * pz + m[13]) * w
-              wz += (m[2] * px + m[6] * py + m[10] * pz + m[14]) * w
-              wnx += (m[0] * nx + m[4] * ny + m[8] * nz) * w
-              wny += (m[1] * nx + m[5] * ny + m[9] * nz) * w
-              wnz += (m[2] * nx + m[6] * ny + m[10] * nz) * w
+            val w0 = wArr[jOff]
+            val w1 = wArr[jOff + 1]
+            val w2 = wArr[jOff + 2]
+            val w3 = wArr[jOff + 3]
+            var wx: Float; var wy: Float; var wz: Float
+            var wnx: Float; var wny: Float; var wnz: Float
+            if (w1 <= 1e-6f && w2 <= 1e-6f && w3 <= 1e-6f) {
+              val m0 = skinMats[jArr[jOff].coerceIn(0, maxJoint)]
+              wx = m0[0] * px + m0[4] * py + m0[8] * pz + m0[12]
+              wy = m0[1] * px + m0[5] * py + m0[9] * pz + m0[13]
+              wz = m0[2] * px + m0[6] * py + m0[10] * pz + m0[14]
+              wnx = m0[0] * nx + m0[4] * ny + m0[8] * nz
+              wny = m0[1] * nx + m0[5] * ny + m0[9] * nz
+              wnz = m0[2] * nx + m0[6] * ny + m0[10] * nz
+            } else if (w2 <= 1e-6f && w3 <= 1e-6f) {
+              val m0 = skinMats[jArr[jOff].coerceIn(0, maxJoint)]
+              val m1 = skinMats[jArr[jOff + 1].coerceIn(0, maxJoint)]
+              wx = (m0[0] * px + m0[4] * py + m0[8] * pz + m0[12]) * w0 +
+                (m1[0] * px + m1[4] * py + m1[8] * pz + m1[12]) * w1
+              wy = (m0[1] * px + m0[5] * py + m0[9] * pz + m0[13]) * w0 +
+                (m1[1] * px + m1[5] * py + m1[9] * pz + m1[13]) * w1
+              wz = (m0[2] * px + m0[6] * py + m0[10] * pz + m0[14]) * w0 +
+                (m1[2] * px + m1[6] * py + m1[10] * pz + m1[14]) * w1
+              wnx = (m0[0] * nx + m0[4] * ny + m0[8] * nz) * w0 +
+                (m1[0] * nx + m1[4] * ny + m1[8] * nz) * w1
+              wny = (m0[1] * nx + m0[5] * ny + m0[9] * nz) * w0 +
+                (m1[1] * nx + m1[5] * ny + m1[9] * nz) * w1
+              wnz = (m0[2] * nx + m0[6] * ny + m0[10] * nz) * w0 +
+                (m1[2] * nx + m1[6] * ny + m1[10] * nz) * w1
+            } else {
+              wx = 0f; wy = 0f; wz = 0f
+              wnx = 0f; wny = 0f; wnz = 0f
+              if (w0 > 1e-6f) {
+                val m = skinMats[jArr[jOff].coerceIn(0, maxJoint)]
+                wx += (m[0] * px + m[4] * py + m[8] * pz + m[12]) * w0
+                wy += (m[1] * px + m[5] * py + m[9] * pz + m[13]) * w0
+                wz += (m[2] * px + m[6] * py + m[10] * pz + m[14]) * w0
+                wnx += (m[0] * nx + m[4] * ny + m[8] * nz) * w0
+                wny += (m[1] * nx + m[5] * ny + m[9] * nz) * w0
+                wnz += (m[2] * nx + m[6] * ny + m[10] * nz) * w0
+              }
+              if (w1 > 1e-6f) {
+                val m = skinMats[jArr[jOff + 1].coerceIn(0, maxJoint)]
+                wx += (m[0] * px + m[4] * py + m[8] * pz + m[12]) * w1
+                wy += (m[1] * px + m[5] * py + m[9] * pz + m[13]) * w1
+                wz += (m[2] * px + m[6] * py + m[10] * pz + m[14]) * w1
+                wnx += (m[0] * nx + m[4] * ny + m[8] * nz) * w1
+                wny += (m[1] * nx + m[5] * ny + m[9] * nz) * w1
+                wnz += (m[2] * nx + m[6] * ny + m[10] * nz) * w1
+              }
+              if (w2 > 1e-6f) {
+                val m = skinMats[jArr[jOff + 2].coerceIn(0, maxJoint)]
+                wx += (m[0] * px + m[4] * py + m[8] * pz + m[12]) * w2
+                wy += (m[1] * px + m[5] * py + m[9] * pz + m[13]) * w2
+                wz += (m[2] * px + m[6] * py + m[10] * pz + m[14]) * w2
+                wnx += (m[0] * nx + m[4] * ny + m[8] * nz) * w2
+                wny += (m[1] * nx + m[5] * ny + m[9] * nz) * w2
+                wnz += (m[2] * nx + m[6] * ny + m[10] * nz) * w2
+              }
+              if (w3 > 1e-6f) {
+                val m = skinMats[jArr[jOff + 3].coerceIn(0, maxJoint)]
+                wx += (m[0] * px + m[4] * py + m[8] * pz + m[12]) * w3
+                wy += (m[1] * px + m[5] * py + m[9] * pz + m[13]) * w3
+                wz += (m[2] * px + m[6] * py + m[10] * pz + m[14]) * w3
+                wnx += (m[0] * nx + m[4] * ny + m[8] * nz) * w3
+                wny += (m[1] * nx + m[5] * ny + m[9] * nz) * w3
+                wnz += (m[2] * nx + m[6] * ny + m[10] * nz) * w3
+              }
             }
             val nLen = sqrt(wnx * wnx + wny * wny + wnz * wnz).coerceAtLeast(1e-5f)
+            val invN = 1f / nLen
             dst[o] = wx
             dst[o + 1] = wy
             dst[o + 2] = wz
-            dst[o + 3] = wnx / nLen
-            dst[o + 4] = wny / nLen
-            dst[o + 5] = wnz / nLen
+            dst[o + 3] = wnx * invN
+            dst[o + 4] = wny * invN
+            dst[o + 5] = wnz * invN
           }
         } else {
           for (v in 0 until vCount) {

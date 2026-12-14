@@ -37,12 +37,14 @@ enum class FbxAnimKey(
 ) {
   RUN(
     key = "run",
-    primaryFileName = "Fast Run.fbx",
+    primaryFileName = "Fast Run (1).fbx",
     fallbackFileNames = listOf(
+      "Fast Run.fbx",
       "fast run.fbx",
       "fast-run.fbx",
       "fast%20run.fbx",
       "Fast%20Run.fbx",
+      "Fast%20Run%20(1).fbx",
       "Running (1).fbx",
       "Running%20(1).fbx",
       "Running.fbx",
@@ -641,12 +643,12 @@ class GlbGpuModel private constructor(
   ): Boolean {
     if (context == null) return false
     return try {
-      val fileNames = listOf("fast run.fbx", "Fast Run.fbx", "fast-run.fbx", "Fast%20Run.fbx")
+      val fileNames = listOf("Fast Run (1).fbx", "Fast Run.fbx", "fast run.fbx", "fast-run.fbx", "Fast%20Run.fbx")
       val assetPaths = fileNames.flatMap { name ->
         listOf(name, "assets/aistudio/$name", "public/assets/aistudio/$name", "aistudio/$name")
       }
       var bytes: ByteArray? = null
-      var resolvedName = "fast run.fbx"
+      var resolvedName = "Fast Run (1).fbx"
       for (path in assetPaths) {
         bytes = runCatching { context.assets.open(path).use { it.readBytes() } }.getOrNull()
         if (bytes != null) {
@@ -809,7 +811,7 @@ class GlbGpuModel private constructor(
         sitProgress >= 0.15f && embeddedClips.containsKey(EmbeddedHeroAnimSlot.SIT) -> EmbeddedHeroAnimSlot.SIT
         hasSpecialOverride || activeEmote == EmoteType.SALUTE -> null
         isShooting && embeddedClips.containsKey(EmbeddedHeroAnimSlot.SHOOT) -> EmbeddedHeroAnimSlot.SHOOT
-        isMovingOnFoot && embeddedClips.containsKey(EmbeddedHeroAnimSlot.RUN) -> EmbeddedHeroAnimSlot.RUN
+        isMovingOnFoot && !(hasRunningFbxClip && stats.rig.hasLocomotionRig) && embeddedClips.containsKey(EmbeddedHeroAnimSlot.RUN) -> EmbeddedHeroAnimSlot.RUN
         !isMovingOnFoot && !isShooting && embeddedClips.containsKey(EmbeddedHeroAnimSlot.IDLE) -> EmbeddedHeroAnimSlot.IDLE
         else -> null
       }
@@ -1082,6 +1084,7 @@ class GlbGpuModel private constructor(
     private const val TAG = "ViceGlbLoader"
     const val PRIMARY_HERO_GLB_ASSET = "/freefire_3d_model_charector.glb"
     const val FAST_RUN_HERO_FBX_ASSET = "/fast run.fbx"
+    const val FAST_RUN_ORIGINAL_FBX_ASSET = "/Fast Run.fbx"
     const val SHIFU_FF_GLB_ASSET = "/freefire_3d_model_shifu_ff.glb"
     const val NEYMAR_GLB_ASSET = "/neymar_runing.glb"
     // Slightly more compact natural human stature (~1.34 m tall, ~150-155 px x 60-65 px on screen with natural human proportions)
@@ -2107,56 +2110,60 @@ class GlbGpuModel private constructor(
         var loadedPrimary = false
         var resolvedFileName = animKey.primaryFileName
 
-        // 1. Check primary filename in cache & bundled assets first
-        val cachedPrimary = File(cacheDir, animKey.primaryFileName)
-        if (cachedPrimary.isFile && cachedPrimary.canRead()) {
-          bytes = runCatching { cachedPrimary.readBytes() }.getOrNull()
-          if (bytes != null && bytes.size > 64) {
-            source = cachedPrimary.absolutePath
+        // 1. Check bundled APK assets FIRST so newly uploaded user FBX files always take priority over older cached clips
+        val primaryAssets =
+          listOf(
+            animKey.primaryFileName,
+            "assets/aistudio/${animKey.primaryFileName}",
+            "public/assets/aistudio/${animKey.primaryFileName}",
+          )
+        for (name in primaryAssets) {
+          bytes = runCatching { context.assets.open(name).use { it.readBytes() } }.getOrNull()
+          if (bytes != null) {
+            source = "asset://$name"
             resolvedFileName = animKey.primaryFileName
             loadedPrimary = true
+            break
           }
         }
 
         if (bytes == null) {
-          val primaryAssets =
-            listOf(
-              "assets/aistudio/${animKey.primaryFileName}",
-              animKey.primaryFileName,
-              "public/assets/aistudio/${animKey.primaryFileName}",
-            )
-          for (name in primaryAssets) {
-            bytes = runCatching { context.assets.open(name).use { it.readBytes() } }.getOrNull()
-            if (bytes != null) {
-              source = "asset://$name"
+          val cachedPrimary = File(cacheDir, animKey.primaryFileName)
+          if (cachedPrimary.isFile && cachedPrimary.canRead()) {
+            bytes = runCatching { cachedPrimary.readBytes() }.getOrNull()
+            if (bytes != null && bytes.size > 64) {
+              source = cachedPrimary.absolutePath
               resolvedFileName = animKey.primaryFileName
               loadedPrimary = true
-              break
             }
           }
         }
 
-        // 2. Fallback filenames (including case-variant fast run.fbx / fast-run.fbx)
+        // 2. Fallback filenames (check bundled assets before cache, including Fast Run.fbx / fast run.fbx)
         if (bytes == null) {
           for (fallbackName in animKey.fallbackFileNames) {
             val isEquivalentPrimary =
               fallbackName.equals(animKey.primaryFileName, ignoreCase = true) ||
-                (animKey == FbxAnimKey.RUN && (fallbackName == "fast-run.fbx" || fallbackName == "fast%20run.fbx"))
-            val cachedFb = File(cacheDir, fallbackName)
-            if (cachedFb.isFile && cachedFb.canRead()) {
-              bytes = runCatching { cachedFb.readBytes() }.getOrNull()
-              if (bytes != null && bytes.size > 64) {
-                source = cachedFb.absolutePath
-                resolvedFileName = fallbackName
-                if (isEquivalentPrimary) loadedPrimary = true
-                break
-              }
-            }
+                (animKey == FbxAnimKey.RUN &&
+                  (fallbackName.equals("Fast Run.fbx", ignoreCase = true) ||
+                    fallbackName == "fast-run.fbx" ||
+                    fallbackName == "fast%20run.fbx"))
             val assetCandidates = listOf(fallbackName, "assets/aistudio/$fallbackName", "public/assets/aistudio/$fallbackName")
             for (assetPath in assetCandidates) {
               bytes = runCatching { context.assets.open(assetPath).use { it.readBytes() } }.getOrNull()
               if (bytes != null) {
                 source = "asset://$assetPath"
+                resolvedFileName = fallbackName
+                if (isEquivalentPrimary) loadedPrimary = true
+                break
+              }
+            }
+            if (bytes != null) break
+            val cachedFb = File(cacheDir, fallbackName)
+            if (cachedFb.isFile && cachedFb.canRead()) {
+              bytes = runCatching { cachedFb.readBytes() }.getOrNull()
+              if (bytes != null && bytes.size > 64) {
+                source = cachedFb.absolutePath
                 resolvedFileName = fallbackName
                 if (isEquivalentPrimary) loadedPrimary = true
                 break

@@ -408,6 +408,92 @@ class FbxAnimLoaderTest {
     assertEquals(0f, finalIdlePose.rightThighPitchDeg, 0.5f)
   }
 
+  @Test
+  fun parsesNewRootFastRunFbxCharacterAndRetargetsAllCharacters() {
+    val rootDir = listOf(java.io.File("."), java.io.File("..")).firstOrNull {
+      java.io.File(it, "Fast Run.fbx").isFile && java.io.File(it, "Fast Run (1).fbx").isFile
+    } ?: return
+
+    val fastRunMeshFile = java.io.File(rootDir, "Fast Run.fbx")
+    val fastRunAnimFile = java.io.File(rootDir, "Fast Run (1).fbx")
+
+    // 1. Both Fast Run.fbx and Fast Run (1).fbx must parse as active Mixamo Fast Run clips
+    for (animFile in listOf(fastRunAnimFile, fastRunMeshFile)) {
+      val clip = FbxAnimLoader.parseFbxBytes(animFile.readBytes(), fallbackName = animFile.name)
+      assertTrue("${animFile.name} duration must be > 0.35s (got ${clip.durationSec})", clip.durationSec > 0.35f)
+      assertTrue("${animFile.name} must have >= 20 Mixamo bones", clip.orderedBones.size >= 20)
+      var minLT = 999f; var maxLT = -999f
+      var minRA = 999f; var maxRA = -999f
+      for (step in 0..10) {
+        val p = clip.sampleAsHumanPose(clip.durationSec * (step / 10f), mode = FbxPoseMode.RUN)
+        minLT = kotlin.math.min(minLT, p.leftThighPitchDeg)
+        maxLT = kotlin.math.max(maxLT, p.leftThighPitchDeg)
+        minRA = kotlin.math.min(minRA, p.rightArmPitchDeg)
+        maxRA = kotlin.math.max(maxRA, p.rightArmPitchDeg)
+      }
+      assertTrue("${animFile.name} thigh swing too small: [$minLT..$maxLT]", (maxLT - minLT) > 45f)
+      assertTrue("${animFile.name} arm swing too small: [$minRA..$maxRA]", (maxRA - minRA) > 45f)
+    }
+
+    // 2. Fast Run.fbx character mesh must parse upright, grounded, mobile-optimized, and skin cleanly
+    val parsedChar = com.example.game.gl.FbxMeshLoader.parseFbxSkinnedModel(
+      fastRunMeshFile.readBytes(),
+      targetHeightMeters = com.example.game.gl.GlbGpuModel.TARGET_HERO_HEIGHT_METERS,
+    )
+    assertTrue("Fast Run.fbx character must have locomotion rig", parsedChar.rig.hasLocomotionRig)
+    assertTrue("Fast Run.fbx character must have drawable parts", parsedChar.parts.isNotEmpty())
+    assertEquals(0f, parsedChar.normalizedBounds.minY, 0.05f)
+    assertEquals(
+      com.example.game.gl.GlbGpuModel.TARGET_HERO_HEIGHT_METERS,
+      parsedChar.normalizedBounds.height,
+      0.08f,
+    )
+    assertTrue(
+      "Dense Fast Run.fbx sculpt must be simplified for 60 FPS mobile skinning (tris=${parsedChar.totalTriangles})",
+      parsedChar.totalTriangles in 5_000..65_000,
+    )
+
+    val runClip = FbxAnimLoader.parseFbxBytes(fastRunAnimFile.readBytes(), fallbackName = "Fast Run (1).fbx")
+    val mixer = CharacterAnimationMixer(mapOf(FbxAnimKey.RUN to runClip))
+    val ws = com.example.game.gl.GlbLoader.PoseWorkspace(parsedChar)
+    var maxFootSepZ = 0f
+    for (frame in 0 until 45) {
+      val t = frame * 0.016f
+      val baseRun = com.example.game.gl.GlbGpuModel.buildHumanoidPose(
+        walkCycle = t * 10f,
+        speedNorm = 1.0f,
+        isSprinting = true,
+        isSwimming = false,
+        fallProgress = 0f,
+        worldTimeSec = t,
+      )
+      val pose = mixer.updateAndEvaluatePose(
+        dtSec = 0.016f,
+        basePose = baseRun,
+        speedNorm = 1.0f,
+        isMovingOnFoot = true,
+        isShooting = false,
+        hasSpecialOverride = false,
+        equippedWeapon = WeaponType.FISTS,
+        aimNorm = 0f,
+      )
+      ws.evaluatePose(pose)
+      val sep = kotlin.math.abs(ws.nodeAnimMats[parsedChar.rig.leftFoot][14] - ws.nodeAnimMats[parsedChar.rig.rightFoot][14])
+      maxFootSepZ = kotlin.math.max(maxFootSepZ, sep)
+    }
+    assertTrue("Fast Run.fbx character must deform smoothly with Fast Run (1).fbx (sep=$maxFootSepZ)", maxFootSepZ in 0.25f..0.85f)
+    for (partVerts in ws.partAnimatedVerts) {
+      for (i in 0 until minOf(partVerts.size, 800)) {
+        assertTrue("Deformed vertex must remain finite", partVerts[i].isFinite())
+      }
+    }
+
+    // 3. Verify HeroCharacterModel catalog exposes FAST_RUN_ORIGINAL_FBX pointing to /Fast Run.fbx
+    assertEquals("/Fast Run.fbx", com.example.game.state.HeroCharacterModel.FAST_RUN_ORIGINAL_FBX.assetPath)
+    assertEquals("Fast Run (1).fbx", FbxAnimKey.RUN.primaryFileName)
+    assertTrue("Fast Run.fbx" in FbxAnimKey.RUN.fallbackFileNames)
+  }
+
   private fun buildSyntheticMixamoRunFbx(): ByteArray {
     val out = ByteArrayOutputStream()
     // Kaydara FBX Binary header (27 bytes total, version 7400 -> 32-bit record headers)

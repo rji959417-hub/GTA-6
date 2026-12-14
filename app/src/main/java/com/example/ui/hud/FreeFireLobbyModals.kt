@@ -484,6 +484,7 @@ internal fun FreeFireLobbyModalHost(
                   HeroCharacterModel.FAST_RUN_FBX -> R.drawable.img_char_fastrun_poster
                   HeroCharacterModel.SHIFU_FF -> R.drawable.img_char_shifu_poster
                   HeroCharacterModel.NEYMAR_GLB -> R.drawable.img_char_neymar_poster
+                  HeroCharacterModel.FAST_RUN_ORIGINAL_FBX -> R.drawable.img_char_fastrun_poster
                 }
               Box(
                 modifier =
