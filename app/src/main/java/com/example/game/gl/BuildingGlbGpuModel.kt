@@ -200,10 +200,127 @@ class BuildingGlbGpuModel private constructor(
     const val TARGET_ABANDONED_FACTORY_SPAN_METERS = 60.0f
     const val TARGET_LOW_POLY_CITY_V2_SPAN_METERS = 420.0f
     const val TARGET_PACK_15_BUILDING_SPAN_METERS = 224.0f
+    const val PACK15_HOUSE_PREFIX = "pack15_house_"
+    const val CITYV2_HOUSE_PREFIX = "cityv2_house_"
+
+    /**
+     * Exact 15 disjoint buildings extracted directly from `pack_-_low_poly_-_15_building.glb`
+     * (post-node world XZ bounds). Each building is standalone, centered, grounded at y=0,
+     * and scaled to realistic playable Battle Royale proportions.
+     */
+    val PACK15_HOUSE_SUBVOLUMES: List<GlbLoader.GlbSubVolumeSpec> =
+      listOf(
+        GlbLoader.GlbSubVolumeSpec("pack15_house_0", 34.5f, 59.5f, 4.0f, 46.5f, 34f),
+        GlbLoader.GlbSubVolumeSpec("pack15_house_1", 34.5f, 59.5f, -19.5f, 2.5f, 26f),
+        GlbLoader.GlbSubVolumeSpec("pack15_house_2", -39.5f, -2.5f, -66.5f, -41.5f, 32f),
+        GlbLoader.GlbSubVolumeSpec("pack15_house_3", -1.5f, 38.5f, -66.5f, -41.5f, 32f),
+        GlbLoader.GlbSubVolumeSpec("pack15_house_4", -30.5f, -8.5f, 5.5f, 24.5f, 24f),
+        GlbLoader.GlbSubVolumeSpec("pack15_house_5", 34.5f, 59.5f, -40.5f, -22.5f, 26f),
+        GlbLoader.GlbSubVolumeSpec("pack15_house_6", -40.5f, 0.5f, -40.5f, -17.5f, 32f),
+        GlbLoader.GlbSubVolumeSpec("pack15_house_7", -5.5f, 13.5f, 19.5f, 34.5f, 22f),
+        GlbLoader.GlbSubVolumeSpec("pack15_house_8", -27.5f, -6.5f, 25.5f, 42.5f, 23f),
+        GlbLoader.GlbSubVolumeSpec("pack15_house_9", 5.5f, 33.5f, -40.5f, -17.5f, 28f),
+        GlbLoader.GlbSubVolumeSpec("pack15_house_10", -36.5f, -10.5f, -16.5f, 4.5f, 26f),
+        GlbLoader.GlbSubVolumeSpec("pack15_house_11", -9.5f, 15.5f, -16.5f, 2.5f, 24f),
+        GlbLoader.GlbSubVolumeSpec("pack15_house_12", 14.5f, 33.5f, 13.5f, 40.5f, 26f),
+        GlbLoader.GlbSubVolumeSpec("pack15_house_13", 16.5f, 33.5f, -16.5f, 8.5f, 24f),
+        GlbLoader.GlbSubVolumeSpec("pack15_house_14", -7.5f, 13.5f, 3.5f, 18.5f, 22f),
+      )
+
+    /**
+     * Top 10 standalone architectural house/block clusters extracted directly from `low_poly_city_v2.glb`
+     * with `minTriangleMaxY = 0.028f` to cleanly strip the global road sheet so each cluster sits flush on Nextera terrain.
+     */
+    val CITYV2_HOUSE_SUBVOLUMES: List<GlbLoader.GlbSubVolumeSpec> =
+      listOf(
+        GlbLoader.GlbSubVolumeSpec("cityv2_house_0", -6.72f, -3.45f, 3.43f, 6.57f, 38f, minTriangleMaxY = 0.028f),
+        GlbLoader.GlbSubVolumeSpec("cityv2_house_1", 3.45f, 6.55f, 3.25f, 6.57f, 36f, minTriangleMaxY = 0.028f),
+        GlbLoader.GlbSubVolumeSpec("cityv2_house_2", 3.45f, 7.05f, -6.55f, -3.26f, 38f, minTriangleMaxY = 0.028f),
+        GlbLoader.GlbSubVolumeSpec("cityv2_house_3", -7.05f, -3.25f, -6.55f, -3.25f, 38f, minTriangleMaxY = 0.028f),
+        GlbLoader.GlbSubVolumeSpec("cityv2_house_4", -3.05f, -0.43f, 3.45f, 7.05f, 36f, minTriangleMaxY = 0.028f),
+        GlbLoader.GlbSubVolumeSpec("cityv2_house_5", 0.43f, 2.55f, -6.55f, -3.58f, 34f, minTriangleMaxY = 0.028f),
+        GlbLoader.GlbSubVolumeSpec("cityv2_house_6", 0.43f, 2.55f, 3.43f, 6.55f, 34f, minTriangleMaxY = 0.028f),
+        GlbLoader.GlbSubVolumeSpec("cityv2_house_7", -2.57f, -0.45f, -6.55f, -3.65f, 34f, minTriangleMaxY = 0.028f),
+        GlbLoader.GlbSubVolumeSpec("cityv2_house_8", -2.75f, -0.43f, 0.45f, 2.55f, 32f, minTriangleMaxY = 0.028f),
+        GlbLoader.GlbSubVolumeSpec("cityv2_house_9", 0.43f, 2.57f, -2.55f, -0.58f, 32f, minTriangleMaxY = 0.028f),
+      )
 
     fun normalizeKey(assetPath: String?): String {
       val clean = assetPath?.trimStart('/')?.lowercase()?.trim().orEmpty()
       return if (clean == "abandoned_factory-1.glb") ABANDONED_FACTORY_GLB_ASSET else clean
+    }
+
+    fun preloadSplitBuildingsFromAssets(
+      context: Context?,
+      sourceAssetPath: String,
+      subVolumes: List<GlbLoader.GlbSubVolumeSpec>,
+    ): Map<String, PreloadedBuildingGlbData> {
+      if (context == null || subVolumes.isEmpty()) return emptyMap()
+      val cleanName = normalizeKey(sourceAssetPath)
+      val candidates =
+        listOf(
+          cleanName,
+          "assets/aistudio/$cleanName",
+          "public/$cleanName",
+          "public/assets/aistudio/$cleanName",
+          "assets/$cleanName",
+        ).distinct()
+
+      var bytes: ByteArray? = null
+      var sourceLabel = cleanName
+      for (name in candidates) {
+        bytes = runCatching { context.assets.open(name).use { it.readBytes() } }.getOrNull()
+        if (bytes != null) {
+          sourceLabel = "asset://$name"
+          break
+        }
+      }
+      if (bytes == null) {
+        val fileCandidates =
+          listOf(
+            File(context.filesDir, cleanName),
+            File(context.filesDir, "public/$cleanName"),
+            File(context.filesDir, "public/assets/aistudio/$cleanName"),
+          )
+        for (f in fileCandidates) {
+          if (f.isFile && f.canRead()) {
+            bytes = runCatching { f.readBytes() }.getOrNull()
+            if (bytes != null) {
+              sourceLabel = f.absolutePath
+              break
+            }
+          }
+        }
+      }
+      if (bytes == null) {
+        Log.i(TAG, "Split Building GLB source $cleanName not present in assets.")
+        return emptyMap()
+      }
+
+      return try {
+        val parsedMap =
+          GlbLoader.parseBuildingGlbSubVolumes(
+            glbBytes = bytes,
+            subVolumes = subVolumes,
+            preserveYUp = true,
+            forceDoubleSided = true,
+          )
+        val out = LinkedHashMap<String, PreloadedBuildingGlbData>(parsedMap.size)
+        for ((id, parsed) in parsedMap) {
+          out[normalizeKey(id)] =
+            PreloadedBuildingGlbData(
+              sourceLabel = "$sourceLabel#$id",
+              parsed = parsed,
+              // Keep decodedBitmaps empty so each split building safely decodes on GPU upload without shared recycle races
+              decodedBitmaps = emptyList(),
+            )
+        }
+        Log.i(TAG, "Preloaded ${out.size} split GLB buildings from $sourceLabel")
+        out
+      } catch (t: Throwable) {
+        Log.e(TAG, "Failed to preload split buildings from $sourceLabel", t)
+        emptyMap()
+      }
     }
 
     fun preloadFromAssets(

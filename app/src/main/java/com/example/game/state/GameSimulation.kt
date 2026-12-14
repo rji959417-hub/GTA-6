@@ -370,9 +370,9 @@ class GameSimulation(var world: WorldData) {
     return bonus
   }
 
-  fun currentBaseSprintSpeedMps(): Float = 8.8f * currentSpeedBonusMultiplier()
+  fun currentBaseSprintSpeedMps(): Float = 5.4f * currentSpeedBonusMultiplier()
 
-  fun currentWalkSpeedMps(): Float = 6.6f * currentSpeedBonusMultiplier()
+  fun currentWalkSpeedMps(): Float = 3.6f * currentSpeedBonusMultiplier()
 
   fun currentGridCellLabel(wx: Float = playerX, wz: Float = playerZ): String {
     val colIdx = (((wx + 240f) / 480f) * 8f).toInt().coerceIn(0, 7)
@@ -444,8 +444,12 @@ class GameSimulation(var world: WorldData) {
 
   @Synchronized
   fun setMapAutoSprintDestination(wx: Float, wz: Float) {
-    val clampedX = wx.coerceIn(-700f, 500f)
-    val clampedZ = wz.coerceIn(-250f, 250f)
+    val clampedX =
+      if (activeMapId == GameMapId.NEXTERA) wx.coerceIn(-430f, 430f)
+      else wx.coerceIn(-700f, 500f)
+    val clampedZ =
+      if (activeMapId == GameMapId.NEXTERA) wz.coerceIn(-430f, 430f)
+      else wz.coerceIn(-250f, 250f)
     mapAutoSprintTarget = Pair(clampedX, clampedZ)
     isSitting = false
     isProne = false
@@ -5349,8 +5353,8 @@ class GameSimulation(var world: WorldData) {
         when {
           isCrawlingProne -> 0.95f
           isScoped -> 1.44f
-          // At 5.0 m/s sprint speed, 2.75m per cycle = exact 0.55s per full cycle (1.82 cycles/s)
-          else -> 2.25f + sprintBlend * 0.50f
+          // At moderate 5.4 m/s sprint speed, 2.50m per cycle = brisk ~2.16 cycles/s arm/leg cadence
+          else -> 1.85f + sprintBlend * 0.65f
         }
       playerWalkCycle += (stepMoved / strideCycleMeters) * (2f * PI.toFloat())
     }
@@ -6800,7 +6804,14 @@ class GameSimulation(var world: WorldData) {
 
   @Synchronized
   fun teleportToHouse(houseIndex: Int) {
-    val h = world.houses.getOrNull(houseIndex) ?: return
+    val h = world.houses.getOrNull(houseIndex)
+    if (h == null) {
+      val glbHouses = world.glbBuildings.filter { it.id.startsWith("glb_house_") }
+      val target = glbHouses.getOrNull(houseIndex) ?: return
+      teleportOnFootTo(target.x, target.z + target.targetMaxHorizontalMeters * 0.45f + 2.5f, 0f)
+      showBanner("TELEPORTED TO ${target.name.uppercase()}")
+      return
+    }
     dropPhase = DropPhase.GROUND
     activeVehicle = null
     activeBoat = null
@@ -6907,14 +6918,28 @@ class GameSimulation(var world: WorldData) {
 
   @Synchronized
   fun teleportToLowPolyCity() {
-    teleportOnFootTo(-490f, 0f, 0f)
-    showBanner("TELEPORTED TO LOW POLY CITY (WEST)")
+    val cityBlock =
+      world.glbBuildings.firstOrNull { it.assetPath.startsWith("cityv2_house_") }
+    if (activeMapId == GameMapId.NEXTERA && cityBlock != null) {
+      teleportOnFootTo(cityBlock.x, cityBlock.z + 18f, 0f)
+      showBanner("TELEPORTED TO ${cityBlock.name.uppercase()}")
+    } else {
+      teleportOnFootTo(-490f, 0f, 0f)
+      showBanner("TELEPORTED TO LOW POLY CITY (WEST)")
+    }
   }
 
   @Synchronized
   fun teleportToFifteenBuildingTown() {
-    teleportOnFootTo(390f, 0f, 0f)
-    showBanner("TELEPORTED TO 15 BUILDING TOWN (EAST)")
+    val packHouse =
+      world.glbBuildings.firstOrNull { it.assetPath.startsWith("pack15_house_") }
+    if (activeMapId == GameMapId.NEXTERA && packHouse != null) {
+      teleportOnFootTo(packHouse.x, packHouse.z + 16f, 0f)
+      showBanner("TELEPORTED TO ${packHouse.name.uppercase()}")
+    } else {
+      teleportOnFootTo(390f, 0f, 0f)
+      showBanner("TELEPORTED TO 15 BUILDING TOWN (EAST)")
+    }
   }
 
   @Synchronized
@@ -7286,6 +7311,24 @@ class GameSimulation(var world: WorldData) {
           spawnLootSafely(LootItemKind.AMMO_PACK, cx, cz + 36f, 0.35f, b.id)
           spawnLootSafely(LootItemKind.GLOO_WALL, cx - 28f, cz + 72f, 0.35f, b.id)
           spawnLootSafely(LootItemKind.COIN, cx + 24f, cz - 60f, 0.35f, b.id)
+        }
+        else -> {
+          if (b.id.startsWith("glb_house_")) {
+            val hIdx = (b.id.hashCode() and 0x7fffffff)
+            val cx = b.x
+            val cz = b.z
+            spawnLootSafely(gunCycle[hIdx % gunCycle.size], cx + 2.2f, cz + 1.8f, 0.4f, b.id)
+            spawnLootSafely(LootItemKind.MEDKIT, cx - 2.4f, cz - 1.6f, 0.4f, b.id)
+            spawnLootSafely(LootItemKind.COIN, cx + 1.4f, cz - 3.0f, 0.4f, b.id)
+            spawnLootSafely(vestCycle[hIdx % vestCycle.size], cx + 3.2f, cz - 2.4f, 0.4f, b.id)
+            spawnLootSafely(helmCycle[(hIdx + 1) % helmCycle.size], cx - 3.0f, cz + 2.6f, 0.4f, b.id)
+            spawnLootSafely(LootItemKind.AMMO_PACK, cx, cz + 3.4f, 0.4f, b.id)
+            when (hIdx % 3) {
+              0 -> spawnLootSafely(LootItemKind.GLOO_WALL, cx - 1.2f, cz - 3.2f, 0.4f, b.id)
+              1 -> spawnLootSafely(LootItemKind.FRAG_GRENADE, cx - 1.2f, cz - 3.2f, 0.4f, b.id)
+              else -> spawnLootSafely(LootItemKind.ATTACHMENT_OPTIC, cx - 1.2f, cz - 3.2f, 0.4f, b.id)
+            }
+          }
         }
       }
     }
@@ -8888,10 +8931,17 @@ class GameSimulation(var world: WorldData) {
     if (lootRespawnTimerSec < 22f) return
     lootRespawnTimerSec = 0f
     if (worldLootItems.size < 22) {
-      val h = world.houses[((worldTimeSec * 3f).toInt()) % world.houses.size]
-      spawnLootSafely(LootItemKind.MEDKIT, h.centerX + 0.2f, h.centerZ - 2.1f, 0.4f, h.id)
-      spawnLootSafely(LootItemKind.GLOO_WALL, h.centerX - 2.0f, h.centerZ - 1.8f, 0.4f, h.id)
-      spawnLootSafely(LootItemKind.ASSAULT_RIFLE, h.centerX + 0.1f, h.centerZ + 1.8f, 0.4f, h.id)
+      if (world.houses.isNotEmpty()) {
+        val h = world.houses[((worldTimeSec * 3f).toInt()) % world.houses.size]
+        spawnLootSafely(LootItemKind.MEDKIT, h.centerX + 0.2f, h.centerZ - 2.1f, 0.4f, h.id)
+        spawnLootSafely(LootItemKind.GLOO_WALL, h.centerX - 2.0f, h.centerZ - 1.8f, 0.4f, h.id)
+        spawnLootSafely(LootItemKind.ASSAULT_RIFLE, h.centerX + 0.1f, h.centerZ + 1.8f, 0.4f, h.id)
+      } else if (world.glbBuildings.isNotEmpty()) {
+        val b = world.glbBuildings[((worldTimeSec * 3f).toInt()) % world.glbBuildings.size]
+        spawnLootSafely(LootItemKind.MEDKIT, b.x + 1.2f, b.z - 2.1f, 0.4f, b.id)
+        spawnLootSafely(LootItemKind.GLOO_WALL, b.x - 2.0f, b.z - 1.8f, 0.4f, b.id)
+        spawnLootSafely(LootItemKind.ASSAULT_RIFLE, b.x + 0.4f, b.z + 2.2f, 0.4f, b.id)
+      }
     }
   }
 

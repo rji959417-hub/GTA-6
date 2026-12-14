@@ -1152,11 +1152,18 @@ class BattleRoyaleBotController(private val sim: GameSimulation) {
         return
       }
     }
-    val house = sim.world.houses[seed % sim.world.houses.size]
-    val entry = doorEntryForHouse(house)
-    ped.roamTargetX = entry.first
-    ped.roamTargetZ = entry.second
-    ped.roamRefreshSec = 10f
+    if (sim.world.houses.isNotEmpty()) {
+      val house = sim.world.houses[seed % sim.world.houses.size]
+      val entry = doorEntryForHouse(house)
+      ped.roamTargetX = entry.first
+      ped.roamTargetZ = entry.second
+      ped.roamRefreshSec = 10f
+    } else if (sim.world.glbBuildings.isNotEmpty()) {
+      val b = sim.world.glbBuildings[seed % sim.world.glbBuildings.size]
+      ped.roamTargetX = b.x
+      ped.roamTargetZ = b.z + 4.5f
+      ped.roamRefreshSec = 10f
+    }
   }
 
   private fun moveBotTowardWorldTarget(

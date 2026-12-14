@@ -583,26 +583,26 @@ object MeshBuilder {
 
   private val outerHorizonSpecs =
     arrayOf(
-      floatArrayOf(-780f, -320f, -780f, -320f),
-      floatArrayOf(-320f, 320f, -780f, -320f),
-      floatArrayOf(320f, 780f, -780f, -320f),
-      floatArrayOf(-780f, -320f, -320f, 320f),
-      floatArrayOf(320f, 780f, -320f, 320f),
-      floatArrayOf(-780f, -320f, 320f, 780f),
-      floatArrayOf(-320f, 320f, 320f, 780f),
-      floatArrayOf(320f, 780f, 320f, 780f),
+      floatArrayOf(-940f, -460f, -940f, -460f),
+      floatArrayOf(-460f, 460f, -940f, -460f),
+      floatArrayOf(460f, 940f, -940f, -460f),
+      floatArrayOf(-940f, -460f, -460f, 460f),
+      floatArrayOf(460f, 940f, -460f, 460f),
+      floatArrayOf(-940f, -460f, 460f, 940f),
+      floatArrayOf(-460f, 460f, 460f, 940f),
+      floatArrayOf(460f, 940f, 460f, 940f),
     )
 
   /**
-   * Generates a 4x4 high-resolution playable terrain grid ([-320..320], ~2.5m spacing)
-   * plus an 8-chunk outer panoramic landscape horizon ring ([-780..780]) so both maps render
+   * Generates a 4x4 high-resolution playable terrain grid ([-460..460] symmetrically on all 4 sides)
+   * plus an 8-chunk outer panoramic landscape horizon ring ([-940..940]) so both maps render
    * crisp local ground geometry and sweeping distant mountain/archipelago skylines.
    */
   fun buildPanoramaTerrainChunksCpuData(
     mapId: GameMapId = TerrainHeightfield.activeMap,
   ): List<TerrainChunkCpuData> {
     val chunks = ArrayList<TerrainChunkCpuData>(24)
-    val innerBounds = floatArrayOf(-320f, -160f, 0f, 160f, 320f)
+    val innerBounds = floatArrayOf(-460f, -230f, 0f, 230f, 460f)
     for (rz in 0 until 4) {
       for (cx in 0 until 4) {
         chunks +=
@@ -618,8 +618,8 @@ object MeshBuilder {
       }
     }
     for (spec in outerHorizonSpecs) {
-      val sx = if (spec[1] - spec[0] > 500f) 40 else 32
-      val sz = if (spec[3] - spec[2] > 500f) 40 else 32
+      val sx = if (spec[1] - spec[0] > 600f) 40 else 32
+      val sz = if (spec[3] - spec[2] > 600f) 40 else 32
       chunks +=
         createTerrainChunkCpuData(
           minX = spec[0],

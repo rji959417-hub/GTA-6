@@ -772,6 +772,7 @@ fun ViceHorizonScreen(
         MinimapRadar(
           hud = hud,
           houses = sim.world.houses,
+          glbBuildings = sim.world.glbBuildings,
           onTapMap = {
             sim.isPaused = true
             onHudForceRefresh()
@@ -2150,6 +2151,7 @@ fun ViceHorizonScreen(
       PauseMapModal(
         hud = hud,
         houses = sim.world.houses,
+        glbBuildings = sim.world.glbBuildings,
         onResume = {
           sim.isPaused = false
           onHudForceRefresh()

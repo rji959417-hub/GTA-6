@@ -17,6 +17,7 @@ import kotlin.math.sin
 object NexteraLandmarksBuilder {
   fun buildAll(
     houses: List<HouseSpec>,
+    glbBuildings: List<GlbBuildingSpec> = emptyList(),
     trees: MutableList<TreeSpec>,
     staticBoxes: MutableList<PropBoxSpec>,
     staticCylinders: MutableList<PropCylinderSpec>,
@@ -47,7 +48,7 @@ object NexteraLandmarksBuilder {
     buildSniperWatchtower(82f, -92f, staticBoxes, staticCylinders, aabbs, circles, walkableFloors, gabledRoofs)
     buildSniperWatchtower(108f, 66f, staticBoxes, staticCylinders, aabbs, circles, walkableFloors, gabledRoofs)
 
-    populateMixedForestAndBoulders(houses, trees, circles, boulders)
+    populateMixedForestAndBoulders(houses, glbBuildings, trees, circles, boulders)
   }
 
   private fun buildIntellectCenter(
@@ -549,6 +550,7 @@ object NexteraLandmarksBuilder {
 
   private fun populateMixedForestAndBoulders(
     houses: List<HouseSpec>,
+    glbBuildings: List<GlbBuildingSpec>,
     trees: MutableList<TreeSpec>,
     circles: MutableList<CircleCollider>,
     boulders: MutableList<BoulderSpec>,
@@ -566,26 +568,31 @@ object NexteraLandmarksBuilder {
       for (h in houses) {
         if (abs(tx - h.centerX) < h.width * 0.65f + 5f && abs(tz - h.centerZ) < h.depth * 0.65f + 5f) return false
       }
+      for (b in glbBuildings) {
+        val clearHalf = b.targetMaxHorizontalMeters * 0.56f + 6.5f
+        if (abs(tx - b.x) < clearHalf && abs(tz - b.z) < clearHalf) return false
+      }
       // Keep Farmtopia barn/market/gun shop/Police Station open
       if (hypot(tx + 72f, tz - 6f) < 15f || hypot(tx + 50f, tz - 24f) < 12f || hypot(tx + 46f, tz + 14f) < 10f) return false
       if (hypot(tx + 12f, tz - 44f) < 22f) return false
       if (hypot(tx + 178f, tz + 80f) < 16f || hypot(tx + 158f, tz - 168f) < 22f || hypot(tx - 24f, tz - 172f) < 18f) return false
       if (hypot(tx + 18f, tz + 180f) < 22f) return false
       if (tx in 32f..104f && tz in 54f..126f) return false
-      if (tx in 96f..164f && tz in -36f..0f) return false
+      if (tx in 76f..196f && tz in -56f..6f) return false
       return true
     }
 
-    // 1. Mixed Nextera Trees (Pine Conifers, Cypress/Acacia, Palm & Tropical Shade)
-    var gx = -225f
+    // 1. Mixed Nextera Trees across Core + Expanded 4-Sided Outer Ring (Pine Conifers, Cypress/Acacia, Palm & Tropical Shade)
+    var gx = -385f
     var idx = 0
-    while (gx <= 225f) {
-      var gz = -225f
-      while (gz <= 225f) {
+    while (gx <= 385f) {
+      var gz = -385f
+      while (gz <= 385f) {
+        val isOuterRing = abs(gx) > 225f || abs(gz) > 225f
         val jx = gx + (((idx * 37) % 19) - 9).toFloat() * 0.85f
         val jz = gz + (((idx * 53) % 19) - 9).toFloat() * 0.85f
         idx++
-        if (isClearOfRoadsAndLots(jx, jz, 3.8f)) {
+        if ((!isOuterRing || idx % 2 == 0) && isClearOfRoadsAndLots(jx, jz, 3.8f)) {
           val coast = TerrainHeightfield.signedCoastDistance(jx, jz)
           val kind =
             when {
@@ -606,12 +613,12 @@ object NexteraLandmarksBuilder {
           trees += TreeSpec(jx, jz, h, ((idx * 47) % 360).toFloat(), kind, tintShift = ((idx % 5) - 2) * 0.05f)
           circles += CircleCollider(jx, jz, 0.72f, "Nextera Tree")
         }
-        gz += 26f
+        gz += 30f
       }
-      gx += 26f
+      gx += 30f
     }
 
-    // 2. Angular Rocky Boulders scattered across Turbine Bluffs, Mortar Ruins, Intellect Hills & Coast
+    // 2. Angular Rocky Boulders scattered across Turbine Bluffs, Mortar Ruins, Intellect Hills & Expanded 4-Sided Coasts
     val boulderSpots =
       listOf(
         Triple(-224f, -26f, 2.5f),
@@ -626,6 +633,12 @@ object NexteraLandmarksBuilder {
         Triple(54f, -34f, 2.4f),
         Triple(-196f, -104f, 2.6f),
         Triple(138f, 168f, 2.4f),
+        Triple(-220f, -340f, 3.0f),
+        Triple(195f, -348f, 3.1f),
+        Triple(-210f, 345f, 2.9f),
+        Triple(210f, 342f, 3.0f),
+        Triple(356f, -182f, 2.8f),
+        Triple(-358f, -215f, 2.7f),
       )
     for ((bi, spot) in boulderSpots.withIndex()) {
       val (bx, bz, scale) = spot

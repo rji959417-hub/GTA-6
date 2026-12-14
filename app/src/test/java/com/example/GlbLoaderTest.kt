@@ -924,4 +924,57 @@ class GlbLoaderTest {
       townParsed.parts.all { it.material.doubleSided },
     )
   }
+
+  @Test
+  fun splitBuildingGlbsExtractAll25IndividualGroundedHouses() {
+    fun resolveCityGlb(filename: String): File {
+      val candidates =
+        listOf(
+          File(filename),
+          File("../$filename"),
+          File("public/assets/aistudio/$filename"),
+          File("../public/assets/aistudio/$filename"),
+        )
+      return candidates.firstOrNull { it.isFile }
+        ?: error("Expected $filename in project root or assets")
+    }
+
+    val packFile = resolveCityGlb(com.example.game.gl.BuildingGlbGpuModel.PACK_15_BUILDING_GLB_ASSET)
+    val packHouses =
+      GlbLoader.parseBuildingGlbSubVolumes(
+        glbBytes = packFile.readBytes(),
+        subVolumes = com.example.game.gl.BuildingGlbGpuModel.PACK15_HOUSE_SUBVOLUMES,
+        preserveYUp = true,
+        forceDoubleSided = true,
+      )
+    assertEquals("Expected all 15 individual houses from pack_-_low_poly_-_15_building.glb", 15, packHouses.size)
+    for (vol in com.example.game.gl.BuildingGlbGpuModel.PACK15_HOUSE_SUBVOLUMES) {
+      val parsed = packHouses[vol.id]
+      org.junit.Assert.assertNotNull("Missing parsed house for ${vol.id}", parsed)
+      assertTrue("${vol.id} must have drawable parts", parsed!!.parts.isNotEmpty())
+      assertTrue("${vol.id} must have substantial geometry (tris=${parsed.totalTriangles})", parsed.totalTriangles >= 200)
+      assertEquals("${vol.id} must ground cleanly at y=0", 0f, parsed.normalizedBounds.minY, 0.05f)
+      assertTrue("${vol.id} must stay upright (height=${parsed.normalizedBounds.height})", parsed.normalizedBounds.height >= 4.0f)
+      assertTrue("${vol.id} parts must be double-sided", parsed.parts.all { it.material.doubleSided })
+    }
+
+    val cityFile = resolveCityGlb(com.example.game.gl.BuildingGlbGpuModel.LOW_POLY_CITY_V2_GLB_ASSET)
+    val cityHouses =
+      GlbLoader.parseBuildingGlbSubVolumes(
+        glbBytes = cityFile.readBytes(),
+        subVolumes = com.example.game.gl.BuildingGlbGpuModel.CITYV2_HOUSE_SUBVOLUMES,
+        preserveYUp = true,
+        forceDoubleSided = true,
+      )
+    assertEquals("Expected all 10 individual house blocks from low_poly_city_v2.glb", 10, cityHouses.size)
+    for (vol in com.example.game.gl.BuildingGlbGpuModel.CITYV2_HOUSE_SUBVOLUMES) {
+      val parsed = cityHouses[vol.id]
+      org.junit.Assert.assertNotNull("Missing parsed city house for ${vol.id}", parsed)
+      assertTrue("${vol.id} must have drawable parts", parsed!!.parts.isNotEmpty())
+      assertTrue("${vol.id} must have substantial geometry (tris=${parsed.totalTriangles})", parsed.totalTriangles >= 40)
+      assertEquals("${vol.id} must ground cleanly at y=0", 0f, parsed.normalizedBounds.minY, 0.05f)
+      assertTrue("${vol.id} must stay upright (height=${parsed.normalizedBounds.height})", parsed.normalizedBounds.height >= 3.0f)
+      assertTrue("${vol.id} parts must be double-sided", parsed.parts.all { it.material.doubleSided })
+    }
+  }
 }

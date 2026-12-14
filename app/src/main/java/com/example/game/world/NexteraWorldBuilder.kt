@@ -3,6 +3,7 @@ package com.example.game.world
 import com.example.game.math.AabbCollider
 import com.example.game.math.CircleCollider
 import com.example.game.math.OrientedBoxCollider
+import com.example.game.state.GameMapId
 import com.example.game.state.MarketStallKind
 import com.example.game.state.MarketStallSpec
 import com.example.game.state.WaterfallSpec
@@ -153,29 +154,73 @@ object NexteraWorldBuilder {
       interactiveDoors = interactiveDoors,
     )
 
-    // 4d. TWO SEPARATE 2x ARCHITECTURAL GLB CITY DISTRICTS (Zero self-added clutter; open walkable interiors)
-    glbBuildings +=
-      GlbBuildingSpec(
-        id = "glb_low_poly_city_v2",
-        name = "Low Poly City",
-        assetPath = com.example.game.gl.BuildingGlbGpuModel.LOW_POLY_CITY_V2_GLB_ASSET,
-        x = -490f,
-        y = -0.47f,
-        z = 0f,
-        yawDeg = 0f,
-        targetMaxHorizontalMeters = com.example.game.gl.BuildingGlbGpuModel.TARGET_LOW_POLY_CITY_V2_SPAN_METERS,
+    // 4d. 25 INDIVIDUAL FILE-BASED GLB HOUSES SPREAD ACROSS EXPANDED 4-SIDED NEXTERA
+    // Extracted directly from `pack_-_low_poly_-_15_building.glb` (15 houses) & `low_poly_city_v2.glb` (10 city house blocks)
+    // Placed in 1-2 house compounds across Center (bich me), all 4 Sides (side me), and all 4 Edges/Corners (kinaro per).
+    // Both Factories above (Sewing Factory & Abandoned Factory) remain 100% intact.
+    data class ScatteredGlbHousePlacement(
+      val id: String,
+      val name: String,
+      val assetPath: String,
+      val x: Float,
+      val z: Float,
+      val yawDeg: Float,
+      val targetMaxHorizontalMeters: Float,
+    )
+    val scatteredGlbHouses =
+      listOf(
+        // --- CENTER / BICH ME (5 houses in 1-2 house compounds) ---
+        ScatteredGlbHousePlacement("glb_house_center_farm", "Central Farm Villa", "pack15_house_11", -88f, -54f, 12f, 24f),
+        ScatteredGlbHousePlacement("glb_house_center_sw_a", "Crossroads House A", "pack15_house_7", -82f, 68f, -15f, 22f),
+        ScatteredGlbHousePlacement("glb_house_center_sw_b", "Crossroads House B", "pack15_house_14", -56f, 88f, 75f, 22f),
+        ScatteredGlbHousePlacement("glb_house_center_east_a", "Meadow Residence A", "pack15_house_8", 18f, -46f, 180f, 23f),
+        ScatteredGlbHousePlacement("glb_house_center_east_b", "Meadow City House B", "cityv2_house_8", 56f, -64f, 90f, 32f),
+
+        // --- NORTH SIDE & NORTH EDGE (4 houses in 2 compounds) ---
+        ScatteredGlbHousePlacement("glb_house_north_w_a", "North Ridge House A", "pack15_house_2", -108f, -296f, 5f, 32f),
+        ScatteredGlbHousePlacement("glb_house_north_w_b", "North Ridge House B", "pack15_house_4", -52f, -312f, -85f, 24f),
+        ScatteredGlbHousePlacement("glb_house_north_edge_a", "Far North House A", "pack15_house_10", 44f, -342f, 175f, 26f),
+        ScatteredGlbHousePlacement("glb_house_north_edge_b", "Far North City House B", "cityv2_house_5", 108f, -328f, 0f, 34f),
+
+        // --- SOUTH SIDE & SOUTH EDGE (4 houses in 2 compounds) ---
+        ScatteredGlbHousePlacement("glb_house_south_w_a", "South Villas A", "pack15_house_3", -102f, 286f, 0f, 32f),
+        ScatteredGlbHousePlacement("glb_house_south_w_b", "South Villas B", "pack15_house_13", -42f, 304f, 90f, 24f),
+        ScatteredGlbHousePlacement("glb_house_south_edge_a", "South Coast House A", "pack15_house_6", 56f, 336f, 180f, 32f),
+        ScatteredGlbHousePlacement("glb_house_south_edge_b", "South Coast City House B", "cityv2_house_6", 118f, 318f, -90f, 34f),
+
+        // --- WEST SIDE & WEST EDGE (4 houses in 2 compounds) ---
+        ScatteredGlbHousePlacement("glb_house_west_n_a", "West Highlands House A", "pack15_house_1", -292f, -158f, 90f, 26f),
+        ScatteredGlbHousePlacement("glb_house_west_n_b", "West Highlands House B", "pack15_house_9", -318f, -94f, 0f, 28f),
+        ScatteredGlbHousePlacement("glb_house_west_s_a", "West Bay House A", "pack15_house_5", -286f, 194f, -90f, 26f),
+        ScatteredGlbHousePlacement("glb_house_west_s_b", "West Bay City House B", "cityv2_house_4", -334f, 256f, 180f, 36f),
+
+        // --- EAST SIDE & EAST EDGE (4 houses in 2 compounds) ---
+        ScatteredGlbHousePlacement("glb_house_east_n_a", "East Plains House A", "pack15_house_0", 276f, -108f, 0f, 34f),
+        ScatteredGlbHousePlacement("glb_house_east_n_b", "East Plains House B", "pack15_house_12", 328f, -44f, -90f, 26f),
+        ScatteredGlbHousePlacement("glb_house_east_s_a", "East Edge City House A", "cityv2_house_1", 282f, 98f, 90f, 36f),
+        ScatteredGlbHousePlacement("glb_house_east_s_b", "East Edge City House B", "cityv2_house_9", 342f, 154f, 180f, 32f),
+
+        // --- ALL 4 OUTER CORNERS / KINARO PER (1 standalone house per corner) ---
+        ScatteredGlbHousePlacement("glb_house_corner_nw", "Northwest Corner House", "cityv2_house_3", -312f, -304f, 35f, 38f),
+        ScatteredGlbHousePlacement("glb_house_corner_ne", "Northeast Corner House", "cityv2_house_2", 296f, -302f, -35f, 38f),
+        ScatteredGlbHousePlacement("glb_house_corner_sw", "Southwest Corner House", "cityv2_house_0", -294f, 318f, 145f, 38f),
+        ScatteredGlbHousePlacement("glb_house_corner_se", "Southeast Corner House", "cityv2_house_7", 298f, 306f, -145f, 34f),
       )
-    glbBuildings +=
-      GlbBuildingSpec(
-        id = "glb_pack_15_building",
-        name = "15 Building Town",
-        assetPath = com.example.game.gl.BuildingGlbGpuModel.PACK_15_BUILDING_GLB_ASSET,
-        x = 390f,
-        y = 0.03f,
-        z = 0f,
-        yawDeg = 0f,
-        targetMaxHorizontalMeters = com.example.game.gl.BuildingGlbGpuModel.TARGET_PACK_15_BUILDING_SPAN_METERS,
-      )
+
+    for (hp in scatteredGlbHouses) {
+      val groundY = TerrainHeightfield.elevationAt(hp.x, hp.z, GameMapId.NEXTERA).coerceAtLeast(0.10f)
+      glbBuildings +=
+        GlbBuildingSpec(
+          id = hp.id,
+          name = hp.name,
+          assetPath = hp.assetPath,
+          x = hp.x,
+          y = groundY - 0.04f,
+          z = hp.z,
+          yawDeg = hp.yawDeg,
+          targetMaxHorizontalMeters = hp.targetMaxHorizontalMeters,
+        )
+    }
 
     // 5. WATERFALLS (Turbine Cove Cascade & Intellect Moat Cliff Jharna)
     val waterfalls =
@@ -184,211 +229,13 @@ object NexteraWorldBuilder {
         WaterfallSpec("wf_intellect_moat", x = -48f, topY = 9.2f, baseY = -0.35f, z = -118f, width = 7.0f, poolRadius = 9.0f),
       )
 
-    // 6. 10 ENTERABLE MULTI-STORY HOUSES ACROSS NEXTERA POIs
-    val houses =
-      listOf(
-        HouseSpec(
-          id = "house_farmtopia_manor",
-          name = "Farmtopia Manor",
-          subtitle = "Central Farm · 2F + Rooftop",
-          centerX = -72f,
-          centerZ = -18f,
-          width = 14f,
-          depth = 10f,
-          wallHeight = 3.4f,
-          facingSouth = true,
-          primaryColor = floatArrayOf(0.94f, 0.88f, 0.76f),
-          accentColor = floatArrayOf(0.84f, 0.44f, 0.24f),
-          roofColor = floatArrayOf(0.68f, 0.24f, 0.18f),
-          neonColor = floatArrayOf(0.96f, 0.78f, 0.28f),
-          floors = 2,
-          hasRooftop = true,
-        ),
-        HouseSpec(
-          id = "house_farmtopia_cottage",
-          name = "Farmtopia Barn Villa",
-          subtitle = "Harvest Fields · Ground Floor",
-          centerX = -72f,
-          centerZ = 34f,
-          width = 13f,
-          depth = 10f,
-          wallHeight = 3.4f,
-          facingSouth = false,
-          primaryColor = floatArrayOf(0.90f, 0.85f, 0.72f),
-          accentColor = floatArrayOf(0.28f, 0.56f, 0.34f),
-          roofColor = floatArrayOf(0.84f, 0.62f, 0.22f),
-          neonColor = floatArrayOf(0.28f, 0.92f, 0.68f),
-          floors = 1,
-        ),
-        HouseSpec(
-          id = "house_museum_gallery",
-          name = "Museum Gallery House",
-          subtitle = "Northwest Coast · 2F + Rooftop",
-          centerX = -154f,
-          centerZ = -66f,
-          width = 13f,
-          depth = 10f,
-          wallHeight = 3.4f,
-          facingSouth = true,
-          primaryColor = floatArrayOf(0.95f, 0.94f, 0.90f),
-          accentColor = floatArrayOf(0.20f, 0.76f, 0.92f),
-          roofColor = floatArrayOf(0.90f, 0.74f, 0.24f),
-          neonColor = floatArrayOf(0.24f, 0.90f, 0.98f),
-          floors = 2,
-          hasRooftop = true,
-        ),
-        HouseSpec(
-          id = "house_plazaria_loft",
-          name = "Plazaria Courtyard Loft",
-          subtitle = "South Boulevard · 2F + Rooftop",
-          centerX = -66f,
-          centerZ = 126f,
-          width = 14f,
-          depth = 11f,
-          wallHeight = 3.4f,
-          facingSouth = false,
-          primaryColor = floatArrayOf(0.96f, 0.91f, 0.78f),
-          accentColor = floatArrayOf(0.94f, 0.64f, 0.22f),
-          roofColor = floatArrayOf(0.86f, 0.68f, 0.24f),
-          neonColor = floatArrayOf(1.0f, 0.78f, 0.24f),
-          floors = 2,
-          hasRooftop = true,
-        ),
-        HouseSpec(
-          id = "house_deca_penthouse",
-          name = "Deca Square Penthouse",
-          subtitle = "Pink Plaza · 2F + Rooftop",
-          centerX = 24f,
-          centerZ = 144f,
-          width = 13f,
-          depth = 10f,
-          wallHeight = 3.4f,
-          facingSouth = true,
-          primaryColor = floatArrayOf(0.95f, 0.86f, 0.92f),
-          accentColor = floatArrayOf(0.94f, 0.36f, 0.68f),
-          roofColor = floatArrayOf(0.88f, 0.48f, 0.72f),
-          neonColor = floatArrayOf(1.0f, 0.32f, 0.68f),
-          floors = 2,
-          hasRooftop = true,
-        ),
-        HouseSpec(
-          id = "house_grav_dorm",
-          name = "Grav Labs Dormitory",
-          subtitle = "Southwest Reactor · Ground Floor",
-          centerX = -126f,
-          centerZ = 146f,
-          width = 12f,
-          depth = 10f,
-          wallHeight = 3.4f,
-          facingSouth = true,
-          primaryColor = floatArrayOf(0.88f, 0.88f, 0.86f),
-          accentColor = floatArrayOf(0.94f, 0.74f, 0.20f),
-          roofColor = floatArrayOf(0.24f, 0.28f, 0.36f),
-          neonColor = floatArrayOf(0.22f, 0.88f, 0.98f),
-          floors = 1,
-        ),
-        HouseSpec(
-          id = "house_rust_barracks",
-          name = "Rust Town Barracks",
-          subtitle = "East Scrapyard · Ext Stairs + Roof",
-          centerX = 164f,
-          centerZ = 26f,
-          width = 13f,
-          depth = 12f,
-          wallHeight = 3.4f,
-          facingSouth = true,
-          primaryColor = floatArrayOf(0.84f, 0.74f, 0.58f),
-          accentColor = floatArrayOf(0.90f, 0.44f, 0.22f),
-          roofColor = floatArrayOf(0.46f, 0.36f, 0.28f),
-          neonColor = floatArrayOf(0.98f, 0.68f, 0.22f),
-          floors = 2,
-          facingX = 1,
-          hasRooftop = true,
-        ),
-        HouseSpec(
-          id = "house_mortar_bunker",
-          name = "Mortar Bunker House",
-          subtitle = "Desert Ruins · Ground Floor",
-          centerX = 148f,
-          centerZ = -72f,
-          width = 12f,
-          depth = 10f,
-          wallHeight = 3.4f,
-          facingSouth = true,
-          primaryColor = floatArrayOf(0.82f, 0.74f, 0.58f),
-          accentColor = floatArrayOf(0.56f, 0.48f, 0.36f),
-          roofColor = floatArrayOf(0.44f, 0.42f, 0.38f),
-          neonColor = floatArrayOf(0.94f, 0.72f, 0.26f),
-          floors = 1,
-        ),
-        HouseSpec(
-          id = "house_mud_quarters",
-          name = "Mud Site Quarters",
-          subtitle = "Southeast Quarry · 2F Overlook",
-          centerX = 154f,
-          centerZ = 122f,
-          width = 13f,
-          depth = 10f,
-          wallHeight = 3.4f,
-          facingSouth = true,
-          primaryColor = floatArrayOf(0.86f, 0.80f, 0.68f),
-          accentColor = floatArrayOf(0.24f, 0.74f, 0.56f),
-          roofColor = floatArrayOf(0.32f, 0.38f, 0.34f),
-          neonColor = floatArrayOf(0.28f, 0.92f, 0.72f),
-          floors = 2,
-        ),
-        HouseSpec(
-          id = "house_twin_bridge_villa",
-          name = "Twin Bridge Villa",
-          subtitle = "Northeast Ridge · 2F + Rooftop",
-          centerX = 106f,
-          centerZ = -124f,
-          width = 13f,
-          depth = 10f,
-          wallHeight = 3.4f,
-          facingSouth = true,
-          primaryColor = floatArrayOf(0.92f, 0.92f, 0.88f),
-          accentColor = floatArrayOf(0.24f, 0.66f, 0.92f),
-          roofColor = floatArrayOf(0.24f, 0.42f, 0.58f),
-          neonColor = floatArrayOf(0.22f, 0.88f, 0.96f),
-          floors = 2,
-          hasRooftop = true,
-        ),
-      )
-
-    for (h in houses) {
-      when {
-        h.facingX != 0 ->
-          TownAndValleyBuilder.buildRooftopTownHouse(
-            h = h,
-            staticBoxes = staticBoxes,
-            staticCylinders = staticCylinders,
-            glassBoxes = glassBoxes,
-            aabbs = aabbs,
-            walkableFloors = walkableFloors,
-          )
-        h.floors >= 2 ->
-          WorldBuilder.buildTwoStoryHouse(
-            h = h,
-            staticBoxes = staticBoxes,
-            glassBoxes = glassBoxes,
-            aabbs = aabbs,
-            walkableFloors = walkableFloors,
-          )
-        else ->
-          WorldBuilder.buildEnterableHouse(
-            h = h,
-            staticBoxes = staticBoxes,
-            glassBoxes = glassBoxes,
-            aabbs = aabbs,
-            walkableFloors = walkableFloors,
-          )
-      }
-    }
+    // 6. OLD PROCEDURAL (NON-FILE) HOUSES REMOVED FROM NEXTERA — ONLY REAL FILE-BASED GLB HOUSES & BOTH FACTORIES REMAIN
+    val houses = emptyList<HouseSpec>()
 
     // 7. SIGNATURE NEXTERA POIs, SNIPER TOWERS, FORESTS & BOULDERS
     NexteraLandmarksBuilder.buildAll(
       houses = houses,
+      glbBuildings = glbBuildings,
       trees = trees,
       staticBoxes = staticBoxes,
       staticCylinders = staticCylinders,

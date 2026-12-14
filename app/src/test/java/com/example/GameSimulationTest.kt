@@ -42,14 +42,17 @@ class GameSimulationTest {
   @Test
   fun worldHasThreeHousesTreesCarsBoatsAndNpcs() {
     val world = WorldBuilder.buildKeyBayside()
-    assertEquals(10, world.houses.size) // 10 Nextera multi-story & tactical houses across POIs
+    assertEquals(0, world.houses.size) // Old procedural non-file houses removed from Nextera
+    assertEquals(25, world.glbBuildings.count { it.id.startsWith("glb_house_") }) // 25 real file-based GLB houses spread across 4-sided Nextera
+    assertTrue("Sewing Factory must remain intact", world.glbBuildings.any { it.id == "factory_sewing" })
+    assertTrue("Abandoned Factory must remain intact", world.glbBuildings.any { it.id == "factory_abandoned" })
     assertTrue("Expected mixed conifer, acacia & palm forests across Nextera", world.trees.size >= 55)
     assertEquals(11, world.vehicleSpawns.size) // 11 parked player-drivable vehicles across Nextera POIs (incl. Bugatti Divo & Nissan GT-R GT1)
     assertTrue("Nextera must have zero AI traffic cars", world.vehicleSpawns.none { it.isAiTraffic })
     assertEquals(3, world.boatSpawns.size) // 2 marina pier boats + 1 offshore cruise yacht
     assertEquals(19, world.pedestrianSpawns.size) // 19 BR bots + 1 player = 20 total
     assertTrue("Expected cylindrical landmarks (citadel, silos, reactors, towers)", world.staticCylinders.isNotEmpty())
-    assertTrue("Expected walkable floors including 2F slabs, rooftops & stairs", world.walkableFloors.size >= 25)
+    assertTrue("Expected walkable floors including bridges, factories & city landmarks", world.walkableFloors.size >= 25)
   }
 
   @Test
@@ -76,21 +79,32 @@ class GameSimulationTest {
 
   @Test
   fun playerCanWalkSprintJumpAndEnterHouse() {
-    val sim = GameSimulation(WorldBuilder.buildKeyBayside())
+    // 1. Verify teleportToHouse on Nextera teleports cleanly to a scattered GLB file house
+    val nexteraSim = GameSimulation(WorldBuilder.buildKeyBayside())
+    nexteraSim.isPlaying = true
+    nexteraSim.teleportToHouse(0)
+    val firstGlbHouse = nexteraSim.world.glbBuildings.first { it.id.startsWith("glb_house_") }
+    assertTrue(
+      "Nextera teleportToHouse(0) should land beside first GLB house",
+      CollisionSolver.distXZ(nexteraSim.playerX, nexteraSim.playerZ, firstGlbHouse.x, firstGlbHouse.z) < 25f,
+    )
+
+    // 2. Verify procedural HouseSpec doorway entry + jump on India map
+    val sim = GameSimulation(WorldBuilder.buildIndiaMap())
     sim.isPlaying = true
 
     sim.teleportToHouse(0)
     val startZ = sim.playerZ
     assertNull(sim.currentInsideHouse)
 
-    // Farmtopia Manor faces South (+Z front yard), so walk North (-Z, camYaw = 0f) through the doorway
+    // Kashmir Alpine Chalet faces South (+Z front yard), so walk North (-Z, camYaw = 0f) through the doorway
     sim.camYawRad = 0f
     sim.input.moveY = -1f
     sim.input.sprintHeld = true
     repeat(60) { sim.step(0.03f) }
 
-    assertTrue("Player should advance into Farmtopia Manor", sim.playerZ < startZ - 1.5f)
-    assertNotNull("Player should be detected inside Farmtopia Manor", sim.currentInsideHouse)
+    assertTrue("Player should advance into Kashmir Alpine Chalet", sim.playerZ < startZ - 1.5f)
+    assertNotNull("Player should be detected inside Kashmir Alpine Chalet", sim.currentInsideHouse)
 
     sim.input.moveY = 0f
     sim.input.jumpQueued = true
@@ -493,31 +507,31 @@ class GameSimulationTest {
 
   @Test
   fun twoStoryHouseStairsLetPlayerWalkToSecondFloorAndBackDown() {
-    val sim = GameSimulation(WorldBuilder.buildKeyBayside())
+    val sim = GameSimulation(WorldBuilder.buildIndiaMap())
     sim.isPlaying = true
 
-    // House 3 is Plazaria Courtyard Loft (2-story, centerX = -66f, centerZ = 126f, width = 14f, depth = 11f, facingSouth = false)
-    val twoStory = sim.world.houses[3]
+    // House 5 on India map is Deccan Heritage House (2-story, centerX = -56f, centerZ = -2f, width = 14f, depth = 10f, facingSouth = false)
+    val twoStory = sim.world.houses[5]
     assertEquals(2, twoStory.floors)
-    sim.teleportToHouse(3)
+    sim.teleportToHouse(5)
     assertTrue("Should start on ground level near driveway", sim.playerY < 0.35f)
 
     // Walk South (+Z, camYaw=PI) through North open doorway into 1F interior
     sim.camYawRad = kotlin.math.PI.toFloat()
     sim.input.moveY = -1f
     repeat(50) { sim.step(0.03f) }
-    assertEquals("Should be inside Plazaria Courtyard Loft on 1F", twoStory.name, sim.currentInsideHouse?.name)
+    assertEquals("Should be inside Deccan Heritage House on 1F", twoStory.name, sim.currentInsideHouse?.name)
 
-    // Align at foot of interior staircase (x = -61.1f, z = 122.8f) and walk South (+Z) up the 11 steps
-    sim.playerX = -61.1f
-    sim.playerZ = 122.8f
+    // Align at foot of interior staircase (cx + hw - 2.1 = -51.1f, cz - hd + 2.3 = -4.7f) and walk South (+Z) up the 11 steps
+    sim.playerX = twoStory.centerX + twoStory.width * 0.5f - 2.1f
+    sim.playerZ = twoStory.centerZ - twoStory.depth * 0.5f + 2.3f
     sim.playerY = sim.computeGroundHeight(sim.playerX, sim.playerZ, 0.2f)
     sim.camYawRad = kotlin.math.PI.toFloat()
     sim.input.moveY = -1f
     repeat(80) { sim.step(0.03f) }
 
     assertTrue("Climbing interior stairs should elevate player onto 2nd floor (y=${sim.playerY})", sim.playerY > 3.1f)
-    assertTrue("Player should still be inside Plazaria Courtyard Loft on 2F", sim.currentInsideHouse?.name == twoStory.name)
+    assertTrue("Player should still be inside Deccan Heritage House on 2F", sim.currentInsideHouse?.name == twoStory.name)
 
     // Walk West (-X) across the top landing onto the 2nd floor loft
     sim.camYawRad = (kotlin.math.PI / 2.0).toFloat()
@@ -526,8 +540,8 @@ class GameSimulationTest {
     assertTrue("2nd floor loft slab should hold player above 3.3m (y=${sim.playerY})", sim.playerY > 3.3f)
 
     // Walk back onto stair top and descend back to ground floor
-    sim.playerX = -61.1f
-    sim.playerZ = 128.9f
+    sim.playerX = twoStory.centerX + twoStory.width * 0.5f - 2.1f
+    sim.playerZ = twoStory.centerZ + twoStory.depth * 0.5f - 2.6f
     sim.playerY = 3.54f
     sim.camYawRad = 0f // Moving North (-Z) back down the stairs
     sim.input.moveY = -1f
@@ -572,48 +586,37 @@ class GameSimulationTest {
 
   @Test
   fun rooftopTownAndGreenValleyHousesSupportGroundTo2FAndRooftopExploration() {
-    val sim = GameSimulation(WorldBuilder.buildKeyBayside())
+    val sim = GameSimulation(WorldBuilder.buildIndiaMap())
     sim.isPlaying = true
 
-    // 1. Rust Town Barracks (houses[6], center (164, 26), facingX = +1)
-    val townHouse = sim.world.houses[6]
-    assertTrue(townHouse.hasRooftop)
-    sim.teleportToHouse(6)
-    assertTrue("Should start at yard gate on ground floor", sim.playerY < 0.35f)
-
-    // Climb Exterior Front Concrete Staircase straight West (-X) at z = 29.6f (x = 178.3 -> 173.5) onto 2F Balcony
-    sim.playerX = 178.3f
-    sim.playerZ = 29.6f
-    sim.playerY = sim.computeGroundHeight(sim.playerX, sim.playerZ, 0.2f)
-    sim.camYawRad = (kotlin.math.PI / 2.0).toFloat() // -X forward
-    sim.input.moveY = -1f
-    repeat(65) { sim.step(0.03f) }
-    assertTrue("Exterior concrete stairs should elevate player to 2F balcony (y=${sim.playerY})", sim.playerY > 3.2f)
-
-    // Climb Interior 2F->Roof Staircase (z = 29.55f, x = 166.5 -> 161.5) onto Rooftop!
-    sim.playerX = 166.5f
-    sim.playerZ = 29.55f
+    // 1. Deccan Heritage House (houses[5], facingSouth = false, hasRooftop = true) Left-Wing 2F->Roof Staircase
+    val deccanHouse = sim.world.houses[5]
+    assertTrue(deccanHouse.hasRooftop)
+    sim.teleportToHouse(5)
+    assertTrue("Should start at front yard on ground floor", sim.playerY < 0.35f)
+    sim.playerX = deccanHouse.centerX - deccanHouse.width * 0.5f + 1.6f
+    sim.playerZ = deccanHouse.centerZ + deccanHouse.depth * 0.5f - 2.6f
     sim.playerY = 3.54f
-    sim.camYawRad = (kotlin.math.PI / 2.0).toFloat() // -X forward up to roof landing
+    sim.camYawRad = 0f // Moving North (-Z) up roof stairs to 6.94m
     sim.input.moveY = -1f
-    repeat(65) { sim.step(0.03f) }
-    assertTrue("Interior 2F->Roof stairs should elevate player to Rooftop deck (y=${sim.playerY})", sim.playerY > 6.5f)
+    repeat(75) { sim.step(0.03f) }
+    assertTrue("Deccan roof stairs should elevate player onto rooftop deck (y=${sim.playerY})", sim.playerY > 6.5f)
     assertTrue(
       "HUD zone should show Rooftop tag when on roof",
       sim.snapshotHud(isMuted = false).zoneName.contains("ROOFTOP"),
     )
 
-    // 2. Plazaria Courtyard Loft (houses[3], center (-66, 126), facingSouth=false) Left-Wing 2F->Roof Staircase
-    val plazariaLoft = sim.world.houses[3]
-    assertTrue(plazariaLoft.hasRooftop)
+    // 2. Delhi Central Manor (houses[3], facingSouth = true, hasRooftop = true) Left-Wing 2F->Roof Staircase
+    val delhiManor = sim.world.houses[3]
+    assertTrue(delhiManor.hasRooftop)
     sim.teleportToHouse(3)
-    sim.playerX = -71.4f
-    sim.playerZ = 128.9f
+    sim.playerX = delhiManor.centerX - delhiManor.width * 0.5f + 1.6f
+    sim.playerZ = delhiManor.centerZ - delhiManor.depth * 0.5f + 2.6f
     sim.playerY = 3.54f
-    sim.camYawRad = 0f // Moving North (-Z) up roof stairs to 6.94m
+    sim.camYawRad = kotlin.math.PI.toFloat() // Moving South (+Z) up roof stairs to 6.94m
     sim.input.moveY = -1f
     repeat(75) { sim.step(0.03f) }
-    assertTrue("Plazaria roof stairs should elevate player onto loft rooftop (y=${sim.playerY})", sim.playerY > 6.5f)
+    assertTrue("Delhi Manor roof stairs should elevate player onto loft rooftop (y=${sim.playerY})", sim.playerY > 6.5f)
   }
 
   @Test
@@ -662,23 +665,7 @@ class GameSimulationTest {
     val sim = GameSimulation(WorldBuilder.buildKeyBayside())
     sim.isPlaying = true
 
-    // 1. Vault over Rust Town Barracks Yard Wall (z = 19.58..20.02, x = 173.5..179.3, maxY = 1.3)
-    sim.playerX = 176f
-    sim.playerZ = 18.8f
-    sim.playerY = 0f
-    sim.playerYawRad = 0f // facing South (+Z) toward yard compound wall
-    sim.camYawRad = kotlin.math.PI.toFloat()
-    sim.step(0.02f)
-
-    assertNotNull("Compound wall vault prompt should appear", sim.nearbyParkourLabel)
-    assertTrue("Should initiate vault over compound wall", sim.triggerParkour())
-    assertEquals(ParkourActionType.VAULT_OVER, sim.activeParkour?.type)
-    repeat(25) { sim.step(0.03f) }
-    assertNull("Vault should complete", sim.activeParkour)
-    assertTrue("Player should land cleanly on South side of wall (z=${sim.playerZ})", sim.playerZ > 20.3f)
-    assertTrue("Player should land back near ground (y=${sim.playerY})", sim.playerY < 0.25f)
-
-    // 2. Climb Ledge ("Hath se pakad ker chadna") onto Vice Arms Counter & Parked Sports Car
+    // 1. Climb Ledge ("Hath se pakad ker chadna") onto Vice Arms Counter & Parked Sports Car on Nextera
     sim.teleportToGunShop()
     sim.playerX = -46f
     sim.playerZ = -10.35f
@@ -705,39 +692,41 @@ class GameSimulationTest {
     repeat(25) { sim.step(0.03f) }
     assertTrue("Player should stay supported atop car (y=${sim.playerY})", sim.playerY >= 0.85f)
 
-    // 3. Vault off Rooftop Parapet (Rust Town Barracks rooftop at y = 6.94m) -> Freefall + Hard Stagger + Fall Damage
-    val rooftopHouse = sim.world.houses[6] // Rust Town Barracks at (164, 26), roofY = 6.94f
+    // 2. Vault over Rooftop Parapet on India map (Deccan Heritage House rooftop at y = 6.94m) -> Freefall + Hard Stagger + Fall Damage
+    val indiaSim = GameSimulation(WorldBuilder.buildIndiaMap())
+    indiaSim.isPlaying = true
+    val rooftopHouse = indiaSim.world.houses[5] // Deccan Heritage House at (-56, -2), facingSouth=false -> South side has no balcony underneath
     val roofY = 6.94f
-    sim.playerX = rooftopHouse.centerX - 1.0f
-    sim.playerZ = rooftopHouse.centerZ - rooftopHouse.depth * 0.5f + 0.72f
-    sim.playerY = roofY
-    sim.isGrounded = true
-    sim.playerVelY = 0f
-    sim.playerHealth = 100f
-    sim.playerYawRad = kotlin.math.PI.toFloat() // facing North (-Z) directly at Roof Parapet
-    sim.step(0.02f)
+    indiaSim.playerX = rooftopHouse.centerX - 1.0f
+    indiaSim.playerZ = rooftopHouse.centerZ + rooftopHouse.depth * 0.5f - 0.72f
+    indiaSim.playerY = roofY
+    indiaSim.isGrounded = true
+    indiaSim.playerVelY = 0f
+    indiaSim.playerHealth = 100f
+    indiaSim.playerYawRad = 0f // facing South (+Z) directly at South Roof Parapet (clear 6.94m drop to ground)
+    indiaSim.step(0.02f)
 
-    assertEquals("VAULT OFF", sim.nearbyParkourLabel)
-    assertTrue("Should vault over rooftop parapet to jump off roof", sim.triggerParkour())
-    repeat(20) { sim.step(0.03f) } // finishes vault over parapet and enters freefall
-    assertNull("Vault over parapet finishes mid-air", sim.activeParkour)
-    assertFalse("Player should be in airborne freefall after leaping off roof", sim.isGrounded)
+    assertEquals("VAULT OFF", indiaSim.nearbyParkourLabel)
+    assertTrue("Should vault over rooftop parapet to jump off roof", indiaSim.triggerParkour())
+    repeat(20) { indiaSim.step(0.03f) } // finishes vault over parapet and enters freefall
+    assertNull("Vault over parapet finishes mid-air", indiaSim.activeParkour)
+    assertFalse("Player should be in airborne freefall after leaping off roof", indiaSim.isGrounded)
 
     // Fall all the way down from ~7m rooftop onto ground -> trigger PUBG Hard Stagger & Fall Damage!
     var sawAirborneFallAnim = false
     var sawHardStagger = false
     repeat(50) {
-      sim.step(0.03f)
-      if (sim.airborneFallNorm > 0.1f) sawAirborneFallAnim = true
-      if (sim.activeLandingReaction == LandingReactionType.HARD_STAGGER) sawHardStagger = true
+      indiaSim.step(0.03f)
+      if (indiaSim.airborneFallNorm > 0.1f) sawAirborneFallAnim = true
+      if (indiaSim.activeLandingReaction == LandingReactionType.HARD_STAGGER) sawHardStagger = true
     }
     assertTrue("Airborne fall animation should activate during rooftop drop", sawAirborneFallAnim)
-    assertTrue("Player should touch down on ground (y=${sim.playerY})", sim.isGrounded && sim.playerY < 0.25f)
+    assertTrue("Player should touch down on ground (y=${indiaSim.playerY})", indiaSim.isGrounded && indiaSim.playerY < 0.25f)
     assertTrue(
       "Dropping from 6.94m rooftop should trigger PUBG HARD_STAGGER reaction",
       sawHardStagger,
     )
-    assertTrue("Dropping from rooftop should deal proportional fall damage (hp=${sim.playerHealth})", sim.playerHealth < 90f)
+    assertTrue("Dropping from rooftop should deal proportional fall damage (hp=${indiaSim.playerHealth})", indiaSim.playerHealth < 90f)
   }
 
   @Test
@@ -797,8 +786,9 @@ class GameSimulationTest {
     assertTrue("Houses should contain Lv.4 Helmet", sim.worldLootItems.any { it.kind == LootItemKind.HELMET_LV4 })
 
     val startCash = sim.playerCash
-    val house0Loot = sim.worldLootItems.filter { it.houseId == sim.world.houses.first().id }
-    assertTrue("First house should have multiple loot pickups", house0Loot.size >= 5)
+    val firstGlbHouseId = sim.world.glbBuildings.first { it.id.startsWith("glb_house_") }.id
+    val house0Loot = sim.worldLootItems.filter { it.houseId == firstGlbHouseId }
+    assertTrue("First scattered GLB house should have multiple loot pickups", house0Loot.size >= 5)
 
     // Walk onto each house loot item -> auto-pickup collects coins, gun, vest, helmet & medkit!
     for (loot in house0Loot) {
@@ -1045,8 +1035,9 @@ class GameSimulationTest {
   fun expandedWorldCoversAllFourDirectionsWithWaterfallsMarketAndRailway() {
     val world = WorldBuilder.buildKeyBayside()
 
-    // Core baseline spawns preserved (with all AI traffic cars removed)
-    assertEquals(10, world.houses.size)
+    // Core baseline spawns preserved (old procedural houses removed; 25 GLB file houses + 2 factories active)
+    assertEquals(0, world.houses.size)
+    assertEquals(25, world.glbBuildings.count { it.id.startsWith("glb_house_") })
     assertEquals(11, world.vehicleSpawns.size)
     assertTrue("Zero AI traffic cars on Nextera", world.vehicleSpawns.none { it.isAiTraffic })
     assertEquals(3, world.boatSpawns.size)
@@ -1058,11 +1049,15 @@ class GameSimulationTest {
     assertTrue("Decorative market bot routes should be removed", world.marketBotRoutes.isEmpty())
     assertEquals("Expected exact 19 Battle Royale bot spawns across Nextera POIs", 19, world.pedestrianSpawns.size)
 
-    // Land checks across all Nextera islands & lobes (North Intellect, West Turbine, East Rust, South Grav/Deca)
+    // Land checks across original & 4-sided expanded Nextera landmass (North, South, West, East + 4 Corners)
     assertTrue("North Intellect Center island must be solid land", CollisionSolver.isOnLand(-18f, -184f))
+    assertTrue("Expanded Far North edge must be solid land", CollisionSolver.isOnLand(0f, -340f))
     assertTrue("West Turbine bluff island must be solid land", CollisionSolver.isOnLand(-218f, 6f))
+    assertTrue("Expanded Far West side must be solid land", CollisionSolver.isOnLand(-330f, -140f))
     assertTrue("East Rust Town & Mortar Ruins must be solid land", CollisionSolver.isOnLand(180f, 16f))
+    assertTrue("Expanded Far East side must be solid land", CollisionSolver.isOnLand(330f, 0f))
     assertTrue("South Deca Square must be solid land", CollisionSolver.isOnLand(24f, 172f))
+    assertTrue("Expanded Far South edge must be solid land", CollisionSolver.isOnLand(0f, 340f))
   }
 
   @Test
@@ -1466,7 +1461,8 @@ class GameSimulationTest {
   @Test
   fun terrainHeightfieldCreatesUndulatingHillsAndSyncsPhysicsAndCars() {
     val world = WorldBuilder.buildKeyBayside()
-    assertEquals(10, world.houses.size)
+    assertEquals(0, world.houses.size)
+    assertEquals(27, world.glbBuildings.size)
     assertTrue("Expected Free Fire gabled roofs", world.gabledRoofs.isNotEmpty())
     assertTrue("Expected angular rocky boulders", world.boulders.size >= 10)
     assertTrue("Expected spinning wind turbines", world.windTurbines.size >= 3)
@@ -1601,7 +1597,7 @@ class GameSimulationTest {
   @Test
   fun policeStationExistsWithCruisersAndDispatchesOnFightUntilHandCatchAndGunKill() {
     val world = WorldBuilder.buildKeyBayside()
-    assertEquals(10, world.houses.size)
+    assertEquals(0, world.houses.size)
     assertEquals(11, world.vehicleSpawns.size)
 
     val sim = GameSimulation(world)
@@ -1730,7 +1726,7 @@ class GameSimulationTest {
   @Test
   fun solidBuildingAndWallBoundingBoxesPreventPassThroughAndSlideSmoothly() {
     val world = WorldBuilder.buildKeyBayside()
-    assertTrue("World must generate Box3 AABB colliders for buildings & walls", world.aabbColliders.size >= 120)
+    assertTrue("World must generate Box3 AABB colliders for buildings & walls", world.aabbColliders.size >= 75)
     assertTrue("World must generate yaw-rotated OrientedBoxColliders for angled buildings & walls", world.orientedBoxColliders.size >= 12)
     assertTrue("World must generate height-bounded CircleColliders for domes, pillars & towers", world.circleColliders.size >= 80)
 
@@ -1748,19 +1744,15 @@ class GameSimulationTest {
     assertTrue(world.orientedBoxColliders.any { it.tag.contains("Deca East Block") })
     assertTrue(world.orientedBoxColliders.any { it.tag.contains("Rust Container") })
 
-    // 1. Axis-aligned solid thin wall stop & diagonal slide on Farmtopia Manor back wall (0.60m thick)
-    val manor = world.houses.first { it.name == "Farmtopia Manor" }
-    val manorBackWall =
-      world.aabbColliders.first {
-        it.tag == manor.name && (it.maxZ - it.minZ) in 0.50f..0.75f && it.minZ < manor.centerZ
-      }
+    // 1. Axis-aligned solid wall stop & diagonal slide on City Hospital Main Wing north wall
+    val hospitalWall = world.aabbColliders.first { it.tag == "City Hospital Main Wing" }
     val sim = GameSimulation(world)
     sim.isPlaying = true
     sim.dropPhase = DropPhase.GROUND
 
-    // Place player just behind the back wall and sprint perpendicularly straight into it at large dt (0.05f)
-    val startZ = manorBackWall.minZ - 1.2f
-    val wallMidX = (manorBackWall.minX + manorBackWall.maxX) * 0.5f
+    // Place player just north of the wall and sprint perpendicularly straight into it at large dt (0.05f)
+    val startZ = hospitalWall.minZ - 1.2f
+    val wallMidX = (hospitalWall.minX + hospitalWall.maxX) * 0.5f
     sim.teleportOnFootTo(wallMidX, startZ, 0f)
     sim.input.sprintHeld = true
     repeat(40) {
@@ -1770,12 +1762,12 @@ class GameSimulationTest {
       sim.step(0.05f)
     }
     assertTrue(
-      "Player must not pass through thin Farmtopia Manor wall (playerZ=${sim.playerZ}, wallMinZ=${manorBackWall.minZ})",
-      sim.playerZ <= manorBackWall.minZ - 0.35f,
+      "Player must not pass through City Hospital wall (playerZ=${sim.playerZ}, wallMinZ=${hospitalWall.minZ})",
+      sim.playerZ <= hospitalWall.minZ - 0.35f,
     )
 
-    // Diagonal movement against Farmtopia Manor back wall should slide smoothly along X while staying blocked in Z
-    sim.teleportOnFootTo(wallMidX - 1.5f, manorBackWall.minZ - 0.55f, 0f)
+    // Diagonal movement against City Hospital north wall should slide smoothly along X while staying blocked in Z
+    sim.teleportOnFootTo(wallMidX - 1.5f, hospitalWall.minZ - 0.55f, 0f)
     val slideStartX = sim.playerX
     repeat(20) {
       sim.camYawRad = kotlin.math.PI.toFloat()
@@ -1784,7 +1776,7 @@ class GameSimulationTest {
       sim.step(0.03f)
     }
     assertTrue("Diagonal movement must slide along wall X (startX=$slideStartX, endX=${sim.playerX})", sim.playerX > slideStartX + 1.0f)
-    assertTrue("Diagonal slide must remain outside wall Z (playerZ=${sim.playerZ}, wallMinZ=${manorBackWall.minZ})", sim.playerZ <= manorBackWall.minZ - 0.35f)
+    assertTrue("Diagonal slide must remain outside wall Z (playerZ=${sim.playerZ}, wallMinZ=${hospitalWall.minZ})", sim.playerZ <= hospitalWall.minZ - 0.35f)
 
     // 2. Rotated OrientedBoxCollider stop & tangential slide (Deca East Block, yaw = 32 deg, halfX = 3.8, halfZ = 5.25)
     val decaEast = world.orientedBoxColliders.first { it.tag == "Deca East Block" }
@@ -1832,8 +1824,11 @@ class GameSimulationTest {
       tangTravel > 2.5f,
     )
 
-    // 3. Open doorway on an enterable house remains enterable
-    val h = world.houses.first { it.facingSouth }
+    // 3. Open doorway on an enterable house (India map) remains enterable
+    val indiaWorld = sim.switchMap(GameMapId.INDIA)
+    sim.isPlaying = true
+    sim.dropPhase = DropPhase.GROUND
+    val h = indiaWorld.houses.first { it.facingSouth }
     val doorWallZ = h.centerZ + h.depth * 0.5f
     sim.teleportOnFootTo(h.centerX, doorWallZ + 1.5f, 0f)
     sim.input.sprintHeld = false
@@ -1928,17 +1923,18 @@ class GameSimulationTest {
     sim.isPlaying = true
     sim.dropPhase = DropPhase.GROUND
 
-    // Base running speed is 8.80 m/s (responsive battle royale pace)
-    assertEquals(8.80f, sim.currentBaseSprintSpeedMps(), 0.01f)
+    // Base running speed is moderate 5.40 m/s (controlled distance coverage with brisk Fast Run (2) limb cadence)
+    assertEquals(5.40f, sim.currentBaseSprintSpeedMps(), 0.01f)
+    assertEquals(3.60f, sim.currentWalkSpeedMps(), 0.01f)
 
-    // Kelly (+6%) -> 9.33 m/s
+    // Kelly (+6%) -> 5.72 m/s
     sim.toggleSkillKelly()
-    assertEquals(8.80f * 1.06f, sim.currentBaseSprintSpeedMps(), 0.02f)
+    assertEquals(5.40f * 1.06f, sim.currentBaseSprintSpeedMps(), 0.02f)
 
-    // Stack DJ Alok (+15%) and Joseph (+15%) -> 8.80 * 1.36 = 11.97 m/s
+    // Stack DJ Alok (+15%) and Joseph (+15%) -> 5.40 * 1.36 = 7.34 m/s
     sim.toggleSkillAlok()
     sim.toggleSkillJoseph()
-    assertEquals(8.80f * 1.36f, sim.currentBaseSprintSpeedMps(), 0.02f)
+    assertEquals(5.40f * 1.36f, sim.currentBaseSprintSpeedMps(), 0.02f)
 
     // 8x8 Grid coordinates A1..H8
     assertEquals("A1", sim.currentGridCellLabel(-220f, -220f))
@@ -2907,6 +2903,13 @@ class GameSimulationTest {
     buddy.x = baseX
     buddy.z = baseZ
     buddy.y = squadSim.playerY
+    // Move non-buddy enemy bots out of spawn sightline so they don't snipe the player right after revive
+    squadSim.pedestrians.forEach { ped ->
+      if (ped.id != buddy.id) {
+        ped.x = -260f
+        ped.z = 260f
+      }
+    }
     squadSim.playerHealth = 0f
     squadSim.step(0.05f)
 
@@ -4061,7 +4064,12 @@ class GameSimulationTest {
       val (cityCx, cityCz) = if (mapId == GameMapId.INDIA) 82f to 44f else 68f to 90f
 
       // Existing counts & zero-police rules strictly preserved
-      assertEquals(10, world.houses.size)
+      if (mapId == GameMapId.NEXTERA) {
+        assertEquals(0, world.houses.size)
+        assertEquals(27, world.glbBuildings.size)
+      } else {
+        assertEquals(10, world.houses.size)
+      }
       assertEquals(19, sim.pedestrians.size)
       assertTrue("Zero AI traffic cars on $mapId", sim.vehicles.none { it.isAiTraffic })
       assertTrue("Zero active police cars on $mapId", sim.policeCars.isEmpty())
@@ -4364,7 +4372,12 @@ class GameSimulationTest {
         sim.switchMap(GameMapId.INDIA)
       }
       assertEquals(mapId, sim.activeMapId)
-      assertEquals(10, sim.world.houses.size)
+      if (mapId == GameMapId.NEXTERA) {
+        assertEquals(0, sim.world.houses.size)
+        assertEquals(25, sim.world.glbBuildings.count { it.id.startsWith("glb_house_") })
+      } else {
+        assertEquals(10, sim.world.houses.size)
+      }
       assertEquals(19, sim.pedestrians.size)
       assertTrue("$mapId must keep zero AI traffic", sim.vehicles.none { it.isAiTraffic })
       if (mapId == GameMapId.NEXTERA) {
@@ -4794,64 +4807,106 @@ class GameSimulationTest {
     assertEquals("Only NEXTERA and INDIA maps should exist", listOf(GameMapId.NEXTERA, GameMapId.INDIA), GameMapId.entries)
 
     val sim = GameSimulation(WorldBuilder.buildKeyBayside())
-    for (mapId in listOf(GameMapId.NEXTERA, GameMapId.INDIA)) {
-      sim.switchMap(mapId)
-      assertEquals(mapId, sim.activeMapId)
 
-      val lowPolyCity = sim.world.glbBuildings.firstOrNull { it.assetPath == "low_poly_city_v2.glb" }
-      val fifteenBuildings = sim.world.glbBuildings.firstOrNull { it.assetPath == "pack_-_low_poly_-_15_building.glb" }
-      assertNotNull("$mapId must include low_poly_city_v2.glb", lowPolyCity)
-      assertNotNull("$mapId must include pack_-_low_poly_-_15_building.glb", fifteenBuildings)
+    // 1. NEXTERA: expanded equally on all 4 sides, old procedural houses removed, BOTH factories intact,
+    //    and all 25 file-based GLB houses (15 pack15 + 10 cityv2) scattered across Center, all 4 Sides & all 4 Corners!
+    assertEquals(GameMapId.NEXTERA, sim.activeMapId)
+    assertTrue("Nextera must remove all old non-file procedural houses", sim.world.houses.isEmpty())
+    assertNotNull("Nextera must preserve Sewing Factory", sim.world.glbBuildings.firstOrNull { it.id == "factory_sewing" })
+    assertNotNull("Nextera must preserve Abandoned Factory", sim.world.glbBuildings.firstOrNull { it.id == "factory_abandoned" })
 
-      assertEquals(420f, lowPolyCity!!.targetMaxHorizontalMeters, 0.5f)
-      assertEquals(224f, fifteenBuildings!!.targetMaxHorizontalMeters, 0.5f)
+    val glbHouses = sim.world.glbBuildings.filter { it.id.startsWith("glb_house_") }
+    assertEquals("Nextera must place all 25 scattered file-based GLB houses", 25, glbHouses.size)
+    val pack15Houses = glbHouses.filter { it.assetPath.startsWith(com.example.game.gl.BuildingGlbGpuModel.PACK15_HOUSE_PREFIX) }
+    val cityV2Houses = glbHouses.filter { it.assetPath.startsWith(com.example.game.gl.BuildingGlbGpuModel.CITYV2_HOUSE_PREFIX) }
+    assertEquals("Nextera must scatter all 15 houses from pack_-_low_poly_-_15_building.glb", 15, pack15Houses.size)
+    assertEquals("Nextera must scatter all 10 house blocks from low_poly_city_v2.glb", 10, cityV2Houses.size)
 
-      val centerDist = CollisionSolver.distXZ(lowPolyCity.x, lowPolyCity.z, fifteenBuildings.x, fifteenBuildings.z)
-      assertTrue("$mapId: both 2x cities must be widely separated (>=800m, got $centerDist)", centerDist >= 800f)
-      val westMaxX = lowPolyCity.x + lowPolyCity.targetMaxHorizontalMeters * 0.5f
-      val eastMinX = fifteenBuildings.x - (fifteenBuildings.targetMaxHorizontalMeters * (198f / 224f)) * 0.5f
-      assertTrue("$mapId: Low Poly City ($westMaxX) must stay clear west of mainland", westMaxX <= -275f)
-      assertTrue("$mapId: 15 Building Town ($eastMinX) must stay clear east of mainland", eastMinX >= 285f)
+    // Verify balanced 4-sided distribution (Center, North, South, West, East, and all 4 Corners)
+    assertTrue("Expected GLB houses in Center", glbHouses.count { kotlin.math.abs(it.x) < 160f && kotlin.math.abs(it.z) < 160f } >= 4)
+    assertTrue("Expected GLB houses along Far North edge", glbHouses.count { it.z < -260f } >= 4)
+    assertTrue("Expected GLB houses along Far South edge", glbHouses.count { it.z > 260f } >= 4)
+    assertTrue("Expected GLB houses along Far West edge", glbHouses.count { it.x < -260f } >= 4)
+    assertTrue("Expected GLB houses along Far East edge", glbHouses.count { it.x > 260f } >= 4)
+    assertTrue("Expected NW corner GLB house", glbHouses.any { it.x < -240f && it.z < -240f })
+    assertTrue("Expected NE corner GLB house", glbHouses.any { it.x > 240f && it.z < -240f })
+    assertTrue("Expected SW corner GLB house", glbHouses.any { it.x < -240f && it.z > 240f })
+    assertTrue("Expected SE corner GLB house", glbHouses.any { it.x > 240f && it.z > 240f })
 
-      // Both peninsulas must be flat dry land with zero blocking AABB/circle colliders inside either city
-      assertTrue("$mapId: Low Poly City center must be dry land", CollisionSolver.isOnLand(lowPolyCity.x, lowPolyCity.z))
-      assertTrue("$mapId: 15 Building Town center must be dry land", CollisionSolver.isOnLand(fifteenBuildings.x, fifteenBuildings.z))
-      assertEquals("$mapId: Low Poly City ground must be flat", 0f, sim.computeGroundHeight(lowPolyCity.x, lowPolyCity.z, 0f), 0.05f)
-      assertEquals("$mapId: 15 Building Town ground must be flat", 0f, sim.computeGroundHeight(fifteenBuildings.x, fifteenBuildings.z, 0f), 0.05f)
-
+    // Every scattered GLB house must sit on dry land, have loot, and have zero trees inside its footprint
+    for (house in glbHouses) {
+      assertTrue("${house.name} (${house.x}, ${house.z}) must sit on dry land", CollisionSolver.isOnLand(house.x, house.z))
+      assertTrue("${house.name} must spawn loot pickups", sim.worldLootItems.any { it.houseId == house.id })
+      val clearRadius = house.targetMaxHorizontalMeters * 0.42f
       assertTrue(
-        "$mapId: zero blocking AABB colliders inside Low Poly City",
-        sim.world.aabbColliders.none { it.maxX > -700f && it.minX < -280f && it.maxZ > -208f && it.minZ < 208f },
+        "${house.name} must have zero trees overlapping inside footprint",
+        sim.world.trees.none { CollisionSolver.distXZ(it.x, it.z, house.x, house.z) < clearRadius },
       )
-      assertTrue(
-        "$mapId: zero blocking AABB colliders inside 15 Building Town",
-        sim.world.aabbColliders.none { it.maxX > 291f && it.minX < 489f && it.maxZ > -112f && it.minZ < 112f },
-      )
-
-      // Free walking + district names + fast travel + loot inside both cities
-      sim.isPlaying = true
-      sim.dropPhase = DropPhase.GROUND
-      sim.teleportToLowPolyCity()
-      sim.camYawRad = 0f
-      sim.input.moveX = 0f
-      sim.input.moveY = -1f
-      val startWestZ = sim.playerZ
-      repeat(30) { sim.step(0.03f) }
-      assertTrue("$mapId: player must walk freely inside 2x Low Poly City", sim.playerZ < startWestZ - 3.0f)
-      assertEquals("LOW POLY CITY", sim.snapshotHud(isMuted = false).zoneName)
-
-      sim.teleportToFifteenBuildingTown()
-      sim.camYawRad = 0f
-      sim.input.moveX = 0f
-      sim.input.moveY = -1f
-      val startEastZ = sim.playerZ
-      repeat(30) { sim.step(0.03f) }
-      assertTrue("$mapId: player must walk freely inside 2x 15 Building Town", sim.playerZ < startEastZ - 3.0f)
-      assertEquals("15 BUILDING TOWN", sim.snapshotHud(isMuted = false).zoneName)
-
-      assertTrue("$mapId: Low Poly City must have loot", sim.worldLootItems.any { it.x in -700f..-280f })
-      assertTrue("$mapId: 15 Building Town must have loot", sim.worldLootItems.any { it.x in 291f..489f })
     }
+
+    // Fast-travel to scattered City / 15-Building houses works cleanly on Nextera
+    sim.isPlaying = true
+    sim.dropPhase = DropPhase.GROUND
+    sim.teleportToLowPolyCity()
+    assertTrue("Nextera Low Poly House fast-travel must land on dry land", CollisionSolver.isOnLand(sim.playerX, sim.playerZ))
+    sim.teleportToFifteenBuildingTown()
+    assertTrue("Nextera 15-Building House fast-travel must land on dry land", CollisionSolver.isOnLand(sim.playerX, sim.playerZ))
+
+    // 2. INDIA: preserves separated West 2x Low Poly City & East 2x 15 Building Town
+    sim.switchMap(GameMapId.INDIA)
+    assertEquals(GameMapId.INDIA, sim.activeMapId)
+
+    val lowPolyCity = sim.world.glbBuildings.firstOrNull { it.assetPath == "low_poly_city_v2.glb" }
+    val fifteenBuildings = sim.world.glbBuildings.firstOrNull { it.assetPath == "pack_-_low_poly_-_15_building.glb" }
+    assertNotNull("INDIA must include low_poly_city_v2.glb", lowPolyCity)
+    assertNotNull("INDIA must include pack_-_low_poly_-_15_building.glb", fifteenBuildings)
+
+    assertEquals(420f, lowPolyCity!!.targetMaxHorizontalMeters, 0.5f)
+    assertEquals(224f, fifteenBuildings!!.targetMaxHorizontalMeters, 0.5f)
+
+    val centerDist = CollisionSolver.distXZ(lowPolyCity.x, lowPolyCity.z, fifteenBuildings.x, fifteenBuildings.z)
+    assertTrue("INDIA: both 2x cities must be widely separated (>=800m, got $centerDist)", centerDist >= 800f)
+    val westMaxX = lowPolyCity.x + lowPolyCity.targetMaxHorizontalMeters * 0.5f
+    val eastMinX = fifteenBuildings.x - (fifteenBuildings.targetMaxHorizontalMeters * (198f / 224f)) * 0.5f
+    assertTrue("INDIA: Low Poly City ($westMaxX) must stay clear west of mainland", westMaxX <= -275f)
+    assertTrue("INDIA: 15 Building Town ($eastMinX) must stay clear east of mainland", eastMinX >= 285f)
+
+    assertTrue("INDIA: Low Poly City center must be dry land", CollisionSolver.isOnLand(lowPolyCity.x, lowPolyCity.z))
+    assertTrue("INDIA: 15 Building Town center must be dry land", CollisionSolver.isOnLand(fifteenBuildings.x, fifteenBuildings.z))
+    assertEquals("INDIA: Low Poly City ground must be flat", 0f, sim.computeGroundHeight(lowPolyCity.x, lowPolyCity.z, 0f), 0.05f)
+    assertEquals("INDIA: 15 Building Town ground must be flat", 0f, sim.computeGroundHeight(fifteenBuildings.x, fifteenBuildings.z, 0f), 0.05f)
+
+    assertTrue(
+      "INDIA: zero blocking AABB colliders inside Low Poly City",
+      sim.world.aabbColliders.none { it.maxX > -700f && it.minX < -280f && it.maxZ > -208f && it.minZ < 208f },
+    )
+    assertTrue(
+      "INDIA: zero blocking AABB colliders inside 15 Building Town",
+      sim.world.aabbColliders.none { it.maxX > 291f && it.minX < 489f && it.maxZ > -112f && it.minZ < 112f },
+    )
+
+    sim.isPlaying = true
+    sim.dropPhase = DropPhase.GROUND
+    sim.teleportToLowPolyCity()
+    sim.camYawRad = 0f
+    sim.input.moveX = 0f
+    sim.input.moveY = -1f
+    val startWestZ = sim.playerZ
+    repeat(30) { sim.step(0.03f) }
+    assertTrue("INDIA: player must walk freely inside 2x Low Poly City", sim.playerZ < startWestZ - 3.0f)
+    assertEquals("LOW POLY CITY", sim.snapshotHud(isMuted = false).zoneName)
+
+    sim.teleportToFifteenBuildingTown()
+    sim.camYawRad = 0f
+    sim.input.moveX = 0f
+    sim.input.moveY = -1f
+    val startEastZ = sim.playerZ
+    repeat(30) { sim.step(0.03f) }
+    assertTrue("INDIA: player must walk freely inside 2x 15 Building Town", sim.playerZ < startEastZ - 3.0f)
+    assertEquals("15 BUILDING TOWN", sim.snapshotHud(isMuted = false).zoneName)
+
+    assertTrue("INDIA: Low Poly City must have loot", sim.worldLootItems.any { it.x in -700f..-280f })
+    assertTrue("INDIA: 15 Building Town must have loot", sim.worldLootItems.any { it.x in 291f..489f })
   }
 }
 

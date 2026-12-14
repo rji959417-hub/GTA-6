@@ -31,6 +31,7 @@ import com.example.game.state.DropPhase
 import com.example.game.state.GameMapId
 import com.example.game.state.HudSnapshot
 import com.example.game.state.LootCategory
+import com.example.game.world.GlbBuildingSpec
 import com.example.game.world.HouseSpec
 import com.example.ui.theme.ElectricCyan
 import com.example.ui.theme.GoldenHour
@@ -48,6 +49,7 @@ fun MinimapRadar(
   houses: List<HouseSpec>,
   onTapMap: () -> Unit,
   modifier: Modifier = Modifier,
+  glbBuildings: List<GlbBuildingSpec> = emptyList(),
   radarSize: Dp = 116.dp,
   showGunshotAlerts: Boolean = true,
   showLootFinder: Boolean = true,
@@ -119,90 +121,87 @@ fun MinimapRadar(
             )
           }
 
-          // Shared Coastal Flanks on BOTH Nextera & India: West Low Poly City & East 15 Building Town
-          // West Flank: Low Poly City (low_poly_city_v2.glb, 420m) at X=[-700..-280], Z=[-208.15..+208.15]
-          drawRect(
-            color = shallowReef,
-            topLeft = toRadar(-728f, -234f),
-            size = Size(476f * scale, 468f * scale),
-          )
-          drawRect(
-            color = oliveLand,
-            topLeft = toRadar(-714f, -222f),
-            size = Size(448f * scale, 444f * scale),
-          )
-          drawRect(
-            color = Color(0xFF334155),
-            topLeft = toRadar(-700f, -208.15f),
-            size = Size(420f * scale, 416.3f * scale),
-          )
-          val lpcBlockXs = listOf(-680f, -584f, -488f, -392f)
-          val lpcBlockZs = listOf(-188f, -92f, 4f, 100f)
-          for (bx in lpcBlockXs) {
-            for (bz in lpcBlockZs) {
+          if (hud.activeMapId == GameMapId.INDIA) {
+            // India Coastal Flanks: West Low Poly City & East 15 Building Town
+            drawRect(
+              color = shallowReef,
+              topLeft = toRadar(-728f, -234f),
+              size = Size(476f * scale, 468f * scale),
+            )
+            drawRect(
+              color = oliveLand,
+              topLeft = toRadar(-714f, -222f),
+              size = Size(448f * scale, 444f * scale),
+            )
+            drawRect(
+              color = Color(0xFF334155),
+              topLeft = toRadar(-700f, -208.15f),
+              size = Size(420f * scale, 416.3f * scale),
+            )
+            val lpcBlockXs = listOf(-680f, -584f, -488f, -392f)
+            val lpcBlockZs = listOf(-188f, -92f, 4f, 100f)
+            for (bx in lpcBlockXs) {
+              for (bz in lpcBlockZs) {
+                drawRect(
+                  color = Color(0xFF60A5FA).copy(alpha = 0.80f),
+                  topLeft = toRadar(bx, bz),
+                  size = Size(76f * scale, 76f * scale),
+                )
+              }
+            }
+            drawRect(
+              color = ElectricCyan.copy(alpha = 0.90f),
+              topLeft = toRadar(-700f, -208.15f),
+              size = Size(420f * scale, 416.3f * scale),
+              style = Stroke(width = 1.6f),
+            )
+
+            drawRect(
+              color = shallowReef,
+              topLeft = toRadar(266f, -138f),
+              size = Size(248f * scale, 276f * scale),
+            )
+            drawRect(
+              color = oliveLand,
+              topLeft = toRadar(278f, -126f),
+              size = Size(224f * scale, 252f * scale),
+            )
+            drawRect(
+              color = Color(0xFF3F3B36),
+              topLeft = toRadar(291f, -112f),
+              size = Size(198f * scale, 224f * scale),
+            )
+            val fifteenFootprints =
+              listOf(
+                floatArrayOf(300f, -104f, 48f, 36f),
+                floatArrayOf(364f, -104f, 48f, 36f),
+                floatArrayOf(428f, -104f, 52f, 36f),
+                floatArrayOf(300f, -52f, 44f, 36f),
+                floatArrayOf(360f, -52f, 48f, 36f),
+                floatArrayOf(424f, -52f, 56f, 36f),
+                floatArrayOf(300f, -4f, 44f, 36f),
+                floatArrayOf(360f, -4f, 48f, 36f),
+                floatArrayOf(424f, -4f, 56f, 36f),
+                floatArrayOf(300f, 44f, 48f, 32f),
+                floatArrayOf(364f, 44f, 44f, 32f),
+                floatArrayOf(424f, 44f, 52f, 32f),
+                floatArrayOf(308f, 80f, 44f, 24f),
+                floatArrayOf(368f, 80f, 44f, 24f),
+                floatArrayOf(428f, 80f, 48f, 24f),
+              )
+            for (fp in fifteenFootprints) {
               drawRect(
-                color = Color(0xFF60A5FA).copy(alpha = 0.80f),
-                topLeft = toRadar(bx, bz),
-                size = Size(76f * scale, 76f * scale),
+                color = GoldenHour.copy(alpha = 0.85f),
+                topLeft = toRadar(fp[0], fp[1]),
+                size = Size(fp[2] * scale, fp[3] * scale),
               )
             }
-          }
-          drawRect(
-            color = ElectricCyan.copy(alpha = 0.90f),
-            topLeft = toRadar(-700f, -208.15f),
-            size = Size(420f * scale, 416.3f * scale),
-            style = Stroke(width = 1.6f),
-          )
-
-          // East Flank: 15 Building Town (pack_-_low_poly_-_15_building.glb, 224m) at X=[+291..+489], Z=[-112..+112]
-          drawRect(
-            color = shallowReef,
-            topLeft = toRadar(266f, -138f),
-            size = Size(248f * scale, 276f * scale),
-          )
-          drawRect(
-            color = oliveLand,
-            topLeft = toRadar(278f, -126f),
-            size = Size(224f * scale, 252f * scale),
-          )
-          drawRect(
-            color = Color(0xFF3F3B36),
-            topLeft = toRadar(291f, -112f),
-            size = Size(198f * scale, 224f * scale),
-          )
-          val fifteenFootprints =
-            listOf(
-              floatArrayOf(300f, -104f, 48f, 36f),
-              floatArrayOf(364f, -104f, 48f, 36f),
-              floatArrayOf(428f, -104f, 52f, 36f),
-              floatArrayOf(300f, -52f, 44f, 36f),
-              floatArrayOf(360f, -52f, 48f, 36f),
-              floatArrayOf(424f, -52f, 56f, 36f),
-              floatArrayOf(300f, -4f, 44f, 36f),
-              floatArrayOf(360f, -4f, 48f, 36f),
-              floatArrayOf(424f, -4f, 56f, 36f),
-              floatArrayOf(300f, 44f, 48f, 32f),
-              floatArrayOf(364f, 44f, 44f, 32f),
-              floatArrayOf(424f, 44f, 52f, 32f),
-              floatArrayOf(308f, 80f, 44f, 24f),
-              floatArrayOf(368f, 80f, 44f, 24f),
-              floatArrayOf(428f, 80f, 48f, 24f),
-            )
-          for (fp in fifteenFootprints) {
             drawRect(
-              color = GoldenHour.copy(alpha = 0.85f),
-              topLeft = toRadar(fp[0], fp[1]),
-              size = Size(fp[2] * scale, fp[3] * scale),
+              color = GoldenHour,
+              topLeft = toRadar(291f, -112f),
+              size = Size(198f * scale, 224f * scale),
+              style = Stroke(width = 1.6f),
             )
-          }
-          drawRect(
-            color = GoldenHour,
-            topLeft = toRadar(291f, -112f),
-            size = Size(198f * scale, 224f * scale),
-            style = Stroke(width = 1.6f),
-          )
-
-          if (hud.activeMapId == GameMapId.INDIA) {
             // Coastal turquoise reefs around India mainland, Lakshadweep & Andaman
             val indiaReefs =
               listOf(
@@ -328,24 +327,22 @@ fun MinimapRadar(
               drawCircle(color = GoldenHour, radius = 2.0f, center = p)
             }
           } else {
-            // Coastal turquoise halo around Nextera lobes
-            val coastalLobes =
-              listOf(
-                Triple(-18f, -184f, 84f),  // Intellect Island
-                Triple(-218f, 6f, 46f),    // Turbine Island
-                Triple(-172f, -86f, 68f),  // Museum
-                Triple(-24f, 22f, 134f),   // Central Island
-                Triple(-158f, 166f, 74f),  // Grav Labs
-                Triple(-6f, 168f, 94f),    // Plazaria & Deca Square
-                Triple(146f, 134f, 78f),   // Mud Site
-                Triple(164f, -14f, 92f),   // Rust & Mortar East
-                Triple(126f, -146f, 68f),  // Twin Bridge
-              )
-            for ((lx, lz, lr) in coastalLobes) {
-              drawCircle(color = shallowReef, radius = lr * scale, center = toRadar(lx, lz))
+            // Expanded 4-sided coastal reef halo around Nextera
+            drawRect(
+              color = shallowReef,
+              topLeft = toRadar(-424f, -424f),
+              size = Size(848f * scale, 848f * scale),
+            )
+            // Expanded 4-sided Nextera outer landmasses (North, South, East, West + 4 corners)
+            drawRect(color = oliveLand, topLeft = toRadar(-296f, -408f), size = Size(592f * scale, 176f * scale))
+            drawRect(color = oliveLand, topLeft = toRadar(-304f, 224f), size = Size(608f * scale, 184f * scale))
+            drawRect(color = oliveLand, topLeft = toRadar(-408f, -356f), size = Size(180f * scale, 348f * scale))
+            drawRect(color = oliveLand, topLeft = toRadar(-408f, 98f), size = Size(188f * scale, 280f * scale))
+            drawRect(color = oliveLand, topLeft = toRadar(220f, -356f), size = Size(188f * scale, 712f * scale))
+            for ((cx, cz) in listOf(Pair(-314f, -312f), Pair(314f, -312f), Pair(-314f, 314f), Pair(314f, 314f))) {
+              drawCircle(color = oliveLand, radius = 94f * scale, center = toRadar(cx, cz))
             }
-
-            // Dry Nextera landmasses
+            // Dry Nextera core landmasses
             drawCircle(color = oliveLand, radius = 71f * scale, center = toRadar(-18f, -184f))
             drawCircle(color = oliveLand, radius = 37f * scale, center = toRadar(-218f, 6f))
             drawCircle(color = oliveLand, radius = 58f * scale, center = toRadar(-172f, -86f))
@@ -459,6 +456,17 @@ fun MinimapRadar(
                 style = Stroke(width = 1.4f),
               )
             }
+          }
+
+          // All 25 Scattered Real File-Based GLB Houses on Radar (Center, Sides & Corners)
+          for (b in glbBuildings) {
+            if (!b.id.startsWith("glb_house_")) continue
+            val half = b.targetMaxHorizontalMeters * 0.42f
+            val tl = toRadar(b.x - half, b.z - half)
+            val side = (half * 2f * scale).coerceAtLeast(3.5f)
+            val fill = if (b.assetPath.startsWith("pack15_")) GoldenHour else ElectricCyan
+            drawRect(color = fill.copy(alpha = 0.88f), topLeft = tl, size = Size(side, side))
+            drawRect(color = ViceVoid, topLeft = tl, size = Size(side, side), style = Stroke(width = 1.0f))
           }
 
           // Vice Arms Gun Shop Beacon on Radar (only on maps that include the Gun Shop)

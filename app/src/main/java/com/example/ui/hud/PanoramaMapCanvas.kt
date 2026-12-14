@@ -38,6 +38,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.game.state.GameMapId
 import com.example.game.state.HudSnapshot
+import com.example.game.world.GlbBuildingSpec
 import com.example.game.world.HouseSpec
 import com.example.game.world.TerrainHeightfield
 import com.example.ui.theme.ElectricCyan
@@ -57,7 +58,8 @@ internal data class PanoramaMapViewport(
   val zoom: Float,
   val panX: Float,
   val panZ: Float,
-  val worldSpan: Float = 1260f,
+  val worldSpan: Float = 960f,
+  val isNextera: Boolean = true,
 ) {
   val ppm: Float = (min(widthPx, heightPx) / worldSpan) * zoom.coerceIn(1f, 3.6f)
 
@@ -69,8 +71,12 @@ internal data class PanoramaMapViewport(
 
   fun toWorld(px: Float, py: Float): Pair<Float, Float> {
     val safePpm = ppm.coerceAtLeast(0.05f)
-    val wx = (panX + (px - widthPx * 0.5f) / safePpm).coerceIn(-710f, 510f)
-    val wz = (panZ + (py - heightPx * 0.5f) / safePpm).coerceIn(-280f, 280f)
+    val wx =
+      if (isNextera) (panX + (px - widthPx * 0.5f) / safePpm).coerceIn(-435f, 435f)
+      else (panX + (px - widthPx * 0.5f) / safePpm).coerceIn(-710f, 510f)
+    val wz =
+      if (isNextera) (panZ + (py - heightPx * 0.5f) / safePpm).coerceIn(-435f, 435f)
+      else (panZ + (py - heightPx * 0.5f) / safePpm).coerceIn(-280f, 280f)
     return wx to wz
   }
 }
@@ -79,6 +85,7 @@ internal data class PanoramaMapViewport(
 internal fun PanoramaTacticalMapBox(
   hud: HudSnapshot,
   houses: List<HouseSpec>,
+  glbBuildings: List<GlbBuildingSpec> = emptyList(),
   zoom: Float,
   panX: Float,
   panZ: Float,
@@ -93,7 +100,8 @@ internal fun PanoramaTacticalMapBox(
 ) {
   val textMeasurer = rememberTextMeasurer()
   val mapId = hud.activeMapId
-  val worldSpan = 1260f
+  val isNextera = mapId == GameMapId.NEXTERA
+  val worldSpan = if (isNextera) 940f else 1260f
 
   Box(
     modifier =
@@ -101,9 +109,9 @@ internal fun PanoramaTacticalMapBox(
         .clip(RoundedCornerShape(12.dp))
         .background(Color(0xFF061A2E))
         .border(1.3.dp, ElectricCyan.copy(alpha = 0.68f), RoundedCornerShape(12.dp))
-        .pointerInput(zoom, panX, panZ, worldSpan) {
+        .pointerInput(zoom, panX, panZ, worldSpan, isNextera) {
           detectTapGestures { offset ->
-            val vp = PanoramaMapViewport(size.width.toFloat(), size.height.toFloat(), zoom, panX, panZ, worldSpan)
+            val vp = PanoramaMapViewport(size.width.toFloat(), size.height.toFloat(), zoom, panX, panZ, worldSpan, isNextera)
             val (wx, wz) = vp.toWorld(offset.x, offset.y)
             onTapWorld(wx, wz)
           }
@@ -120,11 +128,12 @@ internal fun PanoramaTacticalMapBox(
         .testTag("tactical_8x8_map_canvas")
   ) {
     Canvas(modifier = Modifier.fillMaxSize()) {
-      val vp = PanoramaMapViewport(size.width, size.height, zoom, panX, panZ, worldSpan)
+      val vp = PanoramaMapViewport(size.width, size.height, zoom, panX, panZ, worldSpan, isNextera)
       drawPanoramaMapScene(
         vp = vp,
         mapId = mapId,
         houses = houses,
+        glbBuildings = glbBuildings,
         hud = hud,
         textMeasurer = textMeasurer,
         showInteractiveMarkers = true,
@@ -219,19 +228,22 @@ private fun MapControlPill(
 internal fun DrawScope.drawPanoramaPreviewArtwork(
   mapId: GameMapId,
 ) {
+  val isNextera = mapId == GameMapId.NEXTERA
   val vp =
     PanoramaMapViewport(
       widthPx = size.width,
       heightPx = size.height,
       zoom = 1.0f,
-      panX = -100f,
+      panX = if (isNextera) 0f else -100f,
       panZ = 0f,
-      worldSpan = 1260f,
+      worldSpan = if (isNextera) 940f else 1260f,
+      isNextera = isNextera,
     )
   drawPanoramaMapScene(
     vp = vp,
     mapId = mapId,
     houses = emptyList(),
+    glbBuildings = emptyList(),
     hud = null,
     textMeasurer = null,
     showInteractiveMarkers = false,
@@ -242,6 +254,7 @@ private fun DrawScope.drawPanoramaMapScene(
   vp: PanoramaMapViewport,
   mapId: GameMapId,
   houses: List<HouseSpec>,
+  glbBuildings: List<GlbBuildingSpec>,
   hud: HudSnapshot?,
   textMeasurer: TextMeasurer?,
   showInteractiveMarkers: Boolean,
@@ -294,10 +307,12 @@ private fun DrawScope.drawPanoramaMapScene(
 
   // 3. Detailed landmass, turquoise coastal reefs, contour bands & roads
   when (mapId) {
-    GameMapId.INDIA -> drawIndiaHighResLandmass(vp)
+    GameMapId.INDIA -> {
+      drawIndiaHighResLandmass(vp)
+      drawDualGlbCityFlanks(vp)
+    }
     GameMapId.NEXTERA -> drawNexteraHighResLandmass(vp)
   }
-  drawDualGlbCityFlanks(vp)
 
   // Shared TerrainHeightfield highway & road network for razor-sharp cartography
   val roadSegs =
@@ -327,11 +342,20 @@ private fun DrawScope.drawPanoramaMapScene(
     }
   }
 
-  // 4. Houses
+  // 4. Houses (procedural houses on India + 25 scattered real GLB file houses on Nextera)
   for (house in houses) {
     val tl = vp.toPx(house.centerX - house.width * 0.5f, house.centerZ - house.depth * 0.5f)
     val sz = Size((house.width * vp.ppm).coerceAtLeast(2.4f), (house.depth * vp.ppm).coerceAtLeast(2.4f))
     drawRect(GoldenHour.copy(alpha = 0.84f), topLeft = tl, size = sz)
+  }
+  for (b in glbBuildings) {
+    if (!b.id.startsWith("glb_house_")) continue
+    val half = b.targetMaxHorizontalMeters * 0.42f
+    val tl = vp.toPx(b.x - half, b.z - half)
+    val side = (half * 2f * vp.ppm).coerceAtLeast(4.2f)
+    val fill = if (b.assetPath.startsWith("pack15_")) GoldenHour else ElectricCyan
+    drawRect(fill.copy(alpha = 0.88f), topLeft = tl, size = Size(side, side))
+    drawRect(ViceVoid.copy(alpha = 0.72f), topLeft = tl, size = Size(side, side), style = Stroke(width = 1.0f))
   }
 
   // 5. Named POIs
@@ -357,8 +381,10 @@ private fun DrawScope.drawPanoramaMapScene(
         )
       GameMapId.NEXTERA ->
         listOf(
-          Triple("LOW POLY CITY", -490f, -218f),
-          Triple("15 BUILDING TOWN", 390f, -124f),
+          Triple("NORTH RIDGE", 0f, -335f),
+          Triple("SOUTH COAST", 0f, 332f),
+          Triple("WEST HIGHLANDS", -312f, -148f),
+          Triple("EAST PLAINS", 308f, -72f),
           Triple("INTELLECT", -18f, -180f),
           Triple("TURBINE", -214f, 6f),
           Triple("MUSEUM", -178f, -80f),
@@ -551,6 +577,12 @@ private fun DrawScope.drawIndiaHighResLandmass(vp: PanoramaMapViewport) {
 }
 
 private fun DrawScope.drawNexteraHighResLandmass(vp: PanoramaMapViewport) {
+  // Expanded 4-sided coastal reef halo (North, South, East, West + 4 corners)
+  drawRect(
+    color = Color(0xFF155E75).copy(alpha = 0.85f),
+    topLeft = vp.toPx(-422f, -422f),
+    size = Size(844f * vp.ppm, 844f * vp.ppm),
+  )
   val reefs =
     listOf(
       Triple(-18f, -184f, 84f), Triple(-218f, 6f, 46f), Triple(-172f, -86f, 70f),
@@ -559,6 +591,16 @@ private fun DrawScope.drawNexteraHighResLandmass(vp: PanoramaMapViewport) {
     )
   for ((lx, lz, lr) in reefs) {
     drawCircle(Color(0xFF155E75).copy(alpha = 0.85f), radius = lr * vp.ppm, center = vp.toPx(lx, lz))
+  }
+
+  // Expanded 4-Sided Nextera Outer Landmass (North, South, East, West + 4 Corners)
+  drawRect(Color(0xFF284D35), topLeft = vp.toPx(-296f, -408f), size = Size(592f * vp.ppm, 176f * vp.ppm))
+  drawRect(Color(0xFF284D35), topLeft = vp.toPx(-304f, 224f), size = Size(608f * vp.ppm, 184f * vp.ppm))
+  drawRect(Color(0xFF284D35), topLeft = vp.toPx(-408f, -356f), size = Size(180f * vp.ppm, 348f * vp.ppm))
+  drawRect(Color(0xFF284D35), topLeft = vp.toPx(-408f, 98f), size = Size(188f * vp.ppm, 280f * vp.ppm))
+  drawRect(Color(0xFF284D35), topLeft = vp.toPx(220f, -356f), size = Size(188f * vp.ppm, 712f * vp.ppm))
+  for ((cx, cz) in listOf(Pair(-314f, -312f), Pair(314f, -312f), Pair(-314f, 314f), Pair(314f, 314f))) {
+    drawCircle(Color(0xFF284D35), radius = 94f * vp.ppm, center = vp.toPx(cx, cz))
   }
 
   val lobes =

@@ -238,7 +238,7 @@ class ViceGlRenderer(
   @Volatile private var supercarsPreloadAttempted = false
   @Volatile private var extraAssetsPreloadAttempted = false
   @Volatile private var cityMiniPreloadRunning = false
-  @Volatile private var cityMiniPreloadAttempted = false
+  private val attemptedCityAssetGroups = ConcurrentHashMap.newKeySet<String>()
   @Volatile private var preloadRunning = false
   @Volatile private var preloadingTargetVersion = -1
   @Volatile private var glbPreloadRunning = false
@@ -320,7 +320,7 @@ class ViceGlRenderer(
     airForceOnePreloadAttempted = false
     supercarsPreloadAttempted = false
     extraAssetsPreloadAttempted = false
-    cityMiniPreloadAttempted = false
+    attemptedCityAssetGroups.clear()
     startBackgroundPreloadIfNeeded()
     try {
       glVersionCached = GLES20.glGetString(GLES20.GL_VERSION).orEmpty()
@@ -581,27 +581,67 @@ class ViceGlRenderer(
   }
 
   private fun startCityMiniPreloadIfNeeded() {
+    if (cityMiniPreloadRunning) return
     val activeAssets = sim.world.glbBuildings.map { BuildingGlbGpuModel.normalizeKey(it.assetPath) }.toSet()
-    val targets =
+
+    val needPack15Split =
+      activeAssets.any { it.startsWith(BuildingGlbGpuModel.PACK15_HOUSE_PREFIX) } &&
+        "pack15_split" !in attemptedCityAssetGroups
+    val needCityV2Split =
+      activeAssets.any { it.startsWith(BuildingGlbGpuModel.CITYV2_HOUSE_PREFIX) } &&
+        "cityv2_split" !in attemptedCityAssetGroups
+    val fullTargets =
       listOf(
         BuildingGlbGpuModel.LOW_POLY_CITY_V2_GLB_ASSET to BuildingGlbGpuModel.TARGET_LOW_POLY_CITY_V2_SPAN_METERS,
         BuildingGlbGpuModel.PACK_15_BUILDING_GLB_ASSET to BuildingGlbGpuModel.TARGET_PACK_15_BUILDING_SPAN_METERS,
-      ).filter { (assetPath, _) -> BuildingGlbGpuModel.normalizeKey(assetPath) in activeAssets }
-    if (targets.isEmpty()) return
-    val needsAny =
-      targets.any { (assetPath, _) ->
+      ).filter { (assetPath, _) ->
         val key = BuildingGlbGpuModel.normalizeKey(assetPath)
-        !buildingGlbModels.containsKey(key) && !preloadedBuildingModels.containsKey(key)
+        key in activeAssets &&
+          key !in attemptedCityAssetGroups &&
+          !buildingGlbModels.containsKey(key) &&
+          !preloadedBuildingModels.containsKey(key)
       }
-    if (!needsAny || cityMiniPreloadRunning || cityMiniPreloadAttempted) return
+
+    if (!needPack15Split && !needCityV2Split && fullTargets.isEmpty()) return
     cityMiniPreloadRunning = true
-    cityMiniPreloadAttempted = true
+    if (needPack15Split) attemptedCityAssetGroups.add("pack15_split")
+    if (needCityV2Split) attemptedCityAssetGroups.add("cityv2_split")
+    for ((assetPath, _) in fullTargets) {
+      attemptedCityAssetGroups.add(BuildingGlbGpuModel.normalizeKey(assetPath))
+    }
+
     val ctx = appContext
     val worker =
       Thread(
         {
           try {
-            for ((assetPath, spanMeters) in targets) {
+            if (needPack15Split) {
+              val splitMap =
+                BuildingGlbGpuModel.preloadSplitBuildingsFromAssets(
+                  context = ctx,
+                  sourceAssetPath = BuildingGlbGpuModel.PACK_15_BUILDING_GLB_ASSET,
+                  subVolumes = BuildingGlbGpuModel.PACK15_HOUSE_SUBVOLUMES,
+                )
+              for ((k, data) in splitMap) {
+                if (!buildingGlbModels.containsKey(k)) {
+                  preloadedBuildingModels[k] = data
+                }
+              }
+            }
+            if (needCityV2Split) {
+              val splitMap =
+                BuildingGlbGpuModel.preloadSplitBuildingsFromAssets(
+                  context = ctx,
+                  sourceAssetPath = BuildingGlbGpuModel.LOW_POLY_CITY_V2_GLB_ASSET,
+                  subVolumes = BuildingGlbGpuModel.CITYV2_HOUSE_SUBVOLUMES,
+                )
+              for ((k, data) in splitMap) {
+                if (!buildingGlbModels.containsKey(k)) {
+                  preloadedBuildingModels[k] = data
+                }
+              }
+            }
+            for ((assetPath, spanMeters) in fullTargets) {
               val key = BuildingGlbGpuModel.normalizeKey(assetPath)
               if (!buildingGlbModels.containsKey(key) && !preloadedBuildingModels.containsKey(key)) {
                 BuildingGlbGpuModel.preloadFromAssets(
@@ -614,7 +654,7 @@ class ViceGlRenderer(
               }
             }
           } catch (err: Throwable) {
-            Log.e("ViceGL", "City Mini GLB preload failed", err)
+            Log.e("ViceGL", "City Mini / Split House GLB preload failed", err)
           } finally {
             cityMiniPreloadRunning = false
           }
@@ -960,15 +1000,18 @@ class ViceGlRenderer(
       }
     }
     if (!uploadedOneGlb && preloadedBuildingModels.isNotEmpty()) {
-      val firstKey = preloadedBuildingModels.keys.firstOrNull()
-      if (firstKey != null) {
-        val readyBuilding = preloadedBuildingModels.remove(firstKey)
-        if (readyBuilding != null) {
-          BuildingGlbGpuModel.uploadPreloaded(readyBuilding)?.let { uploaded ->
-            buildingGlbModels[firstKey] = uploaded
-          }
-          uploadedOneGlb = true
+      var budget = 2
+      while (budget > 0 && preloadedBuildingModels.isNotEmpty()) {
+        val firstKey = preloadedBuildingModels.keys.firstOrNull() ?: break
+        val readyBuilding = preloadedBuildingModels.remove(firstKey) ?: continue
+        BuildingGlbGpuModel.uploadPreloaded(readyBuilding)?.let { uploaded ->
+          buildingGlbModels[firstKey] = uploaded
         }
+        uploadedOneGlb = true
+        val isSplitHouse =
+          firstKey.startsWith(BuildingGlbGpuModel.PACK15_HOUSE_PREFIX) ||
+            firstKey.startsWith(BuildingGlbGpuModel.CITYV2_HOUSE_PREFIX)
+        budget -= if (isSplitHouse) 1 else 2
       }
     }
     if (!uploadedOneGlb && preloadedGrassModels.isNotEmpty()) {

@@ -87,9 +87,27 @@ object TerrainHeightfield {
       RoadSeg(102f, -2f, 168f, -2f, 4.5f),    // East-West Factory Service Boulevard
       RoadSeg(130f, 22f, 130f, -2f, 4.5f),    // South Connector -> Central E-W Highway
       RoadSeg(88f, -18f, 102f, -2f, 4.5f),    // West Connector -> Zipway / Mortar Highway
-      // 47..48: West Low Poly City (-490, 0) & East 15 Building Town (+390, 0) Causeway Highways
-      RoadSeg(-280f, -80f, -178f, -80f, 4.8f), // Museum West -> Low Poly City East Edge
-      RoadSeg(178f, 20f, 292f, 20f, 4.8f),     // Rust Town East -> 15 Building Town West Edge
+      // 47..58: Expanded 4-Sided Nextera Outer Perimeter & Cross Highways (North, South, East, West)
+      RoadSeg(-178f, -80f, -268f, -124f, 4.6f), // Museum -> West Highlands
+      RoadSeg(-268f, -124f, -282f, -268f, 4.6f), // West Highlands -> NW Corner
+      RoadSeg(-282f, -268f, -148f, -318f, 4.6f), // NW Corner -> North-West Ridge
+      RoadSeg(-148f, -318f, 18f, -326f, 4.6f),   // North Ridge Highway
+      RoadSeg(18f, -326f, 168f, -314f, 4.6f),    // North Ridge -> NE Corridor
+      RoadSeg(168f, -314f, 268f, -268f, 4.6f),   // NE Corridor -> NE Corner
+      RoadSeg(268f, -268f, 294f, -138f, 4.6f),   // NE Corner -> East Plains North
+      RoadSeg(294f, -138f, 296f, 24f, 4.6f),     // East Outer Highway
+      RoadSeg(296f, 24f, 294f, 186f, 4.6f),      // East Outer Highway South
+      RoadSeg(294f, 186f, 268f, 276f, 4.6f),     // East South -> SE Corner
+      RoadSeg(268f, 276f, 148f, 314f, 4.6f),     // SE Corner -> South-East Coast
+      RoadSeg(148f, 314f, -22f, 322f, 4.6f),     // South Outer Highway
+      RoadSeg(-22f, 322f, -168f, 308f, 4.6f),    // South-West Highway
+      RoadSeg(-168f, 308f, -268f, 268f, 4.6f),   // South-West -> SW Corner
+      RoadSeg(-268f, 268f, -258f, 168f, 4.6f),   // SW Corner -> West South-Side
+      RoadSeg(-258f, 168f, -158f, 166f, 4.6f),   // West South-Side -> Grav Labs
+      RoadSeg(178f, 20f, 296f, 24f, 4.6f),       // Rust Town -> East Outer Highway
+      RoadSeg(118f, -148f, 168f, -314f, 4.5f),   // Twin Bridge -> NE Ridge Connector
+      RoadSeg(24f, 204f, -22f, 322f, 4.5f),      // Deca Square -> South Outer Highway
+      RoadSeg(-18f, -236f, 18f, -326f, 4.5f),    // Intellect North -> Far North Highway
     )
 
   val indiaRoadSegments: List<RoadSeg> =
@@ -285,14 +303,23 @@ object TerrainHeightfield {
     val dTurbineIsland = sdEllipse(x, z, -218f, 6f, 33f, 44f)
     val dPierApproach = sdBox(x, z, -198f, 62f, 8f, 10f)
 
-    // Separate flat peninsulas + highway causeways for 2x Low Poly City (West) & 2x 15 Building Town (East)
-    val dLowPolyCityWest = sdRoundBox(x, z, -490f, 0f, 224f, 222f, 22f)
-    val dLowPolyCauseway = sdRoundBox(x, z, -242f, -80f, 42f, 11f, 5f)
-    val dFifteenTownEast = sdRoundBox(x, z, 390f, 0f, 112f, 126f, 18f)
-    val dFifteenCauseway = sdRoundBox(x, z, 248f, 20f, 48f, 11f, 5f)
-    val dGlbCities = min(min(dLowPolyCityWest, dLowPolyCauseway), min(dFifteenTownEast, dFifteenCauseway))
+    // Expanded 4-Sided Nextera Outer Landmass (North, South, East, West + 4 Corners, ~820m x 820m)
+    val dNorthExpand = sdRoundBox(x, z, 0f, -322f, 296f, 88f, 44f)
+    val dSouthExpand = sdRoundBox(x, z, 0f, 316f, 304f, 92f, 44f)
+    val dWestNorthExpand = sdRoundBox(x, z, -318f, -182f, 90f, 174f, 42f)
+    val dWestSouthExpand = sdRoundBox(x, z, -314f, 238f, 94f, 140f, 42f)
+    val dEastExpand = sdRoundBox(x, z, 314f, 0f, 94f, 356f, 46f)
+    val dCornerNW = sdEllipse(x, z, -314f, -312f, 96f, 96f)
+    val dCornerNE = sdEllipse(x, z, 314f, -312f, 96f, 96f)
+    val dCornerSW = sdEllipse(x, z, -314f, 314f, 96f, 96f)
+    val dCornerSE = sdEllipse(x, z, 314f, 314f, 96f, 96f)
+    val dFourSideExpand =
+      min(
+        min(min(dNorthExpand, dSouthExpand), min(dWestNorthExpand, dWestSouthExpand)),
+        min(dEastExpand, min(min(dCornerNW, dCornerNE), min(dCornerSW, dCornerSE))),
+      )
 
-    val landDist = min(min(mainland, min(dIntellectIsland, dTurbineIsland)), min(dPierApproach, dGlbCities))
+    val landDist = min(min(mainland, min(dIntellectIsland, dTurbineIsland)), min(dPierApproach, dFourSideExpand))
     return landDist + warp
   }
 
@@ -363,18 +390,41 @@ object TerrainHeightfield {
     return landDist + warp
   }
 
-  private val nexteraHouseLots =
+  // Flat foundation pads for the 25 individual file-based GLB houses spread across expanded Nextera
+  // (Center, North, South, East, West sides & all 4 corners in 1-2 house compounds)
+  val nexteraGlbHousePads =
     arrayOf(
-      floatArrayOf(-72f, -18f, 12f, 10f),
-      floatArrayOf(-72f, 34f, 11f, 10f),
-      floatArrayOf(-154f, -66f, 12f, 10f),
-      floatArrayOf(-66f, 126f, 12f, 11f),
-      floatArrayOf(24f, 144f, 12f, 10f),
-      floatArrayOf(-126f, 146f, 11f, 10f),
-      floatArrayOf(164f, 26f, 14f, 11f),
-      floatArrayOf(148f, -72f, 11f, 10f),
-      floatArrayOf(154f, 122f, 12f, 10f),
-      floatArrayOf(106f, -124f, 12f, 10f),
+      // Center (bich me)
+      floatArrayOf(-88f, -54f, 15f, 14f),
+      floatArrayOf(-82f, 68f, 14f, 14f),
+      floatArrayOf(-56f, 88f, 14f, 14f),
+      floatArrayOf(18f, -46f, 15f, 14f),
+      floatArrayOf(56f, -64f, 19f, 19f),
+      // North side & North edge
+      floatArrayOf(-108f, -296f, 19f, 16f),
+      floatArrayOf(-52f, -312f, 15f, 15f),
+      floatArrayOf(44f, -342f, 16f, 15f),
+      floatArrayOf(108f, -328f, 20f, 20f),
+      // South side & South edge
+      floatArrayOf(-102f, 286f, 19f, 16f),
+      floatArrayOf(-42f, 304f, 15f, 15f),
+      floatArrayOf(56f, 336f, 19f, 16f),
+      floatArrayOf(118f, 318f, 20f, 20f),
+      // West side & West edge
+      floatArrayOf(-292f, -158f, 16f, 16f),
+      floatArrayOf(-318f, -94f, 17f, 16f),
+      floatArrayOf(-286f, 194f, 16f, 16f),
+      floatArrayOf(-334f, 256f, 21f, 21f),
+      // East side & East edge
+      floatArrayOf(276f, -108f, 20f, 18f),
+      floatArrayOf(328f, -44f, 16f, 16f),
+      floatArrayOf(282f, 98f, 21f, 21f),
+      floatArrayOf(342f, 154f, 19f, 19f),
+      // 4 Outer Corners (kinaro per)
+      floatArrayOf(-312f, -304f, 22f, 22f),
+      floatArrayOf(296f, -302f, 22f, 22f),
+      floatArrayOf(-294f, 318f, 22f, 22f),
+      floatArrayOf(298f, 306f, 20f, 20f),
     )
 
   private val indiaLandmarkPads =
@@ -419,13 +469,11 @@ object TerrainHeightfield {
     d = min(d, sdBox(x, z, -198f, 66f, 6f, 12f))
     // Metro City Area flat plateau (cx = 68, cz = 90)
     d = min(d, sdBox(x, z, 68f, 90f, 36f, 36f))
-    // Industrial Factory District flat plateau (2x Sewing + 2x Abandoned Factory)
+    // Industrial Factory District flat plateau (2x Sewing + 2x Abandoned Factory — preserved intact)
     d = min(d, sdBox(x, z, 136f, -24f, 58f, 26f))
-    // 2x Low Poly City (West) & 2x 15 Building Town (East) flat city plateaus
-    d = min(d, sdBox(x, z, -490f, 0f, 218f, 216f))
-    d = min(d, sdBox(x, z, 390f, 0f, 108f, 120f))
 
-    for (lot in nexteraHouseLots) {
+    // Flat pads under every scattered file-based GLB house across Center, Sides & Corners
+    for (lot in nexteraGlbHousePads) {
       if (abs(x - lot[0]) - lot[2] >= d || abs(z - lot[1]) - lot[3] >= d) continue
       d = min(d, sdBox(x, z, lot[0], lot[1], lot[2], lot[3]))
     }
@@ -496,10 +544,10 @@ object TerrainHeightfield {
     val coast = signedCoastDistanceNextera(x, z)
     if (coast > 8.5f) {
       val outerDist = max(abs(x), abs(z))
-      if (outerDist <= 325f) {
+      if (outerDist <= 460f) {
         return -1.18f
       }
-      val ringMask = smoothstep(328f, 385f, outerDist) * (1f - smoothstep(715f, 775f, outerDist) * 0.45f)
+      val ringMask = smoothstep(465f, 540f, outerDist) * (1f - smoothstep(875f, 935f, outerDist) * 0.45f)
       val archNoise = fbm(x * 0.0068f + 1.9f, z * 0.0068f - 4.3f)
       val islandBand = smoothstep(0.38f, 0.72f, archNoise)
       val ridge = ridged(x * 0.015f - 3.1f, z * 0.015f + 2.7f)

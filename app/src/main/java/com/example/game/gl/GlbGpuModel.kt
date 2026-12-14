@@ -37,8 +37,12 @@ enum class FbxAnimKey(
 ) {
   RUN(
     key = "run",
-    primaryFileName = "Fast Run (1).fbx",
+    primaryFileName = "Fast Run (2).fbx",
     fallbackFileNames = listOf(
+      "fast_run(2).fbx",
+      "Fast%20Run%20(2).fbx",
+      "fast_run%282%29.fbx",
+      "Fast Run (1).fbx",
       "Fast Run.fbx",
       "fast run.fbx",
       "fast-run.fbx",
@@ -252,15 +256,15 @@ class CharacterAnimationMixer(
     val rawAlpha = (fadeElapsedSec / fadeDur).coerceIn(0f, 1f)
     val crossAlpha = rawAlpha * rawAlpha * (3f - 2f * rawAlpha)
 
-    // Advance active & fading-out clip timers in LoopRepeat mode at exact 1.82 cycles/s (0.55s/cycle) while running
+    // Advance active & fading-out clip timers in LoopRepeat mode with quick arm/leg cadence (2.15 cycles/s at sprint)
     val activeK = currentKey
     if (activeK != null) {
       val clipDur = actions[activeK]?.durationSec?.coerceAtLeast(0.25f) ?: 0.65f
       val clampedSpd = speedNorm.coerceIn(0f, 1.35f)
-      val targetCycleHz = 0.82f + clampedSpd * (GlbGpuModel.RUN_CYCLE_HZ - 0.82f)
+      val targetCycleHz = 0.96f + clampedSpd * (GlbGpuModel.RUN_CYCLE_HZ - 0.96f)
       val timeScale =
         when (activeK) {
-          FbxAnimKey.RUN -> (clipDur * targetCycleHz).coerceIn(0.45f, 2.50f)
+          FbxAnimKey.RUN -> (clipDur * targetCycleHz).coerceIn(0.55f, 2.80f)
           FbxAnimKey.SHOOT -> 1.0f
           FbxAnimKey.GAMEPLAY -> 1.0f
           FbxAnimKey.SALUTE -> 1.0f
@@ -273,7 +277,7 @@ class CharacterAnimationMixer(
         if (prevK == FbxAnimKey.RUN) {
           val clipDur = actions[prevK]?.durationSec?.coerceAtLeast(0.25f) ?: 0.65f
           val clampedSpd = speedNorm.coerceIn(0f, 1.35f)
-          (clipDur * (0.82f + clampedSpd * (GlbGpuModel.RUN_CYCLE_HZ - 0.82f))).coerceIn(0.45f, 2.50f)
+          (clipDur * (0.96f + clampedSpd * (GlbGpuModel.RUN_CYCLE_HZ - 0.96f))).coerceIn(0.55f, 2.80f)
         } else {
           1.0f
         }
@@ -371,7 +375,7 @@ class CharacterAnimationMixer(
         return rawRun.copy(
           pelvisBounceY = lockedPelvisY * 0.85f,
           pelvisSwayX = strideBalanceSwayX,
-          pelvisSurgeZ = basePose.pelvisSurgeZ,
+          pelvisSurgeZ = basePose.pelvisSurgeZ.coerceIn(-0.025f, 0.025f), // In-place: zero root travel, tiny athletic bob only
           pelvisYawDeg = rawRun.pelvisYawDeg * effStrideScale,
           pelvisRollDeg = (rawRun.pelvisRollDeg * 0.35f * effStrideScale + turnPelvisRoll).coerceIn(-14f, 14f),
           rootPitchDeg = targetRootPitch,
@@ -643,12 +647,21 @@ class GlbGpuModel private constructor(
   ): Boolean {
     if (context == null) return false
     return try {
-      val fileNames = listOf("Fast Run (1).fbx", "Fast Run.fbx", "fast run.fbx", "fast-run.fbx", "Fast%20Run.fbx")
+      val fileNames = listOf(
+        "Fast Run (2).fbx",
+        "fast_run(2).fbx",
+        "Fast%20Run%20(2).fbx",
+        "Fast Run (1).fbx",
+        "Fast Run.fbx",
+        "fast run.fbx",
+        "fast-run.fbx",
+        "Fast%20Run.fbx",
+      )
       val assetPaths = fileNames.flatMap { name ->
         listOf(name, "assets/aistudio/$name", "public/assets/aistudio/$name", "aistudio/$name")
       }
       var bytes: ByteArray? = null
-      var resolvedName = "Fast Run (1).fbx"
+      var resolvedName = "Fast Run (2).fbx"
       for (path in assetPaths) {
         bytes = runCatching { context.assets.open(path).use { it.readBytes() } }.getOrNull()
         if (bytes != null) {
@@ -1089,12 +1102,12 @@ class GlbGpuModel private constructor(
     const val NEYMAR_GLB_ASSET = "/neymar_runing.glb"
     // Slightly more compact natural human stature (~1.34 m tall, ~150-155 px x 60-65 px on screen with natural human proportions)
     const val TARGET_HERO_HEIGHT_METERS = 1.34f
-    // Exact running biomechanics spec:
-    // 5.0 m/s speed, 0.55 s full cycle (1.82 cycles/s), max 0.75 m foot separation,
-    // 40 deg leg swing, 35 deg arm swing, 90 deg elbow bend.
-    const val RUN_SPEED_MPS = 5.0f
-    const val RUN_CYCLE_DURATION_SEC = 0.55f
-    const val RUN_CYCLE_HZ = 1.82f
+    // Running biomechanics spec:
+    // Moderate 5.4 m/s forward map speed with brisk 2.15 cycles/s (0.465 s/cycle) fast-run limb cadence,
+    // max 0.75 m foot separation, 40 deg leg swing, 35 deg arm swing, 90 deg elbow bend.
+    const val RUN_SPEED_MPS = 5.4f
+    const val RUN_CYCLE_DURATION_SEC = 0.465f
+    const val RUN_CYCLE_HZ = 2.15f
     const val RUN_MAX_FOOT_SEPARATION_METERS = 0.75f
     const val RUN_LEG_SWING_ANGLE_DEG = 40f
     const val RUN_ARM_SWING_ANGLE_DEG = 35f
@@ -2145,7 +2158,10 @@ class GlbGpuModel private constructor(
             val isEquivalentPrimary =
               fallbackName.equals(animKey.primaryFileName, ignoreCase = true) ||
                 (animKey == FbxAnimKey.RUN &&
-                  (fallbackName.equals("Fast Run.fbx", ignoreCase = true) ||
+                  (fallbackName.equals("fast_run(2).fbx", ignoreCase = true) ||
+                    fallbackName.equals("Fast%20Run%20(2).fbx", ignoreCase = true) ||
+                    fallbackName.equals("Fast Run (1).fbx", ignoreCase = true) ||
+                    fallbackName.equals("Fast Run.fbx", ignoreCase = true) ||
                     fallbackName == "fast-run.fbx" ||
                     fallbackName == "fast%20run.fbx"))
             val assetCandidates = listOf(fallbackName, "assets/aistudio/$fallbackName", "public/assets/aistudio/$fallbackName")

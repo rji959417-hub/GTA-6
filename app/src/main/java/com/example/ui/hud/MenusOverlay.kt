@@ -79,9 +79,11 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
+import com.example.game.state.GameMapId
 import com.example.game.state.HudSnapshot
 import com.example.game.state.TimeOfDayPreset
 import com.example.game.state.WeatherMode
+import com.example.game.world.GlbBuildingSpec
 import com.example.game.world.HouseSpec
 import com.example.ui.theme.ElectricCyan
 import com.example.ui.theme.GoldenHour
@@ -267,6 +269,7 @@ private fun FeatureChip(icon: ImageVector, label: String, color: Color) {
 fun PauseMapModal(
   hud: HudSnapshot,
   houses: List<HouseSpec>,
+  glbBuildings: List<GlbBuildingSpec> = emptyList(),
   onResume: () -> Unit,
   onTeleportHouse: (Int) -> Unit,
   onTeleportGunShop: () -> Unit,
@@ -369,6 +372,7 @@ fun PauseMapModal(
       TacticalBrPanel(
         hud = hud,
         houses = houses,
+        glbBuildings = glbBuildings,
         compactMobile = compactMobile,
         onToggleSkillKelly = onToggleSkillKelly,
         onToggleSkillAlok = onToggleSkillAlok,
@@ -484,7 +488,8 @@ fun PauseMapModal(
           Text("POLICE HQ", style = MaterialTheme.typography.labelLarge, color = ElectricCyan)
         }
 
-        houses.forEachIndexed { index, house ->
+        if (houses.isNotEmpty()) {
+          houses.forEachIndexed { index, house ->
           val accent = if (house.floors >= 2) PalmMint else GoldenHour
           Row(
             modifier =
@@ -521,6 +526,43 @@ fun PauseMapModal(
               style = MaterialTheme.typography.labelLarge,
               color = if (house.floors >= 2) PalmMint else ElectricCyan,
             )
+          }
+          }
+        } else {
+          val glbHouses = glbBuildings.filter { it.id.startsWith("glb_house_") }
+          glbHouses.forEachIndexed { index, house ->
+            val accent = if (house.assetPath.startsWith("pack15_")) GoldenHour else ElectricCyan
+            Row(
+              modifier =
+                Modifier.fillMaxWidth()
+                  .clip(RoundedCornerShape(14.dp))
+                  .background(ViceVoid.copy(alpha = 0.6f))
+                  .border(1.dp, accent.copy(alpha = 0.42f), RoundedCornerShape(14.dp))
+                  .clickable { onTeleportHouse(index) }
+                  .padding(horizontal = 14.dp, vertical = 10.dp)
+                  .testTag("teleport_house_$index"),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+              Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                  Icons.Filled.Home,
+                  contentDescription = house.name,
+                  tint = accent,
+                  modifier = Modifier.size(22.dp),
+                )
+                Spacer(modifier = Modifier.width(10.dp))
+                Column {
+                  Text(house.name, style = MaterialTheme.typography.titleMedium, color = TextPrimary)
+                  Text(
+                    "GLB House · (${house.x.toInt()}m, ${house.z.toInt()}m)",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = TextSecondary,
+                  )
+                }
+              }
+              Text("GLB · GO", style = MaterialTheme.typography.labelLarge, color = accent)
+            }
           }
         }
 
@@ -797,6 +839,7 @@ fun PauseMapModal(
 private fun TacticalBrPanel(
   hud: HudSnapshot,
   houses: List<HouseSpec>,
+  glbBuildings: List<GlbBuildingSpec> = emptyList(),
   compactMobile: Boolean,
   onToggleSkillKelly: () -> Unit,
   onToggleSkillAlok: () -> Unit,
@@ -805,9 +848,9 @@ private fun TacticalBrPanel(
   onResetRunProgress: () -> Unit,
   onTapTacticalMapAutoSprint: (Float, Float) -> Unit,
 ) {
-  val defaultPanX = -100f
-  val panBoundX = 520f
-  val panBoundZ = 240f
+  val defaultPanX = if (hud.activeMapId == GameMapId.NEXTERA) 0f else -100f
+  val panBoundX = if (hud.activeMapId == GameMapId.NEXTERA) 360f else 520f
+  val panBoundZ = if (hud.activeMapId == GameMapId.NEXTERA) 360f else 240f
   var mapZoom by remember(hud.activeMapId) { mutableFloatStateOf(1.0f) }
   var panX by remember(hud.activeMapId) { mutableFloatStateOf(defaultPanX) }
   var panZ by remember(hud.activeMapId) { mutableFloatStateOf(0f) }
@@ -846,6 +889,7 @@ private fun TacticalBrPanel(
       PanoramaTacticalMapBox(
         hud = hud,
         houses = houses,
+        glbBuildings = glbBuildings,
         zoom = mapZoom,
         panX = panX,
         panZ = panZ,

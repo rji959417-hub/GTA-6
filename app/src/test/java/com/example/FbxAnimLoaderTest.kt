@@ -489,9 +489,81 @@ class FbxAnimLoaderTest {
     }
 
     // 3. Verify HeroCharacterModel catalog exposes FAST_RUN_ORIGINAL_FBX pointing to /Fast Run.fbx
+    //    and FbxAnimKey.RUN prioritizes Fast Run (2).fbx
     assertEquals("/Fast Run.fbx", com.example.game.state.HeroCharacterModel.FAST_RUN_ORIGINAL_FBX.assetPath)
-    assertEquals("Fast Run (1).fbx", FbxAnimKey.RUN.primaryFileName)
+    assertEquals("Fast Run (2).fbx", FbxAnimKey.RUN.primaryFileName)
+    assertTrue("fast_run(2).fbx" in FbxAnimKey.RUN.fallbackFileNames)
+    assertTrue("Fast Run (1).fbx" in FbxAnimKey.RUN.fallbackFileNames)
     assertTrue("Fast Run.fbx" in FbxAnimKey.RUN.fallbackFileNames)
+  }
+
+  @Test
+  fun fastRun2FbxRetargetsInPlaceOntoExistingCharacterWithBriskCadence() {
+    val rootDir = listOf(java.io.File("."), java.io.File("..")).firstOrNull {
+      java.io.File(it, "Fast Run (2).fbx").isFile
+    } ?: return
+
+    val fastRun2File = java.io.File(rootDir, "Fast Run (2).fbx")
+    val clip = FbxAnimLoader.parseFbxBytes(fastRun2File.readBytes(), fallbackName = "Fast Run (2).fbx")
+    assertTrue("Fast Run (2).fbx duration must be > 0.35s (got ${clip.durationSec})", clip.durationSec > 0.35f)
+    assertTrue("Fast Run (2).fbx must have >= 20 Mixamo bones", clip.orderedBones.size >= 20)
+    assertTrue("Fast Run (2).fbx must contain curve tracks", clip.hasCurveTracks())
+
+    // Retarget onto the EXISTING character GLB without touching its mesh or textures
+    val heroFile =
+      listOf(
+        java.io.File("public/assets/aistudio/freefire_3d_model_charector.glb"),
+        java.io.File("../public/assets/aistudio/freefire_3d_model_charector.glb"),
+      ).firstOrNull { it.isFile } ?: return
+    val existingHero =
+      com.example.game.gl.GlbLoader.parseGlbBytes(
+        heroFile.readBytes(),
+        targetHeightMeters = com.example.game.gl.GlbGpuModel.TARGET_HERO_HEIGHT_METERS,
+      )
+    // Verify existing character mesh & textures remain intact
+    assertEquals(6, existingHero.parts.size)
+    assertEquals(6, existingHero.images.size)
+
+    val mixer = CharacterAnimationMixer(mapOf(FbxAnimKey.RUN to clip))
+    val ws = com.example.game.gl.GlbLoader.PoseWorkspace(existingHero)
+    var maxFootSepZ = 0f
+    var maxHandSepZ = 0f
+    var maxRootDriftXZ = 0f
+    for (frame in 0 until 60) {
+      val t = frame * 0.016f
+      val baseRun =
+        com.example.game.gl.GlbGpuModel.buildHumanoidPose(
+          walkCycle = t * 12f,
+          speedNorm = 1.0f,
+          isSprinting = true,
+          isSwimming = false,
+          fallProgress = 0f,
+          worldTimeSec = t,
+        )
+      val pose =
+        mixer.updateAndEvaluatePose(
+          dtSec = 0.016f,
+          basePose = baseRun,
+          speedNorm = 1.0f,
+          isMovingOnFoot = true,
+          isShooting = false,
+          hasSpecialOverride = false,
+          equippedWeapon = WeaponType.FISTS,
+          aimNorm = 0f,
+        )
+      assertTrue("Fast Run (2).fbx must keep pelvisSurgeZ strictly in-place (got ${pose.pelvisSurgeZ})", kotlin.math.abs(pose.pelvisSurgeZ) <= 0.026f)
+      ws.evaluatePose(pose)
+      val hipsMat = ws.nodeAnimMats[existingHero.rig.hips]
+      val driftXZ = kotlin.math.hypot(hipsMat[12].toDouble(), hipsMat[14].toDouble()).toFloat()
+      maxRootDriftXZ = kotlin.math.max(maxRootDriftXZ, driftXZ)
+      val footSep = kotlin.math.abs(ws.nodeAnimMats[existingHero.rig.leftFoot][14] - ws.nodeAnimMats[existingHero.rig.rightFoot][14])
+      val handSep = kotlin.math.abs(ws.nodeAnimMats[existingHero.rig.leftHand][14] - ws.nodeAnimMats[existingHero.rig.rightHand][14])
+      maxFootSepZ = kotlin.math.max(maxFootSepZ, footSep)
+      maxHandSepZ = kotlin.math.max(maxHandSepZ, handSep)
+    }
+    assertTrue("Retargeted Fast Run (2).fbx must stay strictly in-place (rootDriftXZ=$maxRootDriftXZ)", maxRootDriftXZ < 0.06f)
+    assertTrue("Fast Run (2).fbx must drive vigorous leg swing (footSep=$maxFootSepZ)", maxFootSepZ in 0.30f..0.78f)
+    assertTrue("Fast Run (2).fbx must drive vigorous arm swing (handSep=$maxHandSepZ)", maxHandSepZ >= 0.16f)
   }
 
   private fun buildSyntheticMixamoRunFbx(): ByteArray {
