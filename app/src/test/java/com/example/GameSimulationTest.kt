@@ -4790,71 +4790,68 @@ class GameSimulationTest {
   }
 
   @Test
-  fun cityMiniMapSeparatesBothGlbCitiesWithZeroExtraClutterAndOpenWalkableAccess() {
+  fun bothNexteraAndIndiaIncludeSeparated2xLowPolyCityAndFifteenBuildingTown() {
+    assertEquals("Only NEXTERA and INDIA maps should exist", listOf(GameMapId.NEXTERA, GameMapId.INDIA), GameMapId.entries)
+
     val sim = GameSimulation(WorldBuilder.buildKeyBayside())
-    sim.switchMap(GameMapId.CITY_MINI)
-    assertEquals(GameMapId.CITY_MINI, sim.activeMapId)
+    for (mapId in listOf(GameMapId.NEXTERA, GameMapId.INDIA)) {
+      sim.switchMap(mapId)
+      assertEquals(mapId, sim.activeMapId)
 
-    // 1. Exactly 2 user GLB city packs placed at completely separate, non-overlapping locations
-    assertEquals("CITY_MINI must contain ONLY the 2 user GLB city packs", 2, sim.world.glbBuildings.size)
-    val lowPolyCity = sim.world.glbBuildings.firstOrNull { it.assetPath == "low_poly_city_v2.glb" }
-    val fifteenBuildings = sim.world.glbBuildings.firstOrNull { it.assetPath == "pack_-_low_poly_-_15_building.glb" }
-    assertNotNull("low_poly_city_v2.glb must be placed in CITY_MINI", lowPolyCity)
-    assertNotNull("pack_-_low_poly_-_15_building.glb must be placed in CITY_MINI", fifteenBuildings)
+      val lowPolyCity = sim.world.glbBuildings.firstOrNull { it.assetPath == "low_poly_city_v2.glb" }
+      val fifteenBuildings = sim.world.glbBuildings.firstOrNull { it.assetPath == "pack_-_low_poly_-_15_building.glb" }
+      assertNotNull("$mapId must include low_poly_city_v2.glb", lowPolyCity)
+      assertNotNull("$mapId must include pack_-_low_poly_-_15_building.glb", fifteenBuildings)
 
-    assertEquals(420f, lowPolyCity!!.targetMaxHorizontalMeters, 0.5f)
-    assertEquals(224f, fifteenBuildings!!.targetMaxHorizontalMeters, 0.5f)
+      assertEquals(420f, lowPolyCity!!.targetMaxHorizontalMeters, 0.5f)
+      assertEquals(224f, fifteenBuildings!!.targetMaxHorizontalMeters, 0.5f)
 
-    val centerDist = CollisionSolver.distXZ(lowPolyCity.x, lowPolyCity.z, fifteenBuildings.x, fifteenBuildings.z)
-    assertTrue("The two 2x GLB packs must be cleanly separated (>=380m center-to-center, got $centerDist)", centerDist >= 380f)
-    val westMaxX = lowPolyCity.x + lowPolyCity.targetMaxHorizontalMeters * 0.5f
-    val eastMinX = fifteenBuildings.x - (fifteenBuildings.targetMaxHorizontalMeters * (198f / 224f)) * 0.5f
-    assertTrue("West Low Poly City ($westMaxX) and East 15 Building Town ($eastMinX) must NEVER overlap", westMaxX < eastMinX - 60f)
+      val centerDist = CollisionSolver.distXZ(lowPolyCity.x, lowPolyCity.z, fifteenBuildings.x, fifteenBuildings.z)
+      assertTrue("$mapId: both 2x cities must be widely separated (>=800m, got $centerDist)", centerDist >= 800f)
+      val westMaxX = lowPolyCity.x + lowPolyCity.targetMaxHorizontalMeters * 0.5f
+      val eastMinX = fifteenBuildings.x - (fifteenBuildings.targetMaxHorizontalMeters * (198f / 224f)) * 0.5f
+      assertTrue("$mapId: Low Poly City ($westMaxX) must stay clear west of mainland", westMaxX <= -275f)
+      assertTrue("$mapId: 15 Building Town ($eastMinX) must stay clear east of mainland", eastMinX >= 285f)
 
-    // 2. Zero self-added procedural buildings, doors, walls, props, or solid blocking colliders
-    assertTrue("CITY_MINI must have ZERO self-added houses", sim.world.houses.isEmpty())
-    assertTrue("CITY_MINI must have ZERO self-added static boxes", sim.world.staticBoxes.isEmpty())
-    assertTrue("CITY_MINI must have ZERO self-added interactive doors", sim.world.interactiveDoors.isEmpty())
-    assertTrue("CITY_MINI must have ZERO solid AABB building blockers", sim.world.aabbColliders.isEmpty())
-    assertTrue("CITY_MINI must have ZERO solid circle blockers", sim.world.circleColliders.isEmpty())
-    assertTrue("CITY_MINI must have ZERO solid oriented box blockers", sim.world.orientedBoxColliders.isEmpty())
-    assertTrue("CITY_MINI must have ZERO extra trees", sim.world.trees.isEmpty())
-    assertTrue("CITY_MINI must have ZERO extra street lights", sim.world.streetLights.isEmpty())
+      // Both peninsulas must be flat dry land with zero blocking AABB/circle colliders inside either city
+      assertTrue("$mapId: Low Poly City center must be dry land", CollisionSolver.isOnLand(lowPolyCity.x, lowPolyCity.z))
+      assertTrue("$mapId: 15 Building Town center must be dry land", CollisionSolver.isOnLand(fifteenBuildings.x, fifteenBuildings.z))
+      assertEquals("$mapId: Low Poly City ground must be flat", 0f, sim.computeGroundHeight(lowPolyCity.x, lowPolyCity.z, 0f), 0.05f)
+      assertEquals("$mapId: 15 Building Town ground must be flat", 0f, sim.computeGroundHeight(fifteenBuildings.x, fifteenBuildings.z, 0f), 0.05f)
 
-    // 3. Flat ground elevation under both zones + free walking inside/out of both cities
-    assertEquals(0f, sim.computeGroundHeight(lowPolyCity.x, lowPolyCity.z, 0f), 0.05f)
-    assertEquals(0f, sim.computeGroundHeight(fifteenBuildings.x, fifteenBuildings.z, 0f), 0.05f)
+      assertTrue(
+        "$mapId: zero blocking AABB colliders inside Low Poly City",
+        sim.world.aabbColliders.none { it.maxX > -700f && it.minX < -280f && it.maxZ > -208f && it.minZ < 208f },
+      )
+      assertTrue(
+        "$mapId: zero blocking AABB colliders inside 15 Building Town",
+        sim.world.aabbColliders.none { it.maxX > 291f && it.minX < 489f && it.maxZ > -112f && it.minZ < 112f },
+      )
 
-    sim.isPlaying = true
-    sim.dropPhase = DropPhase.GROUND
-    sim.teleportOnFootTo(lowPolyCity.x, lowPolyCity.z, 0f)
-    sim.camYawRad = 0f
-    sim.input.moveX = 0f
-    sim.input.moveY = -1f
-    val startWestZ = sim.playerZ
-    repeat(30) { sim.step(0.03f) }
-    assertTrue("Player must walk freely inside 2x Low Poly City without getting blocked", sim.playerZ < startWestZ - 3.0f)
-    assertEquals("LOW POLY CITY", sim.snapshotHud(isMuted = false).zoneName)
+      // Free walking + district names + fast travel + loot inside both cities
+      sim.isPlaying = true
+      sim.dropPhase = DropPhase.GROUND
+      sim.teleportToLowPolyCity()
+      sim.camYawRad = 0f
+      sim.input.moveX = 0f
+      sim.input.moveY = -1f
+      val startWestZ = sim.playerZ
+      repeat(30) { sim.step(0.03f) }
+      assertTrue("$mapId: player must walk freely inside 2x Low Poly City", sim.playerZ < startWestZ - 3.0f)
+      assertEquals("LOW POLY CITY", sim.snapshotHud(isMuted = false).zoneName)
 
-    sim.teleportOnFootTo(fifteenBuildings.x, fifteenBuildings.z, 0f)
-    sim.camYawRad = 0f
-    sim.input.moveX = 0f
-    sim.input.moveY = -1f
-    val startEastZ = sim.playerZ
-    repeat(30) { sim.step(0.03f) }
-    assertTrue("Player must walk freely inside 2x 15 Building Town without getting blocked", sim.playerZ < startEastZ - 3.0f)
-    assertEquals("15 BUILDING TOWN", sim.snapshotHud(isMuted = false).zoneName)
+      sim.teleportToFifteenBuildingTown()
+      sim.camYawRad = 0f
+      sim.input.moveX = 0f
+      sim.input.moveY = -1f
+      val startEastZ = sim.playerZ
+      repeat(30) { sim.step(0.03f) }
+      assertTrue("$mapId: player must walk freely inside 2x 15 Building Town", sim.playerZ < startEastZ - 3.0f)
+      assertEquals("15 BUILDING TOWN", sim.snapshotHud(isMuted = false).zoneName)
 
-    // 4. Loot spawns in both separate 2x zones + Air Force One drop supports CityMiniDropZone
-    assertTrue("Low Poly City (West) must have loot items", sim.worldLootItems.any { it.x < 20f })
-    assertTrue("15 Building Town (East) must have loot items", sim.worldLootItems.any { it.x > 101f })
-
-    sim.selectCityMiniDropZone(com.example.game.state.CityMiniDropZone.FIFTEEN_BUILDINGS)
-    sim.startAirplaneDrop()
-    assertEquals(DropPhase.AIRPLANE, sim.dropPhase)
-    assertTrue("Air Force One must be flying over City Mini Map", sim.planeActiveInSky)
-    assertTrue("Player can jump from Air Force One over City Mini Map", sim.jumpFromAirplane())
-    assertEquals(DropPhase.FREEFALL, sim.dropPhase)
+      assertTrue("$mapId: Low Poly City must have loot", sim.worldLootItems.any { it.x in -700f..-280f })
+      assertTrue("$mapId: 15 Building Town must have loot", sim.worldLootItems.any { it.x in 291f..489f })
+    }
   }
 }
 

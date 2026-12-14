@@ -447,9 +447,8 @@ enum class GameMapId(
   val shortTag: String,
   val subtitle: String,
 ) {
-  NEXTERA("NEXTERA ISLAND", "NEXTERA", "Intellect · Farmtopia · Turbine · Rust Town"),
-  INDIA("INDIA 3D LANDMARK", "INDIA 3D", "Kashmir · Taj Mahal · India Gate · Gateway · Kanyakumari"),
-  CITY_MINI("CITY MINI MAP", "CITY MINI", "Low Poly City · 15 Building Town"),
+  NEXTERA("NEXTERA ISLAND", "NEXTERA", "Intellect · Farmtopia · Low Poly City · 15 Buildings"),
+  INDIA("INDIA 3D LANDMARK", "INDIA 3D", "Taj Mahal · India Gate · Low Poly City · 15 Buildings"),
 }
 
 enum class LobbyDropZone(
@@ -474,17 +473,6 @@ enum class IndiaDropZone(
   INDIA_NORTH("TAJ & KASHMIR", "North Heritage", -135f, -125f),
   INDIA_WEST("GATEWAY & UNITY", "West Coast", -185f, -10f),
   INDIA_SOUTH("SOUTH & ISLANDS", "Meenakshi & Cape", -135f, 118f),
-}
-
-enum class CityMiniDropZone(
-  val title: String,
-  val subtitle: String,
-  val spawnPlaneX: Float,
-  val spawnPlaneZ: Float,
-) {
-  CITY_MINI_FULL("CITY MINI DROP", "Both Cities", -360f, 0f),
-  LOW_POLY_CITY("LOW POLY CITY", "West Zone", -280f, 0f),
-  FIFTEEN_BUILDINGS("15 BUILDING TOWN", "East Zone", 110f, 0f),
 }
 
 data class LobbySquadMember(
@@ -555,7 +543,6 @@ data class HudSnapshot(
   val activeMapId: GameMapId = GameMapId.NEXTERA,
   val lobbyDropZone: LobbyDropZone = LobbyDropZone.FULL_WORLD,
   val indiaDropZone: IndiaDropZone = IndiaDropZone.INDIA_FULL,
-  val cityMiniDropZone: CityMiniDropZone = CityMiniDropZone.CITY_MINI_FULL,
   val mapDropTitle: String = "NEXTERA DROP",
   val mapDropSubtitle: String = "Full Island",
   val lobbySquadMembers: List<LobbySquadMember> = emptyList(),

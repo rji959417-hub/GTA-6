@@ -211,7 +211,7 @@ void main() {
     }
   }
 
-  vec3 mapped = acesFilmicToneMap(sky * 1.08);
+  vec3 mapped = acesFilmicToneMap(sky * 1.0);
   gl_FragColor = vec4(toSrgb(mapped), 1.0);
 }
 """
@@ -296,6 +296,7 @@ uniform float uUseBaseTex;
 uniform float uMapId;
 uniform float uHdTexture;
 uniform float uGraphicsQuality;
+uniform float uToneMappingExposure;
 
 const float PI = 3.14159265;
 
@@ -360,17 +361,27 @@ float computeSoftShadow(vec4 shadowCoord, vec3 n, vec3 l) {
   mat2 rot = mat2(c, -s, s, c);
 
   float sum = 0.0;
-  sum += sampleShadowTap(proj.xy + rot * vec2(-0.326, -0.405) * radius, compareZ);
-  sum += sampleShadowTap(proj.xy + rot * vec2(-0.840, -0.074) * radius, compareZ);
-  sum += sampleShadowTap(proj.xy + rot * vec2(-0.696,  0.457) * radius, compareZ);
-  sum += sampleShadowTap(proj.xy + rot * vec2(-0.203,  0.621) * radius, compareZ);
-  sum += sampleShadowTap(proj.xy + rot * vec2( 0.962, -0.195) * radius, compareZ);
-  sum += sampleShadowTap(proj.xy + rot * vec2( 0.473, -0.480) * radius, compareZ);
-  sum += sampleShadowTap(proj.xy + rot * vec2( 0.519,  0.767) * radius, compareZ);
-  sum += sampleShadowTap(proj.xy + rot * vec2( 0.185, -0.893) * radius, compareZ);
-  sum += sampleShadowTap(proj.xy, compareZ);
-
-  float pcf = sum / 9.0;
+  float pcf = 1.0;
+  if (uGraphicsQuality >= 2.5) {
+    // Ultra: full 9-tap rotated Poisson PCF soft shadow
+    sum += sampleShadowTap(proj.xy + rot * vec2(-0.326, -0.405) * radius, compareZ);
+    sum += sampleShadowTap(proj.xy + rot * vec2(-0.840, -0.074) * radius, compareZ);
+    sum += sampleShadowTap(proj.xy + rot * vec2(-0.696,  0.457) * radius, compareZ);
+    sum += sampleShadowTap(proj.xy + rot * vec2(-0.203,  0.621) * radius, compareZ);
+    sum += sampleShadowTap(proj.xy + rot * vec2( 0.962, -0.195) * radius, compareZ);
+    sum += sampleShadowTap(proj.xy + rot * vec2( 0.473, -0.480) * radius, compareZ);
+    sum += sampleShadowTap(proj.xy + rot * vec2( 0.519,  0.767) * radius, compareZ);
+    sum += sampleShadowTap(proj.xy + rot * vec2( 0.185, -0.893) * radius, compareZ);
+    sum += sampleShadowTap(proj.xy, compareZ);
+    pcf = sum / 9.0;
+  } else {
+    // Free Fire Mobile Performance: fast 4-tap rotated PCF soft shadow (PCFSoftShadowMap)
+    sum += sampleShadowTap(proj.xy + rot * vec2(-0.55, -0.55) * radius, compareZ);
+    sum += sampleShadowTap(proj.xy + rot * vec2( 0.55, -0.55) * radius, compareZ);
+    sum += sampleShadowTap(proj.xy + rot * vec2(-0.55,  0.55) * radius, compareZ);
+    sum += sampleShadowTap(proj.xy + rot * vec2( 0.55,  0.55) * radius, compareZ);
+    pcf = sum * 0.25;
+  }
   float edgeFadeX = smoothstep(0.0, 0.06, proj.x) * (1.0 - smoothstep(0.94, 1.0, proj.x));
   float edgeFadeY = smoothstep(0.0, 0.06, proj.y) * (1.0 - smoothstep(0.94, 1.0, proj.y));
   return mix(1.0, mix(0.40, 1.0, pcf), edgeFadeX * edgeFadeY);
@@ -693,7 +704,8 @@ void main() {
   vec3 fogColorLin = mix(skyHLin * 0.95, skyZLin * 0.80, 0.18) + sunLin * pow(viewSunCos, 6.0) * 0.14 * (1.0 - uNightFactor * 0.6);
   colorLin = mix(colorLin, fogColorLin, clamp(fog, 0.0, 0.78));
 
-  vec3 mapped = acesFilmicToneMap(colorLin * 1.12);
+  float exposure = (uToneMappingExposure > 0.01) ? uToneMappingExposure : 1.0;
+  vec3 mapped = acesFilmicToneMap(colorLin * exposure);
   gl_FragColor = vec4(toSrgb(mapped), fragAlpha);
 }
 """
@@ -842,7 +854,7 @@ void main() {
   vec3 fogColorLin = mix(skyHLin * 0.88, skyZLin * 0.78, 0.24);
   colorLin = mix(colorLin, fogColorLin, clamp(fog, 0.0, 0.82));
 
-  vec3 mapped = acesFilmicToneMap(colorLin * 1.08);
+  vec3 mapped = acesFilmicToneMap(colorLin * 1.0);
   gl_FragColor = vec4(toSrgb(mapped), uIsOcean > 0.5 ? 0.93 : 0.84);
 }
 """

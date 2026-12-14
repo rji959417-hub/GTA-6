@@ -124,7 +124,8 @@ class ViceGlRenderer(
   private var worldLogDepthActive = false
   private var waterLogDepthActive = false
   private val isEmulator = isEmulatorEnvironment()
-  private val shadowSize = if (isEmulator) 1024 else 2048
+  private val shadowSize = 1024
+  private val toneMappingExposure = 1.0f
   private val nearPlane = 0.45f
   private val farPlane = 1500f
   private val logDepthBufFC = (2.0 / kotlin.math.log2((farPlane + 1f).toDouble())).toFloat()
@@ -171,6 +172,7 @@ class ViceGlRenderer(
   private var viewWidth = 1280
   private var viewHeight = 720
   private var lastFrameNs = System.nanoTime()
+  private var elapsedTimeSec = 0f
   private var nextFrameDeadlineNs = System.nanoTime()
   private var hudAccumSec = 0f
 
@@ -474,12 +476,13 @@ class ViceGlRenderer(
   }
 
   private fun startCityMiniPreloadIfNeeded() {
-    if (sim.activeMapId != GameMapId.CITY_MINI) return
+    val activeAssets = sim.world.glbBuildings.map { BuildingGlbGpuModel.normalizeKey(it.assetPath) }.toSet()
     val targets =
       listOf(
         BuildingGlbGpuModel.LOW_POLY_CITY_V2_GLB_ASSET to BuildingGlbGpuModel.TARGET_LOW_POLY_CITY_V2_SPAN_METERS,
         BuildingGlbGpuModel.PACK_15_BUILDING_GLB_ASSET to BuildingGlbGpuModel.TARGET_PACK_15_BUILDING_SPAN_METERS,
-      )
+      ).filter { (assetPath, _) -> BuildingGlbGpuModel.normalizeKey(assetPath) in activeAssets }
+    if (targets.isEmpty()) return
     val needsAny =
       targets.any { (assetPath, _) ->
         val key = BuildingGlbGpuModel.normalizeKey(assetPath)
@@ -879,8 +882,9 @@ class ViceGlRenderer(
     }
 
     val now = System.nanoTime()
-    val dt = ((now - lastFrameNs) / 1_000_000_000f).coerceIn(0.001f, 0.065f)
+    val dt = ((now - lastFrameNs) / 1_000_000_000f).coerceIn(0.001f, 0.05f)
     lastFrameNs = now
+    elapsedTimeSec += dt
     lastFrameDtSec = dt
     frameCounter++
 
@@ -3110,6 +3114,10 @@ class ViceGlRenderer(
     if (uGraphicsQuality >= 0) {
       GLES20.glUniform1f(uGraphicsQuality, sim.input.graphicsQualityLevel.toFloat())
     }
+    val uToneMappingExposure = worldShader.loc("uToneMappingExposure")
+    if (uToneMappingExposure >= 0) {
+      GLES20.glUniform1f(uToneMappingExposure, toneMappingExposure)
+    }
   }
 
   private fun ensureStaticGroundHeightCache() {
@@ -3857,8 +3865,6 @@ class ViceGlRenderer(
     val fwdX = lookDx / lookLen
     val fwdZ = lookDz / lookLen
     val isIndia = sim.activeMapId == GameMapId.INDIA
-    // Keep City Mini Map completely free of procedural grass tufts inside/around the uploaded GLB cities
-    if (sim.activeMapId == GameMapId.CITY_MINI) return
 
     // Pass 1: Lush grass + reed patches from grass.glb (intact original geometry & textures, frame-budgeted)
     if (grassPatchModel != null && grassPatchModel.variantCount > 0) {

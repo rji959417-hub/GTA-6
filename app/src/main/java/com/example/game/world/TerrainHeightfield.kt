@@ -87,6 +87,9 @@ object TerrainHeightfield {
       RoadSeg(102f, -2f, 168f, -2f, 4.5f),    // East-West Factory Service Boulevard
       RoadSeg(130f, 22f, 130f, -2f, 4.5f),    // South Connector -> Central E-W Highway
       RoadSeg(88f, -18f, 102f, -2f, 4.5f),    // West Connector -> Zipway / Mortar Highway
+      // 47..48: West Low Poly City (-490, 0) & East 15 Building Town (+390, 0) Causeway Highways
+      RoadSeg(-280f, -80f, -178f, -80f, 4.8f), // Museum West -> Low Poly City East Edge
+      RoadSeg(178f, 20f, 292f, 20f, 4.8f),     // Rust Town East -> 15 Building Town West Edge
     )
 
   val indiaRoadSegments: List<RoadSeg> =
@@ -146,22 +149,18 @@ object TerrainHeightfield {
       RoadSeg(82f, 10f, 58f, -34f, 4.5f),     // North Connector -> Konark Sun Temple
       RoadSeg(48f, 44f, 34f, 20f, 4.5f),      // West Connector -> Deccan Highway
       RoadSeg(82f, 78f, -6f, 68f, 4.5f),      // South-West Connector -> South Coastal Highway
-      // 47..48: Industrial Factory District (Sewing Factory + Abandoned Factory, z ~ 102, road z = 122)
+      // 47..48: Industrial Factory District (Sewing Factory + Abandoned Factory, z ~ 108, road z = 122)
       RoadSeg(82f, 78f, 82f, 122f, 4.5f),     // North-South Connector from Metro City Boulevard
       RoadSeg(52f, 122f, 122f, 122f, 4.5f),   // East-West Factory Service Boulevard
-    )
-
-  val cityMiniRoadSegments: List<RoadSeg> =
-    listOf(
-      // Clean flat connector boulevard strictly linking 2x Low Poly City (West) to 2x 15 Building Town (East)
-      RoadSeg(18f, 0f, 102f, 0f, 6.2f),
+      // 49..50: West Low Poly City (-490, 0) & East 15 Building Town (+390, 0) Causeway Highways
+      RoadSeg(-280f, -42f, -146f, -42f, 4.8f), // Gujarat / Unity -> Low Poly City East Edge
+      RoadSeg(116f, 44f, 292f, 44f, 4.8f),     // Metro City East -> 15 Building Town West Edge
     )
 
   val roadSegments: List<RoadSeg>
     get() =
       when (activeMap) {
         GameMapId.INDIA -> indiaRoadSegments
-        GameMapId.CITY_MINI -> cityMiniRoadSegments
         GameMapId.NEXTERA -> nexteraRoadSegments
       }
 
@@ -252,14 +251,8 @@ object TerrainHeightfield {
   fun signedCoastDistance(x: Float, z: Float, mapId: GameMapId = activeMap): Float =
     when (mapId) {
       GameMapId.INDIA -> signedCoastDistanceIndia(x, z)
-      GameMapId.CITY_MINI -> signedCoastDistanceCityMini(x, z)
       GameMapId.NEXTERA -> signedCoastDistanceNextera(x, z)
     }
-
-  private fun signedCoastDistanceCityMini(x: Float, z: Float): Float {
-    // Clean, spacious flat island housing 2x West Low Poly City [-400..+20] & 2x East 15 Building Town [+101..+299]
-    return sdRoundBox(x, z, -50f, 0f, 400f, 245f, 32f)
-  }
 
   private fun signedCoastDistanceNextera(x: Float, z: Float): Float {
     val warp = (valueNoise(x * 0.036f + 2.3f, z * 0.036f - 1.7f) - 0.5f) * 11.5f
@@ -292,7 +285,14 @@ object TerrainHeightfield {
     val dTurbineIsland = sdEllipse(x, z, -218f, 6f, 33f, 44f)
     val dPierApproach = sdBox(x, z, -198f, 62f, 8f, 10f)
 
-    val landDist = min(min(mainland, min(dIntellectIsland, dTurbineIsland)), dPierApproach)
+    // Separate flat peninsulas + highway causeways for 2x Low Poly City (West) & 2x 15 Building Town (East)
+    val dLowPolyCityWest = sdRoundBox(x, z, -490f, 0f, 224f, 222f, 22f)
+    val dLowPolyCauseway = sdRoundBox(x, z, -242f, -80f, 42f, 11f, 5f)
+    val dFifteenTownEast = sdRoundBox(x, z, 390f, 0f, 112f, 126f, 18f)
+    val dFifteenCauseway = sdRoundBox(x, z, 248f, 20f, 48f, 11f, 5f)
+    val dGlbCities = min(min(dLowPolyCityWest, dLowPolyCauseway), min(dFifteenTownEast, dFifteenCauseway))
+
+    val landDist = min(min(mainland, min(dIntellectIsland, dTurbineIsland)), min(dPierApproach, dGlbCities))
     return landDist + warp
   }
 
@@ -352,7 +352,14 @@ object TerrainHeightfield {
     val dAnd5 = sdEllipse(x, z, 192f, 196f, 12f, 11f)
     val andaman = min(min(dAnd1, dAnd2), min(dAnd3, min(dAnd4, dAnd5)))
 
-    val landDist = min(min(mainland, northeast), min(lakshadweep, andaman))
+    // 8. Separate flat peninsulas + highway causeways for 2x Low Poly City (West) & 2x 15 Building Town (East)
+    val dLowPolyCityWest = sdRoundBox(x, z, -490f, 0f, 224f, 222f, 22f)
+    val dLowPolyCauseway = sdRoundBox(x, z, -238f, -42f, 46f, 11f, 5f)
+    val dFifteenTownEast = sdRoundBox(x, z, 390f, 0f, 112f, 126f, 18f)
+    val dFifteenCauseway = sdRoundBox(x, z, 206f, 44f, 92f, 11f, 5f)
+    val dGlbCities = min(min(dLowPolyCityWest, dLowPolyCauseway), min(dFifteenTownEast, dFifteenCauseway))
+
+    val landDist = min(min(mainland, northeast), min(min(lakshadweep, andaman), dGlbCities))
     return landDist + warp
   }
 
@@ -401,7 +408,6 @@ object TerrainHeightfield {
   fun distanceToFlatInfrastructure(x: Float, z: Float, mapId: GameMapId = activeMap): Float =
     when (mapId) {
       GameMapId.INDIA -> distanceToFlatIndiaInfrastructure(x, z)
-      GameMapId.CITY_MINI -> 0f
       GameMapId.NEXTERA -> distanceToFlatNexteraInfrastructure(x, z)
     }
 
@@ -415,6 +421,9 @@ object TerrainHeightfield {
     d = min(d, sdBox(x, z, 68f, 90f, 36f, 36f))
     // Industrial Factory District flat plateau (2x Sewing + 2x Abandoned Factory)
     d = min(d, sdBox(x, z, 136f, -24f, 58f, 26f))
+    // 2x Low Poly City (West) & 2x 15 Building Town (East) flat city plateaus
+    d = min(d, sdBox(x, z, -490f, 0f, 218f, 216f))
+    d = min(d, sdBox(x, z, 390f, 0f, 108f, 120f))
 
     for (lot in nexteraHouseLots) {
       if (abs(x - lot[0]) - lot[2] >= d || abs(z - lot[1]) - lot[3] >= d) continue
@@ -442,6 +451,9 @@ object TerrainHeightfield {
     d = min(d, sdBox(x, z, 82f, 44f, 36f, 36f))
     // Industrial Factory District flat plateau (cx = 92, cz = 112)
     d = min(d, sdBox(x, z, 92f, 112f, 58f, 28f))
+    // 2x Low Poly City (West) & 2x 15 Building Town (East) flat city plateaus
+    d = min(d, sdBox(x, z, -490f, 0f, 218f, 216f))
+    d = min(d, sdBox(x, z, 390f, 0f, 108f, 120f))
     // Mumbai Gateway Boat Pier approach
     d = min(d, sdBox(x, z, -118f, 9.8f, 9f, 7f))
 
@@ -477,22 +489,24 @@ object TerrainHeightfield {
   fun elevationAt(x: Float, z: Float, mapId: GameMapId = activeMap): Float =
     when (mapId) {
       GameMapId.INDIA -> elevationAtIndia(x, z)
-      GameMapId.CITY_MINI -> elevationAtCityMini(x, z)
       GameMapId.NEXTERA -> elevationAtNextera(x, z)
     }
-
-  private fun elevationAtCityMini(x: Float, z: Float): Float {
-    val coast = signedCoastDistanceCityMini(x, z)
-    if (coast <= -2.0f) return 0f
-    if (coast >= 8.5f) return -1.18f
-    val landBlend = 1f - smoothstep(-2.0f, 7.5f, coast)
-    return -1.18f + 1.18f * landBlend
-  }
 
   private fun elevationAtNextera(x: Float, z: Float): Float {
     val coast = signedCoastDistanceNextera(x, z)
     if (coast > 8.5f) {
-      return -1.18f
+      val outerDist = max(abs(x), abs(z))
+      if (outerDist <= 325f) {
+        return -1.18f
+      }
+      val ringMask = smoothstep(328f, 385f, outerDist) * (1f - smoothstep(715f, 775f, outerDist) * 0.45f)
+      val archNoise = fbm(x * 0.0068f + 1.9f, z * 0.0068f - 4.3f)
+      val islandBand = smoothstep(0.38f, 0.72f, archNoise)
+      val ridge = ridged(x * 0.015f - 3.1f, z * 0.015f + 2.7f)
+      val volcanoMask =
+        smoothstep(0.56f, 0.86f, valueNoise(x * 0.0042f + 9.2f, z * 0.0042f + 1.4f))
+      return (-1.18f + (2.4f + ridge * 26.5f + volcanoMask * 24.0f) * islandBand) * ringMask +
+        (-1.18f) * (1f - ringMask)
     }
 
     val landBlend = 1f - smoothstep(-6.0f, 3.2f, coast)
@@ -543,19 +557,6 @@ object TerrainHeightfield {
       elev = applyPoiTerrace(elev, x, z, cx = -72f, cz = 6f, radius = 13f, targetY = 0.8f, poiWeight)
     }
 
-    val outerDist = max(abs(x), abs(z))
-    if (outerDist > 325f) {
-      val ringMask = smoothstep(328f, 385f, outerDist) * (1f - smoothstep(715f, 775f, outerDist) * 0.45f)
-      val archNoise = fbm(x * 0.0068f + 1.9f, z * 0.0068f - 4.3f)
-      val islandBand = smoothstep(0.38f, 0.72f, archNoise)
-      val ridge = ridged(x * 0.015f - 3.1f, z * 0.015f + 2.7f)
-      val volcanoMask =
-        smoothstep(0.56f, 0.86f, valueNoise(x * 0.0042f + 9.2f, z * 0.0042f + 1.4f))
-      val outerHeight =
-        (-1.18f + (2.4f + ridge * 26.5f + volcanoMask * 24.0f) * islandBand) * ringMask +
-          (-1.18f) * (1f - ringMask)
-      return max(elev, outerHeight)
-    }
     return elev
   }
 

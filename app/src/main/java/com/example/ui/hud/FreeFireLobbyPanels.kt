@@ -892,7 +892,6 @@ internal fun FreeFireStartDock(
           text =
             when (hud.activeMapId) {
               GameMapId.INDIA -> "BR-RANKED · INDIA"
-              GameMapId.CITY_MINI -> "BR-RANKED · CITY MINI"
               GameMapId.NEXTERA -> "BR-RANKED"
             },
           fontFamily = TacticalCondensedFontFamily,

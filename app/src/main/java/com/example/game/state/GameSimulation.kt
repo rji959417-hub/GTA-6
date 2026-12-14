@@ -31,7 +31,6 @@ class GameSimulation(var world: WorldData) {
   @Volatile
   var activeMapId: GameMapId =
     when {
-      world.glbBuildings.any { it.id == "city_mini_low_poly_city_v2" } -> GameMapId.CITY_MINI
       world.houses.any { it.id.startsWith("india_") } -> GameMapId.INDIA
       else -> GameMapId.NEXTERA
     }
@@ -90,7 +89,6 @@ class GameSimulation(var world: WorldData) {
   @Volatile var selectedHeroModel: HeroCharacterModel = HeroCharacterModel.CLASSIC_GLB
   var lobbyDropZone: LobbyDropZone = LobbyDropZone.FULL_WORLD
   var indiaDropZone: IndiaDropZone = IndiaDropZone.INDIA_FULL
-  var cityMiniDropZone: CityMiniDropZone = CityMiniDropZone.CITY_MINI_FULL
   var lobbyHeroYawRad: Float = 0f
   val lobbySquadMembers = mutableListOf<LobbySquadMember>()
   private val remotePlayerPoses = linkedMapOf<String, RemotePlayerPose>()
@@ -446,9 +444,8 @@ class GameSimulation(var world: WorldData) {
 
   @Synchronized
   fun setMapAutoSprintDestination(wx: Float, wz: Float) {
-    val bound = if (activeMapId == GameMapId.CITY_MINI) 430f else 234f
-    val clampedX = wx.coerceIn(-bound, bound)
-    val clampedZ = wz.coerceIn(-bound, bound)
+    val clampedX = wx.coerceIn(-700f, 500f)
+    val clampedZ = wz.coerceIn(-250f, 250f)
     mapAutoSprintTarget = Pair(clampedX, clampedZ)
     isSitting = false
     isProne = false
@@ -463,9 +460,9 @@ class GameSimulation(var world: WorldData) {
   fun resetRunProgress() {
     distanceRunMeters = 0
     distanceRunAccum = 0f
-    safeZoneCenterX = if (activeMapId == GameMapId.CITY_MINI) -50f else 0f
+    safeZoneCenterX = 0f
     safeZoneCenterZ = 0f
-    safeZoneRadius = if (activeMapId == GameMapId.CITY_MINI) 460f else 240f
+    safeZoneRadius = 240f
     safeZoneStage = 0
     mapAutoSprintTarget = null
     playerTrailHistory.clear()
@@ -587,7 +584,6 @@ class GameSimulation(var world: WorldData) {
     val nextWorld =
       when (mapId) {
         GameMapId.INDIA -> WorldBuilder.buildIndiaMap()
-        GameMapId.CITY_MINI -> WorldBuilder.buildCityMiniMap()
         GameMapId.NEXTERA -> WorldBuilder.buildKeyBayside()
       }
     world = nextWorld
@@ -1099,17 +1095,15 @@ class GameSimulation(var world: WorldData) {
     planeX =
       when (activeMapId) {
         GameMapId.INDIA -> indiaDropZone.spawnPlaneX
-        GameMapId.CITY_MINI -> cityMiniDropZone.spawnPlaneX
         GameMapId.NEXTERA -> lobbyDropZone.spawnPlaneX
       }
     planeY = 138f
     planeZ =
       when (activeMapId) {
         GameMapId.INDIA -> indiaDropZone.spawnPlaneZ
-        GameMapId.CITY_MINI -> cityMiniDropZone.spawnPlaneZ
         GameMapId.NEXTERA -> lobbyDropZone.spawnPlaneZ
       }
-    planeYawRad = if (activeMapId == GameMapId.CITY_MINI) 1.57f else 1.48f
+    planeYawRad = 1.48f
     planeActiveInSky = true
     activateLobbyAiSquadmatesInWorld()
     playerX = planeX
@@ -1126,9 +1120,9 @@ class GameSimulation(var world: WorldData) {
     camPitchRad = 0.28f
     distanceRunMeters = 0
     distanceRunAccum = 0f
-    safeZoneCenterX = if (activeMapId == GameMapId.CITY_MINI) -50f else 0f
+    safeZoneCenterX = 0f
     safeZoneCenterZ = 0f
-    safeZoneRadius = if (activeMapId == GameMapId.CITY_MINI) 460f else 240f
+    safeZoneRadius = 240f
     safeZoneStage = 0
     mapAutoSprintTarget = null
     playerTrailHistory.clear()
@@ -1136,7 +1130,6 @@ class GameSimulation(var world: WorldData) {
     val dropTitle =
       when (activeMapId) {
         GameMapId.INDIA -> indiaDropZone.title
-        GameMapId.CITY_MINI -> cityMiniDropZone.title
         GameMapId.NEXTERA -> lobbyDropZone.title
       }
     showBanner("$dropTitle · TAP JUMP & EXPLORE!")
@@ -2364,9 +2357,9 @@ class GameSimulation(var world: WorldData) {
     input.autoSprint = false
     mapAutoSprintTarget = null
     playerTrailHistory.clear()
-    safeZoneCenterX = if (activeMapId == GameMapId.CITY_MINI) -50f else 0f
+    safeZoneCenterX = 0f
     safeZoneCenterZ = 0f
-    safeZoneRadius = if (activeMapId == GameMapId.CITY_MINI) 460f else 240f
+    safeZoneRadius = 240f
     safeZoneStage = 0
     sitProgress = 0f
     proneProgress = 0f
@@ -2813,26 +2806,12 @@ class GameSimulation(var world: WorldData) {
   }
 
   @Synchronized
-  fun selectCityMiniDropZone(zone: CityMiniDropZone) {
-    if (activeMapId != GameMapId.CITY_MINI) {
-      switchMap(GameMapId.CITY_MINI)
-    }
-    cityMiniDropZone = zone
-    showBanner("CITY MINI: ${zone.title} · ${zone.subtitle.uppercase()}")
-  }
-
-  @Synchronized
   fun cycleActiveDropZone() {
     when (activeMapId) {
       GameMapId.INDIA -> {
         val entries = IndiaDropZone.entries
         indiaDropZone = entries[(indiaDropZone.ordinal + 1) % entries.size]
         showBanner("INDIA 3D: ${indiaDropZone.title} · ${indiaDropZone.subtitle.uppercase()}")
-      }
-      GameMapId.CITY_MINI -> {
-        val entries = CityMiniDropZone.entries
-        cityMiniDropZone = entries[(cityMiniDropZone.ordinal + 1) % entries.size]
-        showBanner("CITY MINI: ${cityMiniDropZone.title} · ${cityMiniDropZone.subtitle.uppercase()}")
       }
       GameMapId.NEXTERA -> cycleLobbyDropZone()
     }
@@ -6927,6 +6906,18 @@ class GameSimulation(var world: WorldData) {
   }
 
   @Synchronized
+  fun teleportToLowPolyCity() {
+    teleportOnFootTo(-490f, 0f, 0f)
+    showBanner("TELEPORTED TO LOW POLY CITY (WEST)")
+  }
+
+  @Synchronized
+  fun teleportToFifteenBuildingTown() {
+    teleportOnFootTo(390f, 0f, 0f)
+    showBanner("TELEPORTED TO 15 BUILDING TOWN (EAST)")
+  }
+
+  @Synchronized
   fun cycleWeatherMode() {
     val modes = WeatherMode.entries
     livingWorld.weatherMode = modes[(livingWorld.weatherMode.ordinal + 1) % modes.size]
@@ -7262,10 +7253,10 @@ class GameSimulation(var world: WorldData) {
           spawnLootSafely(LootItemKind.ATTACHMENT_OPTIC, ax - 20.0f, az - 4.8f, 6.85f, b.id)
           spawnLootSafely(LootItemKind.COIN, ax + 0.8f, az - 1.6f, 6.85f, b.id)
         }
-        "city_mini_low_poly_city_v2" -> {
+        "glb_low_poly_city_v2" -> {
           val cx = b.x
           val cz = b.z
-          // Street & building-interior loot spread across 2x West Low Poly City (X=[-400..+20], Z=[-208..+208])
+          // Street & building-interior loot spread across 2x West Low Poly City (X=[-700..-280], Z=[-208..+208])
           spawnLootSafely(LootItemKind.ASSAULT_M416_ARCANE, cx - 70f, cz - 56f, 0.35f, b.id)
           spawnLootSafely(LootItemKind.ASSAULT_AK15, cx + 64f, cz - 60f, 0.35f, b.id)
           spawnLootSafely(LootItemKind.SHOTGUN, cx - 80f, cz + 64f, 0.35f, b.id)
@@ -7279,10 +7270,10 @@ class GameSimulation(var world: WorldData) {
           spawnLootSafely(LootItemKind.GLOO_WALL, cx + 104f, cz - 108f, 0.35f, b.id)
           spawnLootSafely(LootItemKind.FRAG_GRENADE, cx - 128f, cz + 108f, 0.35f, b.id)
         }
-        "city_mini_pack_15_building" -> {
+        "glb_pack_15_building" -> {
           val cx = b.x
           val cz = b.z
-          // Street, courtyard & building-interior loot spread across 2x East 15 Building Town (X=[+101..+299], Z=[-112..+112])
+          // Street, courtyard & building-interior loot spread across 2x East 15 Building Town (X=[+291..+489], Z=[-112..+112])
           spawnLootSafely(LootItemKind.ASSAULT_COLT_M4A1, cx - 44f, cz - 44f, 0.35f, b.id)
           spawnLootSafely(LootItemKind.ASSAULT_M416_ARCANE, cx + 44f, cz - 40f, 0.35f, b.id)
           spawnLootSafely(LootItemKind.SHOTGUN, cx - 48f, cz + 44f, 0.35f, b.id)
@@ -7299,12 +7290,10 @@ class GameSimulation(var world: WorldData) {
       }
     }
 
-    if (activeMapId != GameMapId.CITY_MINI) {
-      // High-visibility outdoor showcase pickups near central plaza / City Area so 3D guns are spotted quickly
-      spawnLootSafely(LootItemKind.ASSAULT_M416_ARCANE, -6f, 12f, 0.5f, null)
-      spawnLootSafely(LootItemKind.ASSAULT_AK15, 6f, 12f, 0.5f, null)
-      spawnLootSafely(LootItemKind.ASSAULT_COLT_M4A1, 0f, 15f, 0.5f, null)
-    }
+    // High-visibility outdoor showcase pickups near central plaza / City Area so 3D guns are spotted quickly
+    spawnLootSafely(LootItemKind.ASSAULT_M416_ARCANE, -6f, 12f, 0.5f, null)
+    spawnLootSafely(LootItemKind.ASSAULT_AK15, 6f, 12f, 0.5f, null)
+    spawnLootSafely(LootItemKind.ASSAULT_COLT_M4A1, 0f, 15f, 0.5f, null)
   }
 
   private fun spawnLootSafely(
@@ -7820,15 +7809,10 @@ class GameSimulation(var world: WorldData) {
     val kmh = (speedMs * 3.6f).toInt()
     val districtName =
       when (activeMapId) {
-        GameMapId.CITY_MINI ->
-          when {
-            playerX in -406f..24f && playerZ in -214f..214f -> "LOW POLY CITY"
-            playerX in 96f..304f && playerZ in -118f..118f -> "15 BUILDING TOWN"
-            playerX in 18f..102f && playerZ in -30f..30f -> "CITY CONNECTOR ROAD"
-            else -> "CITY MINI MAP"
-          }
         GameMapId.INDIA ->
           when {
+            playerX in -710f..-270f && playerZ in -218f..218f -> "LOW POLY CITY"
+            playerX in 282f..498f && playerZ in -120f..120f -> "15 BUILDING TOWN"
             hypot(playerX - 58f, playerZ - 108f) < 20f -> "SEWING FACTORY"
             hypot(playerX - 106f, playerZ - 108f) < 32f -> "ABANDONED FACTORY"
             playerX in 38f..146f && playerZ in 88f..136f -> "FACTORY INDUSTRIAL ZONE"
@@ -7853,6 +7837,8 @@ class GameSimulation(var world: WorldData) {
           }
         GameMapId.NEXTERA ->
           when {
+            playerX in -710f..-270f && playerZ in -218f..218f -> "LOW POLY CITY"
+            playerX in 282f..498f && playerZ in -120f..120f -> "15 BUILDING TOWN"
             hypot(playerX - 104f, playerZ + 26f) < 20f -> "SEWING FACTORY"
             hypot(playerX - 150f, playerZ + 26f) < 32f -> "ABANDONED FACTORY"
             playerX in 84f..188f && playerZ in -46f..0f -> "FACTORY INDUSTRIAL ZONE"
@@ -7955,17 +7941,14 @@ class GameSimulation(var world: WorldData) {
       activeMapId = activeMapId,
       lobbyDropZone = lobbyDropZone,
       indiaDropZone = indiaDropZone,
-      cityMiniDropZone = cityMiniDropZone,
       mapDropTitle =
         when (activeMapId) {
           GameMapId.INDIA -> indiaDropZone.title
-          GameMapId.CITY_MINI -> cityMiniDropZone.title
           GameMapId.NEXTERA -> lobbyDropZone.title
         },
       mapDropSubtitle =
         when (activeMapId) {
           GameMapId.INDIA -> indiaDropZone.subtitle
-          GameMapId.CITY_MINI -> cityMiniDropZone.subtitle
           GameMapId.NEXTERA -> lobbyDropZone.subtitle
         },
       lobbySquadMembers = lobbySquadMembers.toList(),

@@ -19,13 +19,41 @@ import javax.microedition.khronos.egl.EGLConfig
 import javax.microedition.khronos.egl.EGLDisplay
 
 class ViceGlSurfaceView(context: Context, renderer: ViceGlRenderer) : GLSurfaceView(context) {
+  companion object {
+    // Free Fire style mobile GPU cap: equivalent to renderer.setPixelRatio(Math.min(dpr, 1.5))
+    const val MAX_RENDER_PIXEL_RATIO = 1.5f
+  }
+
+  private var lastFixedW = 0
+  private var lastFixedH = 0
+
   init {
     holder.setFormat(PixelFormat.OPAQUE)
     setEGLContextClientVersion(2)
-    setEGLConfigChooser(ResilientEglConfigChooser(context.resources.displayMetrics.density))
+    setEGLConfigChooser(ResilientEglConfigChooser(context.resources.displayMetrics.density.coerceAtMost(MAX_RENDER_PIXEL_RATIO)))
     preserveEGLContextOnPause = true
     setRenderer(renderer)
     renderMode = RENDERMODE_CONTINUOUSLY
+  }
+
+  override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+    super.onSizeChanged(w, h, oldw, oldh)
+    applyClampedPixelRatioSize(w, h)
+  }
+
+  private fun applyClampedPixelRatioSize(viewW: Int, viewH: Int) {
+    if (viewW <= 0 || viewH <= 0) return
+    val dpr = resources.displayMetrics.density.coerceAtLeast(1f)
+    val effectiveDpr = dpr.coerceAtMost(MAX_RENDER_PIXEL_RATIO)
+    val scale = (effectiveDpr / dpr).coerceIn(0.45f, 1.0f)
+    val targetW = ((viewW * scale).toInt() and 0x7FFFFFFE).coerceAtLeast(320)
+    val targetH = ((viewH * scale).toInt() and 0x7FFFFFFE).coerceAtLeast(240)
+    if (targetW != lastFixedW || targetH != lastFixedH) {
+      lastFixedW = targetW
+      lastFixedH = targetH
+      holder.setFixedSize(targetW, targetH)
+      Log.i("ViceGL", "Clamped GL surface size=${targetW}x${targetH} (view=${viewW}x${viewH}, dpr=$dpr -> $effectiveDpr)")
+    }
   }
 }
 
@@ -116,12 +144,13 @@ private class ResilientEglConfigChooser(
       if (a >= 8) score += 200
 
       if (!isEmulator) {
-        if (sampleBuffers >= 1 && samples >= 4) {
-          score += 3200 - (samples - 4) * 50
-        } else if (sampleBuffers >= 1 && samples >= 2) {
-          score += 2200
+        // Prefer fast 2x MSAA on mobile GPUs for smooth 60 FPS with crisp edges; fallback to 4x or coverage
+        if (sampleBuffers >= 1 && samples == 2) {
+          score += 3200
+        } else if (sampleBuffers >= 1 && samples >= 4) {
+          score += 2600 - (samples - 4) * 50
         } else if (nvBuffers >= 1 && nvSamples >= 2) {
-          score += 1800
+          score += 2000
         }
       } else {
         // On emulator GPUs, prefer non-MSAA window configs so eglSwapBuffers completes <16ms

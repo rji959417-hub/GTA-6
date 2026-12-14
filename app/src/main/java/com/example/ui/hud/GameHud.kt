@@ -648,11 +648,6 @@ fun ViceHorizonScreen(
           onHudForceRefresh()
           onSyncLobbyState()
         },
-        onSelectCityMiniDropZone = { zone ->
-          sim.selectCityMiniDropZone(zone)
-          onHudForceRefresh()
-          onSyncLobbyState()
-        },
         onToggleAudioMute = onToggleMute,
         onToggleMicMute = handleMicToggle,
         onToggleSpeakerMute = handleSpeakerToggle,
@@ -2171,6 +2166,16 @@ fun ViceHorizonScreen(
         },
         onTeleportPier = {
           sim.teleportToBoatPier()
+          sim.isPaused = false
+          onHudForceRefresh()
+        },
+        onTeleportLowPolyCity = {
+          sim.teleportToLowPolyCity()
+          sim.isPaused = false
+          onHudForceRefresh()
+        },
+        onTeleportFifteenBuildings = {
+          sim.teleportToFifteenBuildingTown()
           sim.isPaused = false
           onHudForceRefresh()
         },

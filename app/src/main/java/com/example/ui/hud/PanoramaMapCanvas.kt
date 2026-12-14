@@ -57,9 +57,9 @@ internal data class PanoramaMapViewport(
   val zoom: Float,
   val panX: Float,
   val panZ: Float,
-  val worldSpan: Float = 510f,
+  val worldSpan: Float = 1260f,
 ) {
-  val ppm: Float = (min(widthPx, heightPx) / worldSpan) * zoom.coerceIn(1f, 3.0f)
+  val ppm: Float = (min(widthPx, heightPx) / worldSpan) * zoom.coerceIn(1f, 3.6f)
 
   fun toPx(wx: Float, wz: Float): Offset =
     Offset(
@@ -69,9 +69,8 @@ internal data class PanoramaMapViewport(
 
   fun toWorld(px: Float, py: Float): Pair<Float, Float> {
     val safePpm = ppm.coerceAtLeast(0.05f)
-    val maxCoord = if (worldSpan > 600f) 430f else 238f
-    val wx = (panX + (px - widthPx * 0.5f) / safePpm).coerceIn(-maxCoord, maxCoord)
-    val wz = (panZ + (py - heightPx * 0.5f) / safePpm).coerceIn(-maxCoord, maxCoord)
+    val wx = (panX + (px - widthPx * 0.5f) / safePpm).coerceIn(-710f, 510f)
+    val wz = (panZ + (py - heightPx * 0.5f) / safePpm).coerceIn(-280f, 280f)
     return wx to wz
   }
 }
@@ -94,7 +93,7 @@ internal fun PanoramaTacticalMapBox(
 ) {
   val textMeasurer = rememberTextMeasurer()
   val mapId = hud.activeMapId
-  val worldSpan = if (mapId == GameMapId.CITY_MINI) 860f else 510f
+  val worldSpan = 1260f
 
   Box(
     modifier =
@@ -112,7 +111,7 @@ internal fun PanoramaTacticalMapBox(
         .pointerInput(zoom, worldSpan) {
           detectDragGestures { change, dragAmount ->
             change.consume()
-            val ppm = (min(size.width.toFloat(), size.height.toFloat()) / worldSpan) * zoom.coerceIn(1f, 3.0f)
+            val ppm = (min(size.width.toFloat(), size.height.toFloat()) / worldSpan) * zoom.coerceIn(1f, 3.6f)
             if (ppm > 0.05f) {
               onPanDelta(-dragAmount.x / ppm, -dragAmount.y / ppm)
             }
@@ -148,7 +147,6 @@ internal fun PanoramaTacticalMapBox(
         text =
           when (mapId) {
             GameMapId.INDIA -> "INDIA HD PANORAMA"
-            GameMapId.CITY_MINI -> "CITY MINI MAP · 2 ZONES"
             GameMapId.NEXTERA -> "NEXTERA HD PANORAMA"
           },
         style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.5.sp, fontWeight = FontWeight.ExtraBold),
@@ -226,9 +224,9 @@ internal fun DrawScope.drawPanoramaPreviewArtwork(
       widthPx = size.width,
       heightPx = size.height,
       zoom = 1.0f,
-      panX = if (mapId == GameMapId.CITY_MINI) -50f else 0f,
+      panX = -100f,
       panZ = 0f,
-      worldSpan = if (mapId == GameMapId.CITY_MINI) 860f else 510f,
+      worldSpan = 1260f,
     )
   drawPanoramaMapScene(
     vp = vp,
@@ -262,21 +260,20 @@ private fun DrawScope.drawPanoramaMapScene(
   )
 
   // Outer horizon mountain & archipelago silhouettes (beyond +-265m)
-  if (mapId != GameMapId.CITY_MINI) {
-    drawOuterHorizonPanorama(vp, isIndia = mapId == GameMapId.INDIA)
-  }
+  drawOuterHorizonPanorama(vp, isIndia = mapId == GameMapId.INDIA)
 
-  // 2. High-res 8x8 + outer horizon tactical grid
-  for (g in -360..360 step 60) {
-    val isPlayableBound = g == -240 || g == 240
+  // 2. High-res 8x8 + dual-city flank tactical grid
+  for (gx in -720..540 step 60) {
+    val isPlayableBound = gx == -240 || gx == 240
     val lineColor =
       if (isPlayableBound) ElectricCyan.copy(alpha = 0.24f) else Color.White.copy(alpha = 0.085f)
-    val startV = vp.toPx(g.toFloat(), -360f)
-    val endV = vp.toPx(g.toFloat(), 360f)
-    drawLine(lineColor, startV, endV, strokeWidth = if (isPlayableBound) 1.4f else 0.9f)
-    val startH = vp.toPx(-480f, g.toFloat())
-    val endH = vp.toPx(480f, g.toFloat())
-    drawLine(lineColor, startH, endH, strokeWidth = if (isPlayableBound) 1.4f else 0.9f)
+    drawLine(lineColor, vp.toPx(gx.toFloat(), -360f), vp.toPx(gx.toFloat(), 360f), strokeWidth = if (isPlayableBound) 1.4f else 0.9f)
+  }
+  for (gz in -360..360 step 60) {
+    val isPlayableBound = gz == -240 || gz == 240
+    val lineColor =
+      if (isPlayableBound) ElectricCyan.copy(alpha = 0.24f) else Color.White.copy(alpha = 0.085f)
+    drawLine(lineColor, vp.toPx(-740f, gz.toFloat()), vp.toPx(560f, gz.toFloat()), strokeWidth = if (isPlayableBound) 1.4f else 0.9f)
   }
 
   if (textMeasurer != null) {
@@ -298,15 +295,14 @@ private fun DrawScope.drawPanoramaMapScene(
   // 3. Detailed landmass, turquoise coastal reefs, contour bands & roads
   when (mapId) {
     GameMapId.INDIA -> drawIndiaHighResLandmass(vp)
-    GameMapId.CITY_MINI -> drawCityMiniHighResLandmass(vp)
     GameMapId.NEXTERA -> drawNexteraHighResLandmass(vp)
   }
+  drawDualGlbCityFlanks(vp)
 
   // Shared TerrainHeightfield highway & road network for razor-sharp cartography
   val roadSegs =
     when (mapId) {
       GameMapId.INDIA -> TerrainHeightfield.indiaRoadSegments
-      GameMapId.CITY_MINI -> TerrainHeightfield.cityMiniRoadSegments
       GameMapId.NEXTERA -> TerrainHeightfield.nexteraRoadSegments
     }
   for (seg in roadSegs) {
@@ -329,7 +325,6 @@ private fun DrawScope.drawPanoramaMapScene(
       drawLine(GoldenHour.copy(alpha = 0.9f), vp.toPx(-96f, -92f), vp.toPx(-58f, -142f), strokeWidth = 2.2f)
       drawLine(GoldenHour.copy(alpha = 0.9f), vp.toPx(66f, -148f), vp.toPx(24f, -162f), strokeWidth = 2.2f)
     }
-    GameMapId.CITY_MINI -> Unit
   }
 
   // 4. Houses
@@ -342,14 +337,10 @@ private fun DrawScope.drawPanoramaMapScene(
   // 5. Named POIs
   val poiList =
     when (mapId) {
-      GameMapId.CITY_MINI ->
-        listOf(
-          Triple("LOW POLY CITY", -190f, -218f),
-          Triple("CONNECTOR ROAD", 60f, -24f),
-          Triple("15 BUILDING TOWN", 200f, -124f),
-        )
       GameMapId.INDIA ->
         listOf(
+          Triple("LOW POLY CITY", -490f, -218f),
+          Triple("15 BUILDING TOWN", 390f, -124f),
           Triple("KASHMIR", -52f, -196f),
           Triple("JAISALMER", -118f, -112f),
           Triple("TAJ MAHAL", -48f, -118f),
@@ -366,6 +357,8 @@ private fun DrawScope.drawPanoramaMapScene(
         )
       GameMapId.NEXTERA ->
         listOf(
+          Triple("LOW POLY CITY", -490f, -218f),
+          Triple("15 BUILDING TOWN", 390f, -124f),
           Triple("INTELLECT", -18f, -180f),
           Triple("TURBINE", -214f, 6f),
           Triple("MUSEUM", -178f, -80f),
@@ -598,32 +591,24 @@ private fun DrawScope.drawNexteraHighResLandmass(vp: PanoramaMapViewport) {
   drawRect(Color(0xFFD97706).copy(alpha = 0.88f), topLeft = vp.toPx(120.4f, -37.0f), size = Size(59.2f * vp.ppm, 22.0f * vp.ppm))
 }
 
-private fun DrawScope.drawCityMiniHighResLandmass(vp: PanoramaMapViewport) {
-  // Coastal shallow reef & clean flat island landmass (2x scale: X=[-450..+350], Z=[-245..+245])
+private fun DrawScope.drawDualGlbCityFlanks(vp: PanoramaMapViewport) {
+  // West Flank Peninsula: Low Poly City (low_poly_city_v2.glb, 420m) at X=[-700..-280], Z=[-208.15..+208.15]
   drawRect(
     color = Color(0xFF155E75).copy(alpha = 0.85f),
-    topLeft = vp.toPx(-468f, -265f),
-    size = Size(836f * vp.ppm, 530f * vp.ppm),
+    topLeft = vp.toPx(-728f, -234f),
+    size = Size(476f * vp.ppm, 468f * vp.ppm),
   )
   drawRect(
     color = Color(0xFF284D35),
-    topLeft = vp.toPx(-450f, -245f),
-    size = Size(800f * vp.ppm, 490f * vp.ppm),
+    topLeft = vp.toPx(-714f, -222f),
+    size = Size(448f * vp.ppm, 444f * vp.ppm),
   )
-  drawRect(
-    color = Color(0xFFD4BA84).copy(alpha = 0.55f),
-    topLeft = vp.toPx(-450f, -245f),
-    size = Size(800f * vp.ppm, 490f * vp.ppm),
-    style = Stroke(width = 2.0f),
-  )
-
-  // Zone 1 (West): Low Poly City (low_poly_city_v2.glb, 420m) at X=[-400..+20], Z=[-208.15..+208.15]
   drawRect(
     color = Color(0xFF334155),
-    topLeft = vp.toPx(-400f, -208.15f),
+    topLeft = vp.toPx(-700f, -208.15f),
     size = Size(420f * vp.ppm, 416.3f * vp.ppm),
   )
-  val lpcBlockXs = listOf(-380f, -284f, -188f, -92f)
+  val lpcBlockXs = listOf(-680f, -584f, -488f, -392f)
   val lpcBlockZs = listOf(-188f, -92f, 4f, 100f)
   for (bx in lpcBlockXs) {
     for (bz in lpcBlockZs) {
@@ -636,34 +621,44 @@ private fun DrawScope.drawCityMiniHighResLandmass(vp: PanoramaMapViewport) {
   }
   drawRect(
     color = ElectricCyan.copy(alpha = 0.92f),
-    topLeft = vp.toPx(-400f, -208.15f),
+    topLeft = vp.toPx(-700f, -208.15f),
     size = Size(420f * vp.ppm, 416.3f * vp.ppm),
-    style = Stroke(width = 1.8f),
+    style = Stroke(width = 1.6f),
   )
 
-  // Zone 2 (East): 15 Building Town (pack_-_low_poly_-_15_building.glb, 224m) at X=[+101..+299], Z=[-112..+112]
+  // East Flank Peninsula: 15 Building Town (pack_-_low_poly_-_15_building.glb, 224m) at X=[+291..+489], Z=[-112..+112]
+  drawRect(
+    color = Color(0xFF155E75).copy(alpha = 0.85f),
+    topLeft = vp.toPx(266f, -138f),
+    size = Size(248f * vp.ppm, 276f * vp.ppm),
+  )
+  drawRect(
+    color = Color(0xFF284D35),
+    topLeft = vp.toPx(278f, -126f),
+    size = Size(224f * vp.ppm, 252f * vp.ppm),
+  )
   drawRect(
     color = Color(0xFF3F3B36),
-    topLeft = vp.toPx(101f, -112f),
+    topLeft = vp.toPx(291f, -112f),
     size = Size(198f * vp.ppm, 224f * vp.ppm),
   )
   val fifteenFootprints =
     listOf(
-      floatArrayOf(110f, -104f, 48f, 36f),
-      floatArrayOf(174f, -104f, 48f, 36f),
-      floatArrayOf(238f, -104f, 52f, 36f),
-      floatArrayOf(110f, -52f, 44f, 36f),
-      floatArrayOf(170f, -52f, 48f, 36f),
-      floatArrayOf(234f, -52f, 56f, 36f),
-      floatArrayOf(110f, -4f, 44f, 36f),
-      floatArrayOf(170f, -4f, 48f, 36f),
-      floatArrayOf(234f, -4f, 56f, 36f),
-      floatArrayOf(110f, 44f, 48f, 32f),
-      floatArrayOf(174f, 44f, 44f, 32f),
-      floatArrayOf(234f, 44f, 52f, 32f),
-      floatArrayOf(118f, 80f, 44f, 24f),
-      floatArrayOf(178f, 80f, 44f, 24f),
-      floatArrayOf(238f, 80f, 48f, 24f),
+      floatArrayOf(300f, -104f, 48f, 36f),
+      floatArrayOf(364f, -104f, 48f, 36f),
+      floatArrayOf(428f, -104f, 52f, 36f),
+      floatArrayOf(300f, -52f, 44f, 36f),
+      floatArrayOf(360f, -52f, 48f, 36f),
+      floatArrayOf(424f, -52f, 56f, 36f),
+      floatArrayOf(300f, -4f, 44f, 36f),
+      floatArrayOf(360f, -4f, 48f, 36f),
+      floatArrayOf(424f, -4f, 56f, 36f),
+      floatArrayOf(300f, 44f, 48f, 32f),
+      floatArrayOf(364f, 44f, 44f, 32f),
+      floatArrayOf(424f, 44f, 52f, 32f),
+      floatArrayOf(308f, 80f, 44f, 24f),
+      floatArrayOf(368f, 80f, 44f, 24f),
+      floatArrayOf(428f, 80f, 48f, 24f),
     )
   for (fp in fifteenFootprints) {
     drawRect(
@@ -674,8 +669,8 @@ private fun DrawScope.drawCityMiniHighResLandmass(vp: PanoramaMapViewport) {
   }
   drawRect(
     color = GoldenHour,
-    topLeft = vp.toPx(101f, -112f),
+    topLeft = vp.toPx(291f, -112f),
     size = Size(198f * vp.ppm, 224f * vp.ppm),
-    style = Stroke(width = 1.8f),
+    style = Stroke(width = 1.6f),
   )
 }

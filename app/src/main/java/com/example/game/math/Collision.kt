@@ -358,7 +358,6 @@ object CollisionSolver {
 
   fun isOnBridge(x: Float, z: Float): Boolean {
     val map = com.example.game.world.TerrainHeightfield.activeMap
-    if (map == com.example.game.state.GameMapId.CITY_MINI) return false
     if (map == com.example.game.state.GameMapId.INDIA) {
       val onSiliguriBridge = abs(z + 62f) <= 5.2f && x in 76f..122f
       return onSiliguriBridge
@@ -372,7 +371,6 @@ object CollisionSolver {
 
   fun isOnPierOrDock(x: Float, z: Float): Boolean {
     val map = com.example.game.world.TerrainHeightfield.activeMap
-    if (map == com.example.game.state.GameMapId.CITY_MINI) return false
     if (map == com.example.game.state.GameMapId.INDIA) {
       val mumbaiPier = abs(z - 9.8f) <= 3.0f && x in -144.5f..-116f
       val mumbaiDock = x in -145.5f..-139f && z in 1.5f..18f
@@ -394,9 +392,7 @@ object CollisionSolver {
   }
 
   fun clampCarToIsland(x: Float, z: Float, margin: Float = 2.0f): Pair<Float, Float> {
-    val limit =
-      if (com.example.game.world.TerrainHeightfield.activeMap == com.example.game.state.GameMapId.CITY_MINI) 460f
-      else 296f
+    val limit = 720f
     var cx = x.coerceIn(-limit, limit)
     var cz = z.coerceIn(-limit, limit)
     if (isOnBridge(cx, cz)) return Pair(cx, cz)
@@ -422,23 +418,18 @@ object CollisionSolver {
   }
 
   fun clampSwimmerToWorld(x: Float, z: Float): Pair<Float, Float> {
-    val limit =
-      if (com.example.game.world.TerrainHeightfield.activeMap == com.example.game.state.GameMapId.CITY_MINI) 520f
-      else 340f
+    val limit = 740f
     return Pair(x.coerceIn(-limit, limit), z.coerceIn(-limit, limit))
   }
 
   fun resolveBoatWaterBounds(x: Float, z: Float): Triple<Float, Float, Boolean> {
-    val limit =
-      if (com.example.game.world.TerrainHeightfield.activeMap == com.example.game.state.GameMapId.CITY_MINI) 520f
-      else 344f
+    val limit = 740f
     var bx = x.coerceIn(-limit, limit)
     var bz = z.coerceIn(-limit, limit)
     var hit = (bx != x || bz != z)
 
     val pierBoxes =
       when (com.example.game.world.TerrainHeightfield.activeMap) {
-        com.example.game.state.GameMapId.CITY_MINI -> emptyList()
         com.example.game.state.GameMapId.INDIA ->
           listOf(
             AabbCollider(-144.8f, 6.8f, -116f, 12.8f, tag = "Mumbai Marina Pier"),

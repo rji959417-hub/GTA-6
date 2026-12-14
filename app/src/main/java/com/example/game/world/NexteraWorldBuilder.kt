@@ -153,6 +153,30 @@ object NexteraWorldBuilder {
       interactiveDoors = interactiveDoors,
     )
 
+    // 4d. TWO SEPARATE 2x ARCHITECTURAL GLB CITY DISTRICTS (Zero self-added clutter; open walkable interiors)
+    glbBuildings +=
+      GlbBuildingSpec(
+        id = "glb_low_poly_city_v2",
+        name = "Low Poly City",
+        assetPath = com.example.game.gl.BuildingGlbGpuModel.LOW_POLY_CITY_V2_GLB_ASSET,
+        x = -490f,
+        y = -0.47f,
+        z = 0f,
+        yawDeg = 0f,
+        targetMaxHorizontalMeters = com.example.game.gl.BuildingGlbGpuModel.TARGET_LOW_POLY_CITY_V2_SPAN_METERS,
+      )
+    glbBuildings +=
+      GlbBuildingSpec(
+        id = "glb_pack_15_building",
+        name = "15 Building Town",
+        assetPath = com.example.game.gl.BuildingGlbGpuModel.PACK_15_BUILDING_GLB_ASSET,
+        x = 390f,
+        y = 0.03f,
+        z = 0f,
+        yawDeg = 0f,
+        targetMaxHorizontalMeters = com.example.game.gl.BuildingGlbGpuModel.TARGET_PACK_15_BUILDING_SPAN_METERS,
+      )
+
     // 5. WATERFALLS (Turbine Cove Cascade & Intellect Moat Cliff Jharna)
     val waterfalls =
       listOf(

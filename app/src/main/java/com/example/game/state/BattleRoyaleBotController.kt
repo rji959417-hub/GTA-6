@@ -53,22 +53,10 @@ class BattleRoyaleBotController(private val sim: GameSimulation) {
       Pair(-54f, 186f),   // Kanyakumari
     )
 
-  private val cityMiniAnchors =
-    listOf(
-      Pair(-300f, -90f),  // Low Poly City NW
-      Pair(-190f, 0f),    // Low Poly City Center
-      Pair(-90f, 90f),    // Low Poly City SE
-      Pair(60f, 0f),      // Connector Boulevard
-      Pair(140f, -60f),   // 15 Building Town NW
-      Pair(200f, 0f),     // 15 Building Town Center
-      Pair(260f, 60f),    // 15 Building Town SE
-    )
-
   private val districtAnchors: List<Pair<Float, Float>>
     get() =
       when (sim.activeMapId) {
         GameMapId.INDIA -> indiaAnchors
-        GameMapId.CITY_MINI -> cityMiniAnchors
         GameMapId.NEXTERA -> nexteraAnchors
       }
 
@@ -1264,9 +1252,6 @@ class BattleRoyaleBotController(private val sim: GameSimulation) {
   }
 
   private fun computeBridgeAwareWaypoint(curX: Float, curZ: Float, destX: Float, destZ: Float): Pair<Float, Float> {
-    if (sim.activeMapId == GameMapId.CITY_MINI) {
-      return Pair(destX, destZ)
-    }
     if (sim.activeMapId == GameMapId.INDIA) {
       val curInAssam = curX > 106f && curZ < -12f
       val destInAssam = destX > 106f && destZ < -12f

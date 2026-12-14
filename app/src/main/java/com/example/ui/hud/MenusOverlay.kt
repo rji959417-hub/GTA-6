@@ -271,6 +271,8 @@ fun PauseMapModal(
   onTeleportHouse: (Int) -> Unit,
   onTeleportGunShop: () -> Unit,
   onTeleportPier: () -> Unit,
+  onTeleportLowPolyCity: () -> Unit = {},
+  onTeleportFifteenBuildings: () -> Unit = {},
   onSummonCar: () -> Unit,
   onSpawnBugatti: () -> Unit = {},
   onSpawnNissan: () -> Unit = {},
@@ -331,7 +333,6 @@ fun PauseMapModal(
             text =
               when (mapId) {
                 com.example.game.state.GameMapId.INDIA -> "INDIA 3D LANDMARK MAP"
-                com.example.game.state.GameMapId.CITY_MINI -> "CITY MINI MAP · 2 SEPARATE ZONES"
                 com.example.game.state.GameMapId.NEXTERA -> "NEXTERA WORLD MAP"
               },
             style = if (compactMobile) MaterialTheme.typography.titleMedium else MaterialTheme.typography.headlineMedium,
@@ -341,11 +342,9 @@ fun PauseMapModal(
             text =
               when (mapId) {
                 com.example.game.state.GameMapId.INDIA ->
-                  "Kashmir · Jaisalmer · Taj Mahal · India Gate · Unity · Gateway · Konark · Kaziranga · Meenakshi · Cape"
-                com.example.game.state.GameMapId.CITY_MINI ->
-                  "Zone 1 (West): Low Poly City · Central Boulevard · Zone 2 (East): 15 Building Town"
+                  "Kashmir · Taj Mahal · India Gate · Gateway · Low Poly City (West) · 15 Building Town (East)"
                 com.example.game.state.GameMapId.NEXTERA ->
-                  "Intellect Center · Farmtopia · Turbine Red Bridge · Grav Labs · Deca Square · Rust Town"
+                  "Intellect · Farmtopia · Turbine · Rust Town · Low Poly City (West) · 15 Building Town (East)"
               },
             style = MaterialTheme.typography.bodySmall.copy(fontSize = if (compactMobile) 9.5.sp else 12.sp),
             color = TextSecondary,
@@ -380,54 +379,53 @@ fun PauseMapModal(
       )
 
       Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (hud.activeMapId == com.example.game.state.GameMapId.CITY_MINI) {
-          // Dedicated fast travel directly into either of the two separate GLB zones
-          Row(
-            modifier =
-              Modifier.fillMaxWidth()
-                .clip(RoundedCornerShape(14.dp))
-                .background(ViceVoid.copy(alpha = 0.65f))
-                .border(1.dp, ElectricCyan.copy(alpha = 0.65f), RoundedCornerShape(14.dp))
-                .clickable(onClick = onTeleportMarket)
-                .padding(horizontal = 14.dp, vertical = 10.dp)
-                .testTag("teleport_low_poly_city"),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-          ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-              Icon(Icons.Filled.Home, contentDescription = "Low Poly City", tint = ElectricCyan, modifier = Modifier.size(22.dp))
-              Spacer(modifier = Modifier.width(10.dp))
-              Column {
-                Text("Low Poly City (West Zone)", style = MaterialTheme.typography.titleMedium, color = TextPrimary)
-                Text("low_poly_city_v2 · Open streets & walkable buildings", style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
-              }
+        // Dedicated fast travel into the two added 2x GLB cities (available on BOTH Nextera & India)
+        Row(
+          modifier =
+            Modifier.fillMaxWidth()
+              .clip(RoundedCornerShape(14.dp))
+              .background(ViceVoid.copy(alpha = 0.65f))
+              .border(1.dp, ElectricCyan.copy(alpha = 0.65f), RoundedCornerShape(14.dp))
+              .clickable(onClick = onTeleportLowPolyCity)
+              .padding(horizontal = 14.dp, vertical = 10.dp)
+              .testTag("teleport_low_poly_city"),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+          Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Filled.Home, contentDescription = "Low Poly City", tint = ElectricCyan, modifier = Modifier.size(22.dp))
+            Spacer(modifier = Modifier.width(10.dp))
+            Column {
+              Text("Low Poly City (West Zone)", style = MaterialTheme.typography.titleMedium, color = TextPrimary)
+              Text("low_poly_city_v2 · Open streets & walkable buildings", style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
             }
-            Text("WEST", style = MaterialTheme.typography.labelLarge, color = ElectricCyan)
           }
+          Text("WEST", style = MaterialTheme.typography.labelLarge, color = ElectricCyan)
+        }
 
-          Row(
-            modifier =
-              Modifier.fillMaxWidth()
-                .clip(RoundedCornerShape(14.dp))
-                .background(ViceVoid.copy(alpha = 0.65f))
-                .border(1.dp, GoldenHour.copy(alpha = 0.65f), RoundedCornerShape(14.dp))
-                .clickable(onClick = onTeleportWaterfall)
-                .padding(horizontal = 14.dp, vertical = 10.dp)
-                .testTag("teleport_fifteen_building_town"),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-          ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-              Icon(Icons.Filled.Landscape, contentDescription = "15 Building Town", tint = GoldenHour, modifier = Modifier.size(22.dp))
-              Spacer(modifier = Modifier.width(10.dp))
-              Column {
-                Text("15 Building Town (East Zone)", style = MaterialTheme.typography.titleMedium, color = TextPrimary)
-                Text("pack_-_low_poly_-_15_building · Separate walkable district", style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
-              }
+        Row(
+          modifier =
+            Modifier.fillMaxWidth()
+              .clip(RoundedCornerShape(14.dp))
+              .background(ViceVoid.copy(alpha = 0.65f))
+              .border(1.dp, GoldenHour.copy(alpha = 0.65f), RoundedCornerShape(14.dp))
+              .clickable(onClick = onTeleportFifteenBuildings)
+              .padding(horizontal = 14.dp, vertical = 10.dp)
+              .testTag("teleport_fifteen_building_town"),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+          Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Filled.Landscape, contentDescription = "15 Building Town", tint = GoldenHour, modifier = Modifier.size(22.dp))
+            Spacer(modifier = Modifier.width(10.dp))
+            Column {
+              Text("15 Building Town (East Zone)", style = MaterialTheme.typography.titleMedium, color = TextPrimary)
+              Text("pack_-_low_poly_-_15_building · Separate walkable district", style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
             }
-            Text("EAST", style = MaterialTheme.typography.labelLarge, color = GoldenHour)
           }
-        } else {
+          Text("EAST", style = MaterialTheme.typography.labelLarge, color = GoldenHour)
+        }
+
         // Vice Arms Gun Shop Fast Travel Card
         Row(
           modifier =
@@ -625,7 +623,6 @@ fun PauseMapModal(
           }
           Text(if (isIndiaPoi) "ISLANDS" else "TURBINE", style = MaterialTheme.typography.labelLarge, color = GoldenHour)
         }
-        }
       }
 
       Text("ATMOSPHERE", style = MaterialTheme.typography.labelSmall, color = TextSecondary)
@@ -808,9 +805,9 @@ private fun TacticalBrPanel(
   onResetRunProgress: () -> Unit,
   onTapTacticalMapAutoSprint: (Float, Float) -> Unit,
 ) {
-  val isCityMini = hud.activeMapId == com.example.game.state.GameMapId.CITY_MINI
-  val defaultPanX = if (isCityMini) -50f else 0f
-  val panBound = if (isCityMini) 360f else 210f
+  val defaultPanX = -100f
+  val panBoundX = 520f
+  val panBoundZ = 240f
   var mapZoom by remember(hud.activeMapId) { mutableFloatStateOf(1.0f) }
   var panX by remember(hud.activeMapId) { mutableFloatStateOf(defaultPanX) }
   var panZ by remember(hud.activeMapId) { mutableFloatStateOf(0f) }
@@ -854,10 +851,10 @@ private fun TacticalBrPanel(
         panZ = panZ,
         expanded = expandedPanorama,
         onPanDelta = { dx, dz ->
-          panX = (panX + dx).coerceIn(-panBound, panBound)
-          panZ = (panZ + dz).coerceIn(-panBound, panBound)
+          panX = (panX + dx).coerceIn(-panBoundX, panBoundX)
+          panZ = (panZ + dz).coerceIn(-panBoundZ, panBoundZ)
         },
-        onZoomIn = { mapZoom = (mapZoom + 0.35f).coerceAtMost(2.8f) },
+        onZoomIn = { mapZoom = (mapZoom + 0.35f).coerceAtMost(3.6f) },
         onZoomOut = {
           mapZoom = (mapZoom - 0.35f).coerceAtLeast(1.0f)
           if (mapZoom <= 1.02f) {
