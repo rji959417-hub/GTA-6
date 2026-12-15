@@ -735,6 +735,191 @@ class FbxAnimLoaderTest {
     assertTrue("Right turn (+1) must settle near -10 deg spine side tilt (got $settledRightTurnRollDeg)", settledRightTurnRollDeg in -11.5f..-8.5f)
   }
 
+  @Test
+  fun swimmingAndJumpFbxRetargetFaithfullyOntoExistingCharacter() {
+    assertEquals("Jump-1.fbx", FbxAnimKey.JUMP.primaryFileName)
+    assertEquals("Swimming.fbx", FbxAnimKey.SWIM.primaryFileName)
+
+    val rootDir = listOf(java.io.File("."), java.io.File("..")).firstOrNull {
+      java.io.File(it, "Swimming.fbx").isFile && java.io.File(it, "Jump-1.fbx").isFile
+    } ?: return
+    val heroFile = listOf(
+      java.io.File("public/assets/aistudio/freefire_3d_model_charector.glb"),
+      java.io.File("../public/assets/aistudio/freefire_3d_model_charector.glb"),
+    ).firstOrNull { it.isFile } ?: return
+
+    val swimClip = FbxAnimLoader.parseFbxBytes(java.io.File(rootDir, "Swimming.fbx").readBytes(), fallbackName = "Swimming.fbx")
+    val jumpClip = FbxAnimLoader.parseFbxBytes(java.io.File(rootDir, "Jump-1.fbx").readBytes(), fallbackName = "Jump-1.fbx")
+    assertTrue("Swimming.fbx duration must be > 2.0s (got ${swimClip.durationSec})", swimClip.durationSec > 2.0f)
+    assertTrue("Jump-1.fbx duration must be > 1.5s (got ${jumpClip.durationSec})", jumpClip.durationSec > 1.5f)
+    assertTrue("Swimming.fbx must contain >= 50 Mixamo bones", swimClip.orderedBones.size >= 50)
+    assertTrue("Jump-1.fbx must contain >= 50 Mixamo bones", jumpClip.orderedBones.size >= 50)
+    assertTrue("Swimming.fbx must have curve tracks", swimClip.hasCurveTracks())
+    assertTrue("Jump-1.fbx must have curve tracks", jumpClip.hasCurveTracks())
+
+    val hero = com.example.game.gl.GlbLoader.parseGlbBytes(
+      heroFile.readBytes(),
+      targetHeightMeters = com.example.game.gl.GlbGpuModel.TARGET_HERO_HEIGHT_METERS,
+    )
+    // Verify existing character mesh & textures remain completely untouched
+    assertEquals(6, hero.parts.size)
+    assertEquals(6, hero.images.size)
+
+    val ws = com.example.game.gl.GlbLoader.PoseWorkspace(hero)
+    val mixer = CharacterAnimationMixer(
+      mapOf(
+        FbxAnimKey.SWIM to swimClip,
+        FbxAnimKey.JUMP to jumpClip,
+      ),
+    )
+
+    // 1. Test Swimming.fbx full-3D direct retargeting across a full breaststroke cycle (~2.5s)
+    var minLHandX = Float.POSITIVE_INFINITY; var maxLHandX = Float.NEGATIVE_INFINITY
+    var minLHandZ = Float.POSITIVE_INFINITY; var maxLHandZ = Float.NEGATIVE_INFINITY
+    var minLFootZ = Float.POSITIVE_INFINITY; var maxLFootZ = Float.NEGATIVE_INFINITY
+    var headAheadOfHipsZ = 0f
+    var avgHeadWorldY = 0f
+    var avgHeadSamples = 0
+    for (frame in 0 until 150) {
+      val t = frame * 0.0167f
+      val baseSwim = com.example.game.gl.GlbGpuModel.buildHumanoidPose(
+        walkCycle = t * 6f,
+        speedNorm = 0.85f,
+        isSprinting = false,
+        isSwimming = true,
+        fallProgress = 0f,
+        worldTimeSec = t,
+      )
+      val pose = mixer.updateAndEvaluatePose(
+        dtSec = 0.0167f,
+        basePose = baseSwim,
+        speedNorm = 0.85f,
+        isMovingOnFoot = false,
+        isShooting = false,
+        hasSpecialOverride = false,
+        equippedWeapon = WeaponType.FISTS,
+        aimNorm = 0f,
+        isSwimming = true,
+        isJumping = false,
+        jumpVelYNorm = 0f,
+      )
+      ws.evaluatePoseWithEmbeddedClip(
+        pose = pose,
+        embeddedClip = null,
+        embeddedTimeSec = 0f,
+        embeddedWeight = 0f,
+        fbxDirectSample = mixer.activeDirectSample,
+        fbxDirectWeight = mixer.activeDirectWeight,
+      )
+      if (frame >= 20) {
+        assertEquals(FbxAnimKey.SWIM, mixer.currentKey)
+        assertTrue("Swimming direct skeletal weight must reach full blend (got ${mixer.activeDirectWeight})", mixer.activeDirectWeight > 0.95f)
+        val hipsM = ws.nodeAnimMats[hero.rig.hips]
+        val headM = ws.nodeAnimMats[hero.rig.head]
+        val lHandM = ws.nodeAnimMats[hero.rig.leftHand]
+        val lFootM = ws.nodeAnimMats[hero.rig.leftFoot]
+        headAheadOfHipsZ = kotlin.math.max(headAheadOfHipsZ, headM[14] - hipsM[14])
+        avgHeadWorldY += (-0.78f + headM[13])
+        avgHeadSamples++
+        minLHandX = kotlin.math.min(minLHandX, lHandM[12])
+        maxLHandX = kotlin.math.max(maxLHandX, lHandM[12])
+        minLHandZ = kotlin.math.min(minLHandZ, lHandM[14])
+        maxLHandZ = kotlin.math.max(maxLHandZ, lHandM[14])
+        minLFootZ = kotlin.math.min(minLFootZ, lFootM[14])
+        maxLFootZ = kotlin.math.max(maxLFootZ, lFootM[14])
+      }
+    }
+    avgHeadWorldY /= avgHeadSamples.coerceAtLeast(1)
+    assertTrue("Swimmer must pitch prone with head clearly ahead of hips (deltaZ=$headAheadOfHipsZ)", headAheadOfHipsZ > 0.35f)
+    assertTrue("Swimmer head must stay cleanly above -0.42m ocean waterline (avgHeadWorldY=$avgHeadWorldY)", avgHeadWorldY in -0.38f..-0.22f)
+    assertTrue("Swimming breaststroke must sweep arms wide laterally (rangeX=${maxLHandX - minLHandX})", (maxLHandX - minLHandX) > 0.14f)
+    assertTrue("Swimming breaststroke must pull arms front-to-back (rangeZ=${maxLHandZ - minLHandZ})", (maxLHandZ - minLHandZ) > 0.14f)
+    assertTrue("Swimming frog kick must drive feet front-to-back (rangeZ=${maxLFootZ - minLFootZ})", (maxLFootZ - minLFootZ) > 0.12f)
+
+    // Smoothly exit water back to idle/standing
+    repeat(25) {
+      val idlePose = com.example.game.gl.GlbGpuModel.buildHumanoidPose(
+        walkCycle = 0f, speedNorm = 0f, isSprinting = false, isSwimming = false, fallProgress = 0f, worldTimeSec = 3f,
+      )
+      mixer.updateAndEvaluatePose(
+        dtSec = 0.0167f, basePose = idlePose, speedNorm = 0f, isMovingOnFoot = false,
+        isShooting = false, hasSpecialOverride = false, equippedWeapon = WeaponType.FISTS, aimNorm = 0f,
+        isSwimming = false, isJumping = false,
+      )
+    }
+    assertTrue("Exiting water must smoothly SLERP direct swim weight back to 0 (got ${mixer.activeDirectWeight})", mixer.activeDirectWeight < 0.02f)
+
+    // 2. Test Jump-1.fbx real 0.70s jump arc + landing absorption tail onto existing character
+    var maxJumpHandY = Float.NEGATIVE_INFINITY
+    var maxJumpFootY = Float.NEGATIVE_INFINITY
+    var minJumpFootY = Float.POSITIVE_INFINITY
+    var peakDirectWeight = 0f
+    for (frame in 0 until 44) {
+      val airFrac = frame / 43f
+      val velNorm = (1f - 2f * airFrac).coerceIn(-1f, 1f)
+      val baseJump = com.example.game.gl.GlbGpuModel.buildHumanoidPose(
+        walkCycle = 0f, speedNorm = 0.6f, isSprinting = false, isSwimming = false, fallProgress = 0f,
+        worldTimeSec = 4f + frame * 0.0167f, jumpNorm = 1f, jumpVelYNorm = velNorm,
+      )
+      val pose = mixer.updateAndEvaluatePose(
+        dtSec = 0.0167f, basePose = baseJump, speedNorm = 0.6f, isMovingOnFoot = false,
+        isShooting = false, hasSpecialOverride = false, equippedWeapon = WeaponType.FISTS, aimNorm = 0f,
+        isSwimming = false, isJumping = true, jumpVelYNorm = velNorm,
+      )
+      peakDirectWeight = kotlin.math.max(peakDirectWeight, mixer.activeDirectWeight)
+      ws.evaluatePoseWithEmbeddedClip(
+        pose = pose, embeddedClip = null, embeddedTimeSec = 0f, embeddedWeight = 0f,
+        fbxDirectSample = mixer.activeDirectSample, fbxDirectWeight = mixer.activeDirectWeight,
+      )
+      val lHandY = ws.nodeAnimMats[hero.rig.leftHand][13]
+      val rHandY = ws.nodeAnimMats[hero.rig.rightHand][13]
+      val lFootY = ws.nodeAnimMats[hero.rig.leftFoot][13]
+      val rFootY = ws.nodeAnimMats[hero.rig.rightFoot][13]
+      maxJumpHandY = kotlin.math.max(maxJumpHandY, kotlin.math.max(lHandY, rHandY))
+      maxJumpFootY = kotlin.math.max(maxJumpFootY, kotlin.math.max(lFootY, rFootY))
+      minJumpFootY = kotlin.math.min(minJumpFootY, kotlin.math.min(lFootY, rFootY))
+    }
+    assertEquals(FbxAnimKey.JUMP, mixer.currentKey)
+    assertTrue("Jump direct skeletal weight must reach full blend (peak=$peakDirectWeight)", peakDirectWeight > 0.95f)
+    assertTrue("Jump-1.fbx must lift hands athletically during jump (maxHandY=$maxJumpHandY)", maxJumpHandY > 1.02f)
+    assertTrue("Jump-1.fbx must tuck knees/feet naturally in mid-air (range=${maxJumpFootY - minJumpFootY})", (maxJumpFootY - minJumpFootY) > 0.14f)
+
+    // Verify landing tail keeps smooth transition for a few frames then fades to 0
+    val idleBase = com.example.game.gl.GlbGpuModel.buildHumanoidPose(
+      walkCycle = 0f, speedNorm = 0f, isSprinting = false, isSwimming = false, fallProgress = 0f, worldTimeSec = 5f,
+    )
+    mixer.updateAndEvaluatePose(
+      dtSec = 0.0167f, basePose = idleBase, speedNorm = 0f, isMovingOnFoot = false,
+      isShooting = false, hasSpecialOverride = false, equippedWeapon = WeaponType.FISTS, aimNorm = 0f,
+      isSwimming = false, isJumping = false, jumpVelYNorm = 0f,
+    )
+    assertTrue("Landing tail must hold smooth Jump-1.fbx recovery on touchdown (w=${mixer.activeDirectWeight})", mixer.activeDirectWeight > 0.3f)
+    repeat(30) {
+      mixer.updateAndEvaluatePose(
+        dtSec = 0.0167f, basePose = idleBase, speedNorm = 0f, isMovingOnFoot = false,
+        isShooting = false, hasSpecialOverride = false, equippedWeapon = WeaponType.FISTS, aimNorm = 0f,
+        isSwimming = false, isJumping = false, jumpVelYNorm = 0f,
+      )
+    }
+    assertTrue("After landing recovery, direct jump weight must fade cleanly to 0 (w=${mixer.activeDirectWeight})", mixer.activeDirectWeight < 0.02f)
+
+    // Verify armed jump preserves weapon grip arms while driving legs/torso via Jump-1.fbx
+    mixer.updateAndEvaluatePose(
+      dtSec = 0.05f, basePose = idleBase, speedNorm = 0.5f, isMovingOnFoot = false,
+      isShooting = false, hasSpecialOverride = false, equippedWeapon = WeaponType.ASSAULT_RIFLE, aimNorm = 0f,
+      isSwimming = false, isJumping = true, jumpVelYNorm = 0.6f,
+    )
+    assertNotNull(mixer.activeDirectSample)
+    assertTrue("Armed jump must preserve rifle grip arms", mixer.activeDirectSample?.preserveWeaponArms == true)
+
+    // Verify all deformed vertices remain finite
+    for (partVerts in ws.partAnimatedVerts) {
+      for (i in 0 until minOf(partVerts.size, 800)) {
+        assertTrue("Deformed vertex must remain finite", partVerts[i].isFinite())
+      }
+    }
+  }
+
   private fun buildSyntheticMixamoRunFbx(): ByteArray {
     val out = ByteArrayOutputStream()
     // Kaydara FBX Binary header (27 bytes total, version 7400 -> 32-bit record headers)

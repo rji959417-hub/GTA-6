@@ -2387,11 +2387,13 @@ class ViceGlRenderer(
         }
         val holdingGloo3d =
           sim.isHoldingGlooWall &&
+            !sim.isSwimming &&
             sim.activeVehicle == null &&
             sim.dropPhase == DropPhase.GROUND &&
             !sim.isPlayerEliminated
         val showWeaponIn3d =
           !holdingGloo3d &&
+            !sim.isSwimming &&
             sim.equippedWeapon != WeaponType.FISTS &&
             (sim.isPlaying || sim.showGunInLobby)
         if (holdingGloo3d) {

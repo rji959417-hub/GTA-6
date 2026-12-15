@@ -42,12 +42,19 @@ data class FbxBoneTrack(
   var parentId: Long = -1L,
   val preRotationDeg: FloatArray = floatArrayOf(0f, 0f, 0f),
   val defaultLclRotationDeg: FloatArray = floatArrayOf(0f, 0f, 0f),
+  val defaultLclTranslation: FloatArray = floatArrayOf(0f, 0f, 0f),
   var rotCurveX: FbxKeyCurve? = null,
   var rotCurveY: FbxKeyCurve? = null,
   var rotCurveZ: FbxKeyCurve? = null,
   var defaultCurveX: Float? = null,
   var defaultCurveY: Float? = null,
   var defaultCurveZ: Float? = null,
+  var transCurveX: FbxKeyCurve? = null,
+  var transCurveY: FbxKeyCurve? = null,
+  var transCurveZ: FbxKeyCurve? = null,
+  var defaultTransX: Float? = null,
+  var defaultTransY: Float? = null,
+  var defaultTransZ: Float? = null,
 )
 
 enum class FbxPoseMode {
@@ -55,7 +62,21 @@ enum class FbxPoseMode {
   SHOOT,
   GAMEPLAY,
   SALUTE,
+  JUMP,
+  SWIM,
 }
+
+/**
+ * Full 3D character-space (+X left, +Y up, +Z forward) per-bone rotation delta sample extracted
+ * directly from a Mixamo FBX clip without Euler-angle loss or robotic clamping.
+ */
+data class FbxDirectSkeletonSample(
+  val localDeltaMats: Map<String, FloatArray>,
+  val hipsDeltaY: Float = 0f,
+  val hipsYawOffsetDeg: Float = 0f,
+  val hipsRollOffsetDeg: Float = 0f,
+  val preserveWeaponArms: Boolean = false,
+)
 
 data class FbxAnimationClip(
   val name: String,
@@ -63,6 +84,138 @@ data class FbxAnimationClip(
   val bones: Map<String, FbxBoneTrack>,
   val orderedBones: List<FbxBoneTrack>,
 ) {
+  private val cachedRestWorld: Map<Long, FloatArray> by lazy {
+    val map = HashMap<Long, FloatArray>(orderedBones.size * 2)
+    val rotA = FloatArray(9)
+    val rotB = FloatArray(9)
+    val tmp9 = FloatArray(9)
+    for (bone in orderedBones) {
+      val pRest = map[bone.parentId] ?: IDENTITY_3X3
+      eulerXyzToMat3(bone.preRotationDeg[0], bone.preRotationDeg[1], bone.preRotationDeg[2], rotA)
+      eulerXyzToMat3(
+        bone.defaultLclRotationDeg[0],
+        bone.defaultLclRotationDeg[1],
+        bone.defaultLclRotationDeg[2],
+        rotB,
+      )
+      mulMat3(tmp9, rotA, rotB)
+      val boneRest = FloatArray(9)
+      mulMat3(boneRest, pRest, tmp9)
+      map[bone.id] = boneRest
+    }
+    map
+  }
+
+  private val cachedRestWorldInv: Map<Long, FloatArray> by lazy {
+    cachedRestWorld.mapValues { (_, m) -> transposeMat3(m) }
+  }
+
+  private val cachedPreRotMats: Map<Long, FloatArray> by lazy {
+    val map = HashMap<Long, FloatArray>(orderedBones.size * 2)
+    for (bone in orderedBones) {
+      val m = FloatArray(9)
+      eulerXyzToMat3(bone.preRotationDeg[0], bone.preRotationDeg[1], bone.preRotationDeg[2], m)
+      map[bone.id] = m
+    }
+    map
+  }
+
+  private val cachedStandHipsY: Float by lazy {
+    val hips = bones["hips"] ?: bones["pelvis"] ?: return@lazy 0f
+    val raw = hips.transCurveY?.sample(0f, hips.defaultTransY ?: hips.defaultLclTranslation[1])
+      ?: hips.defaultTransY ?: hips.defaultLclTranslation[1]
+    normalizeFbxMeters(raw)
+  }
+
+  private fun normalizeFbxMeters(raw: Float): Float =
+    if (abs(raw) > 10f) raw * 0.01f else raw
+
+  private fun sampleHipsY(t: Float): Float {
+    val hips = bones["hips"] ?: bones["pelvis"] ?: return 0f
+    val raw = hips.transCurveY?.sample(t, hips.defaultTransY ?: hips.defaultLclTranslation[1])
+      ?: hips.defaultTransY ?: hips.defaultLclTranslation[1]
+    return normalizeFbxMeters(raw)
+  }
+
+  /**
+   * Samples exact 3D per-bone rotation deltas (in character space +X left, +Y up, +Z forward)
+   * directly from the FBX animation curves for faithful, non-robotic skeletal retargeting.
+   */
+  fun sampleDirectSkeleton(
+    timeSec: Float,
+    mode: FbxPoseMode,
+    loop: Boolean = true,
+    turnBankNorm: Float = 0f,
+    preserveWeaponArms: Boolean = false,
+  ): FbxDirectSkeletonSample {
+    val dur = durationSec.coerceAtLeast(0.05f)
+    val t =
+      if (loop) ((timeSec % dur) + dur) % dur
+      else timeSec.coerceIn(0f, dur)
+
+    val restWorld = cachedRestWorld
+    val restInv = cachedRestWorldInv
+    val preMats = cachedPreRotMats
+    val localDeltaMats = HashMap<String, FloatArray>(orderedBones.size * 2)
+    val rotB = FloatArray(9)
+    val animLocal = FloatArray(9)
+    val worldAnimLocalOnly = FloatArray(9)
+
+    for (bone in orderedBones) {
+      val pRest = restWorld[bone.parentId] ?: IDENTITY_3X3
+      val rotA = preMats[bone.id] ?: IDENTITY_3X3
+      val boneRestInv = restInv[bone.id] ?: IDENTITY_3X3
+
+      val ax = bone.rotCurveX?.sample(t, bone.defaultCurveX ?: bone.defaultLclRotationDeg[0])
+        ?: bone.defaultCurveX ?: bone.defaultLclRotationDeg[0]
+      val ay = bone.rotCurveY?.sample(t, bone.defaultCurveY ?: bone.defaultLclRotationDeg[1])
+        ?: bone.defaultCurveY ?: bone.defaultLclRotationDeg[1]
+      val az = bone.rotCurveZ?.sample(t, bone.defaultCurveZ ?: bone.defaultLclRotationDeg[2])
+        ?: bone.defaultCurveZ ?: bone.defaultLclRotationDeg[2]
+
+      eulerXyzToMat3(ax, ay, az, rotB)
+      mulMat3(animLocal, rotA, rotB)
+      mulMat3(worldAnimLocalOnly, pRest, animLocal)
+
+      val localDeltaChar = FloatArray(9)
+      mulMat3(localDeltaChar, worldAnimLocalOnly, boneRestInv)
+      localDeltaMats[bone.cleanName.lowercase()] = localDeltaChar
+    }
+
+    val clampedTurn = turnBankNorm.coerceIn(-1f, 1f)
+    val hipsY = sampleHipsY(t)
+    val rawDeltaY = hipsY - cachedStandHipsY
+    val hipsDeltaY: Float
+    val hipsRollOffsetDeg: Float
+    when (mode) {
+      FbxPoseMode.SWIM -> {
+        // Align prone swimming hips on our 1.52m character so head (+10cm) & upper shoulders glide
+        // cleanly at the -0.42m ocean waterline while chest, arms, and kicking legs slice through water.
+        val subtleHeave = rawDeltaY.coerceIn(-0.045f, 0.045f)
+        hipsDeltaY = -0.29f + subtleHeave
+        hipsRollOffsetDeg = -clampedTurn * 14f
+      }
+      FbxPoseMode.JUMP -> {
+        // Keep natural downward crouch/landing dip while letting GameSimulation drive parabolic air height.
+        hipsDeltaY =
+          if (rawDeltaY < 0f) (rawDeltaY * 0.85f).coerceIn(-0.20f, 0f)
+          else (rawDeltaY * 0.14f).coerceIn(0f, 0.045f)
+        hipsRollOffsetDeg = -clampedTurn * 6f
+      }
+      else -> {
+        hipsDeltaY = 0f
+        hipsRollOffsetDeg = 0f
+      }
+    }
+
+    return FbxDirectSkeletonSample(
+      localDeltaMats = localDeltaMats,
+      hipsDeltaY = hipsDeltaY,
+      hipsYawOffsetDeg = 0f,
+      hipsRollOffsetDeg = hipsRollOffsetDeg,
+      preserveWeaponArms = preserveWeaponArms,
+    )
+  }
   fun hasCurveTracks(): Boolean =
     orderedBones.any {
       (it.rotCurveX?.timesSec?.isNotEmpty() == true) ||
@@ -75,7 +228,9 @@ data class FbxAnimationClip(
    */
   fun sampleAsHumanPose(timeSec: Float, mode: FbxPoseMode = FbxPoseMode.RUN): GlbCharacterPose {
     val dur = durationSec.coerceAtLeast(0.05f)
-    val t = ((timeSec % dur) + dur) % dur
+    val t =
+      if (mode == FbxPoseMode.JUMP) timeSec.coerceIn(0f, dur)
+      else ((timeSec % dur) + dur) % dur
 
     val restWorld = HashMap<Long, FloatArray>(orderedBones.size * 2)
     val animWorld = HashMap<Long, FloatArray>(orderedBones.size * 2)
@@ -223,6 +378,13 @@ data class FbxAnimationClip(
     val lAnklePitch: Float
     val rAnklePitch: Float
     var runRootPitchOut = 0f
+    var torsoRollOut = 0f
+    var headRollOut = 0f
+    var lArmYawOut = 0f
+    var rArmYawOut = 0f
+    var lForeYawOut = 0f
+    var rForeYawOut = 0f
+    var thighAdductOut = if (mode == FbxPoseMode.RUN) 3.4f else 1.5f
     var lShProtract = 0f
     var rShProtract = 0f
     var lShElevate = 0f
@@ -372,6 +534,74 @@ data class FbxAnimationClip(
         lAnklePitch = (lFoot[0] * 0.15f).coerceIn(-6f, 6f)
         rAnklePitch = (rFoot[0] * 0.15f).coerceIn(-6f, 6f)
       }
+      FbxPoseMode.JUMP -> {
+        val rawHipsY = sampleHipsY(t) - cachedStandHipsY
+        runRootPitchOut = hips[0].coerceIn(-16f, 38f)
+        lThighX = (downPitchDeg(lThighDir, lThigh[0]) - runRootPitchOut * 0.85f).coerceIn(-118f, 55f)
+        rThighX = (downPitchDeg(rThighDir, rThigh[0]) - runRootPitchOut * 0.85f).coerceIn(-118f, 55f)
+        lKneeX = jointFlexDeg(lThighDir, lShinDir, max(6f, abs(lKnee[0]))).coerceIn(6f, 142f)
+        rKneeX = jointFlexDeg(rThighDir, rShinDir, max(6f, abs(rKnee[0]))).coerceIn(6f, 142f)
+        torsoLean = ((spine1[0] + spine2[0]) * 0.85f).coerceIn(-16f, 34f)
+        torsoRollOut = ((spine1[2] + spine2[2]) * 0.75f).coerceIn(-16f, 16f)
+        lArmSwing = armPitchDeg(lArmDir, lArm[0]).coerceIn(-145f, 75f)
+        rArmSwing = armPitchDeg(rArmDir, rArm[0]).coerceIn(-145f, 75f)
+        lArmOut = (if (lArmDir != null) (atan2(max(0f, lArmDir[0]), max(0.15f, -lArmDir[1])) * radToDeg) else 12f).coerceIn(4f, 78f)
+        rArmOut = (if (rArmDir != null) (atan2(max(0f, -rArmDir[0]), max(0.15f, -rArmDir[1])) * radToDeg) else 12f).coerceIn(4f, 78f)
+        lArmYawOut = lArm[1].coerceIn(-45f, 45f)
+        rArmYawOut = rArm[1].coerceIn(-45f, 45f)
+        lElbow = (-jointFlexDeg(lArmDir, lForeDir, abs(lFore[2])).coerceIn(6f, 120f))
+        rElbow = (-jointFlexDeg(rArmDir, rForeDir, abs(rFore[2])).coerceIn(6f, 120f))
+        strideBounce = if (rawHipsY < 0f) (rawHipsY * 0.85f).coerceIn(-0.20f, 0f) else (rawHipsY * 0.14f).coerceIn(0f, 0.045f)
+        pelvisSwayX = 0f
+        pelvisYawDeg = hips[1].coerceIn(-30f, 30f)
+        pelvisRollDeg = hips[2].coerceIn(-14f, 14f)
+        torsoYawDeg = (spine1[1] + spine2[1]).coerceIn(-22f, 22f)
+        neckPitchDeg = neck[0].coerceIn(-18f, 24f)
+        headPitchDeg = head[0].coerceIn(-48f, 20f)
+        headYawDeg = (neck[1] + head[1]).coerceIn(-24f, 24f)
+        headRollOut = (neck[2] + head[2]).coerceIn(-20f, 20f)
+        lAnklePitch = lFoot[0].coerceIn(-34f, 36f)
+        rAnklePitch = rFoot[0].coerceIn(-34f, 36f)
+        thighAdductOut = 0.5f
+      }
+      FbxPoseMode.SWIM -> {
+        val rawHipsY = sampleHipsY(t) - cachedStandHipsY
+        val swimRootPitch =
+          if (hipsDir != null) (atan2(hipsDir[2], hipsDir[1]) * radToDeg).coerceIn(58f, 88f)
+          else hips[0].coerceIn(58f, 88f)
+        runRootPitchOut = swimRootPitch
+        // Express limb angles cleanly relative to the prone swimming body
+        val lHipLoc = lThigh[0].coerceIn(-55f, 65f)
+        val rHipLoc = rThigh[0].coerceIn(-55f, 65f)
+        lThighX = lHipLoc
+        rThighX = rHipLoc
+        lKneeX = jointFlexDeg(lThighDir, lShinDir, abs(lKnee[0])).coerceIn(18f, 120f)
+        rKneeX = jointFlexDeg(rThighDir, rShinDir, abs(rKnee[0])).coerceIn(18f, 120f)
+        torsoLean = ((spine1[0] + spine2[0]) * 0.85f).coerceIn(-24f, 18f)
+        torsoRollOut = ((spine1[2] + spine2[2]) * 0.85f).coerceIn(-18f, 18f)
+        lArmSwing = (armPitchDeg(lArmDir, lArm[0]) - swimRootPitch * 0.9f).coerceIn(-168f, 48f)
+        rArmSwing = (armPitchDeg(rArmDir, rArm[0]) - swimRootPitch * 0.9f).coerceIn(-168f, 48f)
+        lArmOut = (if (lArmDir != null) (atan2(max(0f, lArmDir[0]), kotlin.math.hypot(lArmDir[1].toDouble(), lArmDir[2].toDouble()).toFloat().coerceAtLeast(0.15f)) * radToDeg) else 28f).coerceIn(8f, 82f)
+        rArmOut = (if (rArmDir != null) (atan2(max(0f, -rArmDir[0]), kotlin.math.hypot(rArmDir[1].toDouble(), rArmDir[2].toDouble()).toFloat().coerceAtLeast(0.15f)) * radToDeg) else 28f).coerceIn(8f, 82f)
+        lArmYawOut = lArm[1].coerceIn(-55f, 55f)
+        rArmYawOut = rArm[1].coerceIn(-55f, 55f)
+        lElbow = (-jointFlexDeg(lArmDir, lForeDir, abs(lFore[2])).coerceIn(12f, 120f))
+        rElbow = (-jointFlexDeg(rArmDir, rForeDir, abs(rFore[2])).coerceIn(12f, 120f))
+        lForeYawOut = lFore[1].coerceIn(-35f, 35f)
+        rForeYawOut = rFore[1].coerceIn(-35f, 35f)
+        strideBounce = -0.29f + rawHipsY.coerceIn(-0.045f, 0.045f)
+        pelvisSwayX = 0f
+        pelvisYawDeg = hips[1].coerceIn(-12f, 12f)
+        pelvisRollDeg = hips[2].coerceIn(-16f, 16f)
+        torsoYawDeg = (spine1[1] + spine2[1]).coerceIn(-18f, 18f)
+        neckPitchDeg = (neck[0] - 10f).coerceIn(-32f, 10f)
+        headPitchDeg = (head[0] - 18f).coerceIn(-42f, 12f)
+        headYawDeg = (neck[1] + head[1]).coerceIn(-25f, 25f)
+        headRollOut = (neck[2] + head[2]).coerceIn(-14f, 14f)
+        lAnklePitch = (24f + lFoot[0] * 0.6f).coerceIn(-18f, 45f)
+        rAnklePitch = (24f + rFoot[0] * 0.6f).coerceIn(-18f, 45f)
+        thighAdductOut = -4f
+      }
     }
 
     val saluteBlend =
@@ -385,14 +615,16 @@ data class FbxAnimationClip(
       rootPitchDeg = runRootPitchOut,
       torsoYawDeg = torsoYawDeg,
       torsoLeanDeg = torsoLean,
+      torsoRollDeg = torsoRollOut,
       neckPitchDeg = neckPitchDeg,
       headPitchDeg = headPitchDeg,
       headYawDeg = headYawDeg,
+      headRollDeg = headRollOut,
       leftThighPitchDeg = lThighX,
       leftKneeBendDeg = lKneeX,
       leftAnklePitchDeg = lAnklePitch,
       rightThighPitchDeg = rThighX,
-      thighAdductDeg = if (mode == FbxPoseMode.RUN) 3.4f else 1.5f,
+      thighAdductDeg = thighAdductOut,
       rightKneeBendDeg = rKneeX,
       rightAnklePitchDeg = rAnklePitch,
       leftShoulderProtractDeg = lShProtract,
@@ -400,15 +632,17 @@ data class FbxAnimationClip(
       leftShoulderPitchDeg = lShPitch,
       leftArmPitchDeg = lArmSwing,
       leftArmOutDeg = lArmOut,
+      leftArmYawDeg = lArmYawOut,
       leftForearmBendDeg = lElbow,
+      leftForearmYawDeg = lForeYawOut,
       rightShoulderProtractDeg = rShProtract,
       rightShoulderElevateDeg = rShElevate,
       rightShoulderPitchDeg = rShPitch,
       rightArmPitchDeg = rArmSwing,
       rightArmOutDeg = rArmOut,
-      rightArmYawDeg = if (mode == FbxPoseMode.SALUTE) -22f * saluteBlend else 0f,
+      rightArmYawDeg = if (mode == FbxPoseMode.SALUTE) -22f * saluteBlend else rArmYawOut,
       rightForearmBendDeg = rElbow,
-      rightForearmYawDeg = if (mode == FbxPoseMode.SALUTE) -34f * saluteBlend else 0f,
+      rightForearmYawDeg = if (mode == FbxPoseMode.SALUTE) -34f * saluteBlend else rForeYawOut,
       leftPostDeltFlex = lPostDelt,
       rightPostDeltFlex = rPostDelt,
     )
@@ -734,6 +968,8 @@ object FbxAnimLoader {
                       bone.preRotationDeg[0] = x; bone.preRotationDeg[1] = y; bone.preRotationDeg[2] = z
                     } else if (pName == "Lcl Rotation") {
                       bone.defaultLclRotationDeg[0] = x; bone.defaultLclRotationDeg[1] = y; bone.defaultLclRotationDeg[2] = z
+                    } else if (pName == "Lcl Translation") {
+                      bone.defaultLclTranslation[0] = x; bone.defaultLclTranslation[1] = y; bone.defaultLclTranslation[2] = z
                     }
                   }
                 }
@@ -775,8 +1011,9 @@ object FbxAnimLoader {
 
     walkNodes(27, bytes.size, "", -1L, "")
 
-    // Resolve bone parenting, curveNode -> bone, and layer/stack ownership
+    // Resolve bone parenting, curveNode -> bone (rotation & translation), and layer/stack ownership
     val curveNodeToBone = HashMap<Long, FbxBoneTrack>()
+    val transCurveNodeToBone = HashMap<Long, FbxBoneTrack>()
     val layerToStack = HashMap<Long, Long>()
     val curveNodeToLayer = HashMap<Long, Long>()
     for (c in connections) {
@@ -792,11 +1029,18 @@ object FbxAnimLoader {
         curveNodeToLayer[c.srcId] = c.dstId
       }
       val srcCn = curveNodesById[c.srcId]
-      if (srcCn != null && dstBone != null && c.propName.contains("Rotation", ignoreCase = true)) {
-        curveNodeToBone[srcCn.id] = dstBone
-        if (srcCn.defX != null) dstBone.defaultCurveX = srcCn.defX
-        if (srcCn.defY != null) dstBone.defaultCurveY = srcCn.defY
-        if (srcCn.defZ != null) dstBone.defaultCurveZ = srcCn.defZ
+      if (srcCn != null && dstBone != null) {
+        if (c.propName.contains("Rotation", ignoreCase = true)) {
+          curveNodeToBone[srcCn.id] = dstBone
+          if (srcCn.defX != null) dstBone.defaultCurveX = srcCn.defX
+          if (srcCn.defY != null) dstBone.defaultCurveY = srcCn.defY
+          if (srcCn.defZ != null) dstBone.defaultCurveZ = srcCn.defZ
+        } else if (c.propName.contains("Translation", ignoreCase = true)) {
+          transCurveNodeToBone[srcCn.id] = dstBone
+          if (srcCn.defX != null) dstBone.defaultTransX = srcCn.defX
+          if (srcCn.defY != null) dstBone.defaultTransY = srcCn.defY
+          if (srcCn.defZ != null) dstBone.defaultTransZ = srcCn.defZ
+        }
       }
     }
 
@@ -804,17 +1048,27 @@ object FbxAnimLoader {
     val activeStackIds = HashSet<Long>()
     for (c in connections) {
       val curve = curvesById[c.srcId] ?: continue
-      val bone = curveNodeToBone[c.dstId] ?: continue
+      val rotBone = curveNodeToBone[c.dstId]
+      val transBone = transCurveNodeToBone[c.dstId]
+      if (rotBone == null && transBone == null) continue
       if (curve.timesSec.isNotEmpty()) {
         maxCurveTime = max(maxCurveTime, curve.timesSec.last())
       }
       curveNodeToLayer[c.dstId]?.let { layerId ->
         layerToStack[layerId]?.let { stackId -> activeStackIds.add(stackId) }
       }
-      when {
-        c.propName.endsWith("X", ignoreCase = true) -> bone.rotCurveX = curve
-        c.propName.endsWith("Y", ignoreCase = true) -> bone.rotCurveY = curve
-        c.propName.endsWith("Z", ignoreCase = true) -> bone.rotCurveZ = curve
+      if (rotBone != null) {
+        when {
+          c.propName.endsWith("X", ignoreCase = true) -> rotBone.rotCurveX = curve
+          c.propName.endsWith("Y", ignoreCase = true) -> rotBone.rotCurveY = curve
+          c.propName.endsWith("Z", ignoreCase = true) -> rotBone.rotCurveZ = curve
+        }
+      } else if (transBone != null) {
+        when {
+          c.propName.endsWith("X", ignoreCase = true) -> transBone.transCurveX = curve
+          c.propName.endsWith("Y", ignoreCase = true) -> transBone.transCurveY = curve
+          c.propName.endsWith("Z", ignoreCase = true) -> transBone.transCurveZ = curve
+        }
       }
     }
 

@@ -2672,6 +2672,20 @@ object GlbLoader {
     private val clipLocalMats = Array(model.nodes.size) { FloatArray(16) }
     private val clipWorldMats = Array(model.nodes.size) { FloatArray(16) }
     private val clipNormMats = Array(model.nodes.size) { FloatArray(16) }
+    private val fbxDeltaMats = Array(model.nodes.size) { FloatArray(16) }
+    private val fbxNormMats = Array(model.nodes.size) { FloatArray(16) }
+    private val fbxMat3A = FloatArray(9)
+    private val fbxMat3B = FloatArray(9)
+    private val fbxMat3C = FloatArray(9)
+    private val leftArmBindToTMat = FloatArray(9)
+    private val leftArmBindToTInvMat = FloatArray(9)
+    private val rightArmBindToTMat = FloatArray(9)
+    private val rightArmBindToTInvMat = FloatArray(9)
+    private val cleanLowerNodeNames = Array(model.nodes.size) { idx ->
+      FbxAnimLoader.stripMixamoPrefix(model.nodes[idx].name).lowercase()
+    }
+    private val isLeftArmDescendant = BooleanArray(model.nodes.size)
+    private val isRightArmDescendant = BooleanArray(model.nodes.size)
     private val clipGroundCorrectionCache = HashMap<GlbAnimationClip, Float>()
     private val tmpVec3 = FloatArray(3)
     private val tmpQuat = FloatArray(4)
@@ -2849,6 +2863,53 @@ object GlbLoader {
       partShoulderCapLeftW = lCapList
       partShoulderCapRightW = rCapList
       hasPostDeltZone = anyMatched
+
+      // Precompute bind-pose -> Mixamo T-pose arm conjugation matrices (works for A-pose, T-pose, and arms-down rigs)
+      val radToDeg = 180f / PI.toFloat()
+      val lArmBindToTDeg =
+        if (model.rig.leftArm in model.nodes.indices && model.rig.leftForearm in model.nodes.indices) {
+          val a = model.nodes[model.rig.leftArm]
+          val f = model.nodes[model.rig.leftForearm]
+          val dx = f.bindPosX - a.bindPosX
+          val dy = f.bindPosY - a.bindPosY
+          if (dx * dx + dy * dy > 1e-6f) {
+            (-kotlin.math.atan2(dy.toDouble(), dx.toDouble()).toFloat() * radToDeg).coerceIn(-95f, 95f)
+          } else {
+            0f
+          }
+        } else {
+          0f
+        }
+      val rArmBindToTDeg =
+        if (model.rig.rightArm in model.nodes.indices && model.rig.rightForearm in model.nodes.indices) {
+          val a = model.nodes[model.rig.rightArm]
+          val f = model.nodes[model.rig.rightForearm]
+          val dx = f.bindPosX - a.bindPosX
+          val dy = f.bindPosY - a.bindPosY
+          if (dx * dx + dy * dy > 1e-6f) {
+            (kotlin.math.atan2(dy.toDouble(), (-dx).toDouble()).toFloat() * radToDeg).coerceIn(-95f, 95f)
+          } else {
+            0f
+          }
+        } else {
+          0f
+        }
+      setRotateZ3(leftArmBindToTMat, lArmBindToTDeg)
+      setRotateZ3(leftArmBindToTInvMat, -lArmBindToTDeg)
+      setRotateZ3(rightArmBindToTMat, rArmBindToTDeg)
+      setRotateZ3(rightArmBindToTInvMat, -rArmBindToTDeg)
+
+      for (nodeIdx in model.dfsOrder) {
+        val p = model.nodes[nodeIdx].parentIndex
+        if (p in model.nodes.indices) {
+          if (p == model.rig.leftArm || isLeftArmDescendant[p]) {
+            isLeftArmDescendant[nodeIdx] = true
+          }
+          if (p == model.rig.rightArm || isRightArmDescendant[p]) {
+            isRightArmDescendant[nodeIdx] = true
+          }
+        }
+      }
     }
 
     fun evaluatePose(pose: GlbCharacterPose) {
@@ -2857,6 +2918,8 @@ object GlbLoader {
         embeddedClip = null,
         embeddedTimeSec = 0f,
         embeddedWeight = 0f,
+        fbxDirectSample = null,
+        fbxDirectWeight = 0f,
       )
     }
 
@@ -2865,14 +2928,18 @@ object GlbLoader {
       embeddedClip: GlbAnimationClip?,
       embeddedTimeSec: Float,
       embeddedWeight: Float,
+      fbxDirectSample: FbxDirectSkeletonSample? = null,
+      fbxDirectWeight: Float = 0f,
     ) {
       val nodes = model.nodes
       val rig = model.rig
       if (nodes.isEmpty()) return
 
-      val wEmbed = if (embeddedClip != null) embeddedWeight.coerceIn(0f, 1f) else 0f
-      val computePose = wEmbed < 0.999f
+      val wDirect = if (fbxDirectSample != null) fbxDirectWeight.coerceIn(0f, 1f) else 0f
+      val wEmbed = if (embeddedClip != null && wDirect < 0.999f) embeddedWeight.coerceIn(0f, 1f) else 0f
+      val computePose = (wDirect < 0.999f && wEmbed < 0.999f) || (wDirect > 0.001f && fbxDirectSample?.preserveWeaponArms == true)
       val computeClip = wEmbed > 0.001f && embeddedClip != null
+      val computeDirect = wDirect > 0.001f && fbxDirectSample != null
 
       if (computePose) {
         for (nodeIdx in model.dfsOrder) {
@@ -2890,7 +2957,7 @@ object GlbLoader {
         }
       }
 
-      if (wEmbed > 0.001f && embeddedClip != null) {
+      if (computeClip && embeddedClip != null) {
         val groundCorrY =
           clipGroundCorrectionCache.getOrPut(embeddedClip) {
             computeClipGroundOffsetY(embeddedClip)
@@ -2898,15 +2965,39 @@ object GlbLoader {
         evaluateClipNodeMats(embeddedClip, embeddedTimeSec, groundCorrY)
       }
 
+      if (computeDirect && fbxDirectSample != null) {
+        evaluateFbxDirectNodeMats(pose, fbxDirectSample)
+      }
+
       when {
+        computeDirect && wDirect >= 0.999f -> {
+          for (i in nodes.indices) {
+            System.arraycopy(fbxNormMats[i], 0, nodeAnimMats[i], 0, 16)
+          }
+        }
         computeClip && !computePose -> {
           for (i in nodes.indices) {
             System.arraycopy(clipNormMats[i], 0, nodeAnimMats[i], 0, 16)
+          }
+          if (computeDirect) {
+            for (i in nodes.indices) {
+              blendRigidScaledMat4(nodeAnimMats[i], nodeAnimMats[i], fbxNormMats[i], wDirect)
+            }
           }
         }
         computeClip && computePose -> {
           for (i in nodes.indices) {
             blendRigidScaledMat4(nodeAnimMats[i], poseNodeMats[i], clipNormMats[i], wEmbed)
+          }
+          if (computeDirect) {
+            for (i in nodes.indices) {
+              blendRigidScaledMat4(nodeAnimMats[i], nodeAnimMats[i], fbxNormMats[i], wDirect)
+            }
+          }
+        }
+        computeDirect -> {
+          for (i in nodes.indices) {
+            blendRigidScaledMat4(nodeAnimMats[i], poseNodeMats[i], fbxNormMats[i], wDirect)
           }
         }
         else -> {
@@ -3096,7 +3187,7 @@ object GlbLoader {
 
       // Subtle anatomical soft-tissue & joint-mass movement in the posterior deltoid / rear shoulder joint
       // (+ clavicle-less shoulder girdle protraction/elevation) coupled directly to arm swing while running.
-      val postScale = (1f - wEmbed).coerceIn(0f, 1f)
+      val postScale = ((1f - wEmbed) * (1f - wDirect)).coerceIn(0f, 1f)
       val lFlex = pose.leftPostDeltFlex.coerceIn(-1.2f, 1.2f) * postScale
       val rFlex = pose.rightPostDeltFlex.coerceIn(-1.2f, 1.2f) * postScale
       val lPro = pose.leftShoulderProtractDeg.coerceIn(-16f, 16f) * postScale
@@ -3356,6 +3447,279 @@ object GlbLoader {
       out[13] = py + ty - (tmp2[1] * px + tmp2[5] * py + tmp2[9] * pz)
       out[14] = pz + tz - (tmp2[2] * px + tmp2[6] * py + tmp2[10] * pz)
       out[15] = 1f
+    }
+
+    private fun setIdentity3(out: FloatArray) {
+      out[0] = 1f; out[1] = 0f; out[2] = 0f
+      out[3] = 0f; out[4] = 1f; out[5] = 0f
+      out[6] = 0f; out[7] = 0f; out[8] = 1f
+    }
+
+    private fun setRotateZ3(out: FloatArray, deg: Float) {
+      val rad = deg * (PI.toFloat() / 180f)
+      val c = cos(rad)
+      val s = sin(rad)
+      out[0] = c; out[1] = s; out[2] = 0f
+      out[3] = -s; out[4] = c; out[5] = 0f
+      out[6] = 0f; out[7] = 0f; out[8] = 1f
+    }
+
+    private fun setRotateY3(out: FloatArray, deg: Float) {
+      val rad = deg * (PI.toFloat() / 180f)
+      val c = cos(rad)
+      val s = sin(rad)
+      out[0] = c; out[1] = 0f; out[2] = -s
+      out[3] = 0f; out[4] = 1f; out[5] = 0f
+      out[6] = s; out[7] = 0f; out[8] = c
+    }
+
+    private fun mulMat3(dst: FloatArray, a: FloatArray, b: FloatArray) {
+      for (c in 0 until 3) {
+        val c3 = c * 3
+        val b0 = b[c3]; val b1 = b[c3 + 1]; val b2 = b[c3 + 2]
+        dst[c3] = a[0] * b0 + a[3] * b1 + a[6] * b2
+        dst[c3 + 1] = a[1] * b0 + a[4] * b1 + a[7] * b2
+        dst[c3 + 2] = a[2] * b0 + a[5] * b1 + a[8] * b2
+      }
+    }
+
+    private fun writePivotFromMat3(
+      out: FloatArray,
+      r3: FloatArray,
+      node: GlbNodeDef,
+      tx: Float,
+      ty: Float,
+      tz: Float,
+    ) {
+      val px = node.bindPosX
+      val py = node.bindPosY
+      val pz = node.bindPosZ
+      out[0] = r3[0]; out[1] = r3[1]; out[2] = r3[2]; out[3] = 0f
+      out[4] = r3[3]; out[5] = r3[4]; out[6] = r3[5]; out[7] = 0f
+      out[8] = r3[6]; out[9] = r3[7]; out[10] = r3[8]; out[11] = 0f
+      out[12] = px + tx - (r3[0] * px + r3[3] * py + r3[6] * pz)
+      out[13] = py + ty - (r3[1] * px + r3[4] * py + r3[7] * pz)
+      out[14] = pz + tz - (r3[2] * px + r3[5] * py + r3[8] * pz)
+      out[15] = 1f
+    }
+
+    private fun evaluateFbxDirectNodeMats(
+      pose: GlbCharacterPose,
+      sample: FbxDirectSkeletonSample,
+    ) {
+      val nodes = model.nodes
+      val rig = model.rig
+      val deltas = sample.localDeltaMats
+
+      fun lookup(vararg names: String): FloatArray? {
+        for (n in names) {
+          val hit = deltas[n]
+          if (hit != null) return hit
+        }
+        return null
+      }
+
+      for (nodeIdx in model.dfsOrder) {
+        val node = nodes[nodeIdx]
+        val hasParent = node.parentIndex in nodes.indices
+        val parentDelta = if (hasParent) fbxDeltaMats[node.parentIndex] else null
+
+        val isArmOrChild =
+          nodeIdx == rig.leftArm ||
+            nodeIdx == rig.rightArm ||
+            isLeftArmDescendant[nodeIdx] ||
+            isRightArmDescendant[nodeIdx]
+
+        if (sample.preserveWeaponArms && isArmOrChild) {
+          computeNodeDelta(nodeIdx, rig, pose, localDelta)
+        } else {
+          var ty = 0f
+          var applied = true
+          when (nodeIdx) {
+            rig.hips -> {
+              ty = sample.hipsDeltaY
+              val dHips = lookup("hips", "pelvis")
+              if (dHips != null) {
+                System.arraycopy(dHips, 0, fbxMat3C, 0, 9)
+              } else {
+                setIdentity3(fbxMat3C)
+              }
+              if (abs(sample.hipsYawOffsetDeg) > 0.05f) {
+                setRotateY3(fbxMat3A, sample.hipsYawOffsetDeg)
+                mulMat3(fbxMat3B, fbxMat3A, fbxMat3C)
+                System.arraycopy(fbxMat3B, 0, fbxMat3C, 0, 9)
+              }
+              if (abs(sample.hipsRollOffsetDeg) > 0.05f) {
+                setRotateZ3(fbxMat3A, sample.hipsRollOffsetDeg)
+                mulMat3(fbxMat3B, fbxMat3A, fbxMat3C)
+                System.arraycopy(fbxMat3B, 0, fbxMat3C, 0, 9)
+              }
+            }
+            rig.spine1 -> {
+              val d = lookup("spine")
+              if (d != null) System.arraycopy(d, 0, fbxMat3C, 0, 9) else applied = false
+            }
+            rig.spine2 -> {
+              val d1 = lookup("spine1")
+              val d2 = if (rig.spine3 < 0) lookup("spine2") else null
+              when {
+                d1 != null && d2 != null -> mulMat3(fbxMat3C, d1, d2)
+                d1 != null -> System.arraycopy(d1, 0, fbxMat3C, 0, 9)
+                d2 != null -> System.arraycopy(d2, 0, fbxMat3C, 0, 9)
+                else -> applied = false
+              }
+            }
+            rig.spine3 -> {
+              val d = lookup("spine2")
+              if (d != null) System.arraycopy(d, 0, fbxMat3C, 0, 9) else applied = false
+            }
+            rig.neck -> {
+              val d = lookup("neck")
+              if (d != null) System.arraycopy(d, 0, fbxMat3C, 0, 9) else applied = false
+            }
+            rig.head -> {
+              val d = lookup("head")
+              if (d != null) System.arraycopy(d, 0, fbxMat3C, 0, 9) else applied = false
+            }
+            rig.leftShoulder -> {
+              val d = lookup("leftshoulder", "leftclavicle", "l_clavicle", "l_shoulder")
+              if (d != null) System.arraycopy(d, 0, fbxMat3C, 0, 9) else applied = false
+            }
+            rig.rightShoulder -> {
+              val d = lookup("rightshoulder", "rightclavicle", "r_clavicle", "r_shoulder")
+              if (d != null) System.arraycopy(d, 0, fbxMat3C, 0, 9) else applied = false
+            }
+            rig.leftArm -> {
+              val dArm = lookup("leftarm", "leftupperarm", "l_upperarm", "l arm")
+              val dSh = if (rig.leftShoulder < 0) lookup("leftshoulder", "leftclavicle", "l_clavicle", "l_shoulder") else null
+              if (dArm != null) {
+                if (dSh != null) {
+                  mulMat3(fbxMat3A, dSh, dArm)
+                } else {
+                  System.arraycopy(dArm, 0, fbxMat3A, 0, 9)
+                }
+                mulMat3(fbxMat3C, fbxMat3A, leftArmBindToTMat)
+              } else {
+                applied = false
+              }
+            }
+            rig.rightArm -> {
+              val dArm = lookup("rightarm", "rightupperarm", "r_upperarm", "r arm")
+              val dSh = if (rig.rightShoulder < 0) lookup("rightshoulder", "rightclavicle", "r_clavicle", "r_shoulder") else null
+              if (dArm != null) {
+                if (dSh != null) {
+                  mulMat3(fbxMat3A, dSh, dArm)
+                } else {
+                  System.arraycopy(dArm, 0, fbxMat3A, 0, 9)
+                }
+                mulMat3(fbxMat3C, fbxMat3A, rightArmBindToTMat)
+              } else {
+                applied = false
+              }
+            }
+            rig.leftForearm -> {
+              val d = lookup("leftforearm", "leftlowerarm", "l_forearm", "l forearm")
+              if (d != null) {
+                mulMat3(fbxMat3A, d, leftArmBindToTMat)
+                mulMat3(fbxMat3C, leftArmBindToTInvMat, fbxMat3A)
+              } else {
+                applied = false
+              }
+            }
+            rig.rightForearm -> {
+              val d = lookup("rightforearm", "rightlowerarm", "r_forearm", "r forearm")
+              if (d != null) {
+                mulMat3(fbxMat3A, d, rightArmBindToTMat)
+                mulMat3(fbxMat3C, rightArmBindToTInvMat, fbxMat3A)
+              } else {
+                applied = false
+              }
+            }
+            rig.leftHand -> {
+              val d = lookup("lefthand", "l_hand", "l hand")
+              if (d != null) {
+                mulMat3(fbxMat3A, d, leftArmBindToTMat)
+                mulMat3(fbxMat3C, leftArmBindToTInvMat, fbxMat3A)
+              } else {
+                applied = false
+              }
+            }
+            rig.rightHand -> {
+              val d = lookup("righthand", "r_hand", "r hand")
+              if (d != null) {
+                mulMat3(fbxMat3A, d, rightArmBindToTMat)
+                mulMat3(fbxMat3C, rightArmBindToTInvMat, fbxMat3A)
+              } else {
+                applied = false
+              }
+            }
+            rig.leftThigh -> {
+              val d = lookup("leftupleg", "leftthigh", "l_thigh", "l leg")
+              if (d != null) System.arraycopy(d, 0, fbxMat3C, 0, 9) else applied = false
+            }
+            rig.leftShin -> {
+              val d = lookup("leftleg", "leftknee", "leftshin", "l_calf", "l knee")
+              if (d != null) System.arraycopy(d, 0, fbxMat3C, 0, 9) else applied = false
+            }
+            rig.leftFoot -> {
+              val d = lookup("leftfoot", "leftankle", "l_foot", "l foot")
+              if (d != null) System.arraycopy(d, 0, fbxMat3C, 0, 9) else applied = false
+            }
+            rig.leftToes -> {
+              val d = lookup("lefttoebase", "lefttoe", "l_toe")
+              if (d != null) System.arraycopy(d, 0, fbxMat3C, 0, 9) else applied = false
+            }
+            rig.rightThigh -> {
+              val d = lookup("rightupleg", "rightthigh", "r_thigh", "r leg")
+              if (d != null) System.arraycopy(d, 0, fbxMat3C, 0, 9) else applied = false
+            }
+            rig.rightShin -> {
+              val d = lookup("rightleg", "rightknee", "rightshin", "r_calf", "r knee")
+              if (d != null) System.arraycopy(d, 0, fbxMat3C, 0, 9) else applied = false
+            }
+            rig.rightFoot -> {
+              val d = lookup("rightfoot", "rightankle", "r_foot", "r foot")
+              if (d != null) System.arraycopy(d, 0, fbxMat3C, 0, 9) else applied = false
+            }
+            rig.rightToes -> {
+              val d = lookup("righttoebase", "righttoe", "r_toe")
+              if (d != null) System.arraycopy(d, 0, fbxMat3C, 0, 9) else applied = false
+            }
+            else -> {
+              val d = deltas[cleanLowerNodeNames[nodeIdx]]
+              if (d != null) {
+                when {
+                  isLeftArmDescendant[nodeIdx] -> {
+                    mulMat3(fbxMat3A, d, leftArmBindToTMat)
+                    mulMat3(fbxMat3C, leftArmBindToTInvMat, fbxMat3A)
+                  }
+                  isRightArmDescendant[nodeIdx] -> {
+                    mulMat3(fbxMat3A, d, rightArmBindToTMat)
+                    mulMat3(fbxMat3C, rightArmBindToTInvMat, fbxMat3A)
+                  }
+                  else -> System.arraycopy(d, 0, fbxMat3C, 0, 9)
+                }
+              } else {
+                applied = false
+              }
+            }
+          }
+
+          if (applied || abs(ty) > 1e-4f) {
+            if (!applied) setIdentity3(fbxMat3C)
+            writePivotFromMat3(localDelta, fbxMat3C, node, 0f, ty, 0f)
+          } else {
+            setIdentity4(localDelta)
+          }
+        }
+
+        if (parentDelta != null) {
+          mulMat4(fbxDeltaMats[nodeIdx], parentDelta, localDelta)
+        } else {
+          System.arraycopy(localDelta, 0, fbxDeltaMats[nodeIdx], 0, 16)
+        }
+        mulMat4(fbxNormMats[nodeIdx], fbxDeltaMats[nodeIdx], node.bindNormMatrix)
+      }
     }
 
     private fun evaluateClipNodeMats(
