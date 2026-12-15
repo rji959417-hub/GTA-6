@@ -280,9 +280,9 @@ class GlbLoaderTest {
         fallProgress = 0f,
         worldTimeSec = 1.0f,
       )
-    assertTrue("Running spine should stay steady around 12 deg (11.0..13.5 deg), got ${poseMid.torsoLeanDeg}", poseMid.torsoLeanDeg in 11.0f..13.5f)
-    assertTrue("Running pelvis should stay steady around 4.2 deg (3.5..5.0 deg), got ${poseMid.rootPitchDeg}", poseMid.rootPitchDeg in 3.5f..5.0f)
-    assertTrue("Combined sprint forward lean (pelvis+spine) should stay steady in 15.0..18.5 deg, got ${poseMid.torsoLeanDeg + poseMid.rootPitchDeg}", (poseMid.torsoLeanDeg + poseMid.rootPitchDeg) in 15.0f..18.5f)
+    assertTrue("Running spine should stay steady around 42 deg (40.0..44.0 deg), got ${poseMid.torsoLeanDeg}", poseMid.torsoLeanDeg in 40.0f..44.0f)
+    assertEquals("Running pelvis pitch should stay 0 deg so legs remain untouched", 0f, poseMid.rootPitchDeg, 0.05f)
+    assertTrue("Combined sprint forward lean (waist-up spine) should stay steady in 40.0..44.0 deg, got ${poseMid.torsoLeanDeg + poseMid.rootPitchDeg}", (poseMid.torsoLeanDeg + poseMid.rootPitchDeg) in 40.0f..44.0f)
     assertTrue("Spine must counter-roll against pelvis hip drop", poseMid.torsoRollDeg * poseMid.pelvisRollDeg < 0f)
     assertTrue("Stance foot-strike phase should absorb weight slightly below 0", poseMid.pelvisBounceY < 0.01f)
     assertTrue("Mid-swing knee must tuck athletically (>60 deg), got ${poseMid.leftKneeBendDeg}", poseMid.leftKneeBendDeg > 60f)
@@ -298,8 +298,9 @@ class GlbLoaderTest {
       )
     assertTrue("Forward leg drive should hit 40 deg (-40.5..-39.0 deg, got ${poseSwingA.leftThighPitchDeg})", poseSwingA.leftThighPitchDeg in -40.5f..-39.0f)
     assertTrue("Rear push-off leg should hit 40 deg (38.0..40.5 deg, got ${poseSwingA.rightThighPitchDeg})", poseSwingA.rightThighPitchDeg in 38.0f..40.5f)
-    assertEquals("Opposite back-swing arm should hit 35 deg", 35.0f, poseSwingA.leftArmPitchDeg, 0.5f)
-    assertEquals("Forward arm pump should hit -35 deg", -35.0f, poseSwingA.rightArmPitchDeg, 0.5f)
+    val expectedArmComp = -(poseSwingA.torsoLeanDeg * 0.38f)
+    assertEquals("Opposite back-swing arm should hit +35 deg around lean compensation", 35.0f + expectedArmComp, poseSwingA.leftArmPitchDeg, 0.6f)
+    assertEquals("Forward arm pump should hit -35 deg around lean compensation", -35.0f + expectedArmComp, poseSwingA.rightArmPitchDeg, 0.6f)
     assertEquals("Running right elbow must bend at 90 deg", -90.0f, poseSwingA.rightForearmBendDeg, 0.5f)
     assertEquals("Running left elbow must bend at 90 deg", -90.0f, poseSwingA.leftForearmBendDeg, 0.5f)
     assertTrue(
@@ -558,7 +559,7 @@ class GlbLoaderTest {
     }
     assertEquals(com.example.game.gl.LocomotionAnimState.RUN, mixer.locomotionState)
     assertTrue("Run weight must dominate at full sprint (got ${mixer.runWeight})", mixer.runWeight > 0.85f)
-    assertTrue("Running must keep steady ~12 deg spine lean (${runOut.torsoLeanDeg})", runOut.torsoLeanDeg in 10.5f..13.5f)
+    assertTrue("Running must keep steady ~42 deg waist-up spine lean (${runOut.torsoLeanDeg})", runOut.torsoLeanDeg in 40.0f..44.0f)
 
     // Turn Left while running -> smooth left bank & head/torso lead
     var leftTurnOut = runOut

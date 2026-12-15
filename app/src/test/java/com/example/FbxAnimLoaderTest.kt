@@ -251,7 +251,8 @@ class FbxAnimLoaderTest {
           assertTrue("Run pelvisRollDeg must stay level (${runPose.pelvisRollDeg})", kotlin.math.abs(runPose.pelvisRollDeg) <= 1.2f)
           assertTrue("Run pelvisYawDeg must stay straight (${runPose.pelvisYawDeg})", kotlin.math.abs(runPose.pelvisYawDeg) <= 3.0f)
           assertTrue("Run pelvisSwayX must stay centered (${runPose.pelvisSwayX})", kotlin.math.abs(runPose.pelvisSwayX) <= 0.001f)
-          assertTrue("Run torsoLeanDeg must stay steady around 12 deg (${runPose.torsoLeanDeg})", runPose.torsoLeanDeg in 10f..14f)
+          assertEquals("Run rootPitchDeg must stay 0 so legs are untouched", 0f, runPose.rootPitchDeg, 0.01f)
+          assertTrue("Run torsoLeanDeg must stay steady around 42 deg (${runPose.torsoLeanDeg})", runPose.torsoLeanDeg in 39.5f..44.0f)
           assertTrue("Run headYawDeg must face forward (${runPose.headYawDeg})", kotlin.math.abs(runPose.headYawDeg) <= 3.0f)
         }
       }
@@ -596,11 +597,14 @@ class FbxAnimLoaderTest {
     assertEquals(0f, idlePose.neckPitchDeg, 0.001f)
     ws.evaluatePose(idlePose)
     val idleHeadRelZ = ws.nodeAnimMats[hero.rig.head][14] - ws.nodeAnimMats[hero.rig.hips][14]
+    val idleHeadRelY = ws.nodeAnimMats[hero.rig.head][13] - ws.nodeAnimMats[hero.rig.hips][13]
 
     var minLShPro = 999f; var maxLShPro = -999f
     var minLPost = 999f; var maxLPost = -999f
     var foundOppositeShoulderPhase = false
     var maxHeadForwardGainZ = -999f
+    var maxHeadDropY = -999f
+    var maxAbsRunRootPitch = 0f
     var maxPostDeltVertexDeltaM = 0f
     var maxCombinedLeanDeg = 0f
     var maxNeckPitchDeg = 0f
@@ -627,6 +631,7 @@ class FbxAnimLoaderTest {
       )
       if (frame >= 15) {
         maxCombinedLeanDeg = kotlin.math.max(maxCombinedLeanDeg, pose.torsoLeanDeg + pose.rootPitchDeg)
+        maxAbsRunRootPitch = kotlin.math.max(maxAbsRunRootPitch, kotlin.math.abs(pose.rootPitchDeg))
         maxNeckPitchDeg = kotlin.math.max(maxNeckPitchDeg, pose.neckPitchDeg)
         minLShPro = kotlin.math.min(minLShPro, pose.leftShoulderProtractDeg)
         maxLShPro = kotlin.math.max(maxLShPro, pose.leftShoulderProtractDeg)
@@ -637,7 +642,9 @@ class FbxAnimLoaderTest {
         }
         ws.evaluatePose(pose)
         val runHeadRelZ = ws.nodeAnimMats[hero.rig.head][14] - ws.nodeAnimMats[hero.rig.hips][14]
+        val runHeadRelY = ws.nodeAnimMats[hero.rig.head][13] - ws.nodeAnimMats[hero.rig.hips][13]
         maxHeadForwardGainZ = kotlin.math.max(maxHeadForwardGainZ, runHeadRelZ - idleHeadRelZ)
+        maxHeadDropY = kotlin.math.max(maxHeadDropY, idleHeadRelY - runHeadRelY)
 
         // Compare rear-shoulder / posterior deltoid vertex motion vs zero-flex reference pose
         val noSoftPose = pose.copy(
@@ -668,9 +675,11 @@ class FbxAnimLoaderTest {
       }
     }
 
-    assertTrue("Sprint must keep steady ~12 deg spine + ~4.2 deg pelvis lean (got $maxCombinedLeanDeg deg)", maxCombinedLeanDeg in 15.0f..18.5f)
-    assertTrue("Sprint must pitch neck slightly forward (got $maxNeckPitchDeg deg)", maxNeckPitchDeg >= 3.5f)
-    assertTrue("Head must lean visibly forward relative to idle upright stance (gainZ=$maxHeadForwardGainZ m)", maxHeadForwardGainZ >= 0.055f)
+    assertTrue("Sprint must keep deep steady ~42 deg waist-up spine lean (got $maxCombinedLeanDeg deg)", maxCombinedLeanDeg in 40.0f..44.0f)
+    assertTrue("Sprint must keep hips/root pitch at 0 deg so legs are untouched (got $maxAbsRunRootPitch deg)", maxAbsRunRootPitch <= 0.1f)
+    assertTrue("Sprint must pitch neck visibly forward & down (got $maxNeckPitchDeg deg)", maxNeckPitchDeg >= 8.0f)
+    assertTrue("Head must lean deeply forward relative to idle upright stance (gainZ=$maxHeadForwardGainZ m)", maxHeadForwardGainZ >= 0.16f)
+    assertTrue("Upper body & head must drop visibly downward relative to idle upright stance (dropY=$maxHeadDropY m)", maxHeadDropY >= 0.05f)
     assertTrue("Shoulder protraction must oscillate with arm swing ([$minLShPro .. $maxLShPro])", (maxLShPro - minLShPro) >= 6.0f)
     assertTrue("Posterior deltoid flex must cycle front-to-back ([$minLPost .. $maxLPost])", (maxLPost - minLPost) >= 0.8f)
     assertTrue("Left and right posterior deltoid / rear shoulder mass must alternate opposite phase", foundOppositeShoulderPhase)
@@ -726,7 +735,7 @@ class FbxAnimLoaderTest {
         settledRightTurnRollDeg = pose.torsoRollDeg
       }
     }
-    assertTrue("Sprint spine lean must stay steady near 12 deg ([$minSpineLeanDeg..$maxSpineLeanDeg])", maxSpineLeanDeg in 10.5f..13.5f)
+    assertTrue("Sprint spine lean must stay steady near 42 deg ([$minSpineLeanDeg..$maxSpineLeanDeg])", maxSpineLeanDeg in 40.0f..44.0f)
     assertTrue("Upper body spine must NOT shake/bob during straight sprint (delta=${maxSpineLeanDeg - minSpineLeanDeg})", (maxSpineLeanDeg - minSpineLeanDeg) <= 0.3f)
     assertTrue("Pelvis surge Z must remain 0 in-place (got $maxAbsPelvisSurgeZ)", maxAbsPelvisSurgeZ <= 0.001f)
     assertTrue("Pelvis lateral sway must remain steady 0 during straight sprint (got $maxAbsPelvisSwayX)", maxAbsPelvisSwayX <= 0.001f)
