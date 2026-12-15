@@ -570,7 +570,13 @@ class GlbGpuModel private constructor(
     val decodedBitmaps: List<Bitmap?>,
     val missingPrimaryKeys: Set<FbxAnimKey> = emptySet(),
     val isPrimaryHeroAsset: Boolean = false,
-  )
+  ) {
+    fun recycleBitmaps() {
+      decodedBitmaps.forEach { bmp ->
+        if (bmp != null && !bmp.isRecycled) bmp.recycle()
+      }
+    }
+  }
 
   private data class GpuPart(
     val mesh: Mesh,
@@ -1118,6 +1124,9 @@ class GlbGpuModel private constructor(
 
   companion object {
     private const val TAG = "ViceGlbLoader"
+    @Volatile
+    private var cachedLocalFbxClips: Pair<Map<FbxAnimKey, FbxAnimationClip>, Set<FbxAnimKey>>? = null
+    private val localFbxCacheLock = Any()
     const val PRIMARY_HERO_GLB_ASSET = "/freefire_3d_model_charector.glb"
     const val FAST_RUN_HERO_FBX_ASSET = "/fast run.fbx"
     const val FAST_RUN_ORIGINAL_FBX_ASSET = "/Fast Run.fbx"
@@ -2074,14 +2083,11 @@ class GlbGpuModel private constructor(
               null
             } else {
               val encoded = img.encodedBytes ?: return@map null
-              val decoded = BitmapFactory.decodeByteArray(encoded, 0, encoded.size) ?: return@map null
-              val pot = ensurePowerOfTwo(decoded, maxDim = texMaxDim)
-              if (pot !== decoded) decoded.recycle()
-              pot
+              decodeSampledPowerOfTwoBitmap(encoded, maxDim = texMaxDim, preferArgb8888 = true, tag = TAG)
             }
           }
         val (fbxClips, missingPrimaryKeys) =
-          if (parsed.rig.hasLocomotionRig) loadLocalFbxClips(context)
+          if (parsed.rig.hasLocomotionRig) loadLocalFbxClipsCached(context)
           else emptyMap<FbxAnimKey, FbxAnimationClip>() to emptySet()
         PreloadedGlbData(
           sourceLabel = sourceLabel,
@@ -2126,11 +2132,13 @@ class GlbGpuModel private constructor(
             "glbAnims=${parsed.animations.map { it.name }}, fbxClips=${clipMap.keys.map { it.key }}, " +
             "minY=${parsed.normalizedBounds.minY}, height=${"%.2f".format(parsed.normalizedBounds.height)}m",
         )
+        // Drop raw encoded PNG/JPEG byte arrays immediately after GPU texture upload
+        val compactStats = parsed.copy(images = emptyList())
         val model =
           GlbGpuModel(
             gpuParts = gpuParts,
             textureIds = texIds,
-            stats = parsed,
+            stats = compactStats,
             fbxClips = clipMap,
             isPrimaryHeroAsset = preloaded.isPrimaryHeroAsset,
           )
@@ -2139,6 +2147,7 @@ class GlbGpuModel private constructor(
         }
         model
       } catch (t: Throwable) {
+        preloaded.recycleBitmaps()
         Log.e(TAG, "Failed to upload preloaded GLB from ${preloaded.sourceLabel}", t)
         null
       }
@@ -2151,6 +2160,16 @@ class GlbGpuModel private constructor(
     ): GlbGpuModel? {
       val preloaded = preloadFromAssets(context, assetPath, targetHeightMeters) ?: return null
       return uploadPreloaded(preloaded, context = context)
+    }
+
+    private fun loadLocalFbxClipsCached(context: Context): Pair<Map<FbxAnimKey, FbxAnimationClip>, Set<FbxAnimKey>> {
+      cachedLocalFbxClips?.let { return it }
+      synchronized(localFbxCacheLock) {
+        cachedLocalFbxClips?.let { return it }
+        val result = loadLocalFbxClips(context)
+        cachedLocalFbxClips = result
+        return result
+      }
     }
 
     private fun loadLocalFbxClips(context: Context): Pair<Map<FbxAnimKey, FbxAnimationClip>, Set<FbxAnimKey>> {
@@ -2373,13 +2392,12 @@ class GlbGpuModel private constructor(
             GLES20.glDeleteTextures(1, tex, 0)
             return 0
           }
-          val decoded = BitmapFactory.decodeByteArray(encoded, 0, encoded.size) ?: run {
-            GLES20.glDeleteTextures(1, tex, 0)
-            return 0
-          }
           val texMaxDim = if (isEmulatorEnvironment()) 512 else 1024
-          val scaled = ensurePowerOfTwo(decoded, maxDim = texMaxDim)
-          if (scaled !== decoded) decoded.recycle()
+          val scaled =
+            decodeSampledPowerOfTwoBitmap(encoded, maxDim = texMaxDim, preferArgb8888 = true, tag = TAG) ?: run {
+              GLES20.glDeleteTextures(1, tex, 0)
+              return 0
+            }
           ownsBitmap = true
           scaled
         }
@@ -2397,22 +2415,6 @@ class GlbGpuModel private constructor(
         potBitmap.recycle()
       }
       return texId
-    }
-
-    private fun ensurePowerOfTwo(src: Bitmap, maxDim: Int): Bitmap {
-      val potW = nearestPow2(min(src.width, maxDim))
-      val potH = nearestPow2(min(src.height, maxDim))
-      return if (src.width == potW && src.height == potH) {
-        src
-      } else {
-        Bitmap.createScaledBitmap(src, potW, potH, true)
-      }
-    }
-
-    private fun nearestPow2(n: Int): Int {
-      var p = 1
-      while (p < n && p < 1024) p = p shl 1
-      return p.coerceIn(1, 1024)
     }
   }
 }

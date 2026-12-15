@@ -19,7 +19,6 @@ import kotlin.math.min
 class GrassGlbGpuModel private constructor(
   private val variants: List<GpuGrassVariant>,
   private val textureIds: IntArray,
-  val bundle: ParsedGrassGlbBundle,
 ) {
   private class GpuGrassPart(
     val mesh: Mesh,
@@ -116,7 +115,13 @@ class GrassGlbGpuModel private constructor(
     val sourceLabel: String,
     val bundle: ParsedGrassGlbBundle,
     val decodedBitmaps: List<Bitmap?>,
-  )
+  ) {
+    fun recycleBitmaps() {
+      decodedBitmaps.forEach { bmp ->
+        if (bmp != null && !bmp.isRecycled) bmp.recycle()
+      }
+    }
+  }
 
   companion object {
     private const val TAG = "GrassGlbGpu"
@@ -181,18 +186,14 @@ class GrassGlbGpuModel private constructor(
             isChunkPack = isChunkPack,
             targetMaxHorizontalMeters = targetMaxHorizontalMeters,
           )
-        val texMaxDim = if (isEmulatorEnvironment()) 512 else 1024
-        val opts = BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.ARGB_8888 }
+        val texMaxDim = if (isEmulatorEnvironment()) 256 else 512
         val decodedBitmaps =
           bundle.images.mapIndexed { idx, img ->
             if (idx !in bundle.usedImageIndices || img.rawRgbaPixels != null) {
               null
             } else {
               val encoded = img.encodedBytes ?: return@mapIndexed null
-              val decoded = BitmapFactory.decodeByteArray(encoded, 0, encoded.size, opts) ?: return@mapIndexed null
-              val pot = ensurePowerOfTwo(decoded, maxDim = texMaxDim)
-              if (pot !== decoded) decoded.recycle()
-              pot
+              decodeSampledPowerOfTwoBitmap(encoded, maxDim = texMaxDim, preferArgb8888 = true, tag = TAG)
             }
           }
         PreloadedGrassGlbData(
@@ -230,8 +231,9 @@ class GrassGlbGpuModel private constructor(
           TAG,
           "Uploaded grass GLB ${preloaded.sourceLabel}: variants=${gpuVariants.size}, ${bundle.totalTriangles} tris, textures=${bundle.usedImageIndices.size}",
         )
-        GrassGlbGpuModel(gpuVariants, texIds, bundle)
+        GrassGlbGpuModel(gpuVariants, texIds)
       } catch (t: Throwable) {
+        preloaded.recycleBitmaps()
         Log.e(TAG, "Failed to upload preloaded grass GLB ${preloaded.sourceLabel}", t)
         null
       }
@@ -268,14 +270,12 @@ class GrassGlbGpuModel private constructor(
             GLES20.glDeleteTextures(1, tex, 0)
             return 0
           }
-          val opts = BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.ARGB_8888 }
-          val decoded = BitmapFactory.decodeByteArray(encoded, 0, encoded.size, opts) ?: run {
-            GLES20.glDeleteTextures(1, tex, 0)
-            return 0
-          }
-          val texMaxDim = if (isEmulatorEnvironment()) 512 else 1024
-          val scaled = ensurePowerOfTwo(decoded, maxDim = texMaxDim)
-          if (scaled !== decoded) decoded.recycle()
+          val texMaxDim = if (isEmulatorEnvironment()) 256 else 512
+          val scaled =
+            decodeSampledPowerOfTwoBitmap(encoded, maxDim = texMaxDim, preferArgb8888 = true, tag = TAG) ?: run {
+              GLES20.glDeleteTextures(1, tex, 0)
+              return 0
+            }
           ownsBitmap = true
           scaled
         }
@@ -293,19 +293,6 @@ class GrassGlbGpuModel private constructor(
         potBitmap.recycle()
       }
       return texId
-    }
-
-    private fun ensurePowerOfTwo(src: Bitmap, maxDim: Int): Bitmap {
-      val potW = nearestPow2(min(src.width, maxDim))
-      val potH = nearestPow2(min(src.height, maxDim))
-      return if (src.width == potW && src.height == potH) src
-      else Bitmap.createScaledBitmap(src, potW, potH, true)
-    }
-
-    private fun nearestPow2(n: Int): Int {
-      var p = 1
-      while (p < n && p < 1024) p = p shl 1
-      return p.coerceIn(1, 1024)
     }
   }
 }

@@ -73,10 +73,10 @@ class ViceGlSurfaceView(
     lastViewW = w
     lastViewH = h
     if (w <= 0 || h <= 0) return
-    // Defer SurfaceHolder.setFixedSize out of the initial layout/SurfaceSyncGroup transaction
-    // so Android's wmsSync-VRI[MainActivity] completes immediately without a 1000ms surface timeout.
+    // Defer SurfaceHolder.setFixedSize well past the initial layout and system-bar hide
+    // SurfaceSyncGroup transactions so wmsSync-VRI[MainActivity] never stalls for 1000ms.
     removeCallbacks(pendingResizeRunnable)
-    val delayMs = if (hasAppliedInitialResize) 32L else 280L
+    val delayMs = if (hasAppliedInitialResize) 64L else 1200L
     postDelayed(pendingResizeRunnable, delayMs)
   }
 
@@ -87,8 +87,8 @@ class ViceGlSurfaceView(
     val scale = ((effectiveDpr / dpr) * dynamicResScale).coerceIn(0.38f, 1.0f)
     val targetW = ((viewW * scale).toInt() and 0x7FFFFFFE).coerceAtLeast(320)
     val targetH = ((viewH * scale).toInt() and 0x7FFFFFFE).coerceAtLeast(240)
-    // Skip redundant setFixedSize when native surface already matches target dimensions
-    if (lastFixedW == 0 && kotlin.math.abs(targetW - viewW) <= 4 && kotlin.math.abs(targetH - viewH) <= 4) {
+    // Skip redundant setFixedSize when native surface is already close to target dimensions
+    if (lastFixedW == 0 && scale >= 0.94f) {
       lastFixedW = viewW
       lastFixedH = viewH
       return

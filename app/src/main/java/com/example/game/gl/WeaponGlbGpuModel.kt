@@ -109,7 +109,13 @@ class WeaponGlbGpuModel private constructor(
     val sourceLabel: String,
     val parsed: ParsedWeaponGlbModel,
     val decodedBitmaps: List<Bitmap?>,
-  )
+  ) {
+    fun recycleBitmaps() {
+      decodedBitmaps.forEach { bmp ->
+        if (bmp != null && !bmp.isRecycled) bmp.recycle()
+      }
+    }
+  }
 
   companion object {
     private const val TAG = "WeaponGlbGpu"
@@ -172,16 +178,13 @@ class WeaponGlbGpuModel private constructor(
 
       return try {
         val parsed = GlbLoader.parseWeaponGlbBytes(bytes, targetLengthMeters = targetLengthMeters)
-        val texMaxDim = if (isEmulatorEnvironment()) 512 else 1024
+        val texMaxDim = if (isEmulatorEnvironment()) 256 else 512
         val decodedBitmaps =
           parsed.images.map { img ->
             if (img.rawRgbaPixels != null) null
             else {
               val encoded = img.encodedBytes ?: return@map null
-              val decoded = BitmapFactory.decodeByteArray(encoded, 0, encoded.size) ?: return@map null
-              val pot = ensurePowerOfTwo(decoded, maxDim = texMaxDim)
-              if (pot !== decoded) decoded.recycle()
-              pot
+              decodeSampledPowerOfTwoBitmap(encoded, maxDim = texMaxDim, preferArgb8888 = true, tag = TAG)
             }
           }
         PreloadedWeaponGlbData(
@@ -214,8 +217,11 @@ class WeaponGlbGpuModel private constructor(
           TAG,
           "Uploaded weapon GLB ${preloaded.sourceLabel}: ${parsed.parts.size} parts, ${parsed.totalTriangles} tris",
         )
-        WeaponGlbGpuModel(gpuParts, texIds, parsed)
+        // Release CPU mesh/image buffers immediately after GPU upload
+        val compactStats = parsed.copy(parts = emptyList(), images = emptyList())
+        WeaponGlbGpuModel(gpuParts, texIds, compactStats)
       } catch (t: Throwable) {
+        preloaded.recycleBitmaps()
         Log.e(TAG, "Failed to upload preloaded weapon GLB ${preloaded.sourceLabel}", t)
         null
       }
@@ -252,13 +258,12 @@ class WeaponGlbGpuModel private constructor(
             GLES20.glDeleteTextures(1, tex, 0)
             return 0
           }
-          val decoded = BitmapFactory.decodeByteArray(encoded, 0, encoded.size) ?: run {
-            GLES20.glDeleteTextures(1, tex, 0)
-            return 0
-          }
-          val texMaxDim = if (isEmulatorEnvironment()) 512 else 1024
-          val scaled = ensurePowerOfTwo(decoded, maxDim = texMaxDim)
-          if (scaled !== decoded) decoded.recycle()
+          val texMaxDim = if (isEmulatorEnvironment()) 256 else 512
+          val scaled =
+            decodeSampledPowerOfTwoBitmap(encoded, maxDim = texMaxDim, preferArgb8888 = true, tag = TAG) ?: run {
+              GLES20.glDeleteTextures(1, tex, 0)
+              return 0
+            }
           ownsBitmap = true
           scaled
         }
@@ -276,19 +281,6 @@ class WeaponGlbGpuModel private constructor(
         potBitmap.recycle()
       }
       return texId
-    }
-
-    private fun ensurePowerOfTwo(src: Bitmap, maxDim: Int): Bitmap {
-      val potW = nearestPow2(min(src.width, maxDim))
-      val potH = nearestPow2(min(src.height, maxDim))
-      return if (src.width == potW && src.height == potH) src
-      else Bitmap.createScaledBitmap(src, potW, potH, true)
-    }
-
-    private fun nearestPow2(n: Int): Int {
-      var p = 1
-      while (p < n && p < 1024) p = p shl 1
-      return p.coerceIn(1, 1024)
     }
   }
 }

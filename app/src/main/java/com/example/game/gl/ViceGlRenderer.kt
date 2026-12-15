@@ -30,6 +30,8 @@ import com.example.game.world.TerrainHeightfield
 import com.example.game.world.TreeKind
 import java.util.EnumMap
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.ConcurrentLinkedQueue
+import java.util.concurrent.atomic.AtomicInteger
 import javax.microedition.khronos.egl.EGLConfig
 import javax.microedition.khronos.opengles.GL10
 import kotlin.math.abs
@@ -187,9 +189,10 @@ class ViceGlRenderer(
   )
 
   private val botGlbPool =
-    object : LinkedHashMap<String, BotGlbEntry>(32, 0.75f, true) {
+    object : LinkedHashMap<String, BotGlbEntry>(24, 0.75f, true) {
       override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, BotGlbEntry>?): Boolean {
-        if (size > 28) {
+        val cap = if (isEmulator) 10 else 18
+        if (size > cap) {
           eldest?.value?.model?.release()
           return true
         }
@@ -207,6 +210,7 @@ class ViceGlRenderer(
   private var shadowColorRb = 0
   private var hasShadowMap = false
   private var surfaceReady = false
+  private var skyReady = false
   private var worldInitStage = 0
   private var glVersionCached = ""
   private var supportsFragDepth = false
@@ -219,6 +223,7 @@ class ViceGlRenderer(
   private val farPlane = 1500f
   private val logDepthBufFC = (2.0 / kotlin.math.log2((farPlane + 1f).toDouble())).toFloat()
 
+  private val surfaceGeneration = AtomicInteger(0)
   private val stagedTerrainChunks = mutableListOf<TerrainChunkRenderEntry>()
   @Volatile private var preloadedTerrain: List<MeshBuilder.TerrainChunkCpuData>? = null
   @Volatile private var preloadedTerrainVersion = -1
@@ -232,16 +237,13 @@ class ViceGlRenderer(
   private val preloadedBuildingModels = ConcurrentHashMap<String, BuildingGlbGpuModel.PreloadedBuildingGlbData>()
   private val preloadedGrassModels = ConcurrentHashMap<String, GrassGlbGpuModel.PreloadedGrassGlbData>()
   @Volatile private var preloadedAirForceOne: BuildingGlbGpuModel.PreloadedBuildingGlbData? = null
-  @Volatile private var airForceOnePreloadRunning = false
-  @Volatile private var airForceOnePreloadAttempted = false
-  @Volatile private var supercarsPreloadRunning = false
-  @Volatile private var supercarsPreloadAttempted = false
-  @Volatile private var extraAssetsPreloadAttempted = false
-  @Volatile private var cityMiniPreloadRunning = false
-  private val attemptedCityAssetGroups = ConcurrentHashMap.newKeySet<String>()
   @Volatile private var preloadRunning = false
   @Volatile private var preloadingTargetVersion = -1
-  @Volatile private var glbPreloadRunning = false
+  @Volatile private var assetPreloadRunning = false
+  @Volatile private var baseAssetsAttempted = false
+  private val attemptedHeroModels = ConcurrentHashMap.newKeySet<HeroCharacterModel>()
+  private val requestedHeroQueue = ConcurrentLinkedQueue<HeroCharacterModel>()
+  private val attemptedCityAssetGroups = ConcurrentHashMap.newKeySet<String>()
 
   private fun resolveVehicleGlbModel(modelAssetPath: String?): VehicleGlbGpuModel? {
     val path = modelAssetPath ?: return null
@@ -291,35 +293,46 @@ class ViceGlRenderer(
   private fun currentPlayerAppearance() = sim.currentHeroAppearance()
 
   override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
+    surfaceGeneration.incrementAndGet()
     surfaceReady = false
+    skyReady = false
     hasShadowMap = false
     shadowRenderedOnce = false
     worldInitStage = 0
     stage11StartNs = 0L
     stagedTerrainChunks.clear()
     terrainChunks = emptyList()
+    loadedTerrainWorldVersion = -1
+    preloadedTerrain = null
+    pendingTerrainReload = null
     clearBotGlbPool()
     heroModels.values.forEach { it.release() }
     heroModels.clear()
+    preloadedHeroModels.values.forEach { it.recycleBitmaps() }
     preloadedHeroModels.clear()
     vehicleGlbModels.values.forEach { it.release() }
     vehicleGlbModels.clear()
+    preloadedVehicleModels.values.forEach { it.recycleBitmaps() }
     preloadedVehicleModels.clear()
     weaponGlbModels.values.forEach { it.release() }
     weaponGlbModels.clear()
+    preloadedWeaponModels.values.forEach { it.recycleBitmaps() }
     preloadedWeaponModels.clear()
     buildingGlbModels.values.forEach { it.release() }
     buildingGlbModels.clear()
+    preloadedBuildingModels.values.forEach { it.recycleBitmaps() }
     preloadedBuildingModels.clear()
     grassGlbModels.values.forEach { it.release() }
     grassGlbModels.clear()
+    preloadedGrassModels.values.forEach { it.recycleBitmaps() }
     preloadedGrassModels.clear()
     airForceOneModel?.release()
     airForceOneModel = null
+    preloadedAirForceOne?.recycleBitmaps()
     preloadedAirForceOne = null
-    airForceOnePreloadAttempted = false
-    supercarsPreloadAttempted = false
-    extraAssetsPreloadAttempted = false
+    baseAssetsAttempted = false
+    attemptedHeroModels.clear()
+    requestedHeroQueue.clear()
     attemptedCityAssetGroups.clear()
     try {
       glVersionCached = GLES20.glGetString(GLES20.GL_VERSION).orEmpty()
@@ -336,16 +349,8 @@ class ViceGlRenderer(
       GLES20.glEnable(GLES20.GL_CULL_FACE)
       GLES20.glCullFace(GLES20.GL_BACK)
 
-      // Fast minimal boot so Frame 1 swaps buffers immediately and satisfies Android SurfaceSyncGroup
-      val primarySky = ShaderProgram(ViceShaders.SKY_VERTEX, ViceShaders.SKY_FRAGMENT)
-      skyShader =
-        if (primarySky.programId != 0) {
-          primarySky
-        } else {
-          Log.w("ViceGL", "Using fallback sky shader")
-          ShaderProgram(ViceShaders.SKY_VERTEX, ViceShaders.SKY_FRAGMENT_FALLBACK)
-        }
-      skyMesh = MeshBuilder.createSphere(rings = 16, sectors = 24, inverted = true)
+      // Keep onSurfaceCreated ultra-fast (<2ms) with zero shader compilation so Frame 1 swaps
+      // immediately and satisfies Android's wmsSync-VRI[MainActivity] SurfaceSyncGroup cleanly.
       lastFrameNs = System.nanoTime()
       surfaceReady = true
     } catch (t: Throwable) {
@@ -354,316 +359,429 @@ class ViceGlRenderer(
     }
   }
 
-  private fun startBackgroundPreloadIfNeeded() {
-    if (!preloadRunning && preloadedTerrain == null) {
-      preloadRunning = true
-      val targetVer = sim.worldVersion
-      val targetMap = sim.activeMapId
-      preloadingTargetVersion = targetVer
-      val terrainWorker =
-        Thread(
-          {
-            runCatching { android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND) }
-            try {
-              val chunks = MeshBuilder.buildPanoramaTerrainChunksCpuData(targetMap)
-              preloadedTerrainVersion = targetVer
-              preloadedTerrain = chunks
-            } catch (err: Throwable) {
-              Log.e("ViceGL", "Background terrain preload failed", err)
-            } finally {
-              preloadRunning = false
-            }
-          },
-          "ViceTerrainPreload",
-        )
-      terrainWorker.priority = Thread.MIN_PRIORITY
-      terrainWorker.isDaemon = true
-      terrainWorker.start()
+  private fun initSkyResources() {
+    val primarySky = ShaderProgram(ViceShaders.SKY_VERTEX, ViceShaders.SKY_FRAGMENT)
+    skyShader =
+      if (primarySky.programId != 0) {
+        primarySky
+      } else {
+        Log.w("ViceGL", "Using fallback sky shader")
+        ShaderProgram(ViceShaders.SKY_VERTEX, ViceShaders.SKY_FRAGMENT_FALLBACK)
+      }
+    skyMesh = MeshBuilder.createSphere(rings = 16, sectors = 24, inverted = true)
+    skyReady = true
+  }
+
+  private fun startTerrainPreloadIfNeeded() {
+    val targetVer = sim.worldVersion
+    if (preloadRunning || preloadedTerrain != null || loadedTerrainWorldVersion == targetVer) return
+    preloadRunning = true
+    val targetMap = sim.activeMapId
+    preloadingTargetVersion = targetVer
+    val terrainWorker =
+      Thread(
+        {
+          runCatching { android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND) }
+          try {
+            val chunks = MeshBuilder.buildPanoramaTerrainChunksCpuData(targetMap)
+            preloadedTerrainVersion = targetVer
+            preloadedTerrain = chunks
+          } catch (err: Throwable) {
+            Log.e("ViceGL", "Background terrain preload failed", err)
+          } finally {
+            preloadRunning = false
+          }
+        },
+        "ViceTerrainPreload",
+      )
+    terrainWorker.priority = Thread.MIN_PRIORITY
+    terrainWorker.isDaemon = true
+    terrainWorker.start()
+  }
+
+  private fun hasPendingGpuUploads(): Boolean =
+    preloadedHeroModels.isNotEmpty() ||
+      preloadedVehicleModels.isNotEmpty() ||
+      preloadedWeaponModels.isNotEmpty() ||
+      preloadedBuildingModels.isNotEmpty() ||
+      preloadedGrassModels.isNotEmpty() ||
+      preloadedAirForceOne != null
+
+  /**
+   * Backpressure gate: pauses the single background loader until the GL thread uploads and
+   * releases the previously parsed GLB asset, keeping peak Java heap tightly bounded.
+   */
+  private fun waitForUploadQueueDrain(expectedGen: Int, maxWaitMs: Long = 4500L): Boolean {
+    val deadline = System.nanoTime() + maxWaitMs * 1_000_000L
+    while (surfaceGeneration.get() == expectedGen && hasPendingGpuUploads()) {
+      if (System.nanoTime() >= deadline) break
+      try {
+        Thread.sleep(24L)
+      } catch (_: InterruptedException) {
+        return false
+      }
     }
-    if (!airForceOnePreloadRunning && airForceOneModel == null && preloadedAirForceOne == null && !airForceOnePreloadAttempted) {
-      airForceOnePreloadRunning = true
-      airForceOnePreloadAttempted = true
-      val ctx = appContext
-      val airForceWorker =
-        Thread(
-          {
-            runCatching { android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND) }
-            try {
-              BuildingGlbGpuModel.preloadFromAssets(
-                context = ctx,
-                assetPath = BuildingGlbGpuModel.AIR_FORCE_ONE_GLB_ASSET,
-                targetMaxHorizontalMeters = BuildingGlbGpuModel.TARGET_AIR_FORCE_ONE_LENGTH_METERS,
-              )?.let { preloadedAirForceOne = it }
-            } catch (err: Throwable) {
-              Log.e("ViceGL", "Air Force One GLB background preload failed", err)
-            } finally {
-              airForceOnePreloadRunning = false
-            }
-          },
-          "ViceAirForceOnePreload",
+    return surfaceGeneration.get() == expectedGen
+  }
+
+  private fun preloadSingleHeroModel(ctx: Context?, model: HeroCharacterModel): GlbGpuModel.PreloadedGlbData? =
+    when (model) {
+      HeroCharacterModel.CLASSIC_GLB ->
+        GlbGpuModel.preloadHeroWithFallback(
+          context = ctx,
+          targetHeightMeters = GlbGpuModel.TARGET_HERO_HEIGHT_METERS,
         )
-      airForceWorker.priority = Thread.MIN_PRIORITY
-      airForceWorker.isDaemon = true
-      airForceWorker.start()
-    }
-    if (!supercarsPreloadRunning && !supercarsPreloadAttempted) {
-      supercarsPreloadRunning = true
-      supercarsPreloadAttempted = true
-      val ctx = appContext
-      val carWorker =
-        Thread(
-          {
-            try {
-              val targets =
-                listOf(
-                  VehicleGlbGpuModel.BUGATTI_DIVO_GLB_ASSET to VehicleGlbGpuModel.TARGET_BUGATTI_LENGTH_METERS,
-                  VehicleGlbGpuModel.NISSAN_GTR_GLB_ASSET to VehicleGlbGpuModel.TARGET_NISSAN_GTR_LENGTH_METERS,
-                )
-              for ((assetPath, lenMeters) in targets) {
-                val key = VehicleGlbGpuModel.normalizeKey(assetPath)
-                if (!vehicleGlbModels.containsKey(key) && !preloadedVehicleModels.containsKey(key)) {
-                  VehicleGlbGpuModel.preloadFromAssets(
-                    context = ctx,
-                    assetPath = assetPath,
-                    targetLengthMeters = lenMeters,
-                  )?.let { preloadedVehicleModels[key] = it }
-                }
-              }
-            } catch (err: Throwable) {
-              Log.e("ViceGL", "Supercar GLB background preload failed", err)
-            } finally {
-              supercarsPreloadRunning = false
-            }
-          },
-          "ViceSupercarPreload",
+      HeroCharacterModel.FAST_RUN_FBX ->
+        GlbGpuModel.preloadFromAssets(
+          context = ctx,
+          assetPath = GlbGpuModel.FAST_RUN_HERO_FBX_ASSET,
+          targetHeightMeters = GlbGpuModel.TARGET_HERO_HEIGHT_METERS,
+          isPrimaryHeroAsset = false,
         )
-      carWorker.priority = Thread.MIN_PRIORITY
-      carWorker.isDaemon = true
-      carWorker.start()
+      HeroCharacterModel.SHIFU_FF ->
+        GlbGpuModel.preloadFromAssets(
+          context = ctx,
+          assetPath = GlbGpuModel.SHIFU_FF_GLB_ASSET,
+          targetHeightMeters = GlbGpuModel.TARGET_HERO_HEIGHT_METERS,
+          isPrimaryHeroAsset = false,
+        )
+      HeroCharacterModel.NEYMAR_GLB ->
+        GlbGpuModel.preloadFromAssets(
+          context = ctx,
+          assetPath = GlbGpuModel.NEYMAR_GLB_ASSET,
+          targetHeightMeters = GlbGpuModel.TARGET_HERO_HEIGHT_METERS,
+          isPrimaryHeroAsset = false,
+        )
+      HeroCharacterModel.FAST_RUN_ORIGINAL_FBX ->
+        GlbGpuModel.preloadFromAssets(
+          context = ctx,
+          assetPath = GlbGpuModel.FAST_RUN_ORIGINAL_FBX_ASSET,
+          targetHeightMeters = GlbGpuModel.TARGET_HERO_HEIGHT_METERS,
+          isPrimaryHeroAsset = false,
+        )
     }
-    if (!glbPreloadRunning && (heroModels.size < HeroCharacterModel.entries.size || !extraAssetsPreloadAttempted)) {
-      val needClassic =
-        !heroModels.containsKey(HeroCharacterModel.CLASSIC_GLB) &&
-          !preloadedHeroModels.containsKey(HeroCharacterModel.CLASSIC_GLB)
-      val needFastRun =
-        !heroModels.containsKey(HeroCharacterModel.FAST_RUN_FBX) &&
-          !preloadedHeroModels.containsKey(HeroCharacterModel.FAST_RUN_FBX)
-      val needShifu =
-        !heroModels.containsKey(HeroCharacterModel.SHIFU_FF) &&
-          !preloadedHeroModels.containsKey(HeroCharacterModel.SHIFU_FF)
-      val needNeymar =
-        !heroModels.containsKey(HeroCharacterModel.NEYMAR_GLB) &&
-          !preloadedHeroModels.containsKey(HeroCharacterModel.NEYMAR_GLB)
-      val needFastRunOriginal =
-        !heroModels.containsKey(HeroCharacterModel.FAST_RUN_ORIGINAL_FBX) &&
-          !preloadedHeroModels.containsKey(HeroCharacterModel.FAST_RUN_ORIGINAL_FBX)
-      val needExtra = !extraAssetsPreloadAttempted
-      if (needClassic || needFastRun || needShifu || needNeymar || needFastRunOriginal || needExtra) {
-        glbPreloadRunning = true
-        extraAssetsPreloadAttempted = true
-        val ctx = appContext
-        val glbWorker =
-          Thread(
-            {
-              runCatching { android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND) }
-              try {
-                if (needClassic) {
-                  GlbGpuModel.preloadHeroWithFallback(
-                    context = ctx,
-                    targetHeightMeters = GlbGpuModel.TARGET_HERO_HEIGHT_METERS,
-                  )?.let { preloadedHeroModels[HeroCharacterModel.CLASSIC_GLB] = it }
-                }
-                if (needFastRun) {
-                  GlbGpuModel.preloadFromAssets(
-                    context = ctx,
-                    assetPath = GlbGpuModel.FAST_RUN_HERO_FBX_ASSET,
-                    targetHeightMeters = GlbGpuModel.TARGET_HERO_HEIGHT_METERS,
-                    isPrimaryHeroAsset = false,
-                  )?.let { preloadedHeroModels[HeroCharacterModel.FAST_RUN_FBX] = it }
-                }
-                if (needShifu) {
-                  GlbGpuModel.preloadFromAssets(
-                    context = ctx,
-                    assetPath = GlbGpuModel.SHIFU_FF_GLB_ASSET,
-                    targetHeightMeters = GlbGpuModel.TARGET_HERO_HEIGHT_METERS,
-                    isPrimaryHeroAsset = false,
-                  )?.let { preloadedHeroModels[HeroCharacterModel.SHIFU_FF] = it }
-                }
-                if (needNeymar) {
-                  GlbGpuModel.preloadFromAssets(
-                    context = ctx,
-                    assetPath = GlbGpuModel.NEYMAR_GLB_ASSET,
-                    targetHeightMeters = GlbGpuModel.TARGET_HERO_HEIGHT_METERS,
-                    isPrimaryHeroAsset = false,
-                  )?.let { preloadedHeroModels[HeroCharacterModel.NEYMAR_GLB] = it }
-                }
-                if (needFastRunOriginal) {
-                  GlbGpuModel.preloadFromAssets(
-                    context = ctx,
-                    assetPath = GlbGpuModel.FAST_RUN_ORIGINAL_FBX_ASSET,
-                    targetHeightMeters = GlbGpuModel.TARGET_HERO_HEIGHT_METERS,
-                    isPrimaryHeroAsset = false,
-                  )?.let { preloadedHeroModels[HeroCharacterModel.FAST_RUN_ORIGINAL_FBX] = it }
-                }
-                if (!supercarsPreloadRunning) {
-                  val vehicleTargets =
-                    listOf(
-                      VehicleGlbGpuModel.BUGATTI_DIVO_GLB_ASSET to VehicleGlbGpuModel.TARGET_BUGATTI_LENGTH_METERS,
-                      VehicleGlbGpuModel.NISSAN_GTR_GLB_ASSET to VehicleGlbGpuModel.TARGET_NISSAN_GTR_LENGTH_METERS,
-                    )
-                  for ((assetPath, lenMeters) in vehicleTargets) {
-                    val key = VehicleGlbGpuModel.normalizeKey(assetPath)
-                    if (!vehicleGlbModels.containsKey(key) && !preloadedVehicleModels.containsKey(key)) {
-                      VehicleGlbGpuModel.preloadFromAssets(
-                        context = ctx,
-                        assetPath = assetPath,
-                        targetLengthMeters = lenMeters,
-                      )?.let { preloadedVehicleModels[key] = it }
+
+  private fun hasPendingCityGroups(): Boolean {
+    val activeAssets = sim.world.glbBuildings.map { BuildingGlbGpuModel.normalizeKey(it.assetPath) }.toSet()
+    if (activeAssets.any { it.startsWith(BuildingGlbGpuModel.PACK15_HOUSE_PREFIX) } &&
+      "pack15_split" !in attemptedCityAssetGroups
+    ) {
+      return true
+    }
+    if (activeAssets.any { it.startsWith(BuildingGlbGpuModel.CITYV2_HOUSE_PREFIX) } &&
+      "cityv2_split" !in attemptedCityAssetGroups
+    ) {
+      return true
+    }
+    return listOf(
+      BuildingGlbGpuModel.LOW_POLY_CITY_V2_GLB_ASSET,
+      BuildingGlbGpuModel.PACK_15_BUILDING_GLB_ASSET,
+    ).any { assetPath ->
+      val key = BuildingGlbGpuModel.normalizeKey(assetPath)
+      key in activeAssets &&
+        key !in attemptedCityAssetGroups &&
+        !buildingGlbModels.containsKey(key) &&
+        !preloadedBuildingModels.containsKey(key)
+    }
+  }
+
+  /**
+   * Single sequential low-priority GLB/FBX loader with strict backpressure and lazy hero loading.
+   * Ensures at most ONE 3D asset is decoded on the Java heap at any instant, eliminating OOM spikes.
+   */
+  private fun ensureSequentialAssetPreloadRunning() {
+    val selectedHero = sim.selectedHeroModel
+    if (!heroModels.containsKey(selectedHero) &&
+      !preloadedHeroModels.containsKey(selectedHero) &&
+      attemptedHeroModels.add(selectedHero)
+    ) {
+      requestedHeroQueue.offer(selectedHero)
+    }
+    if (selectedHero != HeroCharacterModel.CLASSIC_GLB &&
+      !heroModels.containsKey(HeroCharacterModel.CLASSIC_GLB) &&
+      !preloadedHeroModels.containsKey(HeroCharacterModel.CLASSIC_GLB) &&
+      attemptedHeroModels.add(HeroCharacterModel.CLASSIC_GLB)
+    ) {
+      requestedHeroQueue.offer(HeroCharacterModel.CLASSIC_GLB)
+    }
+
+    val needsWork = requestedHeroQueue.isNotEmpty() || !baseAssetsAttempted || hasPendingCityGroups()
+    if (!needsWork || assetPreloadRunning) return
+
+    assetPreloadRunning = true
+    val myGen = surfaceGeneration.get()
+    val ctx = appContext
+    val worker =
+      Thread(
+        {
+          runCatching { android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND) }
+          try {
+            fun drainHeroRequests(): Boolean {
+              while (surfaceGeneration.get() == myGen) {
+                val heroType = requestedHeroQueue.poll() ?: break
+                if (heroModels.containsKey(heroType) || preloadedHeroModels.containsKey(heroType)) continue
+                try {
+                  val loaded = preloadSingleHeroModel(ctx, heroType)
+                  if (loaded != null) {
+                    if (surfaceGeneration.get() == myGen) {
+                      preloadedHeroModels[heroType] = loaded
+                    } else {
+                      loaded.recycleBitmaps()
+                      return false
                     }
                   }
+                } catch (t: Throwable) {
+                  Log.e("ViceGL", "Failed loading hero model $heroType", t)
                 }
-                val weaponTargets =
-                  listOf(
-                    WeaponGlbGpuModel.M416_ARCANE_GLB_ASSET,
-                    WeaponGlbGpuModel.AK15_GLB_ASSET,
-                    WeaponGlbGpuModel.COLT_M4A1_GLB_ASSET,
+                if (!waitForUploadQueueDrain(myGen)) return false
+              }
+              return surfaceGeneration.get() == myGen
+            }
+
+            // 1. Selected hero + bot base hero FIRST (other heroes stay unloaded until user selects them)
+            if (!drainHeroRequests()) return@Thread
+
+            if (!baseAssetsAttempted && surfaceGeneration.get() == myGen) {
+              baseAssetsAttempted = true
+
+              // 2. Small weapons first (fast visual feedback in lobby/combat)
+              val weaponTargets =
+                listOf(
+                  WeaponGlbGpuModel.M416_ARCANE_GLB_ASSET,
+                  WeaponGlbGpuModel.AK15_GLB_ASSET,
+                  WeaponGlbGpuModel.COLT_M4A1_GLB_ASSET,
+                )
+              for (assetPath in weaponTargets) {
+                if (!drainHeroRequests()) return@Thread
+                val key = WeaponGlbGpuModel.normalizeKey(assetPath)
+                if (!weaponGlbModels.containsKey(key) && !preloadedWeaponModels.containsKey(key)) {
+                  try {
+                    val loaded =
+                      WeaponGlbGpuModel.preloadFromAssets(
+                        context = ctx,
+                        assetPath = assetPath,
+                        targetLengthMeters = WeaponGlbGpuModel.TARGET_RIFLE_LENGTH_METERS,
+                      )
+                    if (loaded != null) {
+                      if (surfaceGeneration.get() == myGen) preloadedWeaponModels[key] = loaded
+                      else loaded.recycleBitmaps()
+                    }
+                  } catch (t: Throwable) {
+                    Log.e("ViceGL", "Weapon GLB preload failed for $assetPath", t)
+                  }
+                  if (!waitForUploadQueueDrain(myGen)) return@Thread
+                }
+              }
+
+              // 3. Air Force One drop plane
+              if (!drainHeroRequests()) return@Thread
+              if (airForceOneModel == null && preloadedAirForceOne == null) {
+                try {
+                  val loaded =
+                    BuildingGlbGpuModel.preloadFromAssets(
+                      context = ctx,
+                      assetPath = BuildingGlbGpuModel.AIR_FORCE_ONE_GLB_ASSET,
+                      targetMaxHorizontalMeters = BuildingGlbGpuModel.TARGET_AIR_FORCE_ONE_LENGTH_METERS,
+                    )
+                  if (loaded != null) {
+                    if (surfaceGeneration.get() == myGen) preloadedAirForceOne = loaded
+                    else loaded.recycleBitmaps()
+                  }
+                } catch (t: Throwable) {
+                  Log.e("ViceGL", "Air Force One GLB preload failed", t)
+                }
+                if (!waitForUploadQueueDrain(myGen)) return@Thread
+              }
+            }
+
+            // 4. Active map split houses & city packs (one pack at a time, fully drained before next)
+            val activeAssets = sim.world.glbBuildings.map { BuildingGlbGpuModel.normalizeKey(it.assetPath) }.toSet()
+            if (activeAssets.any { it.startsWith(BuildingGlbGpuModel.PACK15_HOUSE_PREFIX) } &&
+              attemptedCityAssetGroups.add("pack15_split")
+            ) {
+              if (!drainHeroRequests()) return@Thread
+              try {
+                val splitMap =
+                  BuildingGlbGpuModel.preloadSplitBuildingsFromAssets(
+                    context = ctx,
+                    sourceAssetPath = BuildingGlbGpuModel.PACK_15_BUILDING_GLB_ASSET,
+                    subVolumes = BuildingGlbGpuModel.PACK15_HOUSE_SUBVOLUMES,
                   )
-                for (assetPath in weaponTargets) {
-                  val key = WeaponGlbGpuModel.normalizeKey(assetPath)
-                  if (!weaponGlbModels.containsKey(key) && !preloadedWeaponModels.containsKey(key)) {
-                    WeaponGlbGpuModel.preloadFromAssets(
+                if (surfaceGeneration.get() == myGen) {
+                  for ((k, data) in splitMap) {
+                    if (!buildingGlbModels.containsKey(k)) preloadedBuildingModels[k] = data
+                  }
+                } else {
+                  splitMap.values.forEach { it.recycleBitmaps() }
+                  return@Thread
+                }
+              } catch (t: Throwable) {
+                Log.e("ViceGL", "Pack15 split buildings preload failed", t)
+              }
+              if (!waitForUploadQueueDrain(myGen, maxWaitMs = 8000L)) return@Thread
+            }
+
+            if (activeAssets.any { it.startsWith(BuildingGlbGpuModel.CITYV2_HOUSE_PREFIX) } &&
+              attemptedCityAssetGroups.add("cityv2_split")
+            ) {
+              if (!drainHeroRequests()) return@Thread
+              try {
+                val splitMap =
+                  BuildingGlbGpuModel.preloadSplitBuildingsFromAssets(
+                    context = ctx,
+                    sourceAssetPath = BuildingGlbGpuModel.LOW_POLY_CITY_V2_GLB_ASSET,
+                    subVolumes = BuildingGlbGpuModel.CITYV2_HOUSE_SUBVOLUMES,
+                  )
+                if (surfaceGeneration.get() == myGen) {
+                  for ((k, data) in splitMap) {
+                    if (!buildingGlbModels.containsKey(k)) preloadedBuildingModels[k] = data
+                  }
+                } else {
+                  splitMap.values.forEach { it.recycleBitmaps() }
+                  return@Thread
+                }
+              } catch (t: Throwable) {
+                Log.e("ViceGL", "CityV2 split buildings preload failed", t)
+              }
+              if (!waitForUploadQueueDrain(myGen, maxWaitMs = 8000L)) return@Thread
+            }
+
+            val fullCityTargets =
+              listOf(
+                BuildingGlbGpuModel.LOW_POLY_CITY_V2_GLB_ASSET to BuildingGlbGpuModel.TARGET_LOW_POLY_CITY_V2_SPAN_METERS,
+                BuildingGlbGpuModel.PACK_15_BUILDING_GLB_ASSET to BuildingGlbGpuModel.TARGET_PACK_15_BUILDING_SPAN_METERS,
+              )
+            for ((assetPath, spanMeters) in fullCityTargets) {
+              if (!drainHeroRequests()) return@Thread
+              val key = BuildingGlbGpuModel.normalizeKey(assetPath)
+              if (key in activeAssets &&
+                !buildingGlbModels.containsKey(key) &&
+                !preloadedBuildingModels.containsKey(key) &&
+                attemptedCityAssetGroups.add(key)
+              ) {
+                try {
+                  val loaded =
+                    BuildingGlbGpuModel.preloadFromAssets(
                       context = ctx,
                       assetPath = assetPath,
-                      targetLengthMeters = WeaponGlbGpuModel.TARGET_RIFLE_LENGTH_METERS,
-                    )?.let { preloadedWeaponModels[key] = it }
+                      targetMaxHorizontalMeters = spanMeters,
+                      preserveYUp = true,
+                      forceDoubleSided = true,
+                    )
+                  if (loaded != null) {
+                    if (surfaceGeneration.get() == myGen) preloadedBuildingModels[key] = loaded
+                    else loaded.recycleBitmaps()
                   }
+                } catch (t: Throwable) {
+                  Log.e("ViceGL", "Full city pack preload failed for $assetPath", t)
                 }
-                val buildingTargets =
-                  listOf(
-                    BuildingGlbGpuModel.SEWING_FACTORY_GLB_ASSET to BuildingGlbGpuModel.TARGET_SEWING_FACTORY_SPAN_METERS,
-                    BuildingGlbGpuModel.ABANDONED_FACTORY_GLB_ASSET to BuildingGlbGpuModel.TARGET_ABANDONED_FACTORY_SPAN_METERS,
-                  )
-                for ((assetPath, maxHorizMeters) in buildingTargets) {
-                  val key = BuildingGlbGpuModel.normalizeKey(assetPath)
-                  if (!buildingGlbModels.containsKey(key) && !preloadedBuildingModels.containsKey(key)) {
+                if (!waitForUploadQueueDrain(myGen)) return@Thread
+              }
+            }
+
+            // 5. Landmark factories (one at a time)
+            val factoryTargets =
+              listOf(
+                BuildingGlbGpuModel.SEWING_FACTORY_GLB_ASSET to BuildingGlbGpuModel.TARGET_SEWING_FACTORY_SPAN_METERS,
+                BuildingGlbGpuModel.ABANDONED_FACTORY_GLB_ASSET to BuildingGlbGpuModel.TARGET_ABANDONED_FACTORY_SPAN_METERS,
+              )
+            for ((assetPath, maxHorizMeters) in factoryTargets) {
+              if (!drainHeroRequests()) return@Thread
+              val key = BuildingGlbGpuModel.normalizeKey(assetPath)
+              if (!buildingGlbModels.containsKey(key) &&
+                !preloadedBuildingModels.containsKey(key) &&
+                attemptedCityAssetGroups.add("factory:$key")
+              ) {
+                try {
+                  val loaded =
                     BuildingGlbGpuModel.preloadFromAssets(
                       context = ctx,
                       assetPath = assetPath,
                       targetMaxHorizontalMeters = maxHorizMeters,
-                    )?.let { preloadedBuildingModels[key] = it }
+                    )
+                  if (loaded != null) {
+                    if (surfaceGeneration.get() == myGen) preloadedBuildingModels[key] = loaded
+                    else loaded.recycleBitmaps()
                   }
+                } catch (t: Throwable) {
+                  Log.e("ViceGL", "Factory GLB preload failed for $assetPath", t)
                 }
-                val grassTargets =
-                  listOf(
-                    Triple(GrassGlbGpuModel.GRASS_PATCH_GLB_ASSET, false, 3.1f),
-                    Triple(GrassGlbGpuModel.SIMPLE_GRASS_CHUNKS_GLB_ASSET, true, 0.72f),
-                  )
-                for ((assetPath, isChunkPack, maxHorizMeters) in grassTargets) {
-                  val key = GrassGlbGpuModel.normalizeKey(assetPath)
-                  if (!grassGlbModels.containsKey(key) && !preloadedGrassModels.containsKey(key)) {
+                if (!waitForUploadQueueDrain(myGen)) return@Thread
+              }
+            }
+
+            // 6. Supercars (one at a time)
+            val vehicleTargets =
+              listOf(
+                VehicleGlbGpuModel.BUGATTI_DIVO_GLB_ASSET to VehicleGlbGpuModel.TARGET_BUGATTI_LENGTH_METERS,
+                VehicleGlbGpuModel.NISSAN_GTR_GLB_ASSET to VehicleGlbGpuModel.TARGET_NISSAN_GTR_LENGTH_METERS,
+              )
+            for ((assetPath, lenMeters) in vehicleTargets) {
+              if (!drainHeroRequests()) return@Thread
+              val key = VehicleGlbGpuModel.normalizeKey(assetPath)
+              if (!vehicleGlbModels.containsKey(key) &&
+                !preloadedVehicleModels.containsKey(key) &&
+                attemptedCityAssetGroups.add("vehicle:$key")
+              ) {
+                try {
+                  val loaded =
+                    VehicleGlbGpuModel.preloadFromAssets(
+                      context = ctx,
+                      assetPath = assetPath,
+                      targetLengthMeters = lenMeters,
+                    )
+                  if (loaded != null) {
+                    if (surfaceGeneration.get() == myGen) preloadedVehicleModels[key] = loaded
+                    else loaded.recycleBitmaps()
+                  }
+                } catch (t: Throwable) {
+                  Log.e("ViceGL", "Vehicle GLB preload failed for $assetPath", t)
+                }
+                if (!waitForUploadQueueDrain(myGen)) return@Thread
+              }
+            }
+
+            // 7. Grass foliage packs (one at a time, loaded last after core world is live)
+            val grassTargets =
+              listOf(
+                Triple(GrassGlbGpuModel.GRASS_PATCH_GLB_ASSET, false, 3.1f),
+                Triple(GrassGlbGpuModel.SIMPLE_GRASS_CHUNKS_GLB_ASSET, true, 0.72f),
+              )
+            for ((assetPath, isChunkPack, maxHorizMeters) in grassTargets) {
+              if (!drainHeroRequests()) return@Thread
+              val key = GrassGlbGpuModel.normalizeKey(assetPath)
+              if (!grassGlbModels.containsKey(key) &&
+                !preloadedGrassModels.containsKey(key) &&
+                attemptedCityAssetGroups.add("grass:$key")
+              ) {
+                try {
+                  val loaded =
                     GrassGlbGpuModel.preloadFromAssets(
                       context = ctx,
                       assetPath = assetPath,
                       isChunkPack = isChunkPack,
                       targetMaxHorizontalMeters = maxHorizMeters,
-                    )?.let { preloadedGrassModels[key] = it }
+                    )
+                  if (loaded != null) {
+                    if (surfaceGeneration.get() == myGen) preloadedGrassModels[key] = loaded
+                    else loaded.recycleBitmaps()
                   }
+                } catch (t: Throwable) {
+                  Log.e("ViceGL", "Grass GLB preload failed for $assetPath", t)
                 }
-              } catch (err: Throwable) {
-                Log.e("ViceGL", "Background Hero/Vehicle/Weapon/Building/Grass preload failed", err)
-              } finally {
-                glbPreloadRunning = false
-              }
-            },
-            "ViceHeroPreload",
-          )
-        glbWorker.priority = Thread.MIN_PRIORITY
-        glbWorker.isDaemon = true
-        glbWorker.start()
-      }
-    }
-  }
-
-  private fun startCityMiniPreloadIfNeeded() {
-    if (cityMiniPreloadRunning) return
-    val activeAssets = sim.world.glbBuildings.map { BuildingGlbGpuModel.normalizeKey(it.assetPath) }.toSet()
-
-    val needPack15Split =
-      activeAssets.any { it.startsWith(BuildingGlbGpuModel.PACK15_HOUSE_PREFIX) } &&
-        "pack15_split" !in attemptedCityAssetGroups
-    val needCityV2Split =
-      activeAssets.any { it.startsWith(BuildingGlbGpuModel.CITYV2_HOUSE_PREFIX) } &&
-        "cityv2_split" !in attemptedCityAssetGroups
-    val fullTargets =
-      listOf(
-        BuildingGlbGpuModel.LOW_POLY_CITY_V2_GLB_ASSET to BuildingGlbGpuModel.TARGET_LOW_POLY_CITY_V2_SPAN_METERS,
-        BuildingGlbGpuModel.PACK_15_BUILDING_GLB_ASSET to BuildingGlbGpuModel.TARGET_PACK_15_BUILDING_SPAN_METERS,
-      ).filter { (assetPath, _) ->
-        val key = BuildingGlbGpuModel.normalizeKey(assetPath)
-        key in activeAssets &&
-          key !in attemptedCityAssetGroups &&
-          !buildingGlbModels.containsKey(key) &&
-          !preloadedBuildingModels.containsKey(key)
-      }
-
-    if (!needPack15Split && !needCityV2Split && fullTargets.isEmpty()) return
-    cityMiniPreloadRunning = true
-    if (needPack15Split) attemptedCityAssetGroups.add("pack15_split")
-    if (needCityV2Split) attemptedCityAssetGroups.add("cityv2_split")
-    for ((assetPath, _) in fullTargets) {
-      attemptedCityAssetGroups.add(BuildingGlbGpuModel.normalizeKey(assetPath))
-    }
-
-    val ctx = appContext
-    val worker =
-      Thread(
-        {
-          try {
-            if (needPack15Split) {
-              val splitMap =
-                BuildingGlbGpuModel.preloadSplitBuildingsFromAssets(
-                  context = ctx,
-                  sourceAssetPath = BuildingGlbGpuModel.PACK_15_BUILDING_GLB_ASSET,
-                  subVolumes = BuildingGlbGpuModel.PACK15_HOUSE_SUBVOLUMES,
-                )
-              for ((k, data) in splitMap) {
-                if (!buildingGlbModels.containsKey(k)) {
-                  preloadedBuildingModels[k] = data
-                }
+                if (!waitForUploadQueueDrain(myGen)) return@Thread
               }
             }
-            if (needCityV2Split) {
-              val splitMap =
-                BuildingGlbGpuModel.preloadSplitBuildingsFromAssets(
-                  context = ctx,
-                  sourceAssetPath = BuildingGlbGpuModel.LOW_POLY_CITY_V2_GLB_ASSET,
-                  subVolumes = BuildingGlbGpuModel.CITYV2_HOUSE_SUBVOLUMES,
-                )
-              for ((k, data) in splitMap) {
-                if (!buildingGlbModels.containsKey(k)) {
-                  preloadedBuildingModels[k] = data
-                }
-              }
-            }
-            for ((assetPath, spanMeters) in fullTargets) {
-              val key = BuildingGlbGpuModel.normalizeKey(assetPath)
-              if (!buildingGlbModels.containsKey(key) && !preloadedBuildingModels.containsKey(key)) {
-                BuildingGlbGpuModel.preloadFromAssets(
-                  context = ctx,
-                  assetPath = assetPath,
-                  targetMaxHorizontalMeters = spanMeters,
-                  preserveYUp = true,
-                  forceDoubleSided = true,
-                )?.let { preloadedBuildingModels[key] = it }
-              }
-            }
+
+            // Catch any hero switch requested while the loop above ran
+            drainHeroRequests()
           } catch (err: Throwable) {
-            Log.e("ViceGL", "City Mini / Split House GLB preload failed", err)
+            Log.e("ViceGL", "Sequential GLB asset preload failed", err)
           } finally {
-            cityMiniPreloadRunning = false
+            assetPreloadRunning = false
           }
         },
-        "ViceCityMiniPreload",
+        "ViceAssetPreload",
       )
     worker.priority = Thread.MIN_PRIORITY
     worker.isDaemon = true
@@ -819,6 +937,10 @@ class ViceGlRenderer(
   private fun renderBootSkyFrame() {
     try {
       updateAtmosphere()
+      GLES20.glViewport(0, 0, viewWidth, viewHeight)
+      GLES20.glClearColor(skyHorizon[0], skyHorizon[1], skyHorizon[2], 1f)
+      GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT or GLES20.GL_DEPTH_BUFFER_BIT)
+      if (!skyReady) return
       val aspect = (viewWidth.toFloat() / viewHeight.coerceAtLeast(1).toFloat()).coerceIn(0.25f, 4.0f)
       Matrix.perspectiveM(projMat, 0, sim.camFovDeg.coerceIn(15f, 110f), aspect, nearPlane, farPlane)
       Matrix.setLookAtM(
@@ -834,9 +956,6 @@ class ViceGlRenderer(
         1f,
         0f,
       )
-      GLES20.glViewport(0, 0, viewWidth, viewHeight)
-      GLES20.glClearColor(skyHorizon[0], skyHorizon[1], skyHorizon[2], 1f)
-      GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT or GLES20.GL_DEPTH_BUFFER_BIT)
       drawSkyDome()
     } catch (t: Throwable) {
       Log.e("ViceGL", "Boot sky frame error", t)
@@ -854,13 +973,21 @@ class ViceGlRenderer(
       renderBootSkyFrame()
       try {
         when (worldInitStage) {
-          in 0..4 -> {
-            // Fast sky swaps let initial Window/Insets SurfaceSyncGroup transactions finish well under 100ms
+          0 -> {
+            // Frame 1: pure clear swap (<5ms) so initial wmsSync-VRI[MainActivity]#1 completes instantly
+            worldInitStage = 1
+          }
+          1 -> {
+            initSkyResources()
+            worldInitStage = 2
+          }
+          in 2..4 -> {
+            // Fast sky swaps let Window/Insets SurfaceSyncGroup transactions finish well under 100ms
             worldInitStage++
           }
           5 -> {
-            // Only kick off background asset/terrain preloads after initial frames have committed cleanly
-            startBackgroundPreloadIfNeeded()
+            // Only kick off lightweight terrain calculation after initial frames have committed cleanly
+            startTerrainPreloadIfNeeded()
             worldInitStage = 6
           }
           6 -> {
@@ -929,6 +1056,8 @@ class ViceGlRenderer(
                 terrainChunks = stagedTerrainChunks.toList()
                 stagedTerrainChunks.clear()
                 loadedTerrainWorldVersion = preloadedTerrainVersion
+                // Release CPU terrain vertex/index buffers immediately after GPU VBO upload
+                preloadedTerrain = null
                 Log.i(
                   "ViceGL",
                   "Shaders ready: world=${worldShader.programId}, sky=${skyShader.programId}, water=${waterShader.programId}, shadow=$hasShadowMap (${shadowSize}px, tier=$currentAdaptiveTier)",
@@ -937,7 +1066,7 @@ class ViceGlRenderer(
               }
             } else {
               if (!preloadRunning) {
-                startBackgroundPreloadIfNeeded()
+                startTerrainPreloadIfNeeded()
               }
               if (stage11StartNs == 0L) stage11StartNs = System.nanoTime()
               if (System.nanoTime() - stage11StartNs > 2_500_000_000L) {
@@ -978,7 +1107,10 @@ class ViceGlRenderer(
           if (modelType == HeroCharacterModel.CLASSIC_GLB) {
             clearBotGlbPool()
           }
-          heroModels[modelType] = GlbGpuModel.uploadPreloaded(readyGlb, context = appContext)
+          val uploaded = GlbGpuModel.uploadPreloaded(readyGlb, context = appContext)
+          if (uploaded != null) {
+            heroModels[modelType] = uploaded
+          }
           uploadedOneGlb = true
           break
         }
@@ -1074,7 +1206,7 @@ class ViceGlRenderer(
 
     sim.step(dt)
     startTerrainReloadIfNeeded()
-    startCityMiniPreloadIfNeeded()
+    ensureSequentialAssetPreloadRunning()
     hudAccumSec += dt
     val hudIntervalSec =
       if (sim.isScoped || sim.hitmarkerFlashSec > 0f || sim.input.highFpsLevel >= 2) 0.036f
@@ -3438,6 +3570,7 @@ class ViceGlRenderer(
     if (loadedTerrainWorldVersion == targetVer || terrainReloadRunning) return
     val readyPreload = preloadedTerrain
     if (readyPreload != null && preloadedTerrainVersion == targetVer && pendingTerrainReload == null) {
+      preloadedTerrain = null
       pendingTerrainReload = targetVer to readyPreload
       return
     }

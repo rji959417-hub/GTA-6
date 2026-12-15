@@ -190,6 +190,13 @@ class SoundEngine(
     running = true
     audioThread =
       thread(start = true, isDaemon = true, name = "ViceAudioSynth") {
+        // Let Activity startup and initial GL surface sync commit before probing MediaPlayer/AudioTrack
+        try {
+          Thread.sleep(350)
+        } catch (_: InterruptedException) {
+          return@thread
+        }
+        if (!running) return@thread
         ensureExternalBgmPrepared()
         refreshBgmPlayback()
         val sampleRate = 22050

@@ -216,7 +216,13 @@ class VehicleGlbGpuModel private constructor(
     val sourceLabel: String,
     val parsed: ParsedVehicleGlbModel,
     val decodedBitmaps: List<Bitmap?>,
-  )
+  ) {
+    fun recycleBitmaps() {
+      decodedBitmaps.forEach { bmp ->
+        if (bmp != null && !bmp.isRecycled) bmp.recycle()
+      }
+    }
+  }
 
   companion object {
     private const val TAG = "VehicleGlbGpu"
@@ -310,10 +316,7 @@ class VehicleGlbGpuModel private constructor(
               null
             } else {
               val encoded = img.encodedBytes ?: return@map null
-              val decoded = BitmapFactory.decodeByteArray(encoded, 0, encoded.size) ?: return@map null
-              val pot = ensurePowerOfTwo(decoded, maxDim = texMaxDim)
-              if (pot !== decoded) decoded.recycle()
-              pot
+              decodeSampledPowerOfTwoBitmap(encoded, maxDim = texMaxDim, preferArgb8888 = true, tag = TAG)
             }
           }
         PreloadedVehicleGlbData(
@@ -352,12 +355,15 @@ class VehicleGlbGpuModel private constructor(
           "Uploaded vehicle GLB ${preloaded.sourceLabel}: ${parsed.parts.size} parts, ${parsed.totalTriangles} tris, " +
             "len=${"%.2f".format(parsed.normalizedBounds.depth)}m",
         )
+        // Release CPU mesh/image buffers immediately after GPU upload
+        val compactStats = parsed.copy(parts = emptyList(), images = emptyList())
         VehicleGlbGpuModel(
           gpuParts = gpuParts,
           textureIds = texIds,
-          stats = parsed,
+          stats = compactStats,
         )
       } catch (t: Throwable) {
+        preloaded.recycleBitmaps()
         Log.e(TAG, "Failed to upload preloaded vehicle GLB from ${preloaded.sourceLabel}", t)
         null
       }
@@ -401,13 +407,12 @@ class VehicleGlbGpuModel private constructor(
             GLES20.glDeleteTextures(1, tex, 0)
             return 0
           }
-          val decoded = BitmapFactory.decodeByteArray(encoded, 0, encoded.size) ?: run {
-            GLES20.glDeleteTextures(1, tex, 0)
-            return 0
-          }
           val texMaxDim = if (isEmulatorEnvironment()) 512 else 1024
-          val scaled = ensurePowerOfTwo(decoded, maxDim = texMaxDim)
-          if (scaled !== decoded) decoded.recycle()
+          val scaled =
+            decodeSampledPowerOfTwoBitmap(encoded, maxDim = texMaxDim, preferArgb8888 = true, tag = TAG) ?: run {
+              GLES20.glDeleteTextures(1, tex, 0)
+              return 0
+            }
           ownsBitmap = true
           scaled
         }
@@ -425,22 +430,6 @@ class VehicleGlbGpuModel private constructor(
         potBitmap.recycle()
       }
       return texId
-    }
-
-    private fun ensurePowerOfTwo(src: Bitmap, maxDim: Int): Bitmap {
-      val potW = nearestPow2(min(src.width, maxDim))
-      val potH = nearestPow2(min(src.height, maxDim))
-      return if (src.width == potW && src.height == potH) {
-        src
-      } else {
-        Bitmap.createScaledBitmap(src, potW, potH, true)
-      }
-    }
-
-    private fun nearestPow2(n: Int): Int {
-      var p = 1
-      while (p < n && p < 1024) p = p shl 1
-      return p.coerceIn(1, 1024)
     }
   }
 }
