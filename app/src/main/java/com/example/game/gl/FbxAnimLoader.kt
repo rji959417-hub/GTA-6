@@ -240,7 +240,7 @@ data class FbxAnimationClip(
     when (mode) {
       FbxPoseMode.RUN -> {
         // Character-space directional retargeting keeps legs & both arms swinging cleanly front-to-back
-        // matching Free Fire India Classic Running (12° forward lean, ±8° torso twist) + coupled shoulder/posterior deltoid motion.
+        // on a steady upper body (12° forward spine lean, calm pelvis) with coupled shoulder/posterior deltoid motion.
         val runRootPitch = 4.2f
         runRootPitchOut = runRootPitch
         val rawLT = downPitchDeg(lThighDir, lThigh[0])
@@ -249,7 +249,7 @@ data class FbxAnimationClip(
         rThighX = (rawRT - runRootPitch).coerceIn(-56f, 34f)
         lKneeX = jointFlexDeg(lThighDir, lShinDir, max(5f, lKnee[0] * 0.85f)).coerceIn(5f, 86f)
         rKneeX = jointFlexDeg(rThighDir, rShinDir, max(5f, rKnee[0] * 0.85f)).coerceIn(5f, 86f)
-        torsoLean = (11.6f + (spine1[0] + spine2[0]) * 0.20f).coerceIn(10.0f, 13.5f)
+        torsoLean = (11.6f + (spine1[0] + spine2[0]) * 0.16f).coerceIn(10.0f, 13.5f)
         val rawLArm = armPitchDeg(lArmDir, lArm[0])
         val rawRArm = armPitchDeg(rArmDir, rArm[0])
         val armBias = if (abs(hipForwardLeanDeg) > 1f) -(torsoLean * 0.42f + runRootPitch * 0.45f) else 0f
@@ -259,14 +259,14 @@ data class FbxAnimationClip(
         rElbow = (-jointFlexDeg(rArmDir, rForeDir, 56f).coerceIn(38f, 94f))
         lArmOut = 3.8f
         rArmOut = 3.8f
-        strideBounce = (0.011f + abs(sin((lThighX - rThighX) * (PI.toFloat() / 180f) * 0.5f)) * 0.014f).coerceIn(0.011f, 0.025f)
+        strideBounce = (0.008f + abs(sin((lThighX - rThighX) * (PI.toFloat() / 180f) * 0.5f)) * 0.010f).coerceIn(0.008f, 0.018f)
         pelvisSwayX = 0f
-        pelvisYawDeg = (hips[1] * 0.14f).coerceIn(-3.5f, 3.5f)
-        pelvisRollDeg = (hips[2] * 0.08f).coerceIn(-1.2f, 1.2f)
-        torsoYawDeg = ((spine1[1] + spine2[1]) * 0.35f).coerceIn(-8f, 8f)
+        pelvisYawDeg = (hips[1] * 0.10f).coerceIn(-2.5f, 2.5f)
+        pelvisRollDeg = (hips[2] * 0.06f).coerceIn(-1.0f, 1.0f)
+        torsoYawDeg = ((spine1[1] + spine2[1]) * 0.25f).coerceIn(-5f, 5f)
         neckPitchDeg = (2.8f + torsoLean * 0.12f).coerceIn(2.6f, 4.6f)
-        headPitchDeg = (-torsoLean * 0.66f - runRootPitch * 0.50f - neckPitchDeg * 0.42f + (neck[0] + head[0]) * 0.12f).coerceIn(-15f, 2f)
-        headYawDeg = ((neck[1] + head[1]) * 0.10f).coerceIn(-3f, 3f)
+        headPitchDeg = (-torsoLean * 0.66f - runRootPitch * 0.50f - neckPitchDeg * 0.42f + (neck[0] + head[0]) * 0.10f).coerceIn(-15f, 2f)
+        headYawDeg = ((neck[1] + head[1]) * 0.08f).coerceIn(-2.5f, 2.5f)
         val lPushOff = max(0f, lThighX) * 0.32f
         val rPushOff = max(0f, rThighX) * 0.32f
         lAnklePitch = (-lThighX * 0.26f - lKneeX * 0.40f + lPushOff + lFoot[0] * 0.22f).coerceIn(-24f, 26f)

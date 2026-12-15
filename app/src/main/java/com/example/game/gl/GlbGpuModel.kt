@@ -247,15 +247,15 @@ class CharacterAnimationMixer(
     val rawAlpha = (fadeElapsedSec / fadeDur).coerceIn(0f, 1f)
     val crossAlpha = rawAlpha * rawAlpha * (3f - 2f * rawAlpha)
 
-    // Advance active & fading-out clip timers in LoopRepeat mode with quick arm/leg cadence (2.15 cycles/s at sprint)
+    // Advance active & fading-out clip timers in LoopRepeat mode with fast arm/leg & full-body cadence (2.85 cycles/s at sprint)
     val activeK = currentKey
     if (activeK != null) {
       val clipDur = actions[activeK]?.durationSec?.coerceAtLeast(0.25f) ?: 0.65f
       val clampedSpd = speedNorm.coerceIn(0f, 1.35f)
-      val targetCycleHz = 0.96f + clampedSpd * (GlbGpuModel.RUN_CYCLE_HZ - 0.96f)
+      val targetCycleHz = 1.25f + clampedSpd * (GlbGpuModel.RUN_CYCLE_HZ - 1.25f)
       val timeScale =
         when (activeK) {
-          FbxAnimKey.RUN -> (clipDur * targetCycleHz).coerceIn(0.55f, 2.80f)
+          FbxAnimKey.RUN -> (clipDur * targetCycleHz).coerceIn(0.65f, 3.80f)
           FbxAnimKey.SHOOT -> 1.0f
           FbxAnimKey.GAMEPLAY -> 1.0f
           FbxAnimKey.SALUTE -> 1.0f
@@ -268,7 +268,7 @@ class CharacterAnimationMixer(
         if (prevK == FbxAnimKey.RUN) {
           val clipDur = actions[prevK]?.durationSec?.coerceAtLeast(0.25f) ?: 0.65f
           val clampedSpd = speedNorm.coerceIn(0f, 1.35f)
-          (clipDur * (0.96f + clampedSpd * (GlbGpuModel.RUN_CYCLE_HZ - 0.96f))).coerceIn(0.55f, 2.80f)
+          (clipDur * (1.25f + clampedSpd * (GlbGpuModel.RUN_CYCLE_HZ - 1.25f))).coerceIn(0.65f, 3.80f)
         } else {
           1.0f
         }
@@ -313,29 +313,25 @@ class CharacterAnimationMixer(
 
       if (key == FbxAnimKey.RUN) {
         val rawRun = clip.sampleAsHumanPose(clipTimesSec[key] ?: 0f, mode = FbxPoseMode.RUN)
-        // Phase-lock vertical pelvis bounce directly to rawRun stride spread so hips never wobble out of phase
+        // Keep torso, pelvis, and head rock-steady (no body shaking/wobbling) while arms & legs pump fast in-place.
         val legSpreadNorm = (abs(rawRun.leftThighPitchDeg - rawRun.rightThighPitchDeg) / 72f).coerceIn(0f, 1f)
-        val lockedPelvisY = (0.004f - 0.026f * legSpreadNorm) * strideScale
+        val strideTwistNorm = ((rawRun.rightThighPitchDeg - rawRun.leftThighPitchDeg) / 70f).coerceIn(-1f, 1f)
         val isHoldingGun = equippedWeapon != WeaponType.FISTS
         // Smoothly tighten stride slightly on sharp joystick turns to prevent lateral foot-skate
         val turnStrideDamp = 1f - abs(smoothedTurnBank) * 0.07f
         val effStrideScale = strideScale * turnStrideDamp
+        val lockedPelvisY = (0.002f - 0.012f * legSpreadNorm) * strideScale
         // Phase-locked Free Fire inward sprinter arm tuck derived directly from rawRun's own arm swing
-        // (zero phase cancellation between Fast Run.fbx and procedural walkCycle!)
         val lFwdSwing = ((-rawRun.leftArmPitchDeg) / 42f).coerceIn(0f, 1f)
         val rFwdSwing = ((-rawRun.rightArmPitchDeg) / 42f).coerceIn(0f, 1f)
         val lInwardArmYaw = -((4.5f + 5.5f * runTier) + lFwdSwing * (3.5f + 5.5f * runTier)) * effStrideScale
         val rInwardArmYaw = ((4.5f + 5.5f * runTier) + rFwdSwing * (3.5f + 5.5f * runTier)) * effStrideScale
         val lInwardForeYaw = -((4.5f + 5.5f * runTier) + lFwdSwing * (4.5f + 6.5f * runTier)) * effStrideScale
         val rInwardForeYaw = ((4.5f + 5.5f * runTier) + rFwdSwing * (4.5f + 6.5f * runTier)) * effStrideScale
-        // Relaxed elbows during Walk (runTier ~ 0), athletic tucked Free Fire pump during Run (runTier ~ 1)
-        val walkToRunElbowScale = 0.42f + 0.58f * runTier
         val turnArmFlareL = if (!isHoldingGun && smoothedTurnBank < 0f) (-smoothedTurnBank) * 7.5f else 0f
         val turnArmFlareR = if (!isHoldingGun && smoothedTurnBank > 0f) smoothedTurnBank * 7.5f else 0f
-        // Phase-locked subtle lateral hip weight shift + Free Fire turning bank lean
-        val strideBalanceSwayX =
-          ((rawRun.leftThighPitchDeg - rawRun.rightThighPitchDeg) / 72f) * 0.010f * effStrideScale -
-            smoothedTurnBank * 0.018f
+        // Zero stride wobble: lateral shift & roll respond smoothly only to turning
+        val strideBalanceSwayX = -smoothedTurnBank * 0.014f
         val turnPelvisRoll = -smoothedTurnBank * 3.5f
         val turnTorsoRoll = -smoothedTurnBank * GlbGpuModel.RUN_TURN_TILT_DEG
         val turnTorsoYaw = smoothedTurnBank * 6.5f
@@ -343,18 +339,17 @@ class CharacterAnimationMixer(
         val targetTorsoLean =
           (GlbGpuModel.RUN_FORWARD_LEAN_DEG * (0.52f + 0.48f * runTier) * torsoLeanScale).coerceIn(5.0f, 13.0f)
         val targetRootPitch =
-          max(rawRun.rootPitchDeg * torsoLeanScale, basePose.rootPitchDeg * (0.65f + 0.35f * runTier)).coerceIn(0f, 5.2f)
+          (2.0f + 2.2f * runTier) * torsoLeanScale
         val targetNeckPitch = (1.8f + 2.4f * runTier) * torsoLeanScale
         val targetHeadPitch =
           -(targetTorsoLean * 0.68f + targetRootPitch * 0.62f + targetNeckPitch * 0.48f).coerceIn(4.0f, 16.0f)
         val extraRootPitchComp = (targetRootPitch - rawRun.rootPitchDeg).coerceAtLeast(0f) * 0.70f
 
-        // Calibrate exact running biomechanics: 40° leg swing (max <= 0.75m foot separation),
-        // 35° arm swing, 90° elbow bend, 12° spine lean, ±8° spine twist, and 10° smooth turn tilt.
+        // Fast 2.85 Hz in-place hand & leg swing (40° legs, 35° arms, 90° elbows) on a steady upper body.
         fun scaleLegSwing(rawDeg: Float): Float {
           val adj = rawDeg - extraRootPitchComp
           val scaled =
-            if (adj < 0f) adj * (GlbGpuModel.RUN_LEG_SWING_ANGLE_DEG / 50f) * effStrideScale
+            if (adj < 0f) adj * (GlbGpuModel.RUN_LEG_SWING_ANGLE_DEG / 44f) * effStrideScale
             else adj * (GlbGpuModel.RUN_LEG_SWING_ANGLE_DEG / 34f) * effStrideScale
           return scaled.coerceIn(-GlbGpuModel.RUN_LEG_SWING_ANGLE_DEG, GlbGpuModel.RUN_LEG_SWING_ANGLE_DEG)
         }
@@ -374,52 +369,50 @@ class CharacterAnimationMixer(
         val finalLArmPitch = if (isHoldingGun) basePose.leftArmPitchDeg else scaledLArmPitch
         val finalRArmPitch = if (isHoldingGun) basePose.rightArmPitchDeg else scaledRArmPitch
 
-        // Phase-locked ±8° Free Fire India Classic torso twist synced with arm/leg swing
-        val strideTwistNorm = ((rawRun.rightThighPitchDeg - rawRun.leftThighPitchDeg) / 70f).coerceIn(-1f, 1f)
+        // Gentle, steady torso twist so chest doesn't wobble while arms & legs cycle fast
         val classicTorsoTwistDeg =
-          (strideTwistNorm * GlbGpuModel.RUN_TORSO_TWIST_DEG * effStrideScale * (0.65f + 0.35f * runTier))
+          (strideTwistNorm * GlbGpuModel.RUN_TORSO_TWIST_DEG * effStrideScale * (0.60f + 0.40f * runTier))
             .coerceIn(-GlbGpuModel.RUN_TORSO_TWIST_DEG, GlbGpuModel.RUN_TORSO_TWIST_DEG)
 
-        // Drive clavicle/shoulder joint + posterior deltoid / rear shoulder mass directly in phase with arm swing
-        // (full organic motion unarmed, moderated stride rhythm when carrying a weapon)
+        // Coupled shoulder girdle + posterior deltoid mass synced smoothly to arm swing
         val armPhaseGain = if (isHoldingGun) 0.38f else 1.0f
         val shDriveScale = effStrideScale * (0.55f + 0.45f * runTier) * armPhaseGain
         val lArmDrive = (-scaledLArmPitch / GlbGpuModel.RUN_ARM_SWING_ANGLE_DEG).coerceIn(-1f, 1f)
         val rArmDrive = (-scaledRArmPitch / GlbGpuModel.RUN_ARM_SWING_ANGLE_DEG).coerceIn(-1f, 1f)
         val baseShoulderHunchProtract = (3.4f + 2.4f * runTier) * torsoLeanScale
         val baseShoulderHunchPitch = (4.8f + 2.4f * runTier) * torsoLeanScale
-        val lShoulderProtract = (baseShoulderHunchProtract + lArmDrive * 7.4f * shDriveScale).coerceIn(-8.5f, 13.8f)
-        val rShoulderProtract = (baseShoulderHunchProtract + rArmDrive * 7.4f * shDriveScale).coerceIn(-8.5f, 13.8f)
-        val lShoulderElevate = (0.8f * torsoLeanScale + lArmDrive * 2.6f * shDriveScale + abs(lArmDrive) * 0.9f * shDriveScale).coerceIn(-3.5f, 5.2f)
-        val rShoulderElevate = (0.8f * torsoLeanScale + rArmDrive * 2.6f * shDriveScale + abs(rArmDrive) * 0.9f * shDriveScale).coerceIn(-3.5f, 5.2f)
-        val lShoulderPitch = (baseShoulderHunchPitch + lArmDrive * 2.8f * shDriveScale).coerceIn(0f, 10.5f)
-        val rShoulderPitch = (baseShoulderHunchPitch + rArmDrive * 2.8f * shDriveScale).coerceIn(0f, 10.5f)
+        val lShoulderProtract = (baseShoulderHunchProtract + lArmDrive * 7.2f * shDriveScale).coerceIn(-8.5f, 13.5f)
+        val rShoulderProtract = (baseShoulderHunchProtract + rArmDrive * 7.2f * shDriveScale).coerceIn(-8.5f, 13.5f)
+        val lShoulderElevate = (0.8f * torsoLeanScale + lArmDrive * 2.4f * shDriveScale + abs(lArmDrive) * 0.8f * shDriveScale).coerceIn(-3.5f, 5.0f)
+        val rShoulderElevate = (0.8f * torsoLeanScale + rArmDrive * 2.4f * shDriveScale + abs(rArmDrive) * 0.8f * shDriveScale).coerceIn(-3.5f, 5.0f)
+        val lShoulderPitch = (baseShoulderHunchPitch + lArmDrive * 2.6f * shDriveScale).coerceIn(0f, 10.5f)
+        val rShoulderPitch = (baseShoulderHunchPitch + rArmDrive * 2.6f * shDriveScale).coerceIn(0f, 10.5f)
         val lPostDeltFlex = (-lArmDrive * shDriveScale).coerceIn(-1f, 1f)
         val rPostDeltFlex = (-rArmDrive * shDriveScale).coerceIn(-1f, 1f)
 
         return rawRun.copy(
-          pelvisBounceY = lockedPelvisY * 0.85f,
+          pelvisBounceY = lockedPelvisY,
           pelvisSwayX = strideBalanceSwayX,
-          pelvisSurgeZ = basePose.pelvisSurgeZ.coerceIn(-0.025f, 0.025f), // In-place: zero root travel, tiny athletic bob only
-          pelvisYawDeg = rawRun.pelvisYawDeg * effStrideScale,
-          pelvisRollDeg = (rawRun.pelvisRollDeg * 0.35f * effStrideScale + turnPelvisRoll).coerceIn(-10f, 10f),
+          pelvisSurgeZ = 0f, // Strictly in-place, zero body surge/shake
+          pelvisYawDeg = (rawRun.pelvisYawDeg * 0.20f * effStrideScale).coerceIn(-2.0f, 2.0f),
+          pelvisRollDeg = turnPelvisRoll.coerceIn(-10f, 10f),
           rootPitchDeg = targetRootPitch,
           torsoYawDeg =
             if (isHoldingGun) basePose.torsoYawDeg * 0.60f + classicTorsoTwistDeg * 0.35f
-            else (classicTorsoTwistDeg + turnTorsoYaw).coerceIn(-16f, 16f),
+            else (classicTorsoTwistDeg + turnTorsoYaw).coerceIn(-14f, 14f),
           torsoLeanDeg = targetTorsoLean,
-          torsoRollDeg = (turnTorsoRoll - rawRun.pelvisRollDeg * 0.25f * effStrideScale).coerceIn(-12f, 12f),
+          torsoRollDeg = turnTorsoRoll.coerceIn(-12f, 12f),
           neckPitchDeg = targetNeckPitch,
           headPitchDeg = targetHeadPitch,
-          headYawDeg = (rawRun.headYawDeg * 0.25f + turnHeadYaw).coerceIn(-20f, 20f),
+          headYawDeg = turnHeadYaw.coerceIn(-20f, 20f),
           headRollDeg = -(turnPelvisRoll + turnTorsoRoll) * 0.42f,
           leftThighPitchDeg = scaleLegSwing(rawRun.leftThighPitchDeg),
           leftKneeBendDeg = 4.5f + (rawRun.leftKneeBendDeg - 4.5f) * compactKneeScale,
-          leftAnklePitchDeg = rawRun.leftAnklePitchDeg * effStrideScale * 0.82f,
+          leftAnklePitchDeg = rawRun.leftAnklePitchDeg * effStrideScale * 0.85f,
           rightThighPitchDeg = scaleLegSwing(rawRun.rightThighPitchDeg),
           thighAdductDeg = max(rawRun.thighAdductDeg, basePose.thighAdductDeg),
           rightKneeBendDeg = 4.5f + (rawRun.rightKneeBendDeg - 4.5f) * compactKneeScale,
-          rightAnklePitchDeg = rawRun.rightAnklePitchDeg * effStrideScale * 0.82f,
+          rightAnklePitchDeg = rawRun.rightAnklePitchDeg * effStrideScale * 0.85f,
           leftShoulderProtractDeg = lShoulderProtract,
           leftShoulderElevateDeg = lShoulderElevate,
           leftShoulderPitchDeg = lShoulderPitch,
@@ -869,8 +862,8 @@ class GlbGpuModel private constructor(
         when (desiredEmbeddedSlot) {
           EmbeddedHeroAnimSlot.RUN -> {
             val clipDur = desiredClip.durationSec.coerceAtLeast(0.25f)
-            val targetHz = 0.82f + speedNorm.coerceIn(0f, 1.35f) * (RUN_CYCLE_HZ - 0.82f)
-            (clipDur * targetHz).coerceIn(0.50f, 2.20f)
+            val targetHz = 1.15f + speedNorm.coerceIn(0f, 1.35f) * (RUN_CYCLE_HZ - 1.15f)
+            (clipDur * targetHz).coerceIn(0.60f, 3.10f)
           }
           else -> 1.0f
         }
@@ -1133,19 +1126,17 @@ class GlbGpuModel private constructor(
     // Slightly more compact natural human stature (~1.34 m tall, ~150-155 px x 60-65 px on screen with natural human proportions)
     const val TARGET_HERO_HEIGHT_METERS = 1.34f
     // Running biomechanics spec:
-    // Moderate 5.4 m/s forward map speed with brisk 2.15 cycles/s (0.465 s/cycle) fast-run limb cadence,
-    // max 0.75 m foot separation, 40 deg leg swing, 35 deg arm swing, 90 deg elbow bend.
-    const val RUN_SPEED_MPS = 5.4f
-    const val RUN_CYCLE_DURATION_SEC = 0.465f
-    const val RUN_CYCLE_HZ = 2.15f
+    // Controlled 4.2 m/s forward map speed with fast 2.85 cycles/s (0.35 s/cycle) in-place arm & leg cadence,
+    // rock-steady 12 deg spine lean (no body wobble/shaking), subtle ±5 deg twist, and 10 deg turn tilt.
+    const val RUN_SPEED_MPS = 4.2f
+    const val RUN_CYCLE_DURATION_SEC = 0.35f
+    const val RUN_CYCLE_HZ = 2.85f
     const val RUN_MAX_FOOT_SEPARATION_METERS = 0.75f
     const val RUN_LEG_SWING_ANGLE_DEG = 40f
     const val RUN_ARM_SWING_ANGLE_DEG = 35f
     const val RUN_ELBOW_BEND_DEG = 90f
-    // Free Fire India Classic spine/torso running parameters:
-    // 12 deg spine forward lean, ±8 deg torso twist, and 10 deg turn side tilt with 0.15 lerp smoothing.
     const val RUN_FORWARD_LEAN_DEG = 12.0f
-    const val RUN_TORSO_TWIST_DEG = 8.0f
+    const val RUN_TORSO_TWIST_DEG = 5.0f
     const val RUN_TURN_TILT_DEG = 10.0f
     const val RUN_TURN_TILT_LERP_60FPS = 0.15f
 
@@ -1438,27 +1429,24 @@ class GlbGpuModel private constructor(
       val stridePhase2 = walkCycle * 2f
       val flightWave = 0.5f - 0.5f * cos(stridePhase2 - 0.30f)
 
-      val bounceAmp = 0.016f * (1f - runStyle) + 0.032f * runStyle
-      val bounceBase = 0.010f * (1f - runStyle) + 0.029f * runStyle
+      val bounceAmp = 0.008f * (1f - runStyle) + 0.014f * runStyle
+      val bounceBase = 0.005f * (1f - runStyle) + 0.012f * runStyle
       val runBounceY =
         if (isSwimming || fallProgress > 0.1f || sitProgress > 0.1f || activeOverride || airborneFallNorm > 0.1f) 0f
         else (flightWave * bounceAmp - bounceBase) * runAmp * (1f - jumpP) + breath * 0.0035f * idleFactor
       val bounceY = runBounceY + 0.038f * jumpP * (1f - descentPrepare * 0.65f) - 0.050f * softLandCurve
       val pelvisSwayX =
-        cos(walkCycle + 0.18f) * (0.012f + 0.005f * runStyle) * runAmp * (1f - jumpP) -
-          turnBank * 0.018f * (1f - jumpP * 0.6f) +
+        -turnBank * 0.014f * (1f - jumpP * 0.6f) +
           sin(worldTimeSec * 0.9f) * 0.004f * idleFactor
-      val pelvisSurgeZ =
-        if (isSwimming || fallProgress > 0.1f || sitProgress > 0.1f || activeOverride || airborneFallNorm > 0.1f) 0f
-        else sin(stridePhase2 - 0.30f) * (0.012f + 0.012f * runStyle) * runAmp * (1f - jumpP)
+      val pelvisSurgeZ = 0f
       val pelvisRollDeg =
-        cos(walkCycle + 0.15f) * (2.6f + 1.8f * runStyle) * runAmp * (1f - jumpP) +
+        cos(walkCycle + 0.15f) * (0.6f + 0.4f * runStyle) * runAmp * (1f - jumpP) +
           sin(worldTimeSec * 0.9f) * 0.45f * idleFactor -
           turnBank * 3.5f * (1f - jumpP * 0.6f) +
           (if (isVaulting) 20f * vaultCurve else 0f) +
           (if (attackMove == CombatMoveType.KICK_ROUNDHOUSE) -16f * strikeCurve else 0f)
       val pelvisYawDeg =
-        -sin(walkCycle) * (4.2f + 2.3f * runStyle) * runAmp * (1f - jumpP) +
+        -sin(walkCycle) * (1.8f + 1.0f * runStyle) * runAmp * (1f - jumpP) +
           (if (attackMove == CombatMoveType.KICK_ROUNDHOUSE) -46f * strikeCurve else 0f)
 
       val attackTorsoYaw =
@@ -1476,12 +1464,12 @@ class GlbGpuModel private constructor(
         else 0f
       val gunYawDamp = if (equippedWeapon != WeaponType.FISTS && aimBlendGlobal < 0.15f) 0.62f else 1.0f
       val torsoYawDeg =
-        sin(walkCycle) * (4.8f + (RUN_TORSO_TWIST_DEG - 4.8f) * runStyle) * runAmp * (1f - jumpP * 0.7f) * gunYawDamp +
+        sin(walkCycle) * (3.2f + (RUN_TORSO_TWIST_DEG - 3.2f) * runStyle) * runAmp * (1f - jumpP * 0.7f) * gunYawDamp +
           turnBank * 6.5f * (1f - jumpP * 0.5f) +
           attackTorsoYaw +
           aimTorsoYaw
       val torsoRollDeg =
-        (-cos(walkCycle + 0.15f) * (1.8f + 1.2f * runStyle) * runAmp * (1f - jumpP) -
+        (-cos(walkCycle + 0.15f) * (0.5f + 0.3f * runStyle) * runAmp * (1f - jumpP) -
           turnBank * RUN_TURN_TILT_DEG * (1f - jumpP * 0.5f)) *
           (1f - sitProgress * 0.8f) *
           (1f - fallProgress)
@@ -1491,10 +1479,9 @@ class GlbGpuModel private constructor(
       val runRootPitchTarget = 2.0f * (1f - runStyle) + 4.2f * runStyle
       val pelvisRunPitchDeg =
         if (activeOverride || isSwimming || isSkydiving || isParachuting || fallProgress > 0.01f || sitProgress > 0.05f || proneProgress > 0.05f) 0f
-        else (runRootPitchTarget + cos(stridePhase2 - 0.35f) * (0.4f + 0.35f * runStyle)) * runLeanWeight * (1f - jumpP) * (1f - airborneFallNorm)
+        else runRootPitchTarget * runLeanWeight * (1f - jumpP) * (1f - airborneFallNorm)
       val targetRunLean =
         (5.5f * (1f - runStyle) + RUN_FORWARD_LEAN_DEG * runStyle) +
-          cos(stridePhase2 - 0.35f) * (0.4f + 0.35f * runStyle) +
           abs(turnBank) * 1.2f +
           7f * softLandCurve
       val jumpTorsoLean = 7.0f - jumpVelYNorm.coerceIn(-1f, 1f) * 2.0f + descentPrepare * 4.5f
@@ -1872,7 +1859,6 @@ class GlbGpuModel private constructor(
         headPitchDeg = (
           sin(worldTimeSec * 1.4f) * 1.6f * idleFactor -
             (totalForwardLean * 0.70f + runNeckPitch * 0.50f) * max(runLeanWeight, jumpP) +
-            cos(stridePhase2 - 0.4f) * 1.1f * runAmp * (1f - jumpP) +
             muzzleFlash.coerceIn(0f, 1f) * 2.2f * aimBlendGlobal -
             (if (isSkydiving) (45f * (1f - diveP) + 12f * diveP) else 0f)
           ) * (1f - proneP) + (-54f * proneP),

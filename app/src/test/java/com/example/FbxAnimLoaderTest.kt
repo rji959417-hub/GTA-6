@@ -248,11 +248,11 @@ class FbxAnimLoaderTest {
         }
         for (phase in floatArrayOf(0.15f, 0.35f, 0.55f, 0.75f)) {
           val runPose = clip.sampleAsHumanPose(clip.durationSec * phase, mode = FbxPoseMode.RUN)
-          assertTrue("Run pelvisRollDeg must stay level (${runPose.pelvisRollDeg})", kotlin.math.abs(runPose.pelvisRollDeg) <= 1.5f)
-          assertTrue("Run pelvisYawDeg must stay straight (${runPose.pelvisYawDeg})", kotlin.math.abs(runPose.pelvisYawDeg) <= 4f)
+          assertTrue("Run pelvisRollDeg must stay level (${runPose.pelvisRollDeg})", kotlin.math.abs(runPose.pelvisRollDeg) <= 1.2f)
+          assertTrue("Run pelvisYawDeg must stay straight (${runPose.pelvisYawDeg})", kotlin.math.abs(runPose.pelvisYawDeg) <= 3.0f)
           assertTrue("Run pelvisSwayX must stay centered (${runPose.pelvisSwayX})", kotlin.math.abs(runPose.pelvisSwayX) <= 0.001f)
-          assertTrue("Run torsoLeanDeg must stay balanced (${runPose.torsoLeanDeg})", runPose.torsoLeanDeg in 4f..14f)
-          assertTrue("Run headYawDeg must face forward (${runPose.headYawDeg})", kotlin.math.abs(runPose.headYawDeg) <= 3.5f)
+          assertTrue("Run torsoLeanDeg must stay steady around 12 deg (${runPose.torsoLeanDeg})", runPose.torsoLeanDeg in 10f..14f)
+          assertTrue("Run headYawDeg must face forward (${runPose.headYawDeg})", kotlin.math.abs(runPose.headYawDeg) <= 3.0f)
         }
       }
       if (mode == FbxPoseMode.GAMEPLAY) {
@@ -668,7 +668,7 @@ class FbxAnimLoaderTest {
       }
     }
 
-    assertTrue("Sprint must lean torso+pelvis forward (~12 deg spine + ~4.2 deg pelvis, got $maxCombinedLeanDeg deg)", maxCombinedLeanDeg in 15.0f..19.5f)
+    assertTrue("Sprint must keep steady ~12 deg spine + ~4.2 deg pelvis lean (got $maxCombinedLeanDeg deg)", maxCombinedLeanDeg in 15.0f..18.5f)
     assertTrue("Sprint must pitch neck slightly forward (got $maxNeckPitchDeg deg)", maxNeckPitchDeg >= 3.5f)
     assertTrue("Head must lean visibly forward relative to idle upright stance (gainZ=$maxHeadForwardGainZ m)", maxHeadForwardGainZ >= 0.055f)
     assertTrue("Shoulder protraction must oscillate with arm swing ([$minLShPro .. $maxLShPro])", (maxLShPro - minLShPro) >= 6.0f)
@@ -676,13 +676,18 @@ class FbxAnimLoaderTest {
     assertTrue("Left and right posterior deltoid / rear shoulder mass must alternate opposite phase", foundOppositeShoulderPhase)
     assertTrue(
       "Posterior deltoid & rear shoulder joint mass must deform subtly and realistically (got $maxPostDeltVertexDeltaM m)",
-      maxPostDeltVertexDeltaM in 0.004f..0.045f,
+      maxPostDeltVertexDeltaM in 0.004f..0.055f,
     )
 
-    // Verify Free Fire India Classic Running 12-deg spine lean, +-8-deg twist, and smooth 0.15-lerp 10-deg turn tilt in CharacterAnimationMixer
+    // Verify rock-steady non-shaking torso/pelvis/head with fast 2.85 Hz in-place hand & leg movement and 4.2 m/s speed
+    assertTrue("Fast sprint cadence must exceed 2.75 Hz", com.example.game.gl.GlbGpuModel.RUN_CYCLE_HZ >= 2.75f)
+    assertTrue("Map forward sprint speed must stay controlled (<= 4.3 m/s)", com.example.game.gl.GlbGpuModel.RUN_SPEED_MPS <= 4.3f)
     val turnMixer = CharacterAnimationMixer(mapOf(FbxAnimKey.RUN to clip))
     var maxTwistDeg = 0f
-    var settledSpineLeanDeg = 0f
+    var minSpineLeanDeg = 999f
+    var maxSpineLeanDeg = -999f
+    var maxAbsPelvisSurgeZ = 0f
+    var maxAbsPelvisSwayX = 0f
     var firstTurnFrameRollDeg = 0f
     var settledRightTurnRollDeg = 0f
     for (frame in 0 until 90) {
@@ -709,7 +714,10 @@ class FbxAnimLoaderTest {
       )
       if (frame in 15..29) {
         maxTwistDeg = kotlin.math.max(maxTwistDeg, kotlin.math.abs(pose.torsoYawDeg))
-        settledSpineLeanDeg = pose.torsoLeanDeg
+        minSpineLeanDeg = kotlin.math.min(minSpineLeanDeg, pose.torsoLeanDeg)
+        maxSpineLeanDeg = kotlin.math.max(maxSpineLeanDeg, pose.torsoLeanDeg)
+        maxAbsPelvisSurgeZ = kotlin.math.max(maxAbsPelvisSurgeZ, kotlin.math.abs(pose.pelvisSurgeZ))
+        maxAbsPelvisSwayX = kotlin.math.max(maxAbsPelvisSwayX, kotlin.math.abs(pose.pelvisSwayX))
       }
       if (frame == 30) {
         firstTurnFrameRollDeg = pose.torsoRollDeg
@@ -718,10 +726,13 @@ class FbxAnimLoaderTest {
         settledRightTurnRollDeg = pose.torsoRollDeg
       }
     }
-    assertTrue("Classic run spine forward lean must target ~12 deg (got $settledSpineLeanDeg)", settledSpineLeanDeg in 10.5f..13.5f)
-    assertTrue("Classic run torso twist must cycle near +-8 deg (got max $maxTwistDeg)", maxTwistDeg in 6.5f..9.5f)
+    assertTrue("Sprint spine lean must stay steady near 12 deg ([$minSpineLeanDeg..$maxSpineLeanDeg])", maxSpineLeanDeg in 10.5f..13.5f)
+    assertTrue("Upper body spine must NOT shake/bob during straight sprint (delta=${maxSpineLeanDeg - minSpineLeanDeg})", (maxSpineLeanDeg - minSpineLeanDeg) <= 0.3f)
+    assertTrue("Pelvis surge Z must remain 0 in-place (got $maxAbsPelvisSurgeZ)", maxAbsPelvisSurgeZ <= 0.001f)
+    assertTrue("Pelvis lateral sway must remain steady 0 during straight sprint (got $maxAbsPelvisSwayX)", maxAbsPelvisSwayX <= 0.001f)
+    assertTrue("Torso twist must stay subtle +-5 deg without wobbling (got max $maxTwistDeg)", maxTwistDeg in 3.5f..5.5f)
     assertTrue("Turn tilt must lerp smoothly at ~0.15/frame rather than snap immediately (first frame=$firstTurnFrameRollDeg)", firstTurnFrameRollDeg > -4.0f)
-    assertTrue("Right turn (+1) must settle near -10 deg spine side tilt (got $settledRightTurnRollDeg)", settledRightTurnRollDeg in -12.0f..-8.5f)
+    assertTrue("Right turn (+1) must settle near -10 deg spine side tilt (got $settledRightTurnRollDeg)", settledRightTurnRollDeg in -11.5f..-8.5f)
   }
 
   private fun buildSyntheticMixamoRunFbx(): ByteArray {

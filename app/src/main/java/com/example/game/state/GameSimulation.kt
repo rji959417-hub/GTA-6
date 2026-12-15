@@ -370,9 +370,9 @@ class GameSimulation(var world: WorldData) {
     return bonus
   }
 
-  fun currentBaseSprintSpeedMps(): Float = 5.4f * currentSpeedBonusMultiplier()
+  fun currentBaseSprintSpeedMps(): Float = 4.2f * currentSpeedBonusMultiplier()
 
-  fun currentWalkSpeedMps(): Float = 3.6f * currentSpeedBonusMultiplier()
+  fun currentWalkSpeedMps(): Float = 2.8f * currentSpeedBonusMultiplier()
 
   fun currentGridCellLabel(wx: Float = playerX, wz: Float = playerZ): String {
     val colIdx = (((wx + 240f) / 480f) * 8f).toInt().coerceIn(0, 7)
@@ -5353,8 +5353,8 @@ class GameSimulation(var world: WorldData) {
         when {
           isCrawlingProne -> 0.95f
           isScoped -> 1.44f
-          // At moderate 5.4 m/s sprint speed, 2.50m per cycle = brisk ~2.16 cycles/s arm/leg cadence
-          else -> 1.85f + sprintBlend * 0.65f
+          // At controlled 4.2 m/s sprint speed, 1.48m per cycle = fast ~2.84 cycles/s limb & full-body cadence
+          else -> 1.32f + sprintBlend * 0.16f
         }
       playerWalkCycle += (stepMoved / strideCycleMeters) * (2f * PI.toFloat())
     }

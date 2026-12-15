@@ -183,10 +183,9 @@ internal class CartoonCharacterRenderer(
     val runRootPitchTarget = 2.0f * (1f - runStyle) + 4.2f * runStyle
     val pelvisRunPitchDeg =
       if (activeOverride || isSwimming || isSkydiving || isParachuting || fallProgress > 0.01f || sitProgress > 0.05f) 0f
-      else (runRootPitchTarget + cos(stridePhase2 - 0.35f) * (0.4f + 0.35f * runStyle)) * runLeanWeight * (1f - jumpP) * (1f - airborneFallNorm)
+      else runRootPitchTarget * runLeanWeight * (1f - jumpP) * (1f - airborneFallNorm)
     val targetRunLean =
       (5.5f * (1f - runStyle) + GlbGpuModel.RUN_FORWARD_LEAN_DEG * runStyle) +
-        cos(stridePhase2 - 0.35f) * (0.4f + 0.35f * runStyle) +
         abs(turnBank) * 1.2f +
         7f * softLandCurve
     val jumpTorsoLean = 7.0f - jumpVelYNorm.coerceIn(-1f, 1f) * 2.0f + descentPrepare * 4.5f

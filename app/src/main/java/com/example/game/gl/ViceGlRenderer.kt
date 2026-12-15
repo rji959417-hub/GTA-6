@@ -321,7 +321,6 @@ class ViceGlRenderer(
     supercarsPreloadAttempted = false
     extraAssetsPreloadAttempted = false
     attemptedCityAssetGroups.clear()
-    startBackgroundPreloadIfNeeded()
     try {
       glVersionCached = GLES20.glGetString(GLES20.GL_VERSION).orEmpty()
       val extensions = GLES20.glGetString(GLES20.GL_EXTENSIONS).orEmpty()
@@ -364,6 +363,7 @@ class ViceGlRenderer(
       val terrainWorker =
         Thread(
           {
+            runCatching { android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND) }
             try {
               val chunks = MeshBuilder.buildPanoramaTerrainChunksCpuData(targetMap)
               preloadedTerrainVersion = targetVer
@@ -376,6 +376,7 @@ class ViceGlRenderer(
           },
           "ViceTerrainPreload",
         )
+      terrainWorker.priority = Thread.MIN_PRIORITY
       terrainWorker.isDaemon = true
       terrainWorker.start()
     }
@@ -386,6 +387,7 @@ class ViceGlRenderer(
       val airForceWorker =
         Thread(
           {
+            runCatching { android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND) }
             try {
               BuildingGlbGpuModel.preloadFromAssets(
                 context = ctx,
@@ -400,6 +402,7 @@ class ViceGlRenderer(
           },
           "ViceAirForceOnePreload",
         )
+      airForceWorker.priority = Thread.MIN_PRIORITY
       airForceWorker.isDaemon = true
       airForceWorker.start()
     }
@@ -462,6 +465,7 @@ class ViceGlRenderer(
         val glbWorker =
           Thread(
             {
+              runCatching { android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND) }
               try {
                 if (needClassic) {
                   GlbGpuModel.preloadHeroWithFallback(
@@ -850,9 +854,14 @@ class ViceGlRenderer(
       renderBootSkyFrame()
       try {
         when (worldInitStage) {
-          in 0..5 -> {
+          in 0..4 -> {
             // Fast sky swaps let initial Window/Insets SurfaceSyncGroup transactions finish well under 100ms
             worldInitStage++
+          }
+          5 -> {
+            // Only kick off background asset/terrain preloads after initial frames have committed cleanly
+            startBackgroundPreloadIfNeeded()
+            worldInitStage = 6
           }
           6 -> {
             initShadowShader()

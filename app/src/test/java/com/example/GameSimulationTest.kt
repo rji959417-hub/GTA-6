@@ -1923,18 +1923,18 @@ class GameSimulationTest {
     sim.isPlaying = true
     sim.dropPhase = DropPhase.GROUND
 
-    // Base running speed is moderate 5.40 m/s (controlled distance coverage with brisk Fast Run (2) limb cadence)
-    assertEquals(5.40f, sim.currentBaseSprintSpeedMps(), 0.01f)
-    assertEquals(3.60f, sim.currentWalkSpeedMps(), 0.01f)
+    // Base running speed is controlled 4.20 m/s (less distance covered per second with fast 2.85 Hz in-place limb/body cadence)
+    assertEquals(4.20f, sim.currentBaseSprintSpeedMps(), 0.01f)
+    assertEquals(2.80f, sim.currentWalkSpeedMps(), 0.01f)
 
-    // Kelly (+6%) -> 5.72 m/s
+    // Kelly (+6%) -> 4.45 m/s
     sim.toggleSkillKelly()
-    assertEquals(5.40f * 1.06f, sim.currentBaseSprintSpeedMps(), 0.02f)
+    assertEquals(4.20f * 1.06f, sim.currentBaseSprintSpeedMps(), 0.02f)
 
-    // Stack DJ Alok (+15%) and Joseph (+15%) -> 5.40 * 1.36 = 7.34 m/s
+    // Stack DJ Alok (+15%) and Joseph (+15%) -> 4.20 * 1.36 = 5.71 m/s
     sim.toggleSkillAlok()
     sim.toggleSkillJoseph()
-    assertEquals(5.40f * 1.36f, sim.currentBaseSprintSpeedMps(), 0.02f)
+    assertEquals(4.20f * 1.36f, sim.currentBaseSprintSpeedMps(), 0.02f)
 
     // 8x8 Grid coordinates A1..H8
     assertEquals("A1", sim.currentGridCellLabel(-220f, -220f))
@@ -2681,8 +2681,8 @@ class GameSimulationTest {
         fallProgress = 0f,
         worldTimeSec = sim.worldTimeSec,
       )
-    assertTrue("Sprint pose should lean torso forward near 12 deg (${runPose.torsoLeanDeg})", runPose.torsoLeanDeg in 10.5f..13.8f)
-    assertTrue("Sprint pose should tilt pelvis slightly forward for real human lean (${runPose.rootPitchDeg})", runPose.rootPitchDeg >= 3.2f)
+    assertTrue("Sprint pose should lean torso steadily forward near 12 deg (${runPose.torsoLeanDeg})", runPose.torsoLeanDeg in 10.5f..13.8f)
+    assertTrue("Sprint pose should tilt pelvis steadily forward (${runPose.rootPitchDeg})", runPose.rootPitchDeg in 3.2f..5.0f)
     assertTrue("Sprint pose should counter-roll torso against pelvis hip drop", runPose.torsoRollDeg * runPose.pelvisRollDeg <= 0f)
     assertTrue("Sprint pose should stabilize head pitch opposite to forward lean", runPose.headPitchDeg < -8f)
     assertTrue(
@@ -3436,8 +3436,8 @@ class GameSimulationTest {
       )
     assertTrue("Running thighs must adduct closer together (${sprintPose.thighAdductDeg})", sprintPose.thighAdductDeg > 2.5f)
     assertTrue(
-      "Running stance must lean cleanly forward (${sprintPose.torsoLeanDeg + sprintPose.rootPitchDeg})",
-      sprintPose.torsoLeanDeg + sprintPose.rootPitchDeg in 15.0f..19.5f,
+      "Running stance must lean steadily forward (${sprintPose.torsoLeanDeg + sprintPose.rootPitchDeg})",
+      sprintPose.torsoLeanDeg + sprintPose.rootPitchDeg in 15.0f..18.5f,
     )
     assertTrue(
       "Unarmed sprint arms must stay compact beside torso (${sprintPose.leftArmOutDeg}, ${sprintPose.rightArmOutDeg})",
@@ -4893,7 +4893,7 @@ class GameSimulationTest {
     sim.input.moveY = -1f
     val startWestZ = sim.playerZ
     repeat(30) { sim.step(0.03f) }
-    assertTrue("INDIA: player must walk freely inside 2x Low Poly City", sim.playerZ < startWestZ - 3.0f)
+    assertTrue("INDIA: player must walk freely inside 2x Low Poly City", sim.playerZ < startWestZ - 2.0f)
     assertEquals("LOW POLY CITY", sim.snapshotHud(isMuted = false).zoneName)
 
     sim.teleportToFifteenBuildingTown()
@@ -4902,7 +4902,7 @@ class GameSimulationTest {
     sim.input.moveY = -1f
     val startEastZ = sim.playerZ
     repeat(30) { sim.step(0.03f) }
-    assertTrue("INDIA: player must walk freely inside 2x 15 Building Town", sim.playerZ < startEastZ - 3.0f)
+    assertTrue("INDIA: player must walk freely inside 2x 15 Building Town", sim.playerZ < startEastZ - 2.0f)
     assertEquals("15 BUILDING TOWN", sim.snapshotHud(isMuted = false).zoneName)
 
     assertTrue("INDIA: Low Poly City must have loot", sim.worldLootItems.any { it.x in -700f..-280f })

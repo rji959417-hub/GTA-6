@@ -34,6 +34,11 @@ class ViceGlSurfaceView(
   private var lastViewW = 0
   private var lastViewH = 0
   private var dynamicResScale = 1.0f
+  private var hasAppliedInitialResize = false
+  private val pendingResizeRunnable = Runnable {
+    hasAppliedInitialResize = true
+    applyClampedPixelRatioSize(lastViewW, lastViewH)
+  }
 
   init {
     holder.setFormat(PixelFormat.OPAQUE)
@@ -48,6 +53,7 @@ class ViceGlSurfaceView(
   }
 
   override fun onDetachedFromWindow() {
+    removeCallbacks(pendingResizeRunnable)
     renderer.onDynamicResolutionScaleChanged = null
     super.onDetachedFromWindow()
   }
@@ -57,7 +63,8 @@ class ViceGlSurfaceView(
     if (kotlin.math.abs(clamped - dynamicResScale) < 0.05f) return
     dynamicResScale = clamped
     if (lastViewW > 0 && lastViewH > 0) {
-      applyClampedPixelRatioSize(lastViewW, lastViewH)
+      removeCallbacks(pendingResizeRunnable)
+      post(pendingResizeRunnable)
     }
   }
 
@@ -65,16 +72,27 @@ class ViceGlSurfaceView(
     super.onSizeChanged(w, h, oldw, oldh)
     lastViewW = w
     lastViewH = h
-    applyClampedPixelRatioSize(w, h)
+    if (w <= 0 || h <= 0) return
+    // Defer SurfaceHolder.setFixedSize out of the initial layout/SurfaceSyncGroup transaction
+    // so Android's wmsSync-VRI[MainActivity] completes immediately without a 1000ms surface timeout.
+    removeCallbacks(pendingResizeRunnable)
+    val delayMs = if (hasAppliedInitialResize) 32L else 280L
+    postDelayed(pendingResizeRunnable, delayMs)
   }
 
   private fun applyClampedPixelRatioSize(viewW: Int, viewH: Int) {
-    if (viewW <= 0 || viewH <= 0) return
+    if (viewW <= 0 || viewH <= 0 || !isAttachedToWindow) return
     val dpr = resources.displayMetrics.density.coerceAtLeast(1f)
     val effectiveDpr = dpr.coerceAtMost(MAX_RENDER_PIXEL_RATIO)
     val scale = ((effectiveDpr / dpr) * dynamicResScale).coerceIn(0.38f, 1.0f)
     val targetW = ((viewW * scale).toInt() and 0x7FFFFFFE).coerceAtLeast(320)
     val targetH = ((viewH * scale).toInt() and 0x7FFFFFFE).coerceAtLeast(240)
+    // Skip redundant setFixedSize when native surface already matches target dimensions
+    if (lastFixedW == 0 && kotlin.math.abs(targetW - viewW) <= 4 && kotlin.math.abs(targetH - viewH) <= 4) {
+      lastFixedW = viewW
+      lastFixedH = viewH
+      return
+    }
     if (targetW != lastFixedW || targetH != lastFixedH) {
       lastFixedW = targetW
       lastFixedH = targetH
