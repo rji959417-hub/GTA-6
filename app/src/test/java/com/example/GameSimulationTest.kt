@@ -2681,8 +2681,8 @@ class GameSimulationTest {
         fallProgress = 0f,
         worldTimeSec = sim.worldTimeSec,
       )
-    assertTrue("Sprint pose should lean torso athletically forward", runPose.torsoLeanDeg >= 14f)
-    assertTrue("Sprint pose should tilt pelvis slightly forward for real human lean", runPose.rootPitchDeg >= 4.5f)
+    assertTrue("Sprint pose should lean torso forward near 12 deg (${runPose.torsoLeanDeg})", runPose.torsoLeanDeg in 10.5f..13.8f)
+    assertTrue("Sprint pose should tilt pelvis slightly forward for real human lean (${runPose.rootPitchDeg})", runPose.rootPitchDeg >= 3.2f)
     assertTrue("Sprint pose should counter-roll torso against pelvis hip drop", runPose.torsoRollDeg * runPose.pelvisRollDeg <= 0f)
     assertTrue("Sprint pose should stabilize head pitch opposite to forward lean", runPose.headPitchDeg < -8f)
     assertTrue(
@@ -3437,7 +3437,7 @@ class GameSimulationTest {
     assertTrue("Running thighs must adduct closer together (${sprintPose.thighAdductDeg})", sprintPose.thighAdductDeg > 2.5f)
     assertTrue(
       "Running stance must lean cleanly forward (${sprintPose.torsoLeanDeg + sprintPose.rootPitchDeg})",
-      sprintPose.torsoLeanDeg + sprintPose.rootPitchDeg >= 20f,
+      sprintPose.torsoLeanDeg + sprintPose.rootPitchDeg in 15.0f..19.5f,
     )
     assertTrue(
       "Unarmed sprint arms must stay compact beside torso (${sprintPose.leftArmOutDeg}, ${sprintPose.rightArmOutDeg})",

@@ -92,9 +92,11 @@ data class HumanRigMapping(
   val spine3: Int = -1,
   val neck: Int = -1,
   val head: Int = -1,
+  val leftShoulder: Int = -1,
   val leftArm: Int = -1,
   val leftForearm: Int = -1,
   val leftHand: Int = -1,
+  val rightShoulder: Int = -1,
   val rightArm: Int = -1,
   val rightForearm: Int = -1,
   val rightHand: Int = -1,
@@ -125,6 +127,7 @@ data class GlbCharacterPose(
   val torsoYawDeg: Float = 0f,
   val torsoLeanDeg: Float = 0f,
   val torsoRollDeg: Float = 0f,
+  val neckPitchDeg: Float = 0f,
   val headPitchDeg: Float = 0f,
   val headYawDeg: Float = 0f,
   val headRollDeg: Float = 0f,
@@ -136,16 +139,24 @@ data class GlbCharacterPose(
   val thighAdductDeg: Float = 0f,
   val rightKneeBendDeg: Float = 0f,
   val rightAnklePitchDeg: Float = 0f,
+  val leftShoulderProtractDeg: Float = 0f,
+  val leftShoulderElevateDeg: Float = 0f,
+  val leftShoulderPitchDeg: Float = 0f,
   val leftArmPitchDeg: Float = 0f,
   val leftArmOutDeg: Float = 0f,
   val leftArmYawDeg: Float = 0f,
   val leftForearmBendDeg: Float = 0f,
   val leftForearmYawDeg: Float = 0f,
+  val rightShoulderProtractDeg: Float = 0f,
+  val rightShoulderElevateDeg: Float = 0f,
+  val rightShoulderPitchDeg: Float = 0f,
   val rightArmPitchDeg: Float = 0f,
   val rightArmOutDeg: Float = 0f,
   val rightArmYawDeg: Float = 0f,
   val rightForearmBendDeg: Float = 0f,
   val rightForearmYawDeg: Float = 0f,
+  val leftPostDeltFlex: Float = 0f,
+  val rightPostDeltFlex: Float = 0f,
   val handGripCurlNorm: Float = 0f,
 )
 
@@ -2680,6 +2691,16 @@ object GlbLoader {
     private val tmp1 = FloatArray(16)
     private val tmp2 = FloatArray(16)
     private val localDelta = FloatArray(16)
+    private val torsoBasis = FloatArray(9)
+
+    // Pre-baked anatomical vertex weights for the posterior deltoid / rear shoulder joint mass
+    // and clavicle-less shoulder girdle cap so running arm pumps drive realistic upper-back & rear-shoulder flesh motion.
+    private val partPostDeltIndices: Array<IntArray>
+    private val partPostDeltLeftW: Array<FloatArray>
+    private val partPostDeltRightW: Array<FloatArray>
+    private val partShoulderCapLeftW: Array<FloatArray>
+    private val partShoulderCapRightW: Array<FloatArray>
+    private val hasPostDeltZone: Boolean
 
     init {
       if (model.rig.rightHand in model.nodes.indices) {
@@ -2704,6 +2725,130 @@ object GlbLoader {
         leftHandPos[1] = (b.minY + b.height * 0.49f).coerceIn(0.85f, 1.18f)
         leftHandPos[2] = (b.maxZ * 0.45f).coerceIn(0.05f, 0.28f)
       }
+
+      val b = model.normalizedBounds
+      val h = b.height.coerceAtLeast(1.0f)
+      val lArmNode = model.nodes.getOrNull(model.rig.leftArm)
+      val rArmNode = model.nodes.getOrNull(model.rig.rightArm)
+      val lShX = (lArmNode?.bindPosX ?: (0.105f * h)).coerceIn(0.06f * h, 0.22f * h)
+      val rShX = (rArmNode?.bindPosX ?: (-0.105f * h)).coerceIn(-0.22f * h, -0.06f * h)
+      val shY = (
+        when {
+          lArmNode != null && rArmNode != null -> (lArmNode.bindPosY + rArmNode.bindPosY) * 0.5f
+          lArmNode != null -> lArmNode.bindPosY
+          rArmNode != null -> rArmNode.bindPosY
+          else -> b.minY + 0.73f * h
+        }
+        ).coerceIn(b.minY + 0.62f * h, b.minY + 0.84f * h)
+      val shZ = (
+        when {
+          lArmNode != null && rArmNode != null -> (lArmNode.bindPosZ + rArmNode.bindPosZ) * 0.5f
+          lArmNode != null -> lArmNode.bindPosZ
+          rArmNode != null -> rArmNode.bindPosZ
+          else -> -0.015f * h
+        }
+        ).coerceIn(-0.12f * h, 0.08f * h)
+
+      val postRadX = 0.095f * h
+      val postRadY = 0.095f * h
+      val capRadX = 0.115f * h
+      val capRadY = 0.095f * h
+      val lPostCenterX = lShX * 0.88f
+      val rPostCenterX = rShX * 0.88f
+      val postCenterY = shY - 0.014f * h
+      val hasClavicleBones = model.rig.leftShoulder in model.nodes.indices && model.rig.rightShoulder in model.nodes.indices
+
+      fun falloffC2(dSq: Float): Float {
+        if (dSq >= 1f) return 0f
+        val u = 1f - dSq
+        return u * u
+      }
+
+      val idxList = Array(model.parts.size) { IntArray(0) }
+      val lPostList = Array(model.parts.size) { FloatArray(0) }
+      val rPostList = Array(model.parts.size) { FloatArray(0) }
+      val lCapList = Array(model.parts.size) { FloatArray(0) }
+      val rCapList = Array(model.parts.size) { FloatArray(0) }
+      var anyMatched = false
+
+      if (model.rig.hasLocomotionRig) {
+        for (pIdx in model.parts.indices) {
+          val bindVerts = model.parts[pIdx].vertices
+          val vCount = bindVerts.size / 8
+          val tmpIdx = IntArray(vCount)
+          val tmpLP = FloatArray(vCount)
+          val tmpRP = FloatArray(vCount)
+          val tmpLC = FloatArray(vCount)
+          val tmpRC = FloatArray(vCount)
+          var count = 0
+
+          for (v in 0 until vCount) {
+            val o = v * 8
+            val bx = bindVerts[o]
+            val by = bindVerts[o + 1]
+            val bz = bindVerts[o + 2]
+            val bnz = bindVerts[o + 5]
+            if (by < shY - 0.12f * h || by > shY + 0.10f * h) continue
+
+            // Rear-facing mask centered on the back of the shoulder joint / posterior deltoid & upper-scapular band
+            val zBehind = ((shZ + 0.036f * h - bz) / (0.090f * h)).coerceIn(0f, 1f)
+            val rearNormalBoost = ((-bnz + 0.25f) / 1.15f).coerceIn(0.25f, 1f)
+            val rearMask = zBehind * zBehind * (3f - 2f * zBehind) * rearNormalBoost
+
+            var lp = 0f
+            var rp = 0f
+            var lc = 0f
+            var rc = 0f
+
+            if (bx > 0.020f * h) {
+              val dxP = (bx - lPostCenterX) / postRadX
+              val dyP = (by - postCenterY) / postRadY
+              lp = falloffC2(dxP * dxP + dyP * dyP) * rearMask
+              if (!hasClavicleBones) {
+                val dxC = (bx - lShX) / capRadX
+                val dyC = (by - shY) / capRadY
+                val dzC = (bz - shZ) / (0.115f * h)
+                lc = falloffC2(dxC * dxC + dyC * dyC + dzC * dzC * 0.7f)
+              }
+            } else if (bx < -0.020f * h) {
+              val dxP = (bx - rPostCenterX) / postRadX
+              val dyP = (by - postCenterY) / postRadY
+              rp = falloffC2(dxP * dxP + dyP * dyP) * rearMask
+              if (!hasClavicleBones) {
+                val dxC = (bx - rShX) / capRadX
+                val dyC = (by - shY) / capRadY
+                val dzC = (bz - shZ) / (0.115f * h)
+                rc = falloffC2(dxC * dxC + dyC * dyC + dzC * dzC * 0.7f)
+              }
+            }
+
+            if (lp > 0.015f || rp > 0.015f || lc > 0.015f || rc > 0.015f) {
+              tmpIdx[count] = v
+              tmpLP[count] = lp
+              tmpRP[count] = rp
+              tmpLC[count] = lc
+              tmpRC[count] = rc
+              count++
+            }
+          }
+
+          if (count > 0) {
+            anyMatched = true
+            idxList[pIdx] = tmpIdx.copyOf(count)
+            lPostList[pIdx] = tmpLP.copyOf(count)
+            rPostList[pIdx] = tmpRP.copyOf(count)
+            lCapList[pIdx] = tmpLC.copyOf(count)
+            rCapList[pIdx] = tmpRC.copyOf(count)
+          }
+        }
+      }
+
+      partPostDeltIndices = idxList
+      partPostDeltLeftW = lPostList
+      partPostDeltRightW = rPostList
+      partShoulderCapLeftW = lCapList
+      partShoulderCapRightW = rCapList
+      hasPostDeltZone = anyMatched
     }
 
     fun evaluatePose(pose: GlbCharacterPose) {
@@ -2948,6 +3093,121 @@ object GlbLoader {
           }
         }
       }
+
+      // Subtle anatomical soft-tissue & joint-mass movement in the posterior deltoid / rear shoulder joint
+      // (+ clavicle-less shoulder girdle protraction/elevation) coupled directly to arm swing while running.
+      val postScale = (1f - wEmbed).coerceIn(0f, 1f)
+      val lFlex = pose.leftPostDeltFlex.coerceIn(-1.2f, 1.2f) * postScale
+      val rFlex = pose.rightPostDeltFlex.coerceIn(-1.2f, 1.2f) * postScale
+      val lPro = pose.leftShoulderProtractDeg.coerceIn(-16f, 16f) * postScale
+      val rPro = pose.rightShoulderProtractDeg.coerceIn(-16f, 16f) * postScale
+      val lEle = pose.leftShoulderElevateDeg.coerceIn(-10f, 10f) * postScale
+      val rEle = pose.rightShoulderElevateDeg.coerceIn(-10f, 10f) * postScale
+      val lPitch = pose.leftShoulderPitchDeg.coerceIn(-12f, 12f) * postScale
+      val rPitch = pose.rightShoulderPitchDeg.coerceIn(-12f, 12f) * postScale
+      val anySoftMotion =
+        hasPostDeltZone && (
+          abs(lFlex) > 1e-3f || abs(rFlex) > 1e-3f ||
+            abs(lPro) > 0.05f || abs(rPro) > 0.05f ||
+            abs(lEle) > 0.05f || abs(rEle) > 0.05f ||
+            abs(lPitch) > 0.05f || abs(rPitch) > 0.05f
+          )
+
+      if (anySoftMotion) {
+        val torsoNodeIdx =
+          when {
+            rig.spine3 in nodeDeltaMats.indices -> rig.spine3
+            rig.spine2 in nodeDeltaMats.indices -> rig.spine2
+            rig.spine1 in nodeDeltaMats.indices -> rig.spine1
+            rig.hips in nodeDeltaMats.indices -> rig.hips
+            else -> -1
+          }
+        if (torsoNodeIdx >= 0) {
+          val tm = nodeDeltaMats[torsoNodeIdx]
+          torsoBasis[0] = tm[0]; torsoBasis[1] = tm[1]; torsoBasis[2] = tm[2]
+          torsoBasis[3] = tm[4]; torsoBasis[4] = tm[5]; torsoBasis[5] = tm[6]
+          torsoBasis[6] = tm[8]; torsoBasis[7] = tm[9]; torsoBasis[8] = tm[10]
+        } else {
+          torsoBasis[0] = 1f; torsoBasis[1] = 0f; torsoBasis[2] = 0f
+          torsoBasis[3] = 0f; torsoBasis[4] = 1f; torsoBasis[5] = 0f
+          torsoBasis[6] = 0f; torsoBasis[7] = 0f; torsoBasis[8] = 1f
+        }
+        val b0 = torsoBasis[0]; val b1 = torsoBasis[1]; val b2 = torsoBasis[2]
+        val b3 = torsoBasis[3]; val b4 = torsoBasis[4]; val b5 = torsoBasis[5]
+        val b6 = torsoBasis[6]; val b7 = torsoBasis[7]; val b8 = torsoBasis[8]
+
+        // Precompute left/right anatomical posterior-deltoid displacement vectors in torso-local frame
+        // flex > 0 => arm driving backward => posterior deltoid contracts, shifts slightly rearward (-Z), medial, & subtly swells
+        // flex < 0 => arm driving forward => posterior deltoid & rear joint glide subtly forward (+Z) & laterally around ribcage
+        val lContract = max(0f, lFlex)
+        val rContract = max(0f, rFlex)
+        val lPostDx = -lFlex * 0.0055f
+        val lPostDy = abs(lFlex) * 0.0042f + lContract * 0.0028f
+        val lPostDz = -lFlex * 0.0155f - lContract * 0.0045f
+        val lPostSwell = lContract * 0.0095f
+
+        val rPostDx = rFlex * 0.0055f
+        val rPostDy = abs(rFlex) * 0.0042f + rContract * 0.0028f
+        val rPostDz = -rFlex * 0.0155f - rContract * 0.0045f
+        val rPostSwell = rContract * 0.0095f
+
+        // Clavicle-less fallback shoulder-cap glide (zero weights when model already has native clavicle bones)
+        val lCapDx = -lPro * 0.00045f
+        val lCapDy = lEle * 0.0017f - lPitch * 0.0005f
+        val lCapDz = (lPro * 0.0016f + lPitch * 0.0014f)
+
+        val rCapDx = rPro * 0.00045f
+        val rCapDy = rEle * 0.0017f - rPitch * 0.0005f
+        val rCapDz = (rPro * 0.0016f + rPitch * 0.0014f)
+
+        for (pIdx in model.parts.indices) {
+          val indices = partPostDeltIndices[pIdx]
+          if (indices.isEmpty()) continue
+          val dst = partAnimatedVerts[pIdx]
+          val lPW = partPostDeltLeftW[pIdx]
+          val rPW = partPostDeltRightW[pIdx]
+          val lCW = partShoulderCapLeftW[pIdx]
+          val rCW = partShoulderCapRightW[pIdx]
+
+          for (k in indices.indices) {
+            val v = indices[k]
+            val o = v * 8
+            val lp = lPW[k]
+            val rp = rPW[k]
+            val lc = lCW[k]
+            val rc = rCW[k]
+
+            val locX = lp * lPostDx + rp * rPostDx + lc * lCapDx + rc * rCapDx
+            val locY = lp * lPostDy + rp * rPostDy + lc * lCapDy + rc * rCapDy
+            val locZ = lp * lPostDz + rp * rPostDz + lc * lCapDz + rc * rCapDz
+            val swell = lp * lPostSwell + rp * rPostSwell
+
+            val wx = b0 * locX + b3 * locY + b6 * locZ
+            val wy = b1 * locX + b4 * locY + b7 * locZ
+            val wz = b2 * locX + b5 * locY + b8 * locZ
+
+            val nx = dst[o + 3]
+            val ny = dst[o + 4]
+            val nz = dst[o + 5]
+            dst[o] += wx + nx * swell
+            dst[o + 1] += wy + ny * swell
+            dst[o + 2] += wz + nz * swell
+
+            // Subtle normal contour shift when posterior deltoid contracts so rim/key lighting shows living muscle motion
+            val contour = lp * lContract * 0.09f - rp * rContract * 0.09f
+            val liftContour = (lp * lContract + rp * rContract) * 0.06f
+            if (abs(contour) > 1e-4f || liftContour > 1e-4f) {
+              val nnx = nx + b0 * contour
+              val nny = ny + b4 * liftContour
+              val nnz = nz - b8 * (lp * lContract + rp * rContract) * 0.07f
+              val nLen = sqrt(nnx * nnx + nny * nny + nnz * nnz).coerceAtLeast(1e-5f)
+              dst[o + 3] = nnx / nLen
+              dst[o + 4] = nny / nLen
+              dst[o + 5] = nnz / nLen
+            }
+          }
+        }
+      }
     }
 
     private fun computeNodeDelta(
@@ -2973,31 +3233,43 @@ object GlbLoader {
           rz = pose.pelvisRollDeg
         }
         rig.spine1 -> {
-          val f = if (rig.spine2 >= 0 || rig.spine3 >= 0) 0.40f else 1.0f
+          val f = if (rig.spine3 >= 0) 0.30f else if (rig.spine2 >= 0) 0.36f else 1.0f
           rx = pose.torsoLeanDeg * f
           ry = pose.torsoYawDeg * f
           rz = pose.torsoRollDeg * f
         }
         rig.spine2 -> {
-          val f = if (rig.spine3 >= 0) 0.35f else 0.60f
+          val f = if (rig.spine3 >= 0) 0.38f else 0.64f
           rx = pose.torsoLeanDeg * f
           ry = pose.torsoYawDeg * f
           rz = pose.torsoRollDeg * f
         }
         rig.spine3 -> {
-          rx = pose.torsoLeanDeg * 0.25f
-          ry = pose.torsoYawDeg * 0.25f
-          rz = pose.torsoRollDeg * 0.25f
+          rx = pose.torsoLeanDeg * 0.32f
+          ry = pose.torsoYawDeg * 0.32f
+          rz = pose.torsoRollDeg * 0.32f
         }
         rig.neck -> {
-          rx = pose.headPitchDeg * 0.40f
+          val hasDedicatedNeckPitch = abs(pose.neckPitchDeg) > 0.01f
+          rx = pose.neckPitchDeg + pose.headPitchDeg * (if (hasDedicatedNeckPitch) 0.14f else 0.40f)
           ry = pose.headYawDeg * 0.40f
           rz = pose.headRollDeg * 0.40f
         }
         rig.head -> {
-          rx = pose.headPitchDeg * 0.60f
+          val hasDedicatedNeckPitch = abs(pose.neckPitchDeg) > 0.01f
+          rx = pose.headPitchDeg * (if (hasDedicatedNeckPitch) 0.86f else 0.60f)
           ry = pose.headYawDeg * 0.60f
           rz = pose.headRollDeg * 0.60f
+        }
+        rig.leftShoulder -> {
+          rx = pose.leftShoulderPitchDeg
+          ry = -pose.leftShoulderProtractDeg
+          rz = pose.leftShoulderElevateDeg
+        }
+        rig.rightShoulder -> {
+          rx = pose.rightShoulderPitchDeg
+          ry = pose.rightShoulderProtractDeg
+          rz = -pose.rightShoulderElevateDeg
         }
         rig.leftThigh -> {
           rx = pose.leftThighPitchDeg
@@ -3663,9 +3935,11 @@ object GlbLoader {
     var spine3 = -1
     var neck = -1
     var head = -1
+    var leftShoulder = -1
     var leftArm = -1
     var leftForearm = -1
     var leftHand = -1
+    var rightShoulder = -1
     var rightArm = -1
     var rightForearm = -1
     var rightHand = -1
@@ -3708,6 +3982,8 @@ object GlbLoader {
         head < 0 && (lc == "head" || lc.startsWith("head") || lc.contains(":head") || lc.contains("_head") || lc.contains(" head")) ->
           if (!lc.contains("headtop") && !lc.contains("cpd_")) head = i
         left && !right -> when {
+          leftShoulder < 0 && (lc.contains("shoulder") || lc.contains("clavicle") || lc.contains("collar") || lc.contains("scapula")) &&
+            !lc.contains("pad") && !lc.contains("armor") && !lc.contains("weapon") -> leftShoulder = i
           leftForearm < 0 && (lc.contains("forearm") || lc.contains("lowerarm") || lc.contains("lower_arm")) -> leftForearm = i
           leftArm < 0 && (lc.contains("upperarm") || lc.contains("upper_arm") || (lc.contains("arm") && !lc.contains("forearm") && !lc.contains("armature"))) -> leftArm = i
           leftHand < 0 && lc.contains("hand") && !lc.contains("index") && !lc.contains("middle") && !lc.contains("ring") && !lc.contains("pinky") && !lc.contains("thumb") -> leftHand = i
@@ -3718,6 +3994,8 @@ object GlbLoader {
           leftThigh < 0 && (lc.contains("thigh") || lc.contains("upleg") || lc.contains("upper_leg") || (lc.contains("leg") && !lc.contains("lower"))) -> leftThigh = i
         }
         right && !left -> when {
+          rightShoulder < 0 && (lc.contains("shoulder") || lc.contains("clavicle") || lc.contains("collar") || lc.contains("scapula")) &&
+            !lc.contains("pad") && !lc.contains("armor") && !lc.contains("weapon") -> rightShoulder = i
           rightForearm < 0 && (lc.contains("forearm") || lc.contains("lowerarm") || lc.contains("lower_arm")) -> rightForearm = i
           rightArm < 0 && (lc.contains("upperarm") || lc.contains("upper_arm") || (lc.contains("arm") && !lc.contains("forearm") && !lc.contains("armature"))) -> rightArm = i
           rightHand < 0 && lc.contains("hand") && !lc.contains("index") && !lc.contains("middle") && !lc.contains("ring") && !lc.contains("pinky") && !lc.contains("thumb") -> rightHand = i
@@ -3737,9 +4015,11 @@ object GlbLoader {
       spine3 = spine3,
       neck = neck,
       head = head,
+      leftShoulder = leftShoulder,
       leftArm = leftArm,
       leftForearm = leftForearm,
       leftHand = leftHand,
+      rightShoulder = rightShoulder,
       rightArm = rightArm,
       rightForearm = rightForearm,
       rightHand = rightHand,

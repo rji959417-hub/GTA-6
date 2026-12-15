@@ -169,25 +169,25 @@ internal class CartoonCharacterRenderer(
       if (hitReactZone == HitZone.HEAD) hitReactDirSign * 18f * reactCurve else 0f
     val gunYawDamp = if (equippedWeapon != WeaponType.FISTS && aimNorm < 0.15f) 0.68f else 1.0f
     val torsoCounterYawDeg =
-      sin(walkCycle) * (8.5f + 6.0f * runStyle) * runAmp * (1f - jumpP * 0.7f) * gunYawDamp +
-        turnBank * 7.5f * (1f - jumpP * 0.5f) +
+      sin(walkCycle) * (4.8f + (GlbGpuModel.RUN_TORSO_TWIST_DEG - 4.8f) * runStyle) * runAmp * (1f - jumpP * 0.7f) * gunYawDamp +
+        turnBank * 6.5f * (1f - jumpP * 0.5f) +
         attackTorsoYaw +
         hitTorsoYaw
     val torsoRollDeg =
-      (-cos(walkCycle + 0.15f) * (2.4f + 1.8f * runStyle) * runAmp * (1f - jumpP) -
-        turnBank * 4.0f * (1f - jumpP * 0.5f)) *
+      (-cos(walkCycle + 0.15f) * (1.8f + 1.2f * runStyle) * runAmp * (1f - jumpP) -
+        turnBank * GlbGpuModel.RUN_TURN_TILT_DEG * (1f - jumpP * 0.5f)) *
         (1f - sitProgress * 0.8f) *
         (1f - fallProgress)
 
     val idleTorsoLean = 0.8f + breath * 0.6f + 9f * softLandCurve
-    val runRootPitchTarget = 2.0f * (1f - runStyle) + 6.2f * runStyle
+    val runRootPitchTarget = 2.0f * (1f - runStyle) + 4.2f * runStyle
     val pelvisRunPitchDeg =
       if (activeOverride || isSwimming || isSkydiving || isParachuting || fallProgress > 0.01f || sitProgress > 0.05f) 0f
-      else (runRootPitchTarget + cos(stridePhase2 - 0.35f) * (0.6f + 0.5f * runStyle)) * runLeanWeight * (1f - jumpP) * (1f - airborneFallNorm)
+      else (runRootPitchTarget + cos(stridePhase2 - 0.35f) * (0.4f + 0.35f * runStyle)) * runLeanWeight * (1f - jumpP) * (1f - airborneFallNorm)
     val targetRunLean =
-      (5.2f * (1f - runStyle) + 16.5f * runStyle) +
-        cos(stridePhase2 - 0.35f) * (0.9f + 0.9f * runStyle) +
-        abs(turnBank) * 2.2f +
+      (5.5f * (1f - runStyle) + GlbGpuModel.RUN_FORWARD_LEAN_DEG * runStyle) +
+        cos(stridePhase2 - 0.35f) * (0.4f + 0.35f * runStyle) +
+        abs(turnBank) * 1.2f +
         7f * softLandCurve
     val jumpTorsoLean = 7.0f - jumpVelYNorm.coerceIn(-1f, 1f) * 2.0f + descentPrepare * 4.5f
     val baseGroundLean =

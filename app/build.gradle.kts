@@ -136,9 +136,7 @@ val syncPublicGlbAssets =
           "low_poly_city_v2.glb",
           "pack_-_low_poly_-_15_building.glb",
           "Fast Run.fbx",
-          "Fast Run (1).fbx",
-          "Fast Run (2).fbx",
-          "fast_run(2).fbx",
+          "Running (1).fbx",
         )
       },
     )

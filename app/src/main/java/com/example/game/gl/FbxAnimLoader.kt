@@ -188,6 +188,8 @@ data class FbxAnimationClip(
     val lFore = boneEuler("leftforearm", "leftlowerarm", "l_forearm", "l forearm")
     val rArm = boneEuler("rightarm", "rightupperarm", "r_upperarm", "r arm")
     val rFore = boneEuler("rightforearm", "rightlowerarm", "r_forearm", "r forearm")
+    val lShoulder = boneEuler("leftshoulder", "leftclavicle", "l_clavicle", "l_shoulder")
+    val rShoulder = boneEuler("rightshoulder", "rightclavicle", "r_clavicle", "r_shoulder")
 
     val lThighDir = boneDir(0f, -1f, 0f, "leftupleg", "leftthigh", "l_thigh", "l leg")
     val lShinDir = boneDir(0f, -1f, 0f, "leftleg", "leftknee", "leftshin", "l_calf", "l knee")
@@ -215,10 +217,20 @@ data class FbxAnimationClip(
     val pelvisYawDeg: Float
     val pelvisRollDeg: Float
     val torsoYawDeg: Float
+    var neckPitchDeg = 0f
     val headPitchDeg: Float
     val headYawDeg: Float
     val lAnklePitch: Float
     val rAnklePitch: Float
+    var runRootPitchOut = 0f
+    var lShProtract = 0f
+    var rShProtract = 0f
+    var lShElevate = 0f
+    var rShElevate = 0f
+    var lShPitch = 0f
+    var rShPitch = 0f
+    var lPostDelt = 0f
+    var rPostDelt = 0f
 
     val hipsDir = boneDir(0f, 1f, 0f, "hips", "pelvis")
     val hipForwardLeanDeg =
@@ -228,18 +240,19 @@ data class FbxAnimationClip(
     when (mode) {
       FbxPoseMode.RUN -> {
         // Character-space directional retargeting keeps legs & both arms swinging cleanly front-to-back
-        // like an athletic PUBG/Free Fire sprint without double-counting hip forward tilt.
+        // matching Free Fire India Classic Running (12° forward lean, ±8° torso twist) + coupled shoulder/posterior deltoid motion.
         val runRootPitch = 4.2f
+        runRootPitchOut = runRootPitch
         val rawLT = downPitchDeg(lThighDir, lThigh[0])
         val rawRT = downPitchDeg(rThighDir, rThigh[0])
         lThighX = (rawLT - runRootPitch).coerceIn(-56f, 34f)
         rThighX = (rawRT - runRootPitch).coerceIn(-56f, 34f)
         lKneeX = jointFlexDeg(lThighDir, lShinDir, max(5f, lKnee[0] * 0.85f)).coerceIn(5f, 86f)
         rKneeX = jointFlexDeg(rThighDir, rShinDir, max(5f, rKnee[0] * 0.85f)).coerceIn(5f, 86f)
-        torsoLean = (8.2f + (spine1[0] + spine2[0]) * 0.35f).coerceIn(5.5f, 13.5f)
+        torsoLean = (11.6f + (spine1[0] + spine2[0]) * 0.20f).coerceIn(10.0f, 13.5f)
         val rawLArm = armPitchDeg(lArmDir, lArm[0])
         val rawRArm = armPitchDeg(rArmDir, rArm[0])
-        val armBias = if (abs(hipForwardLeanDeg) > 1f) -(torsoLean * 0.45f + runRootPitch * 0.5f) else 0f
+        val armBias = if (abs(hipForwardLeanDeg) > 1f) -(torsoLean * 0.42f + runRootPitch * 0.45f) else 0f
         lArmSwing = (rawLArm * 0.90f + armBias).coerceIn(-52f, 36f)
         rArmSwing = (rawRArm * 0.90f + armBias).coerceIn(-52f, 36f)
         lElbow = (-jointFlexDeg(lArmDir, lForeDir, 56f).coerceIn(38f, 94f))
@@ -250,13 +263,27 @@ data class FbxAnimationClip(
         pelvisSwayX = 0f
         pelvisYawDeg = (hips[1] * 0.14f).coerceIn(-3.5f, 3.5f)
         pelvisRollDeg = (hips[2] * 0.08f).coerceIn(-1.2f, 1.2f)
-        torsoYawDeg = ((spine1[1] + spine2[1]) * 0.25f).coerceIn(-6f, 6f)
-        headPitchDeg = (-torsoLean * 0.72f + (neck[0] + head[0]) * 0.12f).coerceIn(-11f, 3f)
+        torsoYawDeg = ((spine1[1] + spine2[1]) * 0.35f).coerceIn(-8f, 8f)
+        neckPitchDeg = (2.8f + torsoLean * 0.12f).coerceIn(2.6f, 4.6f)
+        headPitchDeg = (-torsoLean * 0.66f - runRootPitch * 0.50f - neckPitchDeg * 0.42f + (neck[0] + head[0]) * 0.12f).coerceIn(-15f, 2f)
         headYawDeg = ((neck[1] + head[1]) * 0.10f).coerceIn(-3f, 3f)
         val lPushOff = max(0f, lThighX) * 0.32f
         val rPushOff = max(0f, rThighX) * 0.32f
         lAnklePitch = (-lThighX * 0.26f - lKneeX * 0.40f + lPushOff + lFoot[0] * 0.22f).coerceIn(-24f, 26f)
         rAnklePitch = (-rThighX * 0.26f - rKneeX * 0.40f + rPushOff + rFoot[0] * 0.22f).coerceIn(-24f, 26f)
+
+        // Coupled shoulder girdle (protraction/retraction, subtle elevation, forward sprint hunch)
+        // + posterior deltoid / rear shoulder joint mass flex synced directly to arm swing.
+        val lArmDrive = (-lArmSwing / 38f).coerceIn(-1f, 1f)
+        val rArmDrive = (-rArmSwing / 38f).coerceIn(-1f, 1f)
+        lShProtract = (3.8f + lArmDrive * 6.8f - lShoulder[1] * 0.16f).coerceIn(-8.5f, 12.5f)
+        rShProtract = (3.8f + rArmDrive * 6.8f + rShoulder[1] * 0.16f).coerceIn(-8.5f, 12.5f)
+        lShElevate = (0.8f + lArmDrive * 2.4f + abs(lArmDrive) * 0.8f).coerceIn(-3.5f, 5.0f)
+        rShElevate = (0.8f + rArmDrive * 2.4f + abs(rArmDrive) * 0.8f).coerceIn(-3.5f, 5.0f)
+        lShPitch = (5.0f + lArmDrive * 2.6f).coerceIn(0f, 9.5f)
+        rShPitch = (5.0f + rArmDrive * 2.6f).coerceIn(0f, 9.5f)
+        lPostDelt = (-lArmDrive).coerceIn(-1f, 1f)
+        rPostDelt = (-rArmDrive).coerceIn(-1f, 1f)
       }
       FbxPoseMode.SHOOT -> {
         lThighX = downPitchDeg(lThighDir, lThigh[0]).coerceIn(-75f, 75f)
@@ -355,9 +382,10 @@ data class FbxAnimationClip(
       pelvisSwayX = pelvisSwayX,
       pelvisYawDeg = pelvisYawDeg,
       pelvisRollDeg = pelvisRollDeg,
-      rootPitchDeg = if (mode == FbxPoseMode.RUN) 4.2f else 0f,
+      rootPitchDeg = runRootPitchOut,
       torsoYawDeg = torsoYawDeg,
       torsoLeanDeg = torsoLean,
+      neckPitchDeg = neckPitchDeg,
       headPitchDeg = headPitchDeg,
       headYawDeg = headYawDeg,
       leftThighPitchDeg = lThighX,
@@ -367,14 +395,22 @@ data class FbxAnimationClip(
       thighAdductDeg = if (mode == FbxPoseMode.RUN) 3.4f else 1.5f,
       rightKneeBendDeg = rKneeX,
       rightAnklePitchDeg = rAnklePitch,
+      leftShoulderProtractDeg = lShProtract,
+      leftShoulderElevateDeg = lShElevate,
+      leftShoulderPitchDeg = lShPitch,
       leftArmPitchDeg = lArmSwing,
       leftArmOutDeg = lArmOut,
       leftForearmBendDeg = lElbow,
+      rightShoulderProtractDeg = rShProtract,
+      rightShoulderElevateDeg = rShElevate,
+      rightShoulderPitchDeg = rShPitch,
       rightArmPitchDeg = rArmSwing,
       rightArmOutDeg = rArmOut,
       rightArmYawDeg = if (mode == FbxPoseMode.SALUTE) -22f * saluteBlend else 0f,
       rightForearmBendDeg = rElbow,
       rightForearmYawDeg = if (mode == FbxPoseMode.SALUTE) -34f * saluteBlend else 0f,
+      leftPostDeltFlex = lPostDelt,
+      rightPostDeltFlex = rPostDelt,
     )
   }
 
@@ -397,6 +433,7 @@ data class FbxAnimationClip(
         torsoYawDeg = mix(a.torsoYawDeg, b.torsoYawDeg),
         torsoLeanDeg = mix(a.torsoLeanDeg, b.torsoLeanDeg),
         torsoRollDeg = mix(a.torsoRollDeg, b.torsoRollDeg),
+        neckPitchDeg = mix(a.neckPitchDeg, b.neckPitchDeg),
         headPitchDeg = mix(a.headPitchDeg, b.headPitchDeg),
         headYawDeg = mix(a.headYawDeg, b.headYawDeg),
         headRollDeg = mix(a.headRollDeg, b.headRollDeg),
@@ -408,16 +445,24 @@ data class FbxAnimationClip(
         thighAdductDeg = mix(a.thighAdductDeg, b.thighAdductDeg),
         rightKneeBendDeg = mix(a.rightKneeBendDeg, b.rightKneeBendDeg),
         rightAnklePitchDeg = mix(a.rightAnklePitchDeg, b.rightAnklePitchDeg),
+        leftShoulderProtractDeg = mix(a.leftShoulderProtractDeg, b.leftShoulderProtractDeg),
+        leftShoulderElevateDeg = mix(a.leftShoulderElevateDeg, b.leftShoulderElevateDeg),
+        leftShoulderPitchDeg = mix(a.leftShoulderPitchDeg, b.leftShoulderPitchDeg),
         leftArmPitchDeg = mix(a.leftArmPitchDeg, b.leftArmPitchDeg),
         leftArmOutDeg = mix(a.leftArmOutDeg, b.leftArmOutDeg),
         leftArmYawDeg = mix(a.leftArmYawDeg, b.leftArmYawDeg),
         leftForearmBendDeg = mix(a.leftForearmBendDeg, b.leftForearmBendDeg),
         leftForearmYawDeg = mix(a.leftForearmYawDeg, b.leftForearmYawDeg),
+        rightShoulderProtractDeg = mix(a.rightShoulderProtractDeg, b.rightShoulderProtractDeg),
+        rightShoulderElevateDeg = mix(a.rightShoulderElevateDeg, b.rightShoulderElevateDeg),
+        rightShoulderPitchDeg = mix(a.rightShoulderPitchDeg, b.rightShoulderPitchDeg),
         rightArmPitchDeg = mix(a.rightArmPitchDeg, b.rightArmPitchDeg),
         rightArmOutDeg = mix(a.rightArmOutDeg, b.rightArmOutDeg),
         rightArmYawDeg = mix(a.rightArmYawDeg, b.rightArmYawDeg),
         rightForearmBendDeg = mix(a.rightForearmBendDeg, b.rightForearmBendDeg),
         rightForearmYawDeg = mix(a.rightForearmYawDeg, b.rightForearmYawDeg),
+        leftPostDeltFlex = mix(a.leftPostDeltFlex, b.leftPostDeltFlex),
+        rightPostDeltFlex = mix(a.rightPostDeltFlex, b.rightPostDeltFlex),
         handGripCurlNorm = mix(a.handGripCurlNorm, b.handGripCurlNorm),
       )
     }
