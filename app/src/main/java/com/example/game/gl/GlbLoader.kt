@@ -574,8 +574,8 @@ object GlbLoader {
       sampleArmSplay(rig.rightArm, rightEnd)
       if (splayCount > 0) {
         val avgSplayDeg = splaySum / splayCount.toFloat()
-        if (avgSplayDeg > 14f) {
-          measuredPreRigArmAdductDeg = (avgSplayDeg - 9f).coerceIn(0f, 75f)
+        if (avgSplayDeg > 5f) {
+          measuredPreRigArmAdductDeg = (avgSplayDeg - 2.5f).coerceIn(0f, 80f)
         }
       }
     }
@@ -4011,7 +4011,7 @@ object GlbLoader {
 
     val measuredSplayDeg =
       if (armSplaySamples > 0) armSplaySumDeg / armSplaySamples.toFloat() else 12f
-    val armAdductDeg = (measuredSplayDeg - 10f).coerceIn(0f, 32f)
+    val armAdductDeg = (measuredSplayDeg - 3.0f).coerceIn(0f, 38f)
 
     // 19-node humanoid hierarchy in normalized space (with LeftFingers & RightFingers for weapon grip curl)
     val idxHips = 0

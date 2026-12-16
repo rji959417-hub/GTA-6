@@ -407,8 +407,8 @@ data class FbxAnimationClip(
         runRootPitchOut = runRootPitch
         val rawLT = downPitchDeg(lThighDir, lThigh[0])
         val rawRT = downPitchDeg(rThighDir, rThigh[0])
-        lThighX = (rawLT - runRootPitch).coerceIn(-66f, 36f)
-        rThighX = (rawRT - runRootPitch).coerceIn(-66f, 36f)
+        lThighX = (rawLT - runRootPitch).coerceIn(-74f, 36f)
+        rThighX = (rawRT - runRootPitch).coerceIn(-74f, 36f)
         lKneeX = jointFlexDeg(lThighDir, lShinDir, max(8f, lKnee[0] * 0.95f)).coerceIn(10f, 108f)
         rKneeX = jointFlexDeg(rThighDir, rShinDir, max(8f, rKnee[0] * 0.95f)).coerceIn(10f, 108f)
         torsoLean = 17.5f
@@ -419,8 +419,8 @@ data class FbxAnimationClip(
         rArmSwing = (rawRArm * 0.95f + armBias).coerceIn(-68f, 34f)
         lElbow = (-jointFlexDeg(lArmDir, lForeDir, 64f).coerceIn(32f, 116f))
         rElbow = (-jointFlexDeg(rArmDir, rForeDir, 64f).coerceIn(32f, 116f))
-        lArmOut = 7.5f
-        rArmOut = 7.5f
+        lArmOut = 0.5f
+        rArmOut = 0.5f
         strideBounce = -0.014f
         pelvisSwayX = 0f
         pelvisYawDeg = 0f

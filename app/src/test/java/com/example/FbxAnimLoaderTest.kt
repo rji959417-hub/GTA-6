@@ -329,7 +329,7 @@ class FbxAnimLoaderTest {
     }
 
     assertEquals(FbxAnimKey.RUN, mixer.currentKey)
-    assertTrue("Retargeted Fast Run max foot separation must stay in athletic scissor range (got $maxFootSeparationZ)", maxFootSeparationZ in 0.30f..0.90f)
+    assertTrue("Retargeted Fast Run max foot separation must reach extended athletic scissor range (got $maxFootSeparationZ)", maxFootSeparationZ in 0.35f..1.05f)
     assertTrue("Left foot must swing front & back cleanly ([$minLThighZ .. $maxLThighZ])", minLThighZ < -0.14f && maxLThighZ > 0.14f)
     assertTrue("Lowest foot must stay near ground level (minFootY=$minFootY)", minFootY in 0.005f..0.18f)
     assertTrue("Swinging foot should lift cleanly off ground (maxFootY=$maxFootY)", maxFootY > minFootY + 0.06f)
@@ -559,7 +559,7 @@ class FbxAnimLoaderTest {
       maxHandSepZ = kotlin.math.max(maxHandSepZ, handSep)
     }
     assertTrue("Retargeted Running (1).fbx must stay strictly in-place (rootDriftXZ=$maxRootDriftXZ)", maxRootDriftXZ < 0.07f)
-    assertTrue("Running (1).fbx must drive vigorous Free Fire scissor leg swing (footSep=$maxFootSepZ)", maxFootSepZ in 0.35f..0.95f)
+    assertTrue("Running (1).fbx must drive vigorous extended scissor leg swing (footSep=$maxFootSepZ)", maxFootSepZ in 0.35f..1.08f)
     assertTrue("Running (1).fbx must drive vigorous arm swing (handSep=$maxHandSepZ)", maxHandSepZ >= 0.22f)
   }
 

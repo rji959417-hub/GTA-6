@@ -3440,8 +3440,8 @@ class GameSimulationTest {
       sprintPose.torsoLeanDeg + sprintPose.rootPitchDeg in 27.0f..33.0f,
     )
     assertTrue(
-      "Unarmed sprint front arm stays compact while trailing back arm sweeps freely (${sprintPose.leftArmOutDeg}, ${sprintPose.rightArmOutDeg})",
-      sprintPose.leftArmOutDeg in 3.0f..15.0f && sprintPose.rightArmOutDeg in 3.0f..15.0f,
+      "Unarmed sprint arms must stay tucked closely beside the body without cartoon flaring (${sprintPose.leftArmOutDeg}, ${sprintPose.rightArmOutDeg})",
+      sprintPose.leftArmOutDeg in -3.5f..2.5f && sprintPose.rightArmOutDeg in -3.5f..2.5f,
     )
 
     val aimSteady =

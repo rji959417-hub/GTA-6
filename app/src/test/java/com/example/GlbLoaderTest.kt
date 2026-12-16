@@ -299,8 +299,9 @@ class GlbLoaderTest {
       )
     val worldLThigh = poseSwingA.leftThighPitchDeg + poseSwingA.rootPitchDeg
     val worldRThigh = poseSwingA.rightThighPitchDeg + poseSwingA.rootPitchDeg
-    assertTrue("Forward world leg drive should hit ~-50 deg (-52.0..-48.0 deg, got $worldLThigh)", worldLThigh in -52.0f..-48.0f)
+    assertTrue("Forward world leg throw should reach ~-58 deg (-60.0..-56.0 deg, got $worldLThigh)", worldLThigh in -60.0f..-56.0f)
     assertTrue("Rear push-off world leg should hit ~+44 deg (41.0..46.0 deg, got $worldRThigh)", worldRThigh in 41.0f..46.0f)
+    assertTrue("Sprint arms must stay tucked tightly close to body (L=${poseSwingA.leftArmOutDeg}, R=${poseSwingA.rightArmOutDeg})", poseSwingA.leftArmOutDeg in -3.5f..2.5f && poseSwingA.rightArmOutDeg in -3.5f..2.5f)
     val expectedArmComp = -((poseSwingA.torsoLeanDeg + poseSwingA.rootPitchDeg) * 0.62f)
     assertEquals("Opposite back-swing arm should sweep +43 deg around lean compensation", 43.0f + expectedArmComp, poseSwingA.leftArmPitchDeg, 0.8f)
     assertEquals("Forward arm pump should drive -43 deg around lean compensation", -43.0f + expectedArmComp, poseSwingA.rightArmPitchDeg, 0.8f)
@@ -363,6 +364,8 @@ class GlbLoaderTest {
     assertEquals("Resting idle pelvis pitch should return to 0 deg", 0f, restingIdle.rootPitchDeg, 0.01f)
     assertTrue("Resting idle torso should be upright", restingIdle.torsoLeanDeg in -0.5f..1.5f)
 
+    assertTrue("Resting idle arms must stay tucked close to torso (L=${restingIdle.leftArmOutDeg}, R=${restingIdle.rightArmOutDeg})", restingIdle.leftArmOutDeg <= 0.5f && restingIdle.rightArmOutDeg <= 0.5f)
+
     val stopStep1 = mixer.updateAndEvaluatePose(
       dtSec = 0.016f,
       basePose = restingIdle,
@@ -375,7 +378,7 @@ class GlbLoaderTest {
     )
     assertTrue(
       "Limbs must smoothly lerp rather than snap immediately on first stop frame (got ${stopStep1.leftThighPitchDeg})",
-      stopStep1.leftThighPitchDeg < -20f && stopStep1.leftThighPitchDeg > -60f,
+      stopStep1.leftThighPitchDeg < -20f && stopStep1.leftThighPitchDeg > -68f,
     )
 
     var settledPose = stopStep1
