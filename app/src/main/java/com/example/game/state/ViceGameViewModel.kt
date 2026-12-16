@@ -17,12 +17,14 @@ import com.example.game.voice.VoiceChatManager
 import com.example.game.world.WorldBuilder
 import com.google.firebase.auth.FirebaseUser
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 class ViceGameViewModel(
   private val cloudRepository: ViceCloudRepository? = null,
@@ -521,7 +523,9 @@ class ViceGameViewModel(
     if (snap.playerCash != lastSavedCash || snap.npcDefeatedCount != lastSavedKo) {
       lastSavedCash = snap.playerCash
       lastSavedKo = snap.npcDefeatedCount
-      saveLocalProgress(snap)
+      viewModelScope.launch(Dispatchers.IO) {
+        runCatching { saveLocalProgress(snap) }
+      }
     }
     _hudState.value = snap
   }
@@ -532,13 +536,17 @@ class ViceGameViewModel(
     val sqId = activeSquadId
     if (sqId != null && currentUserId.isNotBlank() && currentSquadRoom?.hostUid == currentUserId) {
       lastLaunchedSquadMatchId = sqId
-      viewModelScope.launch {
-        cloudRepository?.updateSquadRoomState(
-          squadId = sqId,
-          uid = currentUserId,
-          status = "STARTED",
-          dropZone = zone,
-        )
+      viewModelScope.launch(Dispatchers.IO) {
+        withTimeoutOrNull(4500L) {
+          runCatching {
+            cloudRepository?.updateSquadRoomState(
+              squadId = sqId,
+              uid = currentUserId,
+              status = "STARTED",
+              dropZone = zone,
+            )
+          }
+        }
       }
     }
     val broadcastPayload =
@@ -716,37 +724,43 @@ class ViceGameViewModel(
 
   fun syncLobbyStateToPeers() {
     val snap = _hudState.value
-    saveLocalProgress(snap)
+    viewModelScope.launch(Dispatchers.IO) {
+      runCatching { saveLocalProgress(snap) }
+    }
     val acct = _cloudAccount.value
     val repo = cloudRepository
     if (acct != null && repo != null && currentUserId.isNotBlank()) {
-      viewModelScope.launch {
-        repo.saveProgression(
-          account = acct,
-          heroIndex = snap.heroPresetIndex,
-          equippedWeapon = snap.equippedWeapon,
-          ownedWeapons = snap.ownedWeapons,
-          playerCash = snap.playerCash,
-          koCount = snap.npcDefeatedCount,
-          livePeerId = voiceChatManager.uiState.value.myPeerId,
-        )
-        val sqId = activeSquadId
-        val room = currentSquadRoom
-        if (sqId != null && room != null) {
-          repo.syncMySquadMemberState(
-            squadId = sqId,
-            account = acct,
-            visibleUids = room.invitedUids + room.memberUids,
-            livePeerId = voiceChatManager.uiState.value.myPeerId,
-            heroIndex = snap.heroPresetIndex,
-            weapon = snap.equippedWeapon,
-          )
-          if (room.hostUid == currentUserId) {
-            repo.updateSquadRoomState(
-              squadId = sqId,
-              uid = currentUserId,
-              dropZone = simulation.lobbyDropZone,
+      viewModelScope.launch(Dispatchers.IO) {
+        withTimeoutOrNull(4500L) {
+          runCatching {
+            repo.saveProgression(
+              account = acct,
+              heroIndex = snap.heroPresetIndex,
+              equippedWeapon = snap.equippedWeapon,
+              ownedWeapons = snap.ownedWeapons,
+              playerCash = snap.playerCash,
+              koCount = snap.npcDefeatedCount,
+              livePeerId = voiceChatManager.uiState.value.myPeerId,
             )
+            val sqId = activeSquadId
+            val room = currentSquadRoom
+            if (sqId != null && room != null) {
+              repo.syncMySquadMemberState(
+                squadId = sqId,
+                account = acct,
+                visibleUids = room.invitedUids + room.memberUids,
+                livePeerId = voiceChatManager.uiState.value.myPeerId,
+                heroIndex = snap.heroPresetIndex,
+                weapon = snap.equippedWeapon,
+              )
+              if (room.hostUid == currentUserId) {
+                repo.updateSquadRoomState(
+                  squadId = sqId,
+                  uid = currentUserId,
+                  dropZone = simulation.lobbyDropZone,
+                )
+              }
+            }
           }
         }
       }
@@ -764,16 +778,18 @@ class ViceGameViewModel(
     val acct = _cloudAccount.value
     val repo = cloudRepository
     if (acct != null && repo != null && currentUserId.isNotBlank()) {
-      runCatching {
-        repo.saveProgression(
-          account = acct,
-          heroIndex = snap.heroPresetIndex,
-          equippedWeapon = snap.equippedWeapon,
-          ownedWeapons = snap.ownedWeapons,
-          playerCash = snap.playerCash,
-          koCount = snap.npcDefeatedCount,
-          livePeerId = "",
-        )
+      withTimeoutOrNull(3500L) {
+        runCatching {
+          repo.saveProgression(
+            account = acct,
+            heroIndex = snap.heroPresetIndex,
+            equippedWeapon = snap.equippedWeapon,
+            ownedWeapons = snap.ownedWeapons,
+            playerCash = snap.playerCash,
+            koCount = snap.npcDefeatedCount,
+            livePeerId = "",
+          )
+        }
       }
     }
     incomingInvitesJob?.cancel()

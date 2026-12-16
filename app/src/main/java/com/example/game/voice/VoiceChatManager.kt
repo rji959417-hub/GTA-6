@@ -768,7 +768,14 @@ class VoiceChatManager {
     hp: Int = 100,
   ) {
     val state = _uiState.value
-    if (state.remoteSquadPeers.isEmpty()) return
+    if (
+      state.remoteSquadPeers.isEmpty() ||
+        state.myPeerId.isBlank() ||
+        state.status == VoiceCallStatus.ERROR ||
+        state.status == VoiceCallStatus.DISCONNECTED
+    ) {
+      return
+    }
     val qx = ((x * 100f).toInt() / 100f).toString()
     val qy = ((y * 100f).toInt() / 100f).toString()
     val qz = ((z * 100f).toInt() / 100f).toString()
@@ -777,8 +784,8 @@ class VoiceChatManager {
     val clampedHp = hp.coerceIn(0, 100).toString()
     val poseKey = "$qx|$qy|$qz|$qYaw|$qSpd|$isSprinting|$isSitting|${dropPhase.name}|${weapon.name}|$heroIndex|$isKnocked|$clampedHp"
     val elapsed = abs(nowMs - lastStateBroadcastMs)
-    val minIntervalMs = if (state.networkOptimization) 33L else 60L
-    if (poseKey == lastBroadcastPoseKey && elapsed < 350L) return
+    val minIntervalMs = if (state.networkOptimization) 35L else 85L
+    if (poseKey == lastBroadcastPoseKey && elapsed < 500L) return
     if (elapsed < minIntervalMs) return
     lastStateBroadcastMs = nowMs
     lastBroadcastPoseKey = poseKey
@@ -1822,9 +1829,16 @@ class VoiceChatManager {
                   ]
                 }
               };
+              var reconnectAttempts = 0;
+              var reconnectTimer = null;
               peer = preferredId ? new Peer(preferredId, peerOptions) : new Peer(peerOptions);
 
               peer.on('open', function(id) {
+                reconnectAttempts = 0;
+                if (reconnectTimer) {
+                  clearTimeout(reconnectTimer);
+                  reconnectTimer = null;
+                }
                 notify('onPeerOpen', id);
               });
 
@@ -1845,9 +1859,15 @@ class VoiceChatManager {
               });
 
               peer.on('disconnected', function() {
-                if (peer && !peer.destroyed) {
-                  try { peer.reconnect(); } catch (e) {}
-                }
+                if (!peer || peer.destroyed || reconnectTimer) return;
+                var backoffMs = Math.min(15000, 2000 * Math.pow(2, Math.min(reconnectAttempts, 3)));
+                reconnectAttempts++;
+                reconnectTimer = setTimeout(function() {
+                  reconnectTimer = null;
+                  if (peer && !peer.destroyed && peer.disconnected && (typeof navigator === 'undefined' || navigator.onLine !== false)) {
+                    try { peer.reconnect(); } catch (e) {}
+                  }
+                }, backoffMs);
               });
 
               peer.on('error', function(err) {
@@ -1883,10 +1903,13 @@ class VoiceChatManager {
               sendToPeer: function(remoteId, payload) {
                 if (!peer || peer.destroyed || !remoteId) return;
                 if (peer.disconnected) {
-                  try { peer.reconnect(); } catch (e) {}
+                  return;
                 }
                 var existing = dataConns[remoteId];
                 if (existing && existing.open) {
+                  if (existing.dataChannel && existing.dataChannel.bufferedAmount > 32768) {
+                    return;
+                  }
                   try { existing.send(payload); return; } catch (e) {}
                 }
                 var stale = existing && ((Date.now() - (existing._viceOpenedAt || 0) > 4000) || (existing.dataChannel && existing.dataChannel.readyState === 'closed'));
@@ -1896,6 +1919,9 @@ class VoiceChatManager {
                   existing = null;
                 }
                 if (!pendingPayloads[remoteId]) pendingPayloads[remoteId] = [];
+                if (pendingPayloads[remoteId].length >= 8) {
+                  pendingPayloads[remoteId].shift();
+                }
                 pendingPayloads[remoteId].push(payload);
                 if (!existing) {
                   var conn = peer.connect(remoteId, { reliable: true });
@@ -1907,6 +1933,7 @@ class VoiceChatManager {
                 for (var i = 0; i < keys.length; i++) {
                   var conn = dataConns[keys[i]];
                   if (conn && conn.open) {
+                    if (conn.dataChannel && conn.dataChannel.bufferedAmount > 32768) continue;
                     try { conn.send(payload); } catch (e) {}
                   }
                 }

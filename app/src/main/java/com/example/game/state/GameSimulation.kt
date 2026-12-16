@@ -130,6 +130,7 @@ class GameSimulation(var world: WorldData) {
   private var weaponCooldownSec: Float = 0f
   private var weaponAimTimerSec: Float = 0f
   private var muzzleFlashTimerSec: Float = 0f
+  var playerAimPitchRad: Float = 0f
   var npcDefeatedCount: Int = 0
 
   // Magazine ammo, reload progress & sniper hold-to-scope state
@@ -631,7 +632,8 @@ class GameSimulation(var world: WorldData) {
   private var userLookCooldown: Float = 0f
   private var hijackCounter: Int = 0
 
-  private val dynamicVehicleColliders = ArrayList<CircleCollider>(20)
+  private val dynamicVehicleColliders = ArrayList<CircleCollider>(24)
+  private val allObstacleCirclesScratch = ArrayList<CircleCollider>(128)
 
   @Synchronized
   fun step(rawDt: Float) {
@@ -843,7 +845,7 @@ class GameSimulation(var world: WorldData) {
       fireDragUpIntensity = (fireDragUpIntensity + dragBoost).coerceIn(0f, 1f)
       fireDragActiveTimerSec = 0.42f
       if (input.aimPrecisionMode != "Full Control") {
-        val lockTarget = findBestCrosshairTarget(maxDist = equippedWeapon.range, requireInFront = true, minDot = 0.78f)
+        val lockTarget = resolveCrosshairWorldTarget(maxRange = equippedWeapon.range, enemyRadius = 0.56f).hitEnemy
         if (lockTarget != null) {
           val muzzleY = playerY + (if (isScoped) 1.22f else 1.00f)
           val distXZ = hypot(lockTarget.x - playerX, lockTarget.z - playerZ).coerceAtLeast(0.5f)
@@ -1406,6 +1408,13 @@ class GameSimulation(var world: WorldData) {
     if (weaponAimTimerSec > 0f) weaponAimTimerSec = max(0f, weaponAimTimerSec - dt)
     if (muzzleFlashTimerSec > 0f) muzzleFlashTimerSec = max(0f, muzzleFlashTimerSec - dt)
     if (comboWindowSec > 0f) comboWindowSec = max(0f, comboWindowSec - dt)
+    if (isScoped && equippedWeapon != WeaponType.FISTS) {
+      val targetAimPitch = (-camPitchRad).coerceIn(-0.65f, 1.15f)
+      playerAimPitchRad += (targetAimPitch - playerAimPitchRad) * (dt * 14f).coerceAtMost(1f)
+    } else if (weaponAimTimerSec <= 0f || equippedWeapon == WeaponType.FISTS) {
+      playerAimPitchRad += (0f - playerAimPitchRad) * (dt * 10f).coerceAtMost(1f)
+      if (abs(playerAimPitchRad) < 0.005f) playerAimPitchRad = 0f
+    }
 
     if (isReloading) {
       if (equippedWeapon == WeaponType.FISTS || isPlayerEliminated) {
@@ -3452,32 +3461,36 @@ class GameSimulation(var world: WorldData) {
 
     val effectiveRange = weapon.range * activeArmoryModifiers.rangeMult
     val precisionMode = input.aimPrecisionMode
-    val lockTarget =
-      when {
-        isScoped && precisionMode == "Default" ->
-          findBestCrosshairTarget(maxDist = effectiveRange, requireInFront = true, minDot = 0.90f)
-        !isScoped && precisionMode != "Full Control" ->
-          findBestCrosshairTarget(maxDist = effectiveRange, requireInFront = true, minDot = 0.72f)
-        else ->
-          findBestCrosshairTarget(maxDist = effectiveRange, requireInFront = true, minDot = 0.95f)
-      }
+    val aimResult = resolveCrosshairWorldTarget(maxRange = effectiveRange, enemyRadius = 0.52f)
+    val lockTarget = aimResult.hitEnemy
 
-    if (isScoped) {
-      playerYawRad = normalizeAngleRad(camYawRad + PI.toFloat())
-      if (precisionMode == "Default" && lockTarget != null) {
-        val dx = lockTarget.x - playerX
-        val dz = lockTarget.z - playerZ
-        if (hypot(dx, dz) > 0.2f) {
-          playerYawRad = angleBetweenXZ(dx, dz)
-        }
-      }
-    } else if (precisionMode != "Full Control" && lockTarget != null) {
-      val dx = lockTarget.x - playerX
-      val dz = lockTarget.z - playerZ
-      if (hypot(dx, dz) > 0.1f) {
-        playerYawRad = angleBetweenXZ(dx, dz)
+    var targetX = aimResult.hitPoint.x
+    var targetY = aimResult.hitPoint.y
+    var targetZ = aimResult.hitPoint.z
+
+    // Drag Headshot ONLY activates when the crosshair is genuinely aimed on an enemy body
+    val dragHeadshotActive = input.dragHeadshotEnabled && fireDragUpIntensity >= 0.14f
+    if (dragHeadshotActive && lockTarget != null) {
+      val headTargetY = lockTarget.y + 1.56f
+      val assistLift = precisionMode == "Default" || (!isScoped && precisionMode == "Precise on Scope")
+      if (assistLift) {
+        targetY = headTargetY
+        targetX = targetX + (lockTarget.x - targetX) * 0.35f
+        targetZ = targetZ + (lockTarget.z - targetZ) * 0.35f
+      } else if (targetY in (lockTarget.y + 0.65f)..(lockTarget.y + 1.95f)) {
+        targetY = targetY + (headTargetY - targetY) * 0.68f
       }
     }
+
+    // Always turn the character horizontally toward the exact 3D crosshair target in ANY direction (360°!)
+    val toAimHorizX = targetX - playerX
+    val toAimHorizZ = targetZ - playerZ
+    playerYawRad =
+      if (hypot(toAimHorizX, toAimHorizZ) > 0.35f) {
+        angleBetweenXZ(toAimHorizX, toAimHorizZ)
+      } else {
+        normalizeAngleRad(camYawRad + PI.toFloat())
+      }
 
     val fwdX = sin(playerYawRad)
     val fwdZ = cos(playerYawRad)
@@ -3490,85 +3503,68 @@ class GameSimulation(var world: WorldData) {
     // Muzzle flash spark
     hitSparks += HitSparkState(muzzleX, muzzleY, muzzleZ, floatArrayOf(1.0f, 0.85f, 0.30f), durationSec = 0.09f)
 
-    // True 3D elevation: supports steep upward sky/rooftop aiming both scoped and hip-fire, plus Drag Headshot lift
-    val dragHeadshotActive = input.dragHeadshotEnabled && fireDragUpIntensity >= 0.14f
-    val baseElevRad =
-      when {
-        isScoped -> (-camPitchRad).coerceIn(-0.42f, 1.08f)
-        camPitchRad <= -0.02f -> (-camPitchRad).coerceIn(0f, 1.20f)
-        camPitchRad > 0.28f -> -((camPitchRad - 0.28f) * 0.85f).coerceIn(0f, 0.72f)
-        else -> 0.0f
-      }
-
-    var aimElevationRad = baseElevRad
-    if (lockTarget != null) {
-      val targetDistXZ = hypot(lockTarget.x - muzzleX, lockTarget.z - muzzleZ).coerceAtLeast(0.4f)
-      val headTargetY = lockTarget.y + 1.56f
-      val torsoTargetY = lockTarget.y + 1.04f
-      val currentRayYAtTarget = muzzleY + tan(baseElevRad) * targetDistXZ
-      val assistYawAndElev = precisionMode == "Default" || (!isScoped && precisionMode == "Precise on Scope")
-      if (dragHeadshotActive) {
-        val headElev = atan2(headTargetY - muzzleY, targetDistXZ).coerceIn(-0.42f, 1.20f)
-        aimElevationRad =
-          if (assistYawAndElev) {
-            headElev
-          } else {
-            // Full Control: smooth head stabilizer when manual drag approaches upper torso/head
-            if (currentRayYAtTarget in (lockTarget.y + 0.75f)..(lockTarget.y + 2.05f)) {
-              baseElevRad + (headElev - baseElevRad) * 0.68f
-            } else {
-              baseElevRad
-            }
-          }
-      } else if (assistYawAndElev) {
-        // Classic chest placement unless player is already aiming directly at head height
-        val desiredY =
-          if (currentRayYAtTarget in (lockTarget.y + 1.24f)..(lockTarget.y + 1.88f)) {
-            headTargetY
-          } else {
-            torsoTargetY
-          }
-        aimElevationRad = atan2(desiredY - muzzleY, targetDistXZ).coerceIn(-0.42f, 1.20f)
-      }
+    // Exact 3D vector from gun muzzle straight through the 3D world point under the crosshair
+    val rawDx = targetX - muzzleX
+    val rawDy = targetY - muzzleY
+    val rawDz = targetZ - muzzleZ
+    val rawDist = hypot(hypot(rawDx, rawDz), rawDy)
+    val dotWithRay = rawDx * aimResult.dir.x + rawDy * aimResult.dir.y + rawDz * aimResult.dir.z
+    val baseDirX: Float
+    val baseDirY: Float
+    val baseDirZ: Float
+    if (rawDist > 0.85f && dotWithRay > 0f) {
+      baseDirX = rawDx / rawDist
+      baseDirY = rawDy / rawDist
+      baseDirZ = rawDz / rawDist
+    } else {
+      baseDirX = aimResult.dir.x
+      baseDirY = aimResult.dir.y
+      baseDirZ = aimResult.dir.z
     }
 
-    val attachSpreadMult = (1f - 0.16f * playerAttachmentTier.coerceIn(0, 3)).coerceIn(0.45f, 1f)
-    val spreadMult = (if (isScoped) 0.15f else 1.0f) * attachSpreadMult * activeArmoryModifiers.spreadMult
+    // Visually pitch the player's arms/weapon up or down to match the exact 3D firing elevation
+    val baseHoriz = hypot(baseDirX, baseDirZ).coerceAtLeast(1e-4f)
+    playerAimPitchRad = atan2(baseDirY, baseHoriz).coerceIn(-0.95f, 1.15f)
 
+    // Orthonormal right & up basis around baseDir for accurate directional spread (shotguns + subtle recoil)
+    var perpRightX = baseDirZ
+    var perpRightZ = -baseDirX
+    val perpRightLen = hypot(perpRightX, perpRightZ)
+    if (perpRightLen > 1e-4f) {
+      perpRightX /= perpRightLen
+      perpRightZ /= perpRightLen
+    } else {
+      perpRightX = 1f
+      perpRightZ = 0f
+    }
+    val perpUpX = -baseDirY * perpRightZ
+    val perpUpY = baseDirX * perpRightZ - baseDirZ * perpRightX
+    val perpUpZ = baseDirY * perpRightX
+
+    val attachSpreadMult = (1f - 0.16f * playerAttachmentTier.coerceIn(0, 3)).coerceIn(0.45f, 1f)
     val count = max(1, weapon.pelletCount)
-    val steerThroughCrosshair = (isScoped || camPitchRad <= -0.02f || camPitchRad > 0.28f) && lockTarget == null && count == 1
+    val spreadMult =
+      (if (count == 1) {
+        if (isScoped) 0.04f else 0.12f
+      } else {
+        if (isScoped) 0.35f else 0.85f
+      }) * attachSpreadMult * activeArmoryModifiers.spreadMult
+
     for (i in 0 until count) {
       val offsetFactor = if (count == 1) 0f else (i.toFloat() / (count - 1).toFloat()) - 0.5f
       val jitter = sin(worldTimeSec * 43f + i * 2.1f) * 0.25f
       val spreadYaw = (offsetFactor + jitter * 0.35f) * weapon.spreadRad * spreadMult
-      val rayYaw = playerYawRad + spreadYaw
+      val spreadVert =
+        if (count > 1) cos(worldTimeSec * 31f + i * 1.7f) * weapon.spreadRad * spreadMult * 0.32f
+        else 0f
 
-      val cosElev = cos(aimElevationRad)
-      val rdx = sin(rayYaw) * cosElev
-      val rdy = sin(aimElevationRad)
-      val rdz = cos(rayYaw) * cosElev
-
-      val dirX: Float
-      val dirY: Float
-      val dirZ: Float
-      if (steerThroughCrosshair) {
-        val targetDist = min(effectiveRange, 48f)
-        val crossYaw = normalizeAngleRad(camYawRad + PI.toFloat())
-        val crossAimX = camPos.x + (sin(crossYaw) * cosElev) * targetDist
-        val crossAimY = camPos.y + sin(aimElevationRad) * targetDist
-        val crossAimZ = camPos.z + (cos(crossYaw) * cosElev) * targetDist
-        val toCrossX = crossAimX - muzzleX
-        val toCrossY = crossAimY - muzzleY
-        val toCrossZ = crossAimZ - muzzleZ
-        val len = hypot(hypot(toCrossX, toCrossZ), toCrossY).coerceAtLeast(1e-4f)
-        dirX = toCrossX / len
-        dirY = toCrossY / len
-        dirZ = toCrossZ / len
-      } else {
-        dirX = rdx
-        dirY = rdy
-        dirZ = rdz
-      }
+      val sx = baseDirX + perpRightX * spreadYaw + perpUpX * spreadVert
+      val sy = baseDirY + perpUpY * spreadVert
+      val sz = baseDirZ + perpRightZ * spreadYaw + perpUpZ * spreadVert
+      val sLen = hypot(hypot(sx, sz), sy).coerceAtLeast(1e-4f)
+      val dirX = sx / sLen
+      val dirY = sy / sLen
+      val dirZ = sz / sLen
 
       bulletProjectiles +=
         BulletProjectileState(
@@ -4020,30 +4016,260 @@ class GameSimulation(var world: WorldData) {
   ): Pair<Float, Float>? =
     findBestCrosshairTarget(maxDist = maxDist, requireInFront = requireInFront, minDot = minDot)?.let { Pair(it.x, it.z) }
 
+  private data class CrosshairRayResult(
+    val origin: Vec3,
+    val dir: Vec3,
+    val hitPoint: Vec3,
+    val hitDist: Float,
+    val hitEnemy: CrosshairTargetHit?,
+  )
+
+  private fun computeCrosshairAimRay(): Pair<Vec3, Vec3> {
+    if (isScoped && equippedWeapon != WeaponType.FISTS) {
+      val aimYaw = normalizeAngleRad(camYawRad + PI.toFloat())
+      val fwdX = sin(aimYaw)
+      val fwdZ = cos(aimYaw)
+      val rightX = -cos(aimYaw)
+      val rightZ = sin(aimYaw)
+      val shoulderRight = if (equippedWeapon == WeaponType.SNIPER_RIFLE) 0.34f else 0.38f
+      val backDist = if (equippedWeapon == WeaponType.SNIPER_RIFLE) 0.92f else 1.34f
+      val eyeY = playerY + 1.18f
+      val rawGoalPosY = (eyeY + sin(camPitchRad) * 0.28f).coerceAtLeast(playerY + 0.55f)
+      val goalPosY =
+        if (camPitchRad >= -0.05f) rawGoalPosY.coerceAtMost(playerY + 1.28f)
+        else rawGoalPosY
+      val origin = Vec3(
+        playerX - fwdX * backDist + rightX * shoulderRight,
+        goalPosY,
+        playerZ - fwdZ * backDist + rightZ * shoulderRight,
+      )
+      val elev = (-camPitchRad).coerceIn(-0.42f, 1.08f)
+      val dir = Vec3(fwdX * cos(elev), sin(elev), fwdZ * cos(elev))
+      return Pair(origin, dir)
+    }
+
+    val insideEnclosed = currentInsideHouse != null && playerY < 6.4f && activeParkour == null
+    val dist = if (insideEnclosed) min(cameraMode.footDist, 1.75f) else cameraMode.footDist
+    val viewYaw = camYawRad
+    val pitch = if (insideEnclosed) camPitchRad.coerceIn(-0.82f, 0.42f) else camPitchRad.coerceIn(-1.20f, 1.08f)
+    val sitLookDrop = sitProgress * 0.29f + proneProgress * 0.74f
+    val groundY = if (abs(playerY - smoothedCamGroundY) > 5.0f) playerY else smoothedCamGroundY
+    val hasShoulderAimOffset = equippedWeapon != WeaponType.FISTS || isHoldingGlooWall
+    val shoulderRight = if (hasShoulderAimOffset) 0.36f else 0.28f
+    val shoulderRightX = cos(viewYaw) * shoulderRight
+    val shoulderRightZ = -sin(viewYaw) * shoulderRight
+    val shoulderPivot = Vec3(
+      playerX + shoulderRightX,
+      groundY + 1.15f - sitLookDrop,
+      playerZ + shoulderRightZ,
+    )
+    val upFrac = if (pitch < 0f) (-pitch / 1.20f).coerceIn(0f, 1f) else 0f
+    val effectiveDist = dist * (1f - 0.30f * upFrac)
+    val camX = shoulderPivot.x + sin(viewYaw) * cos(pitch) * effectiveDist
+    val camZ = shoulderPivot.z + cos(viewYaw) * cos(pitch) * effectiveDist
+    val terrainClearY = TerrainHeightfield.elevationAt(camX, camZ) + 0.52f
+    val minH = max(groundY + 0.42f, terrainClearY)
+    val maxH = if (insideEnclosed) groundY + 3.05f else groundY + 26f
+    val pitchLiftGain =
+      when {
+        pitch <= 0.16f -> 0.45f
+        pitch <= 0.42f -> 0.45f + ((pitch - 0.16f) / 0.26f) * 0.55f
+        else -> 1.0f
+      }
+    val rawCamY = shoulderPivot.y + sin(pitch) * effectiveDist * pitchLiftGain
+    val neutralShoulderCap = groundY + 1.20f - sitLookDrop
+    val camY =
+      (if (pitch in -0.04f..0.18f) rawCamY.coerceAtMost(neutralShoulderCap) else rawCamY)
+        .coerceIn(minH, max(minH, maxH))
+    val origin = Vec3(camX, camY, camZ)
+    val targetLook =
+      if (pitch < 0f) {
+        val elev = -pitch
+        val cosElev = cos(elev)
+        val fwdX = -sin(viewYaw)
+        val fwdZ = -cos(viewYaw)
+        Vec3(
+          shoulderPivot.x + fwdX * cosElev * 16f,
+          shoulderPivot.y + sin(elev) * 16f,
+          shoulderPivot.z + fwdZ * cosElev * 16f,
+        )
+      } else {
+        shoulderPivot
+      }
+    val dx = targetLook.x - origin.x
+    val dy = targetLook.y - origin.y
+    val dz = targetLook.z - origin.z
+    val len = hypot(hypot(dx, dz), dy).coerceAtLeast(1e-5f)
+    return Pair(origin, Vec3(dx / len, dy / len, dz / len))
+  }
+
+  private fun resolveCrosshairWorldTarget(
+    maxRange: Float,
+    enemyRadius: Float = 0.52f,
+  ): CrosshairRayResult {
+    val (origin, dir) = computeCrosshairAimRay()
+    val camToPlayerProj =
+      (playerX - origin.x) * dir.x +
+        (playerY + 1.10f - origin.y) * dir.y +
+        (playerZ - origin.z) * dir.z
+    val tMin = max(0.75f, camToPlayerProj + 0.40f)
+    val maxRayT = tMin + maxRange
+    var bestT = maxRayT
+
+    val horizLen = hypot(dir.x, dir.z)
+
+    // 1. Solid building AABBs
+    for (box in world.aabbColliders) {
+      if (box.tag.contains("Sofa") || box.tag.contains("Table") || box.tag.contains("Bench")) continue
+      val tHit = intersectRayAabb3D(origin.x, origin.y, origin.z, dir.x, dir.y, dir.z, box.minX, box.minY, box.minZ, box.maxX, box.maxY, box.maxZ, tMin, bestT)
+      if (tHit != null && tHit < bestT) {
+        bestT = tHit
+      }
+    }
+
+    // 2. Oriented building boxes
+    if (horizLen > 1e-4f) {
+      val rdx = dir.x / horizLen
+      val rdz = dir.z / horizLen
+      for (obox in world.orientedBoxColliders) {
+        val tXZ = CollisionSolver.intersectRayOrientedBoxXZ(origin.x, origin.z, rdx, rdz, obox)
+        if (tXZ != null) {
+          val t3D = tXZ / horizLen
+          if (t3D in tMin..bestT) {
+            val hitY = origin.y + dir.y * t3D
+            if (hitY in obox.minY..obox.maxY) {
+              bestT = t3D
+            }
+          }
+        }
+      }
+    }
+
+    // 3. Active Gloo Walls
+    if (glooWalls.isNotEmpty() && horizLen > 1e-4f) {
+      val endX = origin.x + dir.x * bestT
+      val endZ = origin.z + dir.z * bestT
+      for (wall in glooWalls) {
+        if (wall.hp <= 0f) continue
+        val tFrac = intersectSegmentGlooWall(origin.x, origin.z, endX, endZ, wall)
+        if (tFrac != null) {
+          val t3D = tFrac * bestT
+          if (t3D in tMin..bestT) {
+            val hitY = origin.y + dir.y * t3D
+            if (hitY in wall.y..(wall.y + 2.35f)) {
+              bestT = t3D
+            }
+          }
+        }
+      }
+    }
+
+    // 4. Terrain heightfield impact when aiming downward
+    if (dir.y < -0.01f) {
+      var prevT = tMin
+      var t = tMin + 1.25f
+      val step = 1.25f
+      while (t <= bestT) {
+        val rx = origin.x + dir.x * t
+        val ry = origin.y + dir.y * t
+        val rz = origin.z + dir.z * t
+        val gy = TerrainHeightfield.elevationAt(rx, rz) + 0.05f
+        if (ry <= gy) {
+          var lo = prevT
+          var hi = t
+          repeat(3) {
+            val mid = (lo + hi) * 0.5f
+            val mx = origin.x + dir.x * mid
+            val my = origin.y + dir.y * mid
+            val mz = origin.z + dir.z * mid
+            if (my <= TerrainHeightfield.elevationAt(mx, mz) + 0.05f) hi = mid else lo = mid
+          }
+          if (hi < bestT) bestT = hi
+          break
+        }
+        prevT = t
+        t += step
+      }
+    }
+
+    // 5. Living enemy bodies strictly along the crosshair ray (no off-body auto-aim magnet!)
+    var hitEnemy: CrosshairTargetHit? = null
+    val scopeLongRangeAssist = isScoped && input.aimPrecisionMode == "Default"
+
+    fun testEnemyCylinder(tx: Float, ty: Float, tz: Float) {
+      val toX = tx - origin.x
+      val toZ = tz - origin.z
+      val approxDist = hypot(toX, toZ)
+      if (approxDist > maxRayT + 2f) return
+      val effectiveRad =
+        if (scopeLongRangeAssist && approxDist > 22f) {
+          min(0.80f, enemyRadius + (approxDist - 22f) * 0.011f)
+        } else {
+          enemyRadius
+        }
+      val tHit = intersectRayCylinderXZ(origin.x, origin.z, dir.x, dir.z, tx, tz, effectiveRad, tMin, bestT) ?: return
+      val hitY = origin.y + dir.y * tHit
+      if (hitY in ty..(ty + 1.78f)) {
+        bestT = tHit
+        hitEnemy = CrosshairTargetHit(tx, ty, tz, tHit, 1f)
+      }
+    }
+
+    for (ped in pedestrians) {
+      if (ped.reactionState == NpcReactionState.KNOCKED_DOWN || ped.isFriend) continue
+      testEnemyCylinder(ped.x, ped.y, ped.z)
+    }
+    for (ped in policeOfficers) {
+      if (ped.reactionState == NpcReactionState.KNOCKED_DOWN || ped.isFriend) continue
+      testEnemyCylinder(ped.x, ped.y, ped.z)
+    }
+    for (npc in ejectedNpcs) {
+      if (npc.isDead || npc.inWater || npc.fallProgress > 0.5f) continue
+      testEnemyCylinder(npc.x, npc.y, npc.z)
+    }
+
+    var hitX = origin.x + dir.x * bestT
+    val hitY = origin.y + dir.y * bestT
+    var hitZ = origin.z + dir.z * bestT
+
+    // When the crosshair ray genuinely intersects an enemy body, aim cleanly into their body core
+    // at the exact aimed height (head/torso/legs) so moving targets don't sidestep an outer-edge shot.
+    val enemy = hitEnemy
+    if (enemy != null) {
+      val offX = hitX - enemy.x
+      val offZ = hitZ - enemy.z
+      val offDist = hypot(offX, offZ)
+      if (offDist > 0.14f) {
+        val scale = 0.14f / offDist
+        hitX = enemy.x + offX * scale
+        hitZ = enemy.z + offZ * scale
+      }
+    }
+
+    return CrosshairRayResult(
+      origin = origin,
+      dir = dir,
+      hitPoint = Vec3(hitX, hitY, hitZ),
+      hitDist = bestT,
+      hitEnemy = enemy,
+    )
+  }
+
   private fun refreshCrosshairTargetHighlight() {
     if (!isPlaying || isPaused || isPlayerEliminated || dropPhase != DropPhase.GROUND || activeVehicle != null || activeBoat != null || equippedWeapon == WeaponType.FISTS) {
       crosshairOnTarget = false
       crosshairOnHead = false
       return
     }
-    val hit = findBestCrosshairTarget(maxDist = equippedWeapon.range, requireInFront = true, minDot = 0.965f)
+    val aim = resolveCrosshairWorldTarget(maxRange = equippedWeapon.range, enemyRadius = 0.52f)
+    val hit = aim.hitEnemy
     if (hit == null) {
       crosshairOnTarget = false
       crosshairOnHead = false
       return
     }
     crosshairOnTarget = true
-    val elev =
-      when {
-        isScoped -> (-camPitchRad).coerceIn(-0.42f, 1.08f)
-        camPitchRad <= -0.02f -> (-camPitchRad).coerceIn(0f, 1.20f)
-        camPitchRad > 0.28f -> -((camPitchRad - 0.28f) * 0.85f).coerceIn(0f, 0.72f)
-        else -> 0f
-      }
-    val muzzleY = playerY + (if (isScoped) 1.36f else 1.14f)
-    val horiz = hypot(hit.x - playerX, hit.z - playerZ).coerceAtLeast(0.4f)
-    val rayY = muzzleY + tan(elev) * horiz
-    crosshairOnHead = (rayY - hit.y) in 1.24f..1.92f
+    crosshairOnHead = (aim.hitPoint.y - hit.y) in 1.12f..1.85f
   }
 
   private fun stepCarjackSequence(seq: CarjackSequenceState, dt: Float) {
@@ -5217,19 +5443,34 @@ class GameSimulation(var world: WorldData) {
     val speed = mag * targetSpeed
 
     dynamicVehicleColliders.clear()
-    for (v in vehicles + policeCars) {
+    for (v in vehicles) {
       if (playerY > v.y + 0.85f) continue // Standing on vehicle hood/roof or higher floors shouldn't be pushed out horizontally
       val fx = sin(v.yawRad) * 1.1f
       val fz = cos(v.yawRad) * 1.1f
       dynamicVehicleColliders += CircleCollider(v.x + fx, v.z + fz, 1.15f, v.displayName)
       dynamicVehicleColliders += CircleCollider(v.x - fx, v.z - fz, 1.15f, v.displayName)
     }
-    for (p in pedestrians + policeOfficers) {
+    for (v in policeCars) {
+      if (playerY > v.y + 0.85f) continue
+      val fx = sin(v.yawRad) * 1.1f
+      val fz = cos(v.yawRad) * 1.1f
+      dynamicVehicleColliders += CircleCollider(v.x + fx, v.z + fz, 1.15f, v.displayName)
+      dynamicVehicleColliders += CircleCollider(v.x - fx, v.z - fz, 1.15f, v.displayName)
+    }
+    for (p in pedestrians) {
       if (p.reactionState != NpcReactionState.KNOCKED_DOWN && abs(p.y - playerY) < 1.5f) {
         dynamicVehicleColliders += CircleCollider(p.x, p.z, 0.35f, "Pedestrian")
       }
     }
-    val allObstacleCircles = world.circleColliders + dynamicVehicleColliders
+    for (p in policeOfficers) {
+      if (p.reactionState != NpcReactionState.KNOCKED_DOWN && abs(p.y - playerY) < 1.5f) {
+        dynamicVehicleColliders += CircleCollider(p.x, p.z, 0.35f, "Pedestrian")
+      }
+    }
+    allObstacleCirclesScratch.clear()
+    allObstacleCirclesScratch.addAll(world.circleColliders)
+    allObstacleCirclesScratch.addAll(dynamicVehicleColliders)
+    val allObstacleCircles = allObstacleCirclesScratch
 
     val startPlayerX = playerX
     val startPlayerZ = playerZ
@@ -5266,7 +5507,8 @@ class GameSimulation(var world: WorldData) {
         dirZ = wishZ / wishLen
       }
 
-      if (!isScoped) {
+      val firingStrafeLock = equippedWeapon != WeaponType.FISTS && input.fireHeld && !sprinting && !isRolling
+      if (!isScoped && !firingStrafeLock) {
         val targetYaw = angleBetweenXZ(dirX, dirZ)
         val yawDelta = normalizeAngleRad(targetYaw - playerYawRad)
         val yawRate = if (sprinting) 13.5f else 11.5f
@@ -5289,6 +5531,10 @@ class GameSimulation(var world: WorldData) {
           camYawRad = lerpAngleRad(camYawRad, normalizeAngleRad(targetYaw + PI.toFloat()), camAlpha)
         }
       } else {
+        if (firingStrafeLock) {
+          val aimYaw = normalizeAngleRad(camYawRad + PI.toFloat())
+          playerYawRad = lerpAngleRad(playerYawRad, aimYaw, (1f - exp(-18f * dt)).coerceIn(0f, 1f))
+        }
         turnBankNorm += (0f - turnBankNorm) * (1f - exp(-10f * dt))
       }
 
@@ -5690,13 +5936,21 @@ class GameSimulation(var world: WorldData) {
     }
 
     dynamicVehicleColliders.clear()
-    for (other in vehicles + policeCars) {
+    for (other in vehicles) {
+      if (other.id != car.id) {
+        dynamicVehicleColliders += CircleCollider(other.x, other.z, 1.55f, other.displayName)
+      }
+    }
+    for (other in policeCars) {
       if (other.id != car.id) {
         dynamicVehicleColliders += CircleCollider(other.x, other.z, 1.55f, other.displayName)
       }
     }
 
-    val allCircles = world.circleColliders + dynamicVehicleColliders
+    allObstacleCirclesScratch.clear()
+    allObstacleCirclesScratch.addAll(world.circleColliders)
+    allObstacleCirclesScratch.addAll(dynamicVehicleColliders)
+    val allCircles = allObstacleCirclesScratch
     val frontOffset = 1.25f
     val rearOffset = -1.25f
     var hitAny = false
@@ -6416,7 +6670,7 @@ class GameSimulation(var world: WorldData) {
             else -> 1.0f
           }
         val rawCamY = shoulderPivot.y + sin(pitch) * effectiveDist * pitchLiftGain
-        val neutralShoulderCap = smoothedCamGroundY + 1.28f - sitLookDrop
+        val neutralShoulderCap = smoothedCamGroundY + 1.20f - sitLookDrop
         val targetCamY =
           (if (pitch in -0.04f..0.18f) rawCamY.coerceAtMost(neutralShoulderCap) else rawCamY)
             .coerceIn(minH, max(minH, maxH))
@@ -6439,9 +6693,9 @@ class GameSimulation(var world: WorldData) {
             val fwdX = -sin(viewYaw)
             val fwdZ = -cos(viewYaw)
             Vec3(
-              camX + fwdX * cosElev * 16f,
-              nextCamY + sin(elev) * 16f,
-              camZ + fwdZ * cosElev * 16f,
+              shoulderPivot.x + fwdX * cosElev * 16f,
+              shoulderPivot.y + sin(elev) * 16f,
+              shoulderPivot.z + fwdZ * cosElev * 16f,
             )
           } else {
             shoulderPivot
@@ -9188,6 +9442,92 @@ class GameSimulation(var world: WorldData) {
     }
 
     return tmin
+  }
+
+  private fun intersectRayAabb3D(
+    ox: Float,
+    oy: Float,
+    oz: Float,
+    dx: Float,
+    dy: Float,
+    dz: Float,
+    minX: Float,
+    minY: Float,
+    minZ: Float,
+    maxX: Float,
+    maxY: Float,
+    maxZ: Float,
+    tMinLimit: Float,
+    tMaxLimit: Float,
+  ): Float? {
+    var tmin = tMinLimit
+    var tmax = tMaxLimit
+
+    if (abs(dx) < 1e-6f) {
+      if (ox < minX || ox > maxX) return null
+    } else {
+      val inv = 1f / dx
+      var t1 = (minX - ox) * inv
+      var t2 = (maxX - ox) * inv
+      if (t1 > t2) { val tmp = t1; t1 = t2; t2 = tmp }
+      tmin = max(tmin, t1)
+      tmax = min(tmax, t2)
+      if (tmin > tmax) return null
+    }
+
+    if (abs(dy) < 1e-6f) {
+      if (oy < minY || oy > maxY) return null
+    } else {
+      val inv = 1f / dy
+      var t1 = (minY - oy) * inv
+      var t2 = (maxY - oy) * inv
+      if (t1 > t2) { val tmp = t1; t1 = t2; t2 = tmp }
+      tmin = max(tmin, t1)
+      tmax = min(tmax, t2)
+      if (tmin > tmax) return null
+    }
+
+    if (abs(dz) < 1e-6f) {
+      if (oz < minZ || oz > maxZ) return null
+    } else {
+      val inv = 1f / dz
+      var t1 = (minZ - oz) * inv
+      var t2 = (maxZ - oz) * inv
+      if (t1 > t2) { val tmp = t1; t1 = t2; t2 = tmp }
+      tmin = max(tmin, t1)
+      tmax = min(tmax, t2)
+      if (tmin > tmax) return null
+    }
+
+    return tmin
+  }
+
+  private fun intersectRayCylinderXZ(
+    ox: Float,
+    oz: Float,
+    dx: Float,
+    dz: Float,
+    cx: Float,
+    cz: Float,
+    radius: Float,
+    tMinLimit: Float,
+    tMaxLimit: Float,
+  ): Float? {
+    val a = dx * dx + dz * dz
+    if (a < 1e-6f) {
+      return if (hypot(ox - cx, oz - cz) <= radius) tMinLimit else null
+    }
+    val fx = ox - cx
+    val fz = oz - cz
+    val b = 2f * (fx * dx + fz * dz)
+    val c = fx * fx + fz * fz - radius * radius
+    val disc = b * b - 4f * a * c
+    if (disc < 0f) return null
+    val sqrtD = sqrt(disc)
+    val t1 = (-b - sqrtD) / (2f * a)
+    if (t1 in tMinLimit..tMaxLimit) return t1
+    val t2 = (-b + sqrtD) / (2f * a)
+    return if (t2 in tMinLimit..tMaxLimit) t2 else null
   }
 
   companion object {

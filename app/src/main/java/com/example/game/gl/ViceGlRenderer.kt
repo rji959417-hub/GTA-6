@@ -180,6 +180,36 @@ class ViceGlRenderer(
   private val botGlbMat = FloatArray(16)
   private val botGunLocalMat = FloatArray(16)
   private val botGunWorldMat = FloatArray(16)
+  private val scratchBoatBaseMat = FloatArray(16)
+  private val scratchParachuteBaseMat = FloatArray(16)
+  private val scratchPlaneBaseMat = FloatArray(16)
+  private val scratchPlaneLocalMat = FloatArray(16)
+  private val boatDeckColor = floatArrayOf(0.84f, 0.78f, 0.70f)
+  private val parachuteCordColor = floatArrayOf(0.86f, 0.88f, 0.92f)
+  private val parachuteCordOffsets =
+    arrayOf(
+      floatArrayOf(-0.85f, 2.75f, 0.42f, 14f, -24f),
+      floatArrayOf(0.85f, 2.75f, 0.42f, 14f, 24f),
+      floatArrayOf(-0.85f, 2.75f, -0.42f, -14f, -24f),
+      floatArrayOf(0.85f, 2.75f, -0.42f, -14f, 24f),
+    )
+  private val parachutePanelColors =
+    arrayOf(
+      floatArrayOf(0.98f, 0.22f, 0.56f),
+      floatArrayOf(0.98f, 0.74f, 0.20f),
+      floatArrayOf(0.16f, 0.88f, 0.96f),
+      floatArrayOf(0.98f, 0.74f, 0.20f),
+      floatArrayOf(0.98f, 0.22f, 0.56f),
+    )
+  private val parachutePanelX = floatArrayOf(-1.82f, -0.94f, 0f, 0.94f, 1.82f)
+  private val parachutePanelY = floatArrayOf(3.86f, 4.18f, 4.30f, 4.18f, 3.86f)
+  private val parachutePanelRoll = floatArrayOf(28f, 14f, 0f, -14f, -28f)
+  private val ejectedSnapshotScratch = ArrayList<com.example.game.state.EjectedNpcState>(8)
+  private val bulletsSnapshotScratch = ArrayList<com.example.game.state.BulletProjectileState>(32)
+  private val sparksSnapshotScratch = ArrayList<com.example.game.state.HitSparkState>(32)
+  private val glooSnapshotScratch = ArrayList<com.example.game.state.GlooWallState>(16)
+  private val smokeSnapshotScratch = ArrayList<com.example.game.state.SkydiveSmokePuff>(32)
+  private val lootSnapshotScratch = ArrayList<com.example.game.state.WorldLootItem>(48)
   private var frameCounter = 0
   private var lastFrameDtSec = 0.016f
 
@@ -1197,7 +1227,7 @@ class ViceGlRenderer(
 
     val now = System.nanoTime()
     val rawFrameMs = ((now - lastFrameNs) / 1_000_000f).coerceIn(4f, 120f)
-    val dt = ((now - lastFrameNs) / 1_000_000_000f).coerceIn(0.001f, 0.05f)
+    val dt = ((now - lastFrameNs) / 1_000_000_000f).coerceIn(0.001f, 0.033f)
     lastFrameNs = now
     elapsedTimeSec += dt
     lastFrameDtSec = dt
@@ -1209,8 +1239,8 @@ class ViceGlRenderer(
     ensureSequentialAssetPreloadRunning()
     hudAccumSec += dt
     val hudIntervalSec =
-      if (sim.isScoped || sim.hitmarkerFlashSec > 0f || sim.input.highFpsLevel >= 2) 0.036f
-      else 0.055f
+      if (sim.isScoped || sim.hitmarkerFlashSec > 0f || sim.input.highFpsLevel >= 2) 0.045f
+      else 0.066f
     if (hudAccumSec >= hudIntervalSec) {
       hudAccumSec = 0f
       onHudTick()
@@ -2201,8 +2231,9 @@ class ViceGlRenderer(
     }
 
     // 7. Ejected / Carjacked NPCs
-    val ejectedSnapshot = synchronized(sim) { sim.ejectedNpcs.toList() }
-    for (npc in ejectedSnapshot) {
+    ejectedSnapshotScratch.clear()
+    synchronized(sim) { ejectedSnapshotScratch.addAll(sim.ejectedNpcs) }
+    for (npc in ejectedSnapshotScratch) {
       val ejectedSpeed = if (npc.fallProgress > 0.1f) 0.15f else if (npc.isFleeing) 1.15f else 0.55f
       val renderedEjectedGlb =
         drawGlbNpc(
@@ -2629,8 +2660,14 @@ class ViceGlRenderer(
 
     // 9. Real Flying 3D Brass Bullet Projectiles & Hot Contrails + Hit Sparks
     val vfxEnabled = sim.input.visualEffectsEnabled
-    val bulletsSnapshot = synchronized(sim) { sim.bulletProjectiles.toList() }
-    val sparksSnapshot = if (vfxEnabled) synchronized(sim) { sim.hitSparks.toList() } else emptyList()
+    bulletsSnapshotScratch.clear()
+    sparksSnapshotScratch.clear()
+    synchronized(sim) {
+      bulletsSnapshotScratch.addAll(sim.bulletProjectiles)
+      if (vfxEnabled) sparksSnapshotScratch.addAll(sim.hitSparks)
+    }
+    val bulletsSnapshot = bulletsSnapshotScratch
+    val sparksSnapshot = sparksSnapshotScratch
     if (bulletsSnapshot.isNotEmpty() || sparksSnapshot.isNotEmpty()) {
       for (b in bulletsSnapshot) {
         if (!isSphereInFrustum(b.x, b.y, b.z, 2.2f)) continue
@@ -3067,7 +3104,7 @@ class ViceGlRenderer(
     val pitchDeg = Math.toDegrees(boat.pitchRad.toDouble()).toFloat()
     val rollDeg = Math.toDegrees(boat.rollRad.toDouble()).toFloat()
 
-    val base = FloatArray(16)
+    val base = scratchBoatBaseMat
     Matrix.setIdentityM(base, 0)
     Matrix.translateM(base, 0, boat.x, -0.34f + boat.bobY, boat.z)
     Matrix.rotateM(base, 0, yawDeg, 0f, 1f, 0f)
@@ -3086,7 +3123,7 @@ class ViceGlRenderer(
     GLES20.glEnable(GLES20.GL_CULL_FACE)
 
     // Boat Cockpit Deck & Racing Accent Trim
-    GLES20.glUniform3fv(uBaseColor, 1, floatArrayOf(0.84f, 0.78f, 0.70f), 0)
+    GLES20.glUniform3fv(uBaseColor, 1, boatDeckColor, 0)
     GLES20.glUniform1i(uMaterialType, MaterialSurface.WOOD.id)
     drawChildBox(base, 0f, 0.36f, -0.8f, 1.66f, 0.14f, 2.9f, uModel)
     boxMesh.draw()
@@ -3359,8 +3396,9 @@ class ViceGlRenderer(
     }
 
     // Translucent Free Fire-style Gloo Wall tactical shields
-    val glooSnapshot = synchronized(sim) { sim.glooWalls.toList() }
-    for (gw in glooSnapshot) {
+    glooSnapshotScratch.clear()
+    synchronized(sim) { glooSnapshotScratch.addAll(sim.glooWalls) }
+    for (gw in glooSnapshotScratch) {
       if (!isSphereInFrustum(gw.x, gw.y + 1.1f, gw.z, 2.8f)) continue
       val hpRatio = (gw.hp / gw.maxHp.coerceAtLeast(1f)).coerceIn(0.15f, 1f)
       val yawDeg = Math.toDegrees(gw.yawRad.toDouble()).toFloat()
@@ -3418,7 +3456,9 @@ class ViceGlRenderer(
     }
 
     // Call of Duty / Free Fire-style volumetric skydive, jump & parachute smoke trail
-    val smokeSnapshot = synchronized(sim) { sim.skydiveSmokePuffs.toList() }
+    smokeSnapshotScratch.clear()
+    synchronized(sim) { smokeSnapshotScratch.addAll(sim.skydiveSmokePuffs) }
+    val smokeSnapshot = smokeSnapshotScratch
     if (smokeSnapshot.isNotEmpty()) {
       if (uUseBaseTexGlass >= 0) {
         GLES20.glUniform1f(uUseBaseTexGlass, 0f)
@@ -3645,7 +3685,7 @@ class ViceGlRenderer(
   ) {
     val yawDeg = Math.toDegrees(yawRad.toDouble()).toFloat()
     val swayRoll = sin(sim.worldTimeSec * 2.4f) * 4.5f
-    val base = FloatArray(16)
+    val base = scratchParachuteBaseMat
     Matrix.setIdentityM(base, 0)
     Matrix.translateM(base, 0, px, py, pz)
     Matrix.rotateM(base, 0, yawDeg, 0f, 1f, 0f)
@@ -3656,16 +3696,9 @@ class ViceGlRenderer(
     GLES20.glUniform1f(uEmissive, 0f)
     GLES20.glUniform1f(uMetallic, 0.25f)
     GLES20.glUniform1f(uRoughness, 0.65f)
-    GLES20.glUniform3fv(uBaseColor, 1, floatArrayOf(0.86f, 0.88f, 0.92f), 0)
+    GLES20.glUniform3fv(uBaseColor, 1, parachuteCordColor, 0)
 
-    val cordOffsets =
-      arrayOf(
-        floatArrayOf(-0.85f, 2.75f, 0.42f, 14f, -24f),
-        floatArrayOf(0.85f, 2.75f, 0.42f, 14f, 24f),
-        floatArrayOf(-0.85f, 2.75f, -0.42f, -14f, -24f),
-        floatArrayOf(0.85f, 2.75f, -0.42f, -14f, 24f),
-      )
-    for (c in cordOffsets) {
+    for (c in parachuteCordOffsets) {
       Matrix.setIdentityM(tmpMat, 0)
       Matrix.translateM(tmpMat, 0, c[0], c[1], c[2])
       Matrix.rotateM(tmpMat, 0, c[3], 1f, 0f, 0f)
@@ -3677,28 +3710,16 @@ class ViceGlRenderer(
     }
 
     // 5-panel curved Vice Horizon wing canopy overhead
-    val panelColors =
-      arrayOf(
-        floatArrayOf(0.98f, 0.22f, 0.56f), // Neon Pink wingtip
-        floatArrayOf(0.98f, 0.74f, 0.20f), // Golden Hour
-        floatArrayOf(0.16f, 0.88f, 0.96f), // Electric Cyan center
-        floatArrayOf(0.98f, 0.74f, 0.20f), // Golden Hour
-        floatArrayOf(0.98f, 0.22f, 0.56f), // Neon Pink wingtip
-      )
-    val panelX = floatArrayOf(-1.82f, -0.94f, 0f, 0.94f, 1.82f)
-    val panelY = floatArrayOf(3.86f, 4.18f, 4.30f, 4.18f, 3.86f)
-    val panelRoll = floatArrayOf(28f, 14f, 0f, -14f, -28f)
-
     GLES20.glDisable(GLES20.GL_CULL_FACE)
     GLES20.glUniform1i(uMaterialType, MaterialSurface.CLOTH.id)
     GLES20.glUniform1f(uMetallic, 0.05f)
     GLES20.glUniform1f(uRoughness, 0.55f)
     for (i in 0 until 5) {
-      GLES20.glUniform3fv(uBaseColor, 1, panelColors[i], 0)
+      GLES20.glUniform3fv(uBaseColor, 1, parachutePanelColors[i], 0)
       GLES20.glUniform1f(uEmissive, if (i == 2) 0.18f else 0.08f)
       Matrix.setIdentityM(tmpMat, 0)
-      Matrix.translateM(tmpMat, 0, panelX[i], panelY[i], 0f)
-      Matrix.rotateM(tmpMat, 0, panelRoll[i], 0f, 0f, 1f)
+      Matrix.translateM(tmpMat, 0, parachutePanelX[i], parachutePanelY[i], 0f)
+      Matrix.rotateM(tmpMat, 0, parachutePanelRoll[i], 0f, 0f, 1f)
       Matrix.scaleM(tmpMat, 0, 1.02f, 0.14f, 2.15f)
       Matrix.multiplyMM(modelMat, 0, base, 0, tmpMat, 0)
       GLES20.glUniformMatrix4fv(uModel, 1, false, modelMat, 0)
@@ -3729,7 +3750,7 @@ class ViceGlRenderer(
     val yawDeg = Math.toDegrees(yawRad.toDouble()).toFloat()
     val bankDeg = sin(sim.worldTimeSec * 0.95f) * 2.8f
     val pitchDeg = sin(sim.worldTimeSec * 0.65f) * 1.0f
-    val base = FloatArray(16)
+    val base = scratchPlaneBaseMat
     Matrix.setIdentityM(base, 0)
     Matrix.translateM(base, 0, ax, ay, az)
     Matrix.rotateM(base, 0, yawDeg, 0f, 1f, 0f)
@@ -3738,7 +3759,7 @@ class ViceGlRenderer(
 
     // Center the Air Force One fuselage vertically around planeY so the tall tail fin rises above
     // and the player jumps cleanly out from beneath the fuselage cabin exit.
-    val modelMatLocal = FloatArray(16)
+    val modelMatLocal = scratchPlaneLocalMat
     System.arraycopy(base, 0, modelMatLocal, 0, 16)
     val fuselageOffsetY = -(bounds.minY + bounds.height * 0.30f)
     Matrix.translateM(modelMatLocal, 0, 0f, fuselageOffsetY, 0f)
@@ -3803,7 +3824,9 @@ class ViceGlRenderer(
     uMetallic: Int,
     uRoughness: Int,
   ) {
-    val lootSnapshot = synchronized(sim) { sim.worldLootItems.toList() }
+    lootSnapshotScratch.clear()
+    synchronized(sim) { lootSnapshotScratch.addAll(sim.worldLootItems) }
+    val lootSnapshot = lootSnapshotScratch
     if (lootSnapshot.isEmpty()) return
 
     val goldColor = lootGoldColor
@@ -4050,6 +4073,7 @@ class ViceGlRenderer(
       attackProgress = sim.attackProgress,
       equippedWeapon = if (sim.isPlaying || sim.showGunInLobby) sim.equippedWeapon else WeaponType.FISTS,
       aimNorm = sim.aimNorm,
+      aimPitchDeg = Math.toDegrees(sim.playerAimPitchRad.toDouble()).toFloat(),
       muzzleFlash = sim.muzzleFlashNorm,
       isSkydiving = sim.dropPhase == DropPhase.FREEFALL,
       skydiveDiveBlend = sim.skydiveDiveBlend,
@@ -4120,16 +4144,22 @@ class ViceGlRenderer(
     val dz = z - sim.camPos.z
     val distSq = dx * dx + dz * dz
     if (distSq > 6724f) return false
+    if (!inLobby && !isSphereInFrustum(x, y + 0.95f, z, 1.45f)) return true
 
     val entry =
       botGlbPool.getOrPut(poolKey) {
         BotGlbEntry(model = baseHero.createSharedOutfitClone(), lastUpdateFrame = -1)
       }
-    val farLod = distSq > 1024f
-    val shouldUpdate = entry.lastUpdateFrame < 0 || !farLod || ((frameCounter + poolKey.hashCode()) and 1) == 0
+    val stepMask =
+      when {
+        distSq > 2304f -> 3
+        distSq > 784f -> 1
+        else -> 0
+      }
+    val shouldUpdate = entry.lastUpdateFrame < 0 || stepMask == 0 || ((frameCounter + poolKey.hashCode()) and stepMask) == 0
     if (shouldUpdate) {
       entry.lastUpdateFrame = frameCounter
-      val effDt = if (farLod) (lastFrameDtSec * 2f).coerceAtMost(0.08f) else lastFrameDtSec
+      val effDt = (lastFrameDtSec * (stepMask + 1)).coerceAtMost(0.08f)
       entry.model.updateAnimation(
         walkCycle = walkCycle,
         speedNorm = speedNorm,
@@ -4321,10 +4351,10 @@ class ViceGlRenderer(
   }
 
   private fun updateAdaptivePerformanceGovernor(rawFrameMs: Float) {
-    emaFrameMs = emaFrameMs * 0.92f + rawFrameMs * 0.08f
+    emaFrameMs = emaFrameMs * 0.90f + rawFrameMs * 0.10f
     currentFpsEstimate = (1000f / emaFrameMs.coerceAtLeast(4f)).coerceIn(5f, 120f)
     governorFrameAccum++
-    if (governorFrameAccum < 45) return
+    if (governorFrameAccum < 30) return
     governorFrameAccum = 0
 
     // Do not downgrade when user deliberately capped FPS at 30 (highFpsLevel == 0)
@@ -4340,8 +4370,8 @@ class ViceGlRenderer(
     if (emaFrameMs > 20.5f) {
       // Sustained < 49 FPS: adaptively step down LOD, shadow cadence, and dynamic resolution scale
       stableFastFrames = 0
-      shadowUpdateIntervalFrames = 2
-      adaptiveLodScale = (adaptiveLodScale - 0.07f).coerceAtLeast(0.66f)
+      shadowUpdateIntervalFrames = if (emaFrameMs > 24.5f) 3 else 2
+      adaptiveLodScale = (adaptiveLodScale - 0.08f).coerceAtLeast(0.62f)
       val nextRes = (currentDynamicResScale - 0.08f).coerceAtLeast(ViceGlSurfaceView.MIN_DYNAMIC_RES_SCALE)
       if (abs(nextRes - currentDynamicResScale) >= 0.05f) {
         currentDynamicResScale = nextRes
@@ -4349,8 +4379,8 @@ class ViceGlRenderer(
       }
     } else if (emaFrameMs < 14.8f) {
       // Sustained > 60 FPS: gently restore resolution and LOD headroom
-      stableFastFrames += 45
-      if (stableFastFrames >= 180) {
+      stableFastFrames += 30
+      if (stableFastFrames >= 150) {
         stableFastFrames = 0
         adaptiveLodScale = (adaptiveLodScale + 0.06f).coerceAtMost(maxTierLod)
         val nextRes = (currentDynamicResScale + 0.06f).coerceAtMost(ViceGlSurfaceView.MAX_DYNAMIC_RES_SCALE)

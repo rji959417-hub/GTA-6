@@ -327,6 +327,7 @@ class GameSimulationTest {
     sim.playerZ = 16.5f
     sim.playerY = sim.computeGroundHeight(sim.playerX, sim.playerZ, 0f)
     sim.playerYawRad = (kotlin.math.PI / 2.0).toFloat() // Facing +X directly toward target
+    sim.camYawRad = -(kotlin.math.PI / 2.0).toFloat() // Crosshair aimed +X toward target
 
     val bystanderStartDist = CollisionSolver.distXZ(bystander.x, bystander.z, sim.playerX, sim.playerZ)
 
@@ -4928,7 +4929,130 @@ class GameSimulationTest {
     assertTrue("INDIA: Low Poly City must have loot", sim.worldLootItems.any { it.x in -700f..-280f })
     assertTrue("INDIA: 15 Building Town must have loot", sim.worldLootItems.any { it.x in 291f..489f })
   }
+
+  @Test
+  fun crosshairAimFiresExactDirectionLeftRightUpDownAnd360WithoutAutoAimPull() {
+    val sim = GameSimulation(WorldBuilder.buildKeyBayside())
+    sim.isPlaying = true
+    sim.dropPhase = DropPhase.GROUND
+    sim.teleportOnFootTo(-42f, -10f, 0f)
+    sim.playerCash = 5000
+    assertTrue(sim.buyOrEquipWeapon(WeaponType.ASSAULT_RIFLE))
+    sim.input.aimPrecisionMode = "Default"
+
+    val target = sim.pedestrians.first { !it.isFriend && it.reactionState != NpcReactionState.KNOCKED_DOWN }
+    sim.pedestrians.forEach { ped ->
+      if (ped.id != target.id && !ped.isFriend) {
+        ped.x = 220f
+        ped.z = 220f
+      }
+    }
+
+    fun resetTargetInFront() {
+      target.x = sim.playerX
+      target.z = sim.playerZ + 12f
+      target.y = sim.computeGroundHeight(target.x, target.z, 0f)
+      target.hp = 250f
+      target.helmetLevel = 0
+      target.vestLevel = 0
+      target.vx = 0f
+      target.vz = 0f
+      target.reactionState = NpcReactionState.STROLLING
+      sim.bulletProjectiles.clear()
+      sim.lastHitDamage = 0
+      sim.lastHitZone = HitZone.NONE
+    }
+
+    // 1. Aim clearly to the LEFT (+X when looking along +Z) of the enemy body (~16 deg off center) -> must NOT snap to enemy!
+    resetTargetInFront()
+    sim.playerYawRad = 0f
+    sim.camYawRad = (-kotlin.math.PI + 0.28).toFloat() // looking forward-left (+X, +Z)
+    sim.camPitchRad = 0.04f
+    repeat(12) { sim.step(0.02f) }
+    resetTargetInFront()
+    sim.input.fireQueued = true
+    sim.step(0.01f)
+    val leftBullet = sim.bulletProjectiles.firstOrNull()
+    assertNotNull("Firing left of enemy should spawn bullet", leftBullet)
+    assertTrue("Left-aimed bullet must travel left (+vx=${leftBullet!!.vx})", leftBullet.vx > 8f)
+    repeat(16) { sim.step(0.016f) }
+    assertEquals("Aiming left of body must NOT auto-aim hit the enemy", 250f, target.hp, 0.01f)
+
+    // 2. Aim clearly to the RIGHT (-X when looking along +Z) of the enemy body (~16 deg off center) -> must NOT snap to enemy!
+    repeat(14) { sim.step(0.02f) }
+    resetTargetInFront()
+    sim.playerYawRad = 0f
+    sim.camYawRad = (-kotlin.math.PI - 0.28).toFloat() // looking forward-right (-X, +Z)
+    sim.camPitchRad = 0.04f
+    repeat(6) { sim.step(0.02f) }
+    resetTargetInFront()
+    sim.input.fireQueued = true
+    sim.step(0.01f)
+    val rightBullet = sim.bulletProjectiles.firstOrNull()
+    assertNotNull("Firing right of enemy should spawn bullet", rightBullet)
+    assertTrue("Right-aimed bullet must travel right (-vx=${rightBullet!!.vx})", rightBullet.vx < -8f)
+    repeat(16) { sim.step(0.016f) }
+    assertEquals("Aiming right of body must NOT auto-aim hit the enemy", 250f, target.hp, 0.01f)
+
+    // 3. Aim ABOVE the enemy's head -> bullet must climb upward and pass overhead (NOT snap down to chest!)
+    repeat(14) { sim.step(0.02f) }
+    resetTargetInFront()
+    sim.playerYawRad = 0f
+    sim.camYawRad = -kotlin.math.PI.toFloat()
+    sim.camPitchRad = -0.35f // steeply above enemy head
+    repeat(6) { sim.step(0.02f) }
+    resetTargetInFront()
+    sim.input.fireQueued = true
+    sim.step(0.01f)
+    val upBullet = sim.bulletProjectiles.firstOrNull()
+    assertNotNull("Firing above enemy should spawn bullet", upBullet)
+    assertTrue("Upward-aimed bullet must climb (+vy=${upBullet!!.vy})", upBullet.vy > 10f)
+    assertTrue("Visual playerAimPitchRad should pitch upward (${sim.playerAimPitchRad})", sim.playerAimPitchRad > 0.15f)
+    repeat(16) { sim.step(0.016f) }
+    assertEquals("Aiming high above head must NOT magnetize onto enemy chest", 250f, target.hp, 0.01f)
+
+    // 4. Aim DOWNWARD at ground in front of feet -> bullet must pitch downward and hit ground cleanly
+    repeat(14) { sim.step(0.02f) }
+    resetTargetInFront()
+    sim.playerYawRad = 0f
+    sim.camYawRad = -kotlin.math.PI.toFloat()
+    sim.camPitchRad = 0.62f // steep downward look at ground
+    repeat(6) { sim.step(0.02f) }
+    resetTargetInFront()
+    sim.input.fireQueued = true
+    sim.step(0.01f)
+    val downBullet = sim.bulletProjectiles.firstOrNull()
+    assertNotNull("Firing downward should spawn bullet", downBullet)
+    assertTrue("Downward-aimed bullet must travel downward (vy=${downBullet!!.vy})", downBullet.vy < -10f)
+    assertTrue("Visual playerAimPitchRad should pitch downward (${sim.playerAimPitchRad})", sim.playerAimPitchRad < -0.15f)
+
+    // 5. Aim 180° BEHIND character's current facing -> character turns immediately and shoots straight in that direction!
+    repeat(14) { sim.step(0.02f) }
+    sim.playerYawRad = 0f // character facing +Z
+    sim.camYawRad = 0f // camera looking toward -Z (opposite direction!)
+    sim.camPitchRad = 0.05f
+    repeat(6) { sim.step(0.02f) }
+    sim.bulletProjectiles.clear()
+    sim.input.fireQueued = true
+    sim.step(0.01f)
+    val rearBullet = sim.bulletProjectiles.firstOrNull()
+    assertNotNull("Firing behind character must spawn bullet", rearBullet)
+    assertTrue("Bullet must fire in camera direction (-Z, vz=${rearBullet!!.vz})", rearBullet.vz < -20f)
+
+    // 6. Aim directly ON enemy head/torso -> bullet connects cleanly!
+    repeat(14) { sim.step(0.02f) }
+    resetTargetInFront()
+    sim.playerYawRad = 0f
+    sim.camYawRad = -kotlin.math.PI.toFloat()
+    sim.camPitchRad = 0.02f // level at head/upper torso height
+    repeat(6) { sim.step(0.02f) }
+    resetTargetInFront()
+    sim.input.fireQueued = true
+    repeat(16) { sim.step(0.016f) }
+    assertTrue("Aiming directly on enemy body must deal damage (hp=${target.hp})", target.hp < 250f)
+  }
 }
+
 
 
 

@@ -916,6 +916,7 @@ class GlbGpuModel private constructor(
     attackProgress: Float = 0f,
     equippedWeapon: WeaponType = WeaponType.FISTS,
     aimNorm: Float = 0f,
+    aimPitchDeg: Float = 0f,
     muzzleFlash: Float = 0f,
     isSkydiving: Boolean = false,
     skydiveDiveBlend: Float = 0f,
@@ -979,6 +980,7 @@ class GlbGpuModel private constructor(
         attackProgress = attackProgress,
         equippedWeapon = equippedWeapon,
         aimNorm = aimNorm,
+        aimPitchDeg = aimPitchDeg,
         muzzleFlash = muzzleFlash,
         isSkydiving = isSkydiving,
         skydiveDiveBlend = skydiveDiveBlend,
@@ -1566,6 +1568,7 @@ class GlbGpuModel private constructor(
       attackProgress: Float = 0f,
       equippedWeapon: WeaponType = WeaponType.FISTS,
       aimNorm: Float = 0f,
+      aimPitchDeg: Float = 0f,
       muzzleFlash: Float = 0f,
       isSkydiving: Boolean = false,
       skydiveDiveBlend: Float = 0f,
@@ -1671,11 +1674,13 @@ class GlbGpuModel private constructor(
         (7.5f * (1f - runStyle) + RUN_FORWARD_LEAN_DEG * runStyle) +
           7f * softLandCurve
       val jumpTorsoLean = 7.0f - jumpVelYNorm.coerceIn(-1f, 1f) * 2.0f + descentPrepare * 4.5f
+      val clampedAimPitchDeg = aimPitchDeg.coerceIn(-48f, 58f)
+      val aimTorsoPitchComp = if (aimBlendGlobal > 0.05f) -clampedAimPitchDeg * 0.20f * aimBlendGlobal else 0f
       val baseGroundLean =
         if (isSprinting || clampedSpeed > 0.05f) {
-          idleTorsoLean * (1f - runLeanWeight) + targetRunLean * runLeanWeight + (if (aimBlendGlobal > 0.05f) 2.5f * aimBlendGlobal else 0f) - recoilTorsoKick
+          idleTorsoLean * (1f - runLeanWeight) + targetRunLean * runLeanWeight + (if (aimBlendGlobal > 0.05f) 2.5f * aimBlendGlobal else 0f) + aimTorsoPitchComp - recoilTorsoKick
         } else if (aimBlendGlobal > 0.05f) {
-          8.5f * aimBlendGlobal - recoilTorsoKick
+          8.5f * aimBlendGlobal + aimTorsoPitchComp - recoilTorsoKick
         } else {
           idleTorsoLean
         }
@@ -1980,8 +1985,8 @@ class GlbGpuModel private constructor(
             val carryArmYaw = 11f + 2f * runStyle
             val carryForeYaw = 22f + 2f * runStyle
 
-            // Shoulder-level trigger hand with snappy per-shot recoil kick
-            val aimPitch = -62f + gunAimLeanComp + recoil * 1.25f + gunStridePump * 0.25f
+            // Shoulder-level trigger hand with snappy per-shot recoil kick & exact 3D vertical aim pitch
+            val aimPitch = -62f + gunAimLeanComp - clampedAimPitchDeg + recoil * 1.25f + gunStridePump * 0.25f
             val aimBend = -60f - recoil * 0.55f
             val aimOut = 4.0f
             val aimArmYaw = 16f
@@ -1999,8 +2004,8 @@ class GlbGpuModel private constructor(
             val carryArmYaw = -10f - 2f * runStyle
             val carryForeYaw = -18f - 2f * runStyle
 
-            // Front support hand extended under barrel/foregrip aligned with shoulder aim
-            val aimPitch = -84f + gunAimLeanComp + recoil * 0.75f - gunStridePump * 0.2f
+            // Front support hand extended under barrel/foregrip aligned with shoulder aim & vertical elevation
+            val aimPitch = -84f + gunAimLeanComp - clampedAimPitchDeg * 0.92f + recoil * 0.75f - gunStridePump * 0.2f
             val aimBend = -14f
             val aimOut = 4.5f
             val aimArmYaw = -18f
@@ -2493,23 +2498,30 @@ class GlbGpuModel private constructor(
       val worker =
         Thread(
           {
+            var consecutiveNetFailures = 0
             for (animKey in keysToFetch) {
+              if (consecutiveNetFailures >= 2) {
+                Log.w(TAG, "Skipping remaining remote FBX sync due to slow/offline network")
+                break
+              }
               val encodedPrimary = animKey.primaryFileName.replace(" ", "%20")
               val primaryRepoUrl =
                 "https://raw.githubusercontent.com/rj959417-hub/GTA-6/main/public/assets/aistudio/$encodedPrimary"
               val candidateUrls = listOf(primaryRepoUrl, animKey.remoteUrl).distinct()
               for (url in candidateUrls) {
+                if (consecutiveNetFailures >= 2) break
                 var fetched = false
                 runCatching {
                   val conn = (URL(url).openConnection() as HttpURLConnection).apply {
-                    connectTimeout = 6000
-                    readTimeout = 10000
+                    connectTimeout = 2000
+                    readTimeout = 3000
                     instanceFollowRedirects = true
                     setRequestProperty("Accept", "application/octet-stream")
                   }
                   try {
                     val code = conn.responseCode
                     if (code in 200..299) {
+                      consecutiveNetFailures = 0
                       val bytes = conn.inputStream.use { it.readBytes() }
                       if (bytes.size > 64) {
                         val fileName =
@@ -2533,6 +2545,7 @@ class GlbGpuModel private constructor(
                     conn.disconnect()
                   }
                 }.onFailure { err ->
+                  consecutiveNetFailures++
                   Log.w(TAG, "Remote FBX [${animKey.key}] fetch skipped (${err.javaClass.simpleName})")
                 }
                 if (fetched) break
