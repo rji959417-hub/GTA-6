@@ -280,9 +280,9 @@ class GlbLoaderTest {
         fallProgress = 0f,
         worldTimeSec = 1.0f,
       )
-    assertTrue("Running spine should curve naturally around 17.5 deg (15.0..20.5 deg), got ${poseMid.torsoLeanDeg}", poseMid.torsoLeanDeg in 15.0f..20.5f)
-    assertTrue("Running kamar/pelvis should tilt forward around 12.5 deg (10.5..14.0 deg), got ${poseMid.rootPitchDeg}", poseMid.rootPitchDeg in 10.5f..14.0f)
-    assertTrue("Combined sprint forward lean (pelvis+spine) should stay in 27.0..33.0 deg, got ${poseMid.torsoLeanDeg + poseMid.rootPitchDeg}", (poseMid.torsoLeanDeg + poseMid.rootPitchDeg) in 27.0f..33.0f)
+    assertTrue("Running spine should curve naturally around 14.5 deg (12.5..16.5 deg), got ${poseMid.torsoLeanDeg}", poseMid.torsoLeanDeg in 12.5f..16.5f)
+    assertTrue("Running kamar/pelvis should tilt forward around 10.5 deg (9.0..12.0 deg), got ${poseMid.rootPitchDeg}", poseMid.rootPitchDeg in 9.0f..12.0f)
+    assertTrue("Combined sprint forward lean (pelvis+spine) should stay in 22.5..27.5 deg, got ${poseMid.torsoLeanDeg + poseMid.rootPitchDeg}", (poseMid.torsoLeanDeg + poseMid.rootPitchDeg) in 22.5f..27.5f)
     assertEquals("Straight sprint pelvis roll must stay 0 (no side-to-side rocking)", 0f, poseMid.pelvisRollDeg, 0.05f)
     assertEquals("Straight sprint torso roll must stay 0 (no side-to-side rocking)", 0f, poseMid.torsoRollDeg, 0.05f)
     assertTrue("Stance foot-strike phase should hold steady grounded height slightly below 0", poseMid.pelvisBounceY in -0.025f..0.005f)
@@ -299,14 +299,14 @@ class GlbLoaderTest {
       )
     val worldLThigh = poseSwingA.leftThighPitchDeg + poseSwingA.rootPitchDeg
     val worldRThigh = poseSwingA.rightThighPitchDeg + poseSwingA.rootPitchDeg
-    assertTrue("Forward world leg throw should reach ~-58 deg (-60.0..-56.0 deg, got $worldLThigh)", worldLThigh in -60.0f..-56.0f)
-    assertTrue("Rear push-off world leg should hit ~+44 deg (41.0..46.0 deg, got $worldRThigh)", worldRThigh in 41.0f..46.0f)
-    assertTrue("Sprint arms must stay tucked tightly close to body (L=${poseSwingA.leftArmOutDeg}, R=${poseSwingA.rightArmOutDeg})", poseSwingA.leftArmOutDeg in -3.5f..2.5f && poseSwingA.rightArmOutDeg in -3.5f..2.5f)
-    val expectedArmComp = -((poseSwingA.torsoLeanDeg + poseSwingA.rootPitchDeg) * 0.62f)
-    assertEquals("Opposite back-swing arm should sweep +43 deg around lean compensation", 43.0f + expectedArmComp, poseSwingA.leftArmPitchDeg, 0.8f)
-    assertEquals("Forward arm pump should drive -43 deg around lean compensation", -43.0f + expectedArmComp, poseSwingA.rightArmPitchDeg, 0.8f)
-    assertEquals("Forward-swinging right elbow must fold tightly across chest (-112 deg)", -112.0f, poseSwingA.rightForearmBendDeg, 1.5f)
-    assertEquals("Back-swinging left elbow must open & relax (-40 deg, non-robotic)", -40.0f, poseSwingA.leftForearmBendDeg, 1.5f)
+    assertTrue("Forward world leg throw should reach ~-56 deg (-58.0..-54.0 deg, got $worldLThigh)", worldLThigh in -58.0f..-54.0f)
+    assertTrue("Rear push-off world leg should hit ~+42 deg (40.0..44.0 deg, got $worldRThigh)", worldRThigh in 40.0f..44.0f)
+    assertTrue("Sprint arms must stay aligned closely beside ribs (L=${poseSwingA.leftArmOutDeg}, R=${poseSwingA.rightArmOutDeg})", poseSwingA.leftArmOutDeg in 0.5f..4.5f && poseSwingA.rightArmOutDeg in 0.5f..4.5f)
+    val expectedArmComp = -(poseSwingA.torsoLeanDeg + poseSwingA.rootPitchDeg) + 5.5f
+    assertEquals("Opposite back-swing arm should sweep +35 deg around lean compensation", 35.0f + expectedArmComp, poseSwingA.leftArmPitchDeg, 0.8f)
+    assertEquals("Forward arm pump should drive -35 deg around lean compensation", -35.0f + expectedArmComp, poseSwingA.rightArmPitchDeg, 0.8f)
+    assertEquals("Forward-swinging right elbow must fold cleanly at chest height (-102 deg)", -102.0f, poseSwingA.rightForearmBendDeg, 1.5f)
+    assertEquals("Back-swinging left elbow must hold athletic -56 deg bend behind hip", -56.0f, poseSwingA.leftForearmBendDeg, 1.5f)
     assertEquals("Straight sprint pelvis yaw must stay 0 (no hip wobble)", 0f, poseSwingA.pelvisYawDeg, 0.05f)
     assertTrue(
       "Straight sprint torso twist must stay ultra-calm <= 2.5 deg (got ${poseSwingA.torsoYawDeg})",
@@ -364,7 +364,7 @@ class GlbLoaderTest {
     assertEquals("Resting idle pelvis pitch should return to 0 deg", 0f, restingIdle.rootPitchDeg, 0.01f)
     assertTrue("Resting idle torso should be upright", restingIdle.torsoLeanDeg in -0.5f..1.5f)
 
-    assertTrue("Resting idle arms must stay tucked close to torso (L=${restingIdle.leftArmOutDeg}, R=${restingIdle.rightArmOutDeg})", restingIdle.leftArmOutDeg <= 0.5f && restingIdle.rightArmOutDeg <= 0.5f)
+    assertTrue("Resting idle arms must stay tucked close to torso (L=${restingIdle.leftArmOutDeg}, R=${restingIdle.rightArmOutDeg})", restingIdle.leftArmOutDeg <= 1.5f && restingIdle.rightArmOutDeg <= 1.5f)
 
     val stopStep1 = mixer.updateAndEvaluatePose(
       dtSec = 0.016f,
@@ -566,7 +566,7 @@ class GlbLoaderTest {
     }
     assertEquals(com.example.game.gl.LocomotionAnimState.RUN, mixer.locomotionState)
     assertTrue("Run weight must dominate at full sprint (got ${mixer.runWeight})", mixer.runWeight > 0.85f)
-    assertTrue("Running must keep natural ~17.5 deg spine lean (${runOut.torsoLeanDeg})", runOut.torsoLeanDeg in 15.0f..20.5f)
+    assertTrue("Running must keep natural ~14.5 deg spine lean (${runOut.torsoLeanDeg})", runOut.torsoLeanDeg in 12.5f..16.5f)
 
     // Turn Left while running -> smooth left bank & head/torso lead
     var leftTurnOut = runOut

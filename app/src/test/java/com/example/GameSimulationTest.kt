@@ -2681,8 +2681,8 @@ class GameSimulationTest {
         fallProgress = 0f,
         worldTimeSec = sim.worldTimeSec,
       )
-    assertTrue("Sprint pose should curve spine forward near 17.5 deg (${runPose.torsoLeanDeg})", runPose.torsoLeanDeg in 15.0f..20.5f)
-    assertTrue("Sprint pose should tilt kamar/pelvis forward near 12.5 deg (${runPose.rootPitchDeg})", runPose.rootPitchDeg in 10.5f..14.0f)
+    assertTrue("Sprint pose should curve spine forward near 14.5 deg (${runPose.torsoLeanDeg})", runPose.torsoLeanDeg in 12.5f..16.5f)
+    assertTrue("Sprint pose should tilt kamar/pelvis forward near 10.5 deg (${runPose.rootPitchDeg})", runPose.rootPitchDeg in 9.0f..12.0f)
     assertTrue("Sprint pose should counter-roll torso against pelvis hip drop", runPose.torsoRollDeg * runPose.pelvisRollDeg <= 0f)
     assertTrue("Sprint pose should stabilize head pitch opposite to forward lean", runPose.headPitchDeg < -8f)
     assertTrue(
@@ -3436,12 +3436,12 @@ class GameSimulationTest {
       )
     assertTrue("Running thighs must adduct closer together (${sprintPose.thighAdductDeg})", sprintPose.thighAdductDeg > 2.5f)
     assertTrue(
-      "Running stance must lean kamar+spine forward near 30 deg (${sprintPose.torsoLeanDeg + sprintPose.rootPitchDeg})",
-      sprintPose.torsoLeanDeg + sprintPose.rootPitchDeg in 27.0f..33.0f,
+      "Running stance must lean kamar+spine forward near 25 deg (${sprintPose.torsoLeanDeg + sprintPose.rootPitchDeg})",
+      sprintPose.torsoLeanDeg + sprintPose.rootPitchDeg in 22.5f..27.5f,
     )
     assertTrue(
-      "Unarmed sprint arms must stay tucked closely beside the body without cartoon flaring (${sprintPose.leftArmOutDeg}, ${sprintPose.rightArmOutDeg})",
-      sprintPose.leftArmOutDeg in -3.5f..2.5f && sprintPose.rightArmOutDeg in -3.5f..2.5f,
+      "Unarmed sprint arms must stay cleanly aligned beside ribs without cartoon flaring (${sprintPose.leftArmOutDeg}, ${sprintPose.rightArmOutDeg})",
+      sprintPose.leftArmOutDeg in 0.5f..4.5f && sprintPose.rightArmOutDeg in 0.5f..4.5f,
     )
 
     val aimSteady =
