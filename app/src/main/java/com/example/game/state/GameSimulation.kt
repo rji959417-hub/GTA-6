@@ -5353,8 +5353,8 @@ class GameSimulation(var world: WorldData) {
         when {
           isCrawlingProne -> 0.95f
           isScoped -> 1.44f
-          // At controlled 4.2 m/s sprint speed, 1.48m per cycle = fast ~2.84 cycles/s limb & full-body cadence
-          else -> 1.32f + sprintBlend * 0.16f
+          // At 4.2 m/s sprint speed, 2.20m per full L+R cycle = fluid ~1.91 cycles/s athletic Free Fire cadence
+          else -> 1.45f + sprintBlend * 0.75f
         }
       playerWalkCycle += (stepMoved / strideCycleMeters) * (2f * PI.toFloat())
     }

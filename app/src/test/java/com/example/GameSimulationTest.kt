@@ -2681,8 +2681,8 @@ class GameSimulationTest {
         fallProgress = 0f,
         worldTimeSec = sim.worldTimeSec,
       )
-    assertTrue("Sprint pose should lean waist-up torso deeply forward near 42 deg (${runPose.torsoLeanDeg})", runPose.torsoLeanDeg in 39.5f..44.0f)
-    assertEquals("Sprint pose should keep pelvis pitch at 0 deg so legs stay untouched", 0f, runPose.rootPitchDeg, 0.05f)
+    assertTrue("Sprint pose should curve spine forward near 17.5 deg (${runPose.torsoLeanDeg})", runPose.torsoLeanDeg in 15.0f..20.5f)
+    assertTrue("Sprint pose should tilt kamar/pelvis forward near 12.5 deg (${runPose.rootPitchDeg})", runPose.rootPitchDeg in 10.5f..14.0f)
     assertTrue("Sprint pose should counter-roll torso against pelvis hip drop", runPose.torsoRollDeg * runPose.pelvisRollDeg <= 0f)
     assertTrue("Sprint pose should stabilize head pitch opposite to forward lean", runPose.headPitchDeg < -8f)
     assertTrue(
@@ -3436,12 +3436,12 @@ class GameSimulationTest {
       )
     assertTrue("Running thighs must adduct closer together (${sprintPose.thighAdductDeg})", sprintPose.thighAdductDeg > 2.5f)
     assertTrue(
-      "Running stance must lean waist-up torso deeply forward (${sprintPose.torsoLeanDeg + sprintPose.rootPitchDeg})",
-      sprintPose.torsoLeanDeg + sprintPose.rootPitchDeg in 40.0f..44.0f,
+      "Running stance must lean kamar+spine forward near 30 deg (${sprintPose.torsoLeanDeg + sprintPose.rootPitchDeg})",
+      sprintPose.torsoLeanDeg + sprintPose.rootPitchDeg in 27.0f..33.0f,
     )
     assertTrue(
-      "Unarmed sprint arms must stay compact beside torso (${sprintPose.leftArmOutDeg}, ${sprintPose.rightArmOutDeg})",
-      sprintPose.leftArmOutDeg <= 4.5f && sprintPose.rightArmOutDeg <= 4.5f,
+      "Unarmed sprint front arm stays compact while trailing back arm sweeps freely (${sprintPose.leftArmOutDeg}, ${sprintPose.rightArmOutDeg})",
+      sprintPose.leftArmOutDeg in 3.0f..15.0f && sprintPose.rightArmOutDeg in 3.0f..15.0f,
     )
 
     val aimSteady =
