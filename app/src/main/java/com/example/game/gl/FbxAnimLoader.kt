@@ -403,31 +403,31 @@ data class FbxAnimationClip(
       FbxPoseMode.RUN -> {
         // Unified Free Fire video running posture: kamar/pelvis tilts 12.5° forward + spine curves 17.5° (~30° diagonal),
         // wide scissor legs with high rear heel-kick, fluid hip/shoulder counter-twist, and dynamic non-robotic elbows.
-        val runRootPitch = 10.5f
+        val runRootPitch = 14.5f
         runRootPitchOut = runRootPitch
         val rawLT = downPitchDeg(lThighDir, lThigh[0])
         val rawRT = downPitchDeg(rThighDir, rThigh[0])
-        lThighX = (rawLT - runRootPitch).coerceIn(-70f, 36f)
-        rThighX = (rawRT - runRootPitch).coerceIn(-70f, 36f)
+        lThighX = (rawLT - runRootPitch).coerceIn(-76f, 36f)
+        rThighX = (rawRT - runRootPitch).coerceIn(-76f, 36f)
         lKneeX = jointFlexDeg(lThighDir, lShinDir, max(12f, lKnee[0] * 0.95f)).coerceIn(14f, 108f)
         rKneeX = jointFlexDeg(rThighDir, rShinDir, max(12f, rKnee[0] * 0.95f)).coerceIn(14f, 108f)
-        torsoLean = 14.5f
+        torsoLean = 20.5f
         val rawLArm = armPitchDeg(lArmDir, lArm[0])
         val rawRArm = armPitchDeg(rArmDir, rArm[0])
         val armBias = -(runRootPitch + torsoLean) + 5.5f
-        lArmSwing = (rawLArm * 0.86f + armBias).coerceIn(-56f, 22f)
-        rArmSwing = (rawRArm * 0.86f + armBias).coerceIn(-56f, 22f)
+        lArmSwing = (rawLArm * 0.86f + armBias).coerceIn(-68f, 18f)
+        rArmSwing = (rawRArm * 0.86f + armBias).coerceIn(-68f, 18f)
         lElbow = (-jointFlexDeg(lArmDir, lForeDir, 76f).coerceIn(50f, 108f))
         rElbow = (-jointFlexDeg(rArmDir, rForeDir, 76f).coerceIn(50f, 108f))
-        lArmOut = 2.5f
-        rArmOut = 2.5f
+        lArmOut = 7.0f
+        rArmOut = 7.0f
         strideBounce = -0.014f
         pelvisSwayX = 0f
         pelvisYawDeg = 0f
         pelvisRollDeg = 0f
         torsoYawDeg = 0f
-        neckPitchDeg = (2.2f + torsoLean * 0.05f).coerceIn(2.2f, 3.6f)
-        headPitchDeg = (-(runRootPitch + torsoLean) * 0.80f - neckPitchDeg * 0.65f).coerceIn(-25f, -10f)
+        neckPitchDeg = (2.4f + torsoLean * 0.06f).coerceIn(2.4f, 4.2f)
+        headPitchDeg = (-(runRootPitch + torsoLean) * 0.80f - neckPitchDeg * 0.65f).coerceIn(-32f, -10f)
         headYawDeg = 0f
         val lPushOff = max(0f, lThighX + runRootPitch) * 0.42f
         val rPushOff = max(0f, rThighX + runRootPitch) * 0.42f

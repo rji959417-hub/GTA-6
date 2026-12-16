@@ -2681,8 +2681,8 @@ class GameSimulationTest {
         fallProgress = 0f,
         worldTimeSec = sim.worldTimeSec,
       )
-    assertTrue("Sprint pose should curve spine forward near 14.5 deg (${runPose.torsoLeanDeg})", runPose.torsoLeanDeg in 12.5f..16.5f)
-    assertTrue("Sprint pose should tilt kamar/pelvis forward near 10.5 deg (${runPose.rootPitchDeg})", runPose.rootPitchDeg in 9.0f..12.0f)
+    assertTrue("Sprint pose should curve spine forward near 20.5 deg (${runPose.torsoLeanDeg})", runPose.torsoLeanDeg in 18.5f..22.5f)
+    assertTrue("Sprint pose should tilt kamar/pelvis forward near 14.5 deg (${runPose.rootPitchDeg})", runPose.rootPitchDeg in 13.0f..16.0f)
     assertTrue("Sprint pose should counter-roll torso against pelvis hip drop", runPose.torsoRollDeg * runPose.pelvisRollDeg <= 0f)
     assertTrue("Sprint pose should stabilize head pitch opposite to forward lean", runPose.headPitchDeg < -8f)
     assertTrue(
@@ -3434,14 +3434,14 @@ class GameSimulationTest {
         fallProgress = 0f,
         worldTimeSec = 2.0f,
       )
-    assertTrue("Running thighs must adduct closer together (${sprintPose.thighAdductDeg})", sprintPose.thighAdductDeg > 2.5f)
+    assertTrue("Running thighs must adduct closer together (${sprintPose.thighAdductDeg})", sprintPose.thighAdductDeg > 5.0f)
     assertTrue(
-      "Running stance must lean kamar+spine forward near 25 deg (${sprintPose.torsoLeanDeg + sprintPose.rootPitchDeg})",
-      sprintPose.torsoLeanDeg + sprintPose.rootPitchDeg in 22.5f..27.5f,
+      "Running stance must lean kamar+spine forward near 35 deg (${sprintPose.torsoLeanDeg + sprintPose.rootPitchDeg})",
+      sprintPose.torsoLeanDeg + sprintPose.rootPitchDeg in 32.5f..37.5f,
     )
     assertTrue(
-      "Unarmed sprint arms must stay cleanly aligned beside ribs without cartoon flaring (${sprintPose.leftArmOutDeg}, ${sprintPose.rightArmOutDeg})",
-      sprintPose.leftArmOutDeg in 0.5f..4.5f && sprintPose.rightArmOutDeg in 0.5f..4.5f,
+      "Unarmed sprint arms must stay slightly clear beside ribs without cartoon flaring (${sprintPose.leftArmOutDeg}, ${sprintPose.rightArmOutDeg})",
+      sprintPose.leftArmOutDeg in 5.0f..9.0f && sprintPose.rightArmOutDeg in 5.0f..9.0f,
     )
 
     val aimSteady =
