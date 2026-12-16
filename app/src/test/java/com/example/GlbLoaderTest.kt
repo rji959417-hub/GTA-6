@@ -283,8 +283,9 @@ class GlbLoaderTest {
     assertTrue("Running spine should curve naturally around 17.5 deg (15.0..20.5 deg), got ${poseMid.torsoLeanDeg}", poseMid.torsoLeanDeg in 15.0f..20.5f)
     assertTrue("Running kamar/pelvis should tilt forward around 12.5 deg (10.5..14.0 deg), got ${poseMid.rootPitchDeg}", poseMid.rootPitchDeg in 10.5f..14.0f)
     assertTrue("Combined sprint forward lean (pelvis+spine) should stay in 27.0..33.0 deg, got ${poseMid.torsoLeanDeg + poseMid.rootPitchDeg}", (poseMid.torsoLeanDeg + poseMid.rootPitchDeg) in 27.0f..33.0f)
-    assertTrue("Spine must counter-roll against pelvis hip drop", poseMid.torsoRollDeg * poseMid.pelvisRollDeg < 0f)
-    assertTrue("Stance foot-strike phase should absorb weight slightly below 0", poseMid.pelvisBounceY < 0.01f)
+    assertEquals("Straight sprint pelvis roll must stay 0 (no side-to-side rocking)", 0f, poseMid.pelvisRollDeg, 0.05f)
+    assertEquals("Straight sprint torso roll must stay 0 (no side-to-side rocking)", 0f, poseMid.torsoRollDeg, 0.05f)
+    assertTrue("Stance foot-strike phase should hold steady grounded height slightly below 0", poseMid.pelvisBounceY in -0.025f..0.005f)
     assertTrue("Mid-swing knee must tuck athletically (>60 deg), got ${poseMid.leftKneeBendDeg}", poseMid.leftKneeBendDeg > 60f)
 
     val poseSwingA =
@@ -305,11 +306,12 @@ class GlbLoaderTest {
     assertEquals("Forward arm pump should drive -43 deg around lean compensation", -43.0f + expectedArmComp, poseSwingA.rightArmPitchDeg, 0.8f)
     assertEquals("Forward-swinging right elbow must fold tightly across chest (-112 deg)", -112.0f, poseSwingA.rightForearmBendDeg, 1.5f)
     assertEquals("Back-swinging left elbow must open & relax (-40 deg, non-robotic)", -40.0f, poseSwingA.leftForearmBendDeg, 1.5f)
+    assertEquals("Straight sprint pelvis yaw must stay 0 (no hip wobble)", 0f, poseSwingA.pelvisYawDeg, 0.05f)
     assertTrue(
-      "Athletic running counter-rotation must twist torso fluidly +-12 deg opposite to hips (got ${poseSwingA.torsoYawDeg})",
-      poseSwingA.torsoYawDeg * poseSwingA.pelvisYawDeg < 0f && kotlin.math.abs(poseSwingA.torsoYawDeg) in 10.5f..13.5f,
+      "Straight sprint torso twist must stay ultra-calm <= 2.5 deg (got ${poseSwingA.torsoYawDeg})",
+      kotlin.math.abs(poseSwingA.torsoYawDeg) <= 2.5f,
     )
-    assertTrue("Push-off/flight phase should gently lift center of gravity above stance dip without shaking", poseSwingA.pelvisBounceY > poseMid.pelvisBounceY + 0.008f)
+    assertEquals("Straight sprint pelvis height must stay steady across phases (no vertical bobbing)", poseMid.pelvisBounceY, poseSwingA.pelvisBounceY, 0.002f)
     assertTrue("Head pitch must counter torso+pelvis lean to stay level on horizon (got ${poseSwingA.headPitchDeg})", poseSwingA.headPitchDeg < -8f)
 
     val poseTurnRight =
@@ -332,8 +334,8 @@ class GlbLoaderTest {
         worldTimeSec = 1.0f,
         turnBankNorm = -1.0f,
       )
-    assertTrue("Turning right (+1) must tilt spine ~-11 deg (got ${poseTurnRight.torsoRollDeg})", poseTurnRight.torsoRollDeg in -16.0f..-7.0f)
-    assertTrue("Turning left (-1) must tilt spine +10 deg (got ${poseTurnLeft.torsoRollDeg})", poseTurnLeft.torsoRollDeg in 7.0f..13.0f)
+    assertTrue("Turning right (+1) must tilt spine smoothly ~-6 deg (got ${poseTurnRight.torsoRollDeg})", poseTurnRight.torsoRollDeg in -8.0f..-4.0f)
+    assertTrue("Turning left (-1) must tilt spine smoothly ~+6 deg (got ${poseTurnLeft.torsoRollDeg})", poseTurnLeft.torsoRollDeg in 4.0f..8.0f)
 
     val mixer = com.example.game.gl.CharacterAnimationMixer()
     val runningOutput = mixer.updateAndEvaluatePose(
@@ -592,7 +594,7 @@ class GlbLoaderTest {
     }
     assertEquals(com.example.game.gl.LocomotionAnimState.TURN_LEFT, mixer.locomotionState)
     assertTrue("Turn Left weight must be active (${mixer.turnLeftWeight})", mixer.turnLeftWeight > 0.7f)
-    assertTrue("Turning left should bank spine smoothly toward -10 deg (torso=${leftTurnOut.torsoRollDeg})", leftTurnOut.torsoRollDeg < -5.5f)
+    assertTrue("Turning left should bank spine smoothly toward -6 deg (torso=${leftTurnOut.torsoRollDeg})", leftTurnOut.torsoRollDeg < -4.0f)
 
     // Turn Right while running -> opposite smooth bank & weight transfer
     var rightTurnOut = leftTurnOut
@@ -623,7 +625,7 @@ class GlbLoaderTest {
     }
     assertEquals(com.example.game.gl.LocomotionAnimState.TURN_RIGHT, mixer.locomotionState)
     assertTrue("Turn Right weight must be active (${mixer.turnRightWeight})", mixer.turnRightWeight > 0.7f)
-    assertTrue("Turning right should bank spine smoothly in opposite direction toward +10 deg (torso=${rightTurnOut.torsoRollDeg})", rightTurnOut.torsoRollDeg > 5.5f)
+    assertTrue("Turning right should bank spine smoothly in opposite direction toward +6 deg (torso=${rightTurnOut.torsoRollDeg})", rightTurnOut.torsoRollDeg > 4.0f)
   }
 
   private fun buildAnimatedRiggedGlb(

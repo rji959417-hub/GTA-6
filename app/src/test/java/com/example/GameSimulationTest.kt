@@ -3742,7 +3742,27 @@ class GameSimulationTest {
       }
     }
 
-    // 5. Panorama camera mode widens FOV and distance smoothly without breaking world heightfield
+    // 5. Variable-dt sprint camera stability: horizontal offset from player must stay rock-steady (zero map/camera shake)
+    sim.input.moveX = 0f
+    sim.input.moveY = -1f
+    sim.input.sprintHeld = true
+    repeat(10) { sim.step(0.016f) }
+    val refDx = sim.camPos.x - sim.playerX
+    val refDz = sim.camPos.z - sim.playerZ
+    val refLookDx = sim.camLookAt.x - sim.playerX
+    val refLookDz = sim.camLookAt.z - sim.playerZ
+    val variableDts = floatArrayOf(0.012f, 0.033f, 0.016f, 0.040f, 0.014f, 0.028f)
+    for (frameDt in variableDts) {
+      sim.step(frameDt)
+      val dxErr = kotlin.math.abs((sim.camPos.x - sim.playerX) - refDx)
+      val dzErr = kotlin.math.abs((sim.camPos.z - sim.playerZ) - refDz)
+      val lookDxErr = kotlin.math.abs((sim.camLookAt.x - sim.playerX) - refLookDx)
+      val lookDzErr = kotlin.math.abs((sim.camLookAt.z - sim.playerZ) - refLookDz)
+      assertTrue("Camera XZ must stay rigidly locked to sprinting player under dt=$frameDt (dxErr=$dxErr, dzErr=$dzErr)", dxErr < 0.01f && dzErr < 0.01f)
+      assertTrue("Camera lookAt XZ must stay rigidly locked under dt=$frameDt (lookDxErr=$lookDxErr, lookDzErr=$lookDzErr)", lookDxErr < 0.01f && lookDzErr < 0.01f)
+    }
+
+    // 6. Panorama camera mode widens FOV and distance smoothly without breaking world heightfield
     sim.cameraMode = com.example.game.state.CameraDistanceMode.PANORAMA
     sim.step(0.05f)
     assertTrue("Panorama camera should report panoramic mode", sim.snapshotHud(false).cameraMode == com.example.game.state.CameraDistanceMode.PANORAMA)

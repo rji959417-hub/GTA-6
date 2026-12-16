@@ -51,7 +51,7 @@ class FbxAnimLoaderTest {
       "At t=0.5s left thigh (${midPose.leftThighPitchDeg}) and right thigh (${midPose.rightThighPitchDeg}) must reverse stride",
       midPose.leftThighPitchDeg > 20f && midPose.rightThighPitchDeg < -20f,
     )
-    assertTrue("Stride bounce must be positive during running swing", startPose.pelvisBounceY > 0.01f)
+    assertEquals("Running stride must hold rock-steady pelvis height without vertical bobbing", startPose.pelvisBounceY, midPose.pelvisBounceY, 0.002f)
   }
 
   @Test
@@ -680,7 +680,7 @@ class FbxAnimLoaderTest {
     assertTrue("Sprint must pitch neck gently forward (got $maxNeckPitchDeg deg)", maxNeckPitchDeg >= 2.5f)
     assertTrue("Head must lean visibly forward with athletic sprint posture (gainZ=$maxHeadForwardGainZ m)", maxHeadForwardGainZ >= 0.10f)
     assertTrue("Upper body must drop subtly forward-down with sprint lean (dropY=$maxHeadDropY m)", maxHeadDropY >= 0.015f)
-    assertTrue("Shoulder protraction must oscillate with arm swing ([$minLShPro .. $maxLShPro])", (maxLShPro - minLShPro) >= 6.0f)
+    assertTrue("Shoulder protraction must oscillate subtly with arm swing ([$minLShPro .. $maxLShPro])", (maxLShPro - minLShPro) >= 4.0f)
     assertTrue("Posterior deltoid flex must cycle front-to-back ([$minLPost .. $maxLPost])", (maxLPost - minLPost) >= 0.8f)
     assertTrue("Left and right posterior deltoid / rear shoulder mass must alternate opposite phase", foundOppositeShoulderPhase)
     assertTrue(
@@ -688,12 +688,17 @@ class FbxAnimLoaderTest {
       maxPostDeltVertexDeltaM in 0.004f..0.055f,
     )
 
-    // Verify authentic Free Fire reference video sprint biomechanics:
-    // Natural ~1.92 Hz cadence, fluid hip/torso counter-twist, dynamic open-back/folded-front elbows, smooth turn bank.
+    // Verify authentic Free Fire reference video sprint biomechanics WITH rock-steady core (zero body wobble/sway/bounce):
+    // Natural ~1.92 Hz cadence, dynamic open-back/folded-front elbows, wide scissor legs, zero straight-run sway/roll/surge.
     assertTrue("Athletic Free Fire sprint cadence must stay natural (1.75..2.15 Hz)", com.example.game.gl.GlbGpuModel.RUN_CYCLE_HZ in 1.75f..2.15f)
     assertTrue("Map forward sprint speed must stay controlled (<= 4.3 m/s)", com.example.game.gl.GlbGpuModel.RUN_SPEED_MPS <= 4.3f)
     val turnMixer = CharacterAnimationMixer(mapOf(FbxAnimKey.RUN to clip))
     var maxTwistDeg = 0f
+    var maxStraightPelvisYaw = 0f
+    var maxStraightPelvisRoll = 0f
+    var maxStraightTorsoRoll = 0f
+    var minBounceY = 999f
+    var maxBounceY = -999f
     var minSpineLeanDeg = 999f
     var maxSpineLeanDeg = -999f
     var minElbowDeg = 999f
@@ -727,6 +732,11 @@ class FbxAnimLoaderTest {
       )
       if (frame in 15..29) {
         maxTwistDeg = kotlin.math.max(maxTwistDeg, kotlin.math.abs(pose.torsoYawDeg))
+        maxStraightPelvisYaw = kotlin.math.max(maxStraightPelvisYaw, kotlin.math.abs(pose.pelvisYawDeg))
+        maxStraightPelvisRoll = kotlin.math.max(maxStraightPelvisRoll, kotlin.math.abs(pose.pelvisRollDeg))
+        maxStraightTorsoRoll = kotlin.math.max(maxStraightTorsoRoll, kotlin.math.abs(pose.torsoRollDeg))
+        minBounceY = kotlin.math.min(minBounceY, pose.pelvisBounceY)
+        maxBounceY = kotlin.math.max(maxBounceY, pose.pelvisBounceY)
         minSpineLeanDeg = kotlin.math.min(minSpineLeanDeg, pose.torsoLeanDeg)
         maxSpineLeanDeg = kotlin.math.max(maxSpineLeanDeg, pose.torsoLeanDeg)
         minElbowDeg = kotlin.math.min(minElbowDeg, kotlin.math.min(pose.leftForearmBendDeg, pose.rightForearmBendDeg))
@@ -742,15 +752,19 @@ class FbxAnimLoaderTest {
         settledRightTurnRollDeg = pose.torsoRollDeg
       }
     }
-    assertTrue("Sprint spine lean must stay in natural Free Fire ~17.5 deg range ([$minSpineLeanDeg..$maxSpineLeanDeg])", maxSpineLeanDeg in 15.0f..20.5f)
-    assertTrue("Upper body spine must move organically without harsh jerking (delta=${maxSpineLeanDeg - minSpineLeanDeg})", (maxSpineLeanDeg - minSpineLeanDeg) <= 3.0f)
+    assertTrue("Sprint spine lean must stay in natural Free Fire ~17.5 deg range ([$minSpineLeanDeg..$maxSpineLeanDeg])", maxSpineLeanDeg in 15.0f..19.5f)
+    assertTrue("Upper body spine must remain rock-steady with zero nodding (delta=${maxSpineLeanDeg - minSpineLeanDeg})", (maxSpineLeanDeg - minSpineLeanDeg) <= 0.25f)
+    assertTrue("Pelvis vertical bounce must remain rock-steady during straight sprint (delta=${maxBounceY - minBounceY})", (maxBounceY - minBounceY) <= 0.002f)
     assertTrue("Elbows must fold tightly on front swing and open on back swing (non-robotic: [$minElbowDeg..$maxElbowDeg])", minElbowDeg < -90f && maxElbowDeg > -62f)
     assertTrue("Rear heel-kick knee flex must reach athletic high tuck (>= 78 deg, got $maxKneeKickDeg)", maxKneeKickDeg >= 78f)
-    assertTrue("Pelvis surge Z must remain subtle elastic drive (got $maxAbsPelvisSurgeZ)", maxAbsPelvisSurgeZ <= 0.020f)
-    assertTrue("Pelvis lateral weight shift must stay natural & subtle (got $maxAbsPelvisSwayX)", maxAbsPelvisSwayX <= 0.015f)
-    assertTrue("Torso counter-twist must swing fluidly +-12 deg (got max $maxTwistDeg)", maxTwistDeg in 7.0f..13.5f)
-    assertTrue("Turn tilt must lerp smoothly rather than snap immediately (first frame=$firstTurnFrameRollDeg)", firstTurnFrameRollDeg > -6.0f)
-    assertTrue("Right turn (+1) must settle near -11 deg spine side tilt (got $settledRightTurnRollDeg)", settledRightTurnRollDeg in -14.5f..-7.5f)
+    assertEquals("Pelvis surge Z must be 0 during straight sprint", 0f, maxAbsPelvisSurgeZ, 0.001f)
+    assertEquals("Pelvis lateral sway X must be 0 during straight sprint", 0f, maxAbsPelvisSwayX, 0.001f)
+    assertEquals("Pelvis yaw twist must be 0 during straight sprint", 0f, maxStraightPelvisYaw, 0.05f)
+    assertEquals("Pelvis roll rocking must be 0 during straight sprint", 0f, maxStraightPelvisRoll, 0.05f)
+    assertEquals("Torso roll rocking must be 0 during straight sprint", 0f, maxStraightTorsoRoll, 0.05f)
+    assertTrue("Torso twist must stay ultra-calm <= 2.5 deg (got max $maxTwistDeg)", maxTwistDeg <= 2.5f)
+    assertTrue("Turn tilt must lerp smoothly rather than snap immediately (first frame=$firstTurnFrameRollDeg)", firstTurnFrameRollDeg > -3.5f)
+    assertTrue("Right turn (+1) must settle smoothly near -6 deg spine side tilt (got $settledRightTurnRollDeg)", settledRightTurnRollDeg in -8.0f..-4.0f)
   }
 
   @Test

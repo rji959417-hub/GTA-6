@@ -411,7 +411,7 @@ data class FbxAnimationClip(
         rThighX = (rawRT - runRootPitch).coerceIn(-66f, 36f)
         lKneeX = jointFlexDeg(lThighDir, lShinDir, max(8f, lKnee[0] * 0.95f)).coerceIn(10f, 108f)
         rKneeX = jointFlexDeg(rThighDir, rShinDir, max(8f, rKnee[0] * 0.95f)).coerceIn(10f, 108f)
-        torsoLean = (17.2f + (spine1[0] + spine2[0]) * 0.14f).coerceIn(15.0f, 20.5f)
+        torsoLean = 17.5f
         val rawLArm = armPitchDeg(lArmDir, lArm[0])
         val rawRArm = armPitchDeg(rArmDir, rArm[0])
         val armBias = -((runRootPitch + torsoLean) * 0.62f)
@@ -421,29 +421,28 @@ data class FbxAnimationClip(
         rElbow = (-jointFlexDeg(rArmDir, rForeDir, 64f).coerceIn(32f, 116f))
         lArmOut = 7.5f
         rArmOut = 7.5f
-        strideBounce = (-0.020f + abs(sin((lThighX - rThighX) * (PI.toFloat() / 180f) * 0.5f)) * 0.056f).coerceIn(-0.026f, 0.040f)
-        pelvisSwayX = ((rThighX - lThighX) / 72f).coerceIn(-1f, 1f) * 0.008f
-        pelvisYawDeg = (hips[1] * 0.35f).coerceIn(-8.5f, 8.5f)
-        pelvisRollDeg = (hips[2] * 0.25f).coerceIn(-4.5f, 4.5f)
-        torsoYawDeg = ((spine1[1] + spine2[1]) * 0.45f).coerceIn(-12.5f, 12.5f)
+        strideBounce = -0.014f
+        pelvisSwayX = 0f
+        pelvisYawDeg = 0f
+        pelvisRollDeg = 0f
+        torsoYawDeg = 0f
         neckPitchDeg = (2.6f + torsoLean * 0.05f).coerceIn(2.6f, 4.2f)
-        headPitchDeg = (-(runRootPitch + torsoLean) * 0.78f - neckPitchDeg * 0.65f + (neck[0] + head[0]) * 0.10f).coerceIn(-29f, -10f)
-        headYawDeg = ((neck[1] + head[1]) * 0.12f).coerceIn(-5.0f, 5.0f)
+        headPitchDeg = (-(runRootPitch + torsoLean) * 0.78f - neckPitchDeg * 0.65f).coerceIn(-29f, -10f)
+        headYawDeg = 0f
         val lPushOff = max(0f, lThighX + runRootPitch) * 0.42f
         val rPushOff = max(0f, rThighX + runRootPitch) * 0.42f
         lAnklePitch = (-lThighX * 0.22f - lKneeX * 0.24f + lPushOff + lFoot[0] * 0.22f).coerceIn(-22f, 34f)
         rAnklePitch = (-rThighX * 0.22f - rKneeX * 0.24f + rPushOff + rFoot[0] * 0.22f).coerceIn(-22f, 34f)
 
-        // Coupled shoulder girdle (protraction/retraction, subtle elevation, athletic sprint hunch)
-        // + posterior deltoid / rear shoulder joint mass flex synced directly to arm swing.
+        // Calm shoulder girdle + posterior deltoid mass flex synced cleanly to arm swing without visible body shake
         val lArmDrive = (-(lArmSwing - armBias) / 40f).coerceIn(-1f, 1f)
         val rArmDrive = (-(rArmSwing - armBias) / 40f).coerceIn(-1f, 1f)
-        lShProtract = (4.2f + lArmDrive * 8.2f - lShoulder[1] * 0.16f).coerceIn(-9.5f, 15.0f)
-        rShProtract = (4.2f + rArmDrive * 8.2f + rShoulder[1] * 0.16f).coerceIn(-9.5f, 15.0f)
-        lShElevate = (0.8f + lArmDrive * 2.8f + abs(lArmDrive) * 0.8f).coerceIn(-3.5f, 5.5f)
-        rShElevate = (0.8f + rArmDrive * 2.8f + abs(rArmDrive) * 0.8f).coerceIn(-3.5f, 5.5f)
-        lShPitch = (5.0f + lArmDrive * 3.0f).coerceIn(0f, 11.5f)
-        rShPitch = (5.0f + rArmDrive * 3.0f).coerceIn(0f, 11.5f)
+        lShProtract = (4.2f + lArmDrive * 4.5f - lShoulder[1] * 0.08f).coerceIn(-6.5f, 11.0f)
+        rShProtract = (4.2f + rArmDrive * 4.5f + rShoulder[1] * 0.08f).coerceIn(-6.5f, 11.0f)
+        lShElevate = (0.6f + lArmDrive * 0.9f).coerceIn(-1.8f, 2.5f)
+        rShElevate = (0.6f + rArmDrive * 0.9f).coerceIn(-1.8f, 2.5f)
+        lShPitch = (4.8f + lArmDrive * 1.2f).coerceIn(0f, 8.5f)
+        rShPitch = (4.8f + rArmDrive * 1.2f).coerceIn(0f, 8.5f)
         lPostDelt = (-lArmDrive).coerceIn(-1f, 1f)
         rPostDelt = (-rArmDrive).coerceIn(-1f, 1f)
       }

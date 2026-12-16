@@ -5273,10 +5273,17 @@ class GameSimulation(var world: WorldData) {
         val yawAlpha = 1f - exp(-yawRate * dt)
         playerYawRad = lerpAngleRad(playerYawRad, targetYaw, yawAlpha)
         val turnSpeedFactor = max(preBlendSpeedNorm, mag * 0.55f).coerceIn(0f, 1f)
+        val deadzonedYawDelta =
+          when {
+            yawDelta > 0.08f -> yawDelta - 0.08f
+            yawDelta < -0.08f -> yawDelta + 0.08f
+            else -> 0f
+          }
         val targetBank =
-          if (isGrounded) (yawDelta / 0.68f).coerceIn(-1f, 1f) * turnSpeedFactor
+          if (isGrounded) (deadzonedYawDelta / 0.85f).coerceIn(-1f, 1f) * turnSpeedFactor
           else 0f
-        turnBankNorm += (targetBank - turnBankNorm) * (1f - exp(-12f * dt))
+        turnBankNorm += (targetBank - turnBankNorm) * (1f - exp(-10f * dt))
+        if (abs(turnBankNorm) < 0.015f && deadzonedYawDelta == 0f) turnBankNorm = 0f
         if (hasMapSteerDir && userLookCooldown <= 0f) {
           val camAlpha = 1f - exp(-3.5f * dt)
           camYawRad = lerpAngleRad(camYawRad, normalizeAngleRad(targetYaw + PI.toFloat()), camAlpha)
@@ -6380,7 +6387,7 @@ class GameSimulation(var world: WorldData) {
         if (dy > 5.0f) {
           smoothedCamGroundY = playerY
         } else {
-          val yRate = if (!isGrounded || dy > 0.65f) 20f else 9.5f
+          val yRate = if (!isGrounded || dy > 0.65f) 18f else 7.5f
           smoothedCamGroundY += (playerY - smoothedCamGroundY) * (1f - exp(-yRate * dt))
         }
         val shakeX = if (camImpactShake > 0.08f) sin(worldTimeSec * 40f) * camImpactShake * 0.14f else 0f
@@ -6410,9 +6417,18 @@ class GameSimulation(var world: WorldData) {
           }
         val rawCamY = shoulderPivot.y + sin(pitch) * effectiveDist * pitchLiftGain
         val neutralShoulderCap = smoothedCamGroundY + 1.28f - sitLookDrop
-        val camY =
+        val targetCamY =
           (if (pitch in -0.04f..0.18f) rawCamY.coerceAtMost(neutralShoulderCap) else rawCamY)
             .coerceIn(minH, max(minH, maxH))
+
+        // Rigid horizontal follow eliminates frame-delta lag jitter & map/horizon shaking during sprint,
+        // while smooth vertical damping prevents terrain micro-bumps from jolting the camera.
+        val camJumpDistXZ = hypot(camX - camPos.x, camZ - camPos.z)
+        val ySmooth = 1f - exp(-10f * dt)
+        val hardTerrainFloor = TerrainHeightfield.elevationAt(camX, camZ) + 0.34f
+        val nextCamY =
+          if (abs(targetCamY - camPos.y) > 4.0f) targetCamY
+          else (camPos.y + (targetCamY - camPos.y) * ySmooth).coerceAtLeast(hardTerrainFloor)
 
         // When pitching upward (pitch < 0), project look target along the true skyward elevation ray
         // so ground clearance clamp never flattens upward visibility!
@@ -6424,18 +6440,23 @@ class GameSimulation(var world: WorldData) {
             val fwdZ = -cos(viewYaw)
             Vec3(
               camX + fwdX * cosElev * 16f,
-              camY + sin(elev) * 16f,
+              nextCamY + sin(elev) * 16f,
               camZ + fwdZ * cosElev * 16f,
             )
           } else {
             shoulderPivot
           }
 
-        // Frame-rate-independent exponential smoothing eliminates camera stutter and horizon shake
-        val lookSmooth = 1f - exp(-28f * dt)
-        val posSmooth = 1f - exp(-22f * dt)
-        camPos = Vec3.lerp(camPos, Vec3(camX, camY, camZ), posSmooth)
-        camLookAt = Vec3.lerp(camLookAt, targetLook, lookSmooth)
+        if (camJumpDistXZ <= 1.25f) {
+          // Zero horizontal spring lag: camera & map glide smoothly in lockstep with player motion
+          camPos = Vec3(camX, nextCamY, camZ)
+          camLookAt = Vec3(targetLook.x, targetLook.y, targetLook.z)
+        } else {
+          // Smooth unified transition only when switching out of vehicles/scope/teleport
+          val unifiedSmooth = 1f - exp(-22f * dt)
+          camPos = Vec3.lerp(camPos, Vec3(camX, nextCamY, camZ), unifiedSmooth)
+          camLookAt = Vec3.lerp(camLookAt, targetLook, unifiedSmooth)
+        }
         val targetFov =
           (cameraMode.baseFovDeg + (if (airborneFallNorm > 0.15f) airborneFallNorm * 6f else 0f)).coerceIn(48f, 84f)
         camFovDeg += (targetFov - camFovDeg) * (1f - exp(-8f * dt))
