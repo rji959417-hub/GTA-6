@@ -2675,6 +2675,8 @@ object GlbLoader {
     private val clipNormMats = Array(model.nodes.size) { FloatArray(16) }
     private val fbxDeltaMats = Array(model.nodes.size) { FloatArray(16) }
     private val fbxNormMats = Array(model.nodes.size) { FloatArray(16) }
+    private val fbxFromDeltaMats = Array(model.nodes.size) { FloatArray(16) }
+    private val fbxFromNormMats = Array(model.nodes.size) { FloatArray(16) }
     private val fbxMat3A = FloatArray(9)
     private val fbxMat3B = FloatArray(9)
     private val fbxMat3C = FloatArray(9)
@@ -2933,6 +2935,8 @@ object GlbLoader {
       embeddedWeight: Float,
       fbxDirectSample: FbxDirectSkeletonSample? = null,
       fbxDirectWeight: Float = 0f,
+      fbxPrevDirectSample: FbxDirectSkeletonSample? = null,
+      fbxCrossFadeAlpha: Float = 1f,
     ) {
       val nodes = model.nodes
       val rig = model.rig
@@ -2940,7 +2944,11 @@ object GlbLoader {
 
       val wDirect = if (fbxDirectSample != null) fbxDirectWeight.coerceIn(0f, 1f) else 0f
       val wEmbed = if (embeddedClip != null && wDirect < 0.999f) embeddedWeight.coerceIn(0f, 1f) else 0f
-      val computePose = (wDirect < 0.999f && wEmbed < 0.999f) || (wDirect > 0.001f && fbxDirectSample?.preserveWeaponArms == true)
+      val crossAlpha = fbxCrossFadeAlpha.coerceIn(0f, 1f)
+      val computeCrossDirect = wDirect > 0.001f && fbxDirectSample != null && fbxPrevDirectSample != null && crossAlpha < 0.999f
+      val computePose =
+        (wDirect < 0.999f && wEmbed < 0.999f) ||
+          (wDirect > 0.001f && (fbxDirectSample?.preserveWeaponArms == true || (computeCrossDirect && fbxPrevDirectSample?.preserveWeaponArms == true)))
       val computeClip = wEmbed > 0.001f && embeddedClip != null
       val computeDirect = wDirect > 0.001f && fbxDirectSample != null
 
@@ -2969,7 +2977,13 @@ object GlbLoader {
       }
 
       if (computeDirect && fbxDirectSample != null) {
-        evaluateFbxDirectNodeMats(pose, fbxDirectSample)
+        evaluateFbxDirectNodeMats(pose, fbxDirectSample, fbxDeltaMats, fbxNormMats)
+        if (computeCrossDirect && fbxPrevDirectSample != null) {
+          evaluateFbxDirectNodeMats(pose, fbxPrevDirectSample, fbxFromDeltaMats, fbxFromNormMats)
+          for (i in nodes.indices) {
+            blendRigidScaledMat4(fbxNormMats[i], fbxFromNormMats[i], fbxNormMats[i], crossAlpha)
+          }
+        }
       }
 
       when {
@@ -3509,6 +3523,8 @@ object GlbLoader {
     private fun evaluateFbxDirectNodeMats(
       pose: GlbCharacterPose,
       sample: FbxDirectSkeletonSample,
+      outDeltaMats: Array<FloatArray> = fbxDeltaMats,
+      outNormMats: Array<FloatArray> = fbxNormMats,
     ) {
       val nodes = model.nodes
       val rig = model.rig
@@ -3525,7 +3541,7 @@ object GlbLoader {
       for (nodeIdx in model.dfsOrder) {
         val node = nodes[nodeIdx]
         val hasParent = node.parentIndex in nodes.indices
-        val parentDelta = if (hasParent) fbxDeltaMats[node.parentIndex] else null
+        val parentDelta = if (hasParent) outDeltaMats[node.parentIndex] else null
 
         val isArmOrChild =
           nodeIdx == rig.leftArm ||
@@ -3717,11 +3733,11 @@ object GlbLoader {
         }
 
         if (parentDelta != null) {
-          mulMat4(fbxDeltaMats[nodeIdx], parentDelta, localDelta)
+          mulMat4(outDeltaMats[nodeIdx], parentDelta, localDelta)
         } else {
-          System.arraycopy(localDelta, 0, fbxDeltaMats[nodeIdx], 0, 16)
+          System.arraycopy(localDelta, 0, outDeltaMats[nodeIdx], 0, 16)
         }
-        mulMat4(fbxNormMats[nodeIdx], fbxDeltaMats[nodeIdx], node.bindNormMatrix)
+        mulMat4(outNormMats[nodeIdx], outDeltaMats[nodeIdx], node.bindNormMatrix)
       }
     }
 

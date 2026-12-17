@@ -302,11 +302,16 @@ class FbxAnimLoaderTest {
   }
 
   @Test
-  fun fastRunFbxPlaysOnlyWhileMovingScalesWithSpeedAndCrossFadesSmoothlyToIdle() {
+  fun fastRunAndIdleFbxCrossFadeOver02sWithClampedTimeScaleAndNoArmsUpPose() {
     val fastRunFile =
       listOf(
         java.io.File("Fast_Run.fbx"),
         java.io.File("../Fast_Run.fbx"),
+      ).firstOrNull { it.isFile } ?: return
+    val idleFile =
+      listOf(
+        java.io.File("Idle.fbx"),
+        java.io.File("../Idle.fbx"),
       ).firstOrNull { it.isFile } ?: return
     val heroFile =
       listOf(
@@ -314,10 +319,13 @@ class FbxAnimLoaderTest {
         java.io.File("../cyber_male_charector.glb"),
       ).firstOrNull { it.isFile } ?: return
 
-    val clip = FbxAnimLoader.parseFbxBytes(fastRunFile.readBytes(), fallbackName = "Fast_Run.fbx")
-    assertTrue("Fast_Run.fbx duration must be > 0.35s (got ${clip.durationSec})", clip.durationSec > 0.35f)
-    assertTrue("Fast_Run.fbx must have >= 40 Mixamo bones (got ${clip.orderedBones.size})", clip.orderedBones.size >= 40)
-    assertTrue("Fast_Run.fbx must contain curve tracks", clip.hasCurveTracks())
+    val runClip = FbxAnimLoader.parseFbxBytes(fastRunFile.readBytes(), fallbackName = "Fast_Run.fbx")
+    val idleClip = FbxAnimLoader.parseFbxBytes(idleFile.readBytes(), fallbackName = "Idle.fbx")
+    assertTrue("Fast_Run.fbx duration must be > 0.35s (got ${runClip.durationSec})", runClip.durationSec > 0.35f)
+    assertTrue("Fast_Run.fbx must have >= 40 Mixamo bones (got ${runClip.orderedBones.size})", runClip.orderedBones.size >= 40)
+    assertTrue("Idle.fbx duration must be > 1.0s (got ${idleClip.durationSec})", idleClip.durationSec > 1.0f)
+    assertTrue("Idle.fbx must have >= 40 Mixamo bones (got ${idleClip.orderedBones.size})", idleClip.orderedBones.size >= 40)
+    assertTrue("Idle.fbx must contain curve tracks", idleClip.hasCurveTracks())
 
     val hero =
       com.example.game.gl.GlbLoader.parseGlbBytes(
@@ -325,42 +333,69 @@ class FbxAnimLoaderTest {
         targetHeightMeters = com.example.game.gl.GlbGpuModel.TARGET_HERO_HEIGHT_METERS,
       )
     val ws = com.example.game.gl.GlbLoader.PoseWorkspace(hero)
-    val mixer = CharacterAnimationMixer(mapOf(FbxAnimKey.RUN to clip))
-
-    // 1. Stopped on frame 0: run clip must stay inactive and idle pose stays grounded
-    val idlePose =
-      com.example.game.gl.GlbGpuModel.buildHumanoidPose(
-        walkCycle = 0f,
-        speedNorm = 0f,
-        isSprinting = false,
-        isSwimming = false,
-        fallProgress = 0f,
-        worldTimeSec = 0f,
+    val mixer =
+      CharacterAnimationMixer(
+        mapOf(
+          FbxAnimKey.IDLE to idleClip,
+          FbxAnimKey.RUN to runClip,
+        ),
       )
-    mixer.updateAndEvaluatePose(
-      dtSec = 0.016f,
-      basePose = idlePose,
-      speedNorm = 0f,
-      isMovingOnFoot = false,
-      isShooting = false,
-      hasSpecialOverride = false,
-      equippedWeapon = WeaponType.FISTS,
-      aimNorm = 0f,
-    )
-    assertEquals(0f, mixer.activeDirectWeight, 0.001f)
-    assertEquals(null, mixer.activeDirectSample)
 
-    // 2. While moving on foot: Fast_Run.fbx ramps up smoothly (~0.20s) and drives full-body running on cyber_male_charector.glb
+    val idleBase = com.example.game.gl.GlbCharacterPose()
+    // 1. When stopped, Idle.fbx plays immediately at activeDirectWeight == 1.0 (arms stay naturally lowered, never bind A-pose)
+    val p0 =
+      mixer.updateAndEvaluatePose(
+        dtSec = 0.016f,
+        basePose = idleBase,
+        speedNorm = 0f,
+        isMovingOnFoot = false,
+        isShooting = false,
+        hasSpecialOverride = false,
+        equippedWeapon = WeaponType.FISTS,
+        aimNorm = 0f,
+      )
+    assertEquals(FbxAnimKey.IDLE, mixer.currentKey)
+    assertEquals(1.0f, mixer.activeDirectWeight, 0.001f)
+    assertNotNull(mixer.activeDirectSample)
+    ws.evaluatePoseWithEmbeddedClip(
+      pose = p0,
+      embeddedClip = null,
+      embeddedTimeSec = 0f,
+      embeddedWeight = 0f,
+      fbxDirectSample = mixer.activeDirectSample,
+      fbxDirectWeight = mixer.activeDirectWeight,
+      fbxPrevDirectSample = mixer.prevDirectSample,
+      fbxCrossFadeAlpha = mixer.directCrossFadeAlpha,
+    )
+    var minIdleVertexY = Float.POSITIVE_INFINITY
+    for (verts in ws.partAnimatedVerts) {
+      var v = 0
+      while (v + 2 < verts.size) {
+        if (verts[v + 1] < minIdleVertexY) minIdleVertexY = verts[v + 1]
+        v += 8
+      }
+    }
+    val lShoulderY = ws.nodeAnimMats[hero.rig.leftArm][13]
+    val rShoulderY = ws.nodeAnimMats[hero.rig.rightArm][13]
+    val lHandIdleY = ws.nodeAnimMats[hero.rig.leftHand][13]
+    val rHandIdleY = ws.nodeAnimMats[hero.rig.rightHand][13]
+    println("IDLE_METRICS minY=$minIdleVertexY lShY=$lShoulderY lHandY=$lHandIdleY rShY=$rShoulderY rHandY=$rHandIdleY")
+    assertTrue("Idle.fbx must lower left hand well below shoulder (hand=$lHandIdleY, sh=$lShoulderY)", lHandIdleY < lShoulderY - 0.25f)
+    assertTrue("Idle.fbx must lower right hand well below shoulder (hand=$rHandIdleY, sh=$rShoulderY)", rHandIdleY < rShoulderY - 0.25f)
+    assertTrue("Idle.fbx feet must sit cleanly near ground Y=0 (minY=$minIdleVertexY)", minIdleVertexY in -0.04f..0.04f)
+
+    // 2. Move on foot -> crossFadeTo Fast_Run.fbx over 0.20s while keeping activeDirectWeight == 1.0 (never drops to bind pose)
     var maxFootSepZ = 0f
     var maxHandSepZ = 0f
     var maxRootDriftXZ = 0f
     var minRunVertexY = Float.POSITIVE_INFINITY
     var maxRunVertexY = Float.NEGATIVE_INFINITY
+    var maxTransitionHandY = Float.NEGATIVE_INFINITY
     for (frame in 0 until 60) {
       val pose =
         mixer.updateAndEvaluatePose(
           dtSec = 0.016f,
-          basePose = idlePose,
+          basePose = idleBase,
           speedNorm = 1.0f,
           isMovingOnFoot = true,
           isShooting = false,
@@ -368,6 +403,7 @@ class FbxAnimLoaderTest {
           equippedWeapon = WeaponType.FISTS,
           aimNorm = 0f,
         )
+      assertEquals("Never leave skeleton without an active action during run start/run", 1.0f, mixer.activeDirectWeight, 0.001f)
       ws.evaluatePoseWithEmbeddedClip(
         pose = pose,
         embeddedClip = null,
@@ -375,7 +411,10 @@ class FbxAnimLoaderTest {
         embeddedWeight = 0f,
         fbxDirectSample = mixer.activeDirectSample,
         fbxDirectWeight = mixer.activeDirectWeight,
+        fbxPrevDirectSample = mixer.prevDirectSample,
+        fbxCrossFadeAlpha = mixer.directCrossFadeAlpha,
       )
+      maxTransitionHandY = kotlin.math.max(maxTransitionHandY, kotlin.math.max(ws.nodeAnimMats[hero.rig.leftHand][13], ws.nodeAnimMats[hero.rig.rightHand][13]))
       if (frame >= 20) {
         val hipsMat = ws.nodeAnimMats[hero.rig.hips]
         val driftXZ = kotlin.math.hypot(hipsMat[12].toDouble(), hipsMat[14].toDouble()).toFloat()
@@ -396,7 +435,7 @@ class FbxAnimLoaderTest {
       }
     }
     assertEquals(FbxAnimKey.RUN, mixer.currentKey)
-    assertTrue("Fast_Run.fbx direct weight must reach 1.0 while running (got ${mixer.activeDirectWeight})", mixer.activeDirectWeight > 0.99f)
+    assertEquals(1.0f, mixer.directCrossFadeAlpha, 0.001f)
     assertTrue("Fast_Run.fbx must stay strictly in-place (rootDriftXZ=$maxRootDriftXZ)", maxRootDriftXZ < 0.05f)
     assertTrue("Fast_Run.fbx must drive vigorous running leg stride (footSep=$maxFootSepZ)", maxFootSepZ >= 0.45f)
     assertTrue("Fast_Run.fbx must drive athletic arm swing (handSep=$maxHandSepZ)", maxHandSepZ >= 0.30f)
@@ -406,24 +445,39 @@ class FbxAnimLoaderTest {
       minRunVertexY in -0.025f..0.025f,
     )
 
-    // 3. When player stops, return smoothly (~0.20s crossFade) to existing idle pose and freeze run clip timer
-    val tBeforeStop = mixer.clipTimeSec(FbxAnimKey.RUN)
+    // 3. Dropping speed below 10% threshold (e.g. 0.09f) switches immediately to IDLE and crossFades over 0.20s with NO arms-up spike & NO stopped skeleton
     mixer.updateAndEvaluatePose(
       dtSec = 0.08f,
-      basePose = idlePose,
-      speedNorm = 0f,
-      isMovingOnFoot = false,
+      basePose = idleBase,
+      speedNorm = 0.09f,
+      isMovingOnFoot = true,
       isShooting = false,
       hasSpecialOverride = false,
       equippedWeapon = WeaponType.FISTS,
       aimNorm = 0f,
     )
-    assertEquals("Run clip timeScale must be 0 when stopped", tBeforeStop, mixer.clipTimeSec(FbxAnimKey.RUN), 0.0001f)
-    assertTrue("Stopping should be mid crossFade after ~0.08s (w=${mixer.activeDirectWeight})", mixer.activeDirectWeight in 0.25f..0.85f)
+    assertEquals("Speed below 10% must switch immediately to IDLE", FbxAnimKey.IDLE, mixer.currentKey)
+    assertEquals("CrossFadeTo IDLE must keep activeDirectWeight at 1.0", 1.0f, mixer.activeDirectWeight, 0.001f)
+    assertNotNull("Mid-0.2s crossFade must preserve prevDirectSample from RUN", mixer.prevDirectSample)
+    assertTrue("Mid-0.2s crossFade at 0.08s must be smoothly mid-blend (alpha=${mixer.directCrossFadeAlpha})", mixer.directCrossFadeAlpha in 0.20f..0.80f)
+    ws.evaluatePoseWithEmbeddedClip(
+      pose = idleBase,
+      embeddedClip = null,
+      embeddedTimeSec = 0f,
+      embeddedWeight = 0f,
+      fbxDirectSample = mixer.activeDirectSample,
+      fbxDirectWeight = mixer.activeDirectWeight,
+      fbxPrevDirectSample = mixer.prevDirectSample,
+      fbxCrossFadeAlpha = mixer.directCrossFadeAlpha,
+    )
+    val midStopLHandY = ws.nodeAnimMats[hero.rig.leftHand][13]
+    val midStopRHandY = ws.nodeAnimMats[hero.rig.rightHand][13]
+    assertTrue("Arms must NEVER shoot up above shoulders mid-stop (L=$midStopLHandY, R=$midStopRHandY)", midStopLHandY < lShoulderY && midStopRHandY < rShoulderY)
+
     repeat(2) {
       mixer.updateAndEvaluatePose(
         dtSec = 0.07f,
-        basePose = idlePose,
+        basePose = idleBase,
         speedNorm = 0f,
         isMovingOnFoot = false,
         isShooting = false,
@@ -432,28 +486,51 @@ class FbxAnimLoaderTest {
         aimNorm = 0f,
       )
     }
-    assertTrue("Stopping must finish ~0.2s crossFade back to idle (w=${mixer.activeDirectWeight})", mixer.activeDirectWeight < 0.001f)
+    assertEquals("After 0.2s crossFadeTo IDLE finishes, alpha reaches 1.0", 1.0f, mixer.directCrossFadeAlpha, 0.001f)
+    assertEquals(null, mixer.prevDirectSample)
+    assertEquals(1.0f, mixer.activeDirectWeight, 0.001f)
+    val tRunAfterCrossFade = mixer.clipTimeSec(FbxAnimKey.RUN)
+    mixer.updateAndEvaluatePose(
+      dtSec = 0.08f,
+      basePose = idleBase,
+      speedNorm = 0f,
+      isMovingOnFoot = false,
+      isShooting = false,
+      hasSpecialOverride = false,
+      equippedWeapon = WeaponType.FISTS,
+      aimNorm = 0f,
+    )
+    assertEquals("Run timer must stay paused once IDLE crossFade finishes", tRunAfterCrossFade, mixer.clipTimeSec(FbxAnimKey.RUN), 0.0001f)
+    ws.evaluatePoseWithEmbeddedClip(
+      pose = idleBase,
+      embeddedClip = null,
+      embeddedTimeSec = 0f,
+      embeddedWeight = 0f,
+      fbxDirectSample = mixer.activeDirectSample,
+      fbxDirectWeight = mixer.activeDirectWeight,
+      fbxPrevDirectSample = mixer.prevDirectSample,
+      fbxCrossFadeAlpha = mixer.directCrossFadeAlpha,
+    )
+    assertTrue("Stopped idle left hand must remain lowered below shoulder", ws.nodeAnimMats[hero.rig.leftHand][13] < lShoulderY - 0.25f)
+    assertTrue("Stopped idle right hand must remain lowered below shoulder", ws.nodeAnimMats[hero.rig.rightHand][13] < rShoulderY - 0.25f)
 
-    // 4. Verify speed scaling (timeScale = currentSpeed / baseRunSpeed) advances clip time proportionally
-    fun measureTimeAdvancement(speedNorm: Float): Float {
-      val m = CharacterAnimationMixer(mapOf(FbxAnimKey.RUN to clip))
-      m.updateAndEvaluatePose(0.05f, idlePose, speedNorm, isMovingOnFoot = true, isShooting = false, hasSpecialOverride = false, equippedWeapon = WeaponType.FISTS, aimNorm = 0f)
+    // 4. Verify run clip timeScale is clamped strictly between 0.9 and 1.2 (never slow motion!)
+    fun measureRunTimeAdvancement(speedNorm: Float): Float {
+      val m = CharacterAnimationMixer(mapOf(FbxAnimKey.IDLE to idleClip, FbxAnimKey.RUN to runClip))
+      m.updateAndEvaluatePose(0.05f, idleBase, speedNorm, isMovingOnFoot = true, isShooting = false, hasSpecialOverride = false, equippedWeapon = WeaponType.FISTS, aimNorm = 0f)
       val t0 = m.clipTimeSec(FbxAnimKey.RUN)
-      m.updateAndEvaluatePose(0.10f, idlePose, speedNorm, isMovingOnFoot = true, isShooting = false, hasSpecialOverride = false, equippedWeapon = WeaponType.FISTS, aimNorm = 0f)
+      m.updateAndEvaluatePose(0.10f, idleBase, speedNorm, isMovingOnFoot = true, isShooting = false, hasSpecialOverride = false, equippedWeapon = WeaponType.FISTS, aimNorm = 0f)
       val t1 = m.clipTimeSec(FbxAnimKey.RUN)
       return t1 - t0
     }
-    val slowAdv = measureTimeAdvancement(0.45f)
-    val baseAdv = measureTimeAdvancement(1.00f)
-    val fastAdv = measureTimeAdvancement(1.25f)
-    assertEquals(0.045f, slowAdv, 0.002f)
-    assertEquals(0.100f, baseAdv, 0.002f)
-    assertEquals(0.125f, fastAdv, 0.002f)
+    assertEquals("Low moving speed (0.25) must clamp run timeScale to 0.9", 0.090f, measureRunTimeAdvancement(0.25f), 0.002f)
+    assertEquals("Normal run speed (1.0) must play at 1.0", 0.100f, measureRunTimeAdvancement(1.00f), 0.002f)
+    assertEquals("High speed (1.35) must clamp run timeScale to 1.2", 0.120f, measureRunTimeAdvancement(1.35f), 0.002f)
 
-    // 5. Armed running preserves weapon grip arms while driving legs/torso via Fast_Run.fbx
+    // 5. Armed idle & running preserve weapon grip arms while legs/torso use Idle.fbx / Fast_Run.fbx
     mixer.updateAndEvaluatePose(
       dtSec = 0.05f,
-      basePose = idlePose,
+      basePose = idleBase,
       speedNorm = 1.0f,
       isMovingOnFoot = true,
       isShooting = false,
@@ -462,6 +539,17 @@ class FbxAnimLoaderTest {
       aimNorm = 0f,
     )
     assertTrue("Armed running must preserve weapon grip arms", mixer.activeDirectSample?.preserveWeaponArms == true)
+    mixer.updateAndEvaluatePose(
+      dtSec = 0.05f,
+      basePose = idleBase,
+      speedNorm = 0f,
+      isMovingOnFoot = false,
+      isShooting = false,
+      hasSpecialOverride = false,
+      equippedWeapon = WeaponType.ASSAULT_RIFLE,
+      aimNorm = 0f,
+    )
+    assertTrue("Armed idle must preserve weapon grip arms", mixer.activeDirectSample?.preserveWeaponArms == true)
   }
 
   @Test

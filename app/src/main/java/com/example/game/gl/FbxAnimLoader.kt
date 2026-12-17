@@ -58,6 +58,7 @@ data class FbxBoneTrack(
 )
 
 enum class FbxPoseMode {
+  IDLE,
   RUN,
   SHOOT,
   GAMEPLAY,
@@ -201,6 +202,10 @@ data class FbxAnimationClip(
           if (rawDeltaY < 0f) (rawDeltaY * 0.85f).coerceIn(-0.20f, 0f)
           else (rawDeltaY * 0.14f).coerceIn(0f, 0.045f)
         hipsRollOffsetDeg = -clampedTurn * 6f
+      }
+      FbxPoseMode.IDLE -> {
+        hipsDeltaY = 0f
+        hipsRollOffsetDeg = 0f
       }
       FbxPoseMode.RUN -> {
         // Steady athletic hip drop keeps bent-knee running shoes planted cleanly on Y=0 with zero vertical bounce/shake.
@@ -475,6 +480,7 @@ data class FbxAnimationClip(
         lAnklePitch = lFoot[0].coerceIn(-24f, 24f)
         rAnklePitch = rFoot[0].coerceIn(-24f, 24f)
       }
+      FbxPoseMode.IDLE,
       FbxPoseMode.GAMEPLAY -> {
         // Straight, upright standing posture without crouch or sideways hip tilt;
         // when playing Gunplay.fbx, preserve the directional two-handed/ready gunplay arm stance.

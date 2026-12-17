@@ -4221,7 +4221,7 @@ class ViceGlRenderer(
       speedNorm = sim.playerSpeedNorm,
       isSprinting = isSprinting,
       isGrounded = sim.isGrounded && !sim.isSwimming && sim.dropPhase == DropPhase.GROUND,
-      hasFbxDirectRun = glbHero.hasRunningFbxClip,
+      hasFbxDirectRun = glbHero.hasRunningFbxClip || glbHero.hasIdleFbxClip,
     )
   }
 

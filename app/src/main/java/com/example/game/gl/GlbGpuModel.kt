@@ -35,6 +35,13 @@ enum class FbxAnimKey(
   val remoteUrl: String,
   val poseMode: FbxPoseMode,
 ) {
+  IDLE(
+    key = "idle",
+    primaryFileName = "Idle.fbx",
+    fallbackFileNames = listOf("idle.fbx"),
+    remoteUrl = "https://raw.githubusercontent.com/rj959417-hub/GTA-6/main/public/assets/aistudio/Idle.fbx",
+    poseMode = FbxPoseMode.IDLE,
+  ),
   RUN(
     key = "run",
     primaryFileName = "Fast_Run.fbx",
@@ -59,7 +66,7 @@ enum class FbxAnimKey(
   GAMEPLAY(
     key = "gameplay",
     primaryFileName = "Gunplay.fbx",
-    fallbackFileNames = listOf("Gameplay.fbx", "Gameplay%20(1).fbx", "Gunplay%20(1).fbx", "Idle.fbx"),
+    fallbackFileNames = listOf("Gameplay.fbx", "Gameplay%20(1).fbx", "Gunplay%20(1).fbx"),
     remoteUrl = "https://raw.githubusercontent.com/rj959417-hub/GTA-6/main/public/assets/aistudio/Gameplay.fbx",
     poseMode = FbxPoseMode.GAMEPLAY,
   ),
@@ -133,11 +140,19 @@ class CharacterAnimationMixer(
   private var idleTransitionActive = false
   private var wasMovingOnFoot = false
 
-  // Direct full-3D skeletal retargeting state for complex non-robotic clips (Swimming.fbx, Jump-1.fbx)
+  // Direct full-3D skeletal retargeting state for Idle.fbx, Fast_Run.fbx, Swimming.fbx & Jump-1.fbx
   var activeDirectSample: FbxDirectSkeletonSample? = null
+    private set
+  var prevDirectSample: FbxDirectSkeletonSample? = null
     private set
   var activeDirectWeight: Float = 0f
     private set
+  var directCrossFadeAlpha: Float = 1f
+    private set
+  private var currentDirectKey: FbxAnimKey? = null
+  private var fromDirectKey: FbxAnimKey? = null
+  private var directCrossElapsedSec = 0f
+  private var directCrossDurationSec = 0.20f
   private var lastDirectKey: FbxAnimKey? = null
   private var directFadeWeight = 0f
   private var wasJumpingLastFrame = false
@@ -147,21 +162,44 @@ class CharacterAnimationMixer(
     for (k in FbxAnimKey.entries) {
       clipTimesSec[k] = 0f
     }
-    initialClips[FbxAnimKey.GAMEPLAY]?.let { clip ->
-      actionsRef["gunplay"] = clip
-      playAnim(FbxAnimKey.GAMEPLAY, fadeDurationSec = 0.1f)
+    val idleClip = initialClips[FbxAnimKey.IDLE]
+    if (idleClip != null) {
+      actionsRef["idle"] = idleClip
+      currentDirectKey = FbxAnimKey.IDLE
+      lastDirectKey = FbxAnimKey.IDLE
+      directFadeWeight = 1f
+      activeDirectWeight = 1f
+      directCrossFadeAlpha = 1f
+      playAnim(FbxAnimKey.IDLE, fadeDurationSec = 0.01f)
+    } else {
+      initialClips[FbxAnimKey.GAMEPLAY]?.let { clip ->
+        actionsRef["gunplay"] = clip
+        playAnim(FbxAnimKey.GAMEPLAY, fadeDurationSec = 0.1f)
+      }
     }
   }
 
   fun registerClip(key: FbxAnimKey, clip: FbxAnimationClip) {
     actions[key] = clip
-    if (key == FbxAnimKey.GAMEPLAY) {
-      actionsRef["gunplay"] = clip
-      if (currentKey == null) {
-        playAnim(FbxAnimKey.GAMEPLAY, fadeDurationSec = 0.1f)
+    when (key) {
+      FbxAnimKey.IDLE -> {
+        actionsRef["idle"] = clip
+        if (currentKey == null || currentKey == FbxAnimKey.GAMEPLAY) {
+          currentDirectKey = FbxAnimKey.IDLE
+          lastDirectKey = FbxAnimKey.IDLE
+          directFadeWeight = 1f
+          activeDirectWeight = 1f
+          directCrossFadeAlpha = 1f
+          playAnim(FbxAnimKey.IDLE, fadeDurationSec = 0.2f)
+        }
       }
-    } else {
-      actionsRef[key.key] = clip
+      FbxAnimKey.GAMEPLAY -> {
+        actionsRef["gunplay"] = clip
+        if (currentKey == null && !actions.containsKey(FbxAnimKey.IDLE)) {
+          playAnim(FbxAnimKey.GAMEPLAY, fadeDurationSec = 0.1f)
+        }
+      }
+      else -> actionsRef[key.key] = clip
     }
   }
 
@@ -176,7 +214,13 @@ class CharacterAnimationMixer(
       } else {
         playAnim(key, fadeDurationSec = 0.1f)
       }
-    } else if (key == FbxAnimKey.GAMEPLAY && currentKey == null) {
+    } else if (key == FbxAnimKey.IDLE && (currentKey == null || currentKey == FbxAnimKey.GAMEPLAY)) {
+      currentDirectKey = FbxAnimKey.IDLE
+      lastDirectKey = FbxAnimKey.IDLE
+      directFadeWeight = 1f
+      activeDirectWeight = 1f
+      playAnim(FbxAnimKey.IDLE, fadeDurationSec = 0.2f)
+    } else if (key == FbxAnimKey.GAMEPLAY && currentKey == null && !actions.containsKey(FbxAnimKey.IDLE)) {
       playAnim(FbxAnimKey.GAMEPLAY, fadeDurationSec = 0.1f)
     }
   }
@@ -228,12 +272,14 @@ class CharacterAnimationMixer(
     val hasSwimClip = actions.containsKey(FbxAnimKey.SWIM)
     val hasJumpClip = actions.containsKey(FbxAnimKey.JUMP)
     val hasRunClip = actions.containsKey(FbxAnimKey.RUN)
+    val hasIdleClip = actions.containsKey(FbxAnimKey.IDLE)
+    val movingOnFoot = isMovingOnFoot && speedNorm >= GlbGpuModel.RUN_STOP_SPEED_THRESHOLD
     val activeSwimFbx = isSwimming && !hasSpecialOverride && hasSwimClip
     val activeJumpAirFbx = isJumping && !isSwimming && !hasSpecialOverride && hasJumpClip
 
     // Trigger brief natural landing absorption tail from Jump-1.fbx on touchdown
     if (wasJumpingLastFrame && !activeJumpAirFbx && !activeSwimFbx && !hasSpecialOverride && hasJumpClip) {
-      jumpLandingTailSec = if (isMovingOnFoot) 0.13f else 0.22f
+      jumpLandingTailSec = if (movingOnFoot) 0.13f else 0.22f
     }
     if (activeJumpAirFbx || activeSwimFbx || hasSpecialOverride) {
       jumpLandingTailSec = 0f
@@ -245,12 +291,12 @@ class CharacterAnimationMixer(
 
     // Smooth Three.js-style multi-state weights for Idle <-> Walk <-> Run <-> Turn Left/Right
     val spd = speedNorm.coerceIn(0f, 1.35f)
-    val walkTier = if (!isMovingOnFoot || hasSpecialOverride || inAirOrWater) 0f else ((spd - 0.06f) / 0.34f).coerceIn(0f, 1f)
-    val runTierRaw = if (!isMovingOnFoot || hasSpecialOverride || inAirOrWater) 0f else ((spd - 0.42f) / 0.38f).coerceIn(0f, 1f)
+    val walkTier = if (!movingOnFoot || hasSpecialOverride || inAirOrWater) 0f else ((spd - 0.06f) / 0.34f).coerceIn(0f, 1f)
+    val runTierRaw = if (!movingOnFoot || hasSpecialOverride || inAirOrWater) 0f else ((spd - 0.42f) / 0.38f).coerceIn(0f, 1f)
     val runTier = runTierRaw * runTierRaw * (3f - 2f * runTierRaw)
-    val targetIdleW = if (!isMovingOnFoot || hasSpecialOverride || inAirOrWater) 1f else (1f - walkTier).coerceIn(0f, 1f)
-    val targetWalkW = if (!isMovingOnFoot || hasSpecialOverride || inAirOrWater) 0f else (walkTier * (1f - runTier)).coerceIn(0f, 1f)
-    val targetRunW = if (!isMovingOnFoot || hasSpecialOverride || inAirOrWater) 0f else runTier.coerceIn(0f, 1f)
+    val targetIdleW = if (!movingOnFoot || hasSpecialOverride || inAirOrWater) 1f else (1f - walkTier).coerceIn(0f, 1f)
+    val targetWalkW = if (!movingOnFoot || hasSpecialOverride || inAirOrWater) 0f else (walkTier * (1f - runTier)).coerceIn(0f, 1f)
+    val targetRunW = if (!movingOnFoot || hasSpecialOverride || inAirOrWater) 0f else runTier.coerceIn(0f, 1f)
     val turnMag = abs(smoothedTurnBank)
     val targetTurnLeftW = if (hasSpecialOverride || smoothedTurnBank <= 0.05f) 0f else ((smoothedTurnBank - 0.05f) / 0.65f).coerceIn(0f, 1f)
     val targetTurnRightW = if (hasSpecialOverride || smoothedTurnBank >= -0.05f) 0f else ((-smoothedTurnBank - 0.05f) / 0.65f).coerceIn(0f, 1f)
@@ -264,22 +310,24 @@ class CharacterAnimationMixer(
 
     locomotionState =
       when {
-        !isMovingOnFoot || hasSpecialOverride || inAirOrWater -> LocomotionAnimState.IDLE
+        !movingOnFoot || hasSpecialOverride || inAirOrWater -> LocomotionAnimState.IDLE
         turnMag > 0.38f && smoothedTurnBank > 0f -> LocomotionAnimState.TURN_LEFT
         turnMag > 0.38f && smoothedTurnBank < 0f -> LocomotionAnimState.TURN_RIGHT
         runTier >= 0.45f -> LocomotionAnimState.RUN
         else -> LocomotionAnimState.WALK
       }
 
-    val isSaluting = !hasSpecialOverride && !inAirOrWater && !isShooting && !isMovingOnFoot && activeEmote == EmoteType.SALUTE
-    val activeRunFbx = isMovingOnFoot && !isShooting && !inAirOrWater && !hasSpecialOverride && hasRunClip
+    val isSaluting = !hasSpecialOverride && !inAirOrWater && !isShooting && !movingOnFoot && activeEmote == EmoteType.SALUTE
+    val activeRunFbx = movingOnFoot && !isShooting && !inAirOrWater && !hasSpecialOverride && hasRunClip
+    val activeIdleFbx = !movingOnFoot && !isShooting && !inAirOrWater && !hasSpecialOverride && !isSaluting && hasIdleClip
     val desiredKey =
       when {
         activeSwimFbx -> FbxAnimKey.SWIM
         activeJumpAirFbx -> FbxAnimKey.JUMP
         isShooting -> FbxAnimKey.SHOOT
-        isMovingOnFoot -> FbxAnimKey.RUN
+        movingOnFoot -> FbxAnimKey.RUN
         isSaluting -> FbxAnimKey.SALUTE
+        hasIdleClip -> FbxAnimKey.IDLE
         else -> FbxAnimKey.GAMEPLAY
       }
 
@@ -290,7 +338,7 @@ class CharacterAnimationMixer(
         desiredKey == FbxAnimKey.SWIM -> 0.24f
         desiredKey == FbxAnimKey.SHOOT -> 0.12f
         desiredKey == FbxAnimKey.SALUTE -> 0.16f
-        desiredKey == FbxAnimKey.RUN -> 0.20f
+        desiredKey == FbxAnimKey.RUN || desiredKey == FbxAnimKey.IDLE -> 0.20f
         else -> 0.20f
       }
     playAnim(desiredKey, fadeDurationSec = initialFade)
@@ -331,59 +379,95 @@ class CharacterAnimationMixer(
     }
     wasJumpingLastFrame = activeJumpAirFbx
 
-    // Advance active & fading-out clip timers:
-    // Run clip plays ONLY while moving on foot with timeScale = currentSpeed / baseRunSpeed (speedNorm / 1.0f).
-    val swimSpeedScale =
-      if (speedNorm > 0.08f) (0.88f + speedNorm.coerceIn(0f, 1.2f) * 0.34f).coerceIn(0.85f, 1.28f)
-      else 0.58f
-    val runTimeScale =
-      if (isMovingOnFoot && !hasSpecialOverride && !inAirOrWater) speedNorm.coerceIn(0.05f, 1.5f)
-      else 0f
-    val activeK = currentKey
-    if (activeK != null && activeK != FbxAnimKey.JUMP) {
-      val timeScale =
-        when (activeK) {
-          FbxAnimKey.RUN -> runTimeScale
-          FbxAnimKey.SWIM -> swimSpeedScale
-          FbxAnimKey.SHOOT -> 1.0f
-          FbxAnimKey.GAMEPLAY -> 1.0f
-          FbxAnimKey.SALUTE -> 1.0f
-          FbxAnimKey.JUMP -> 1.0f
-        }
-      clipTimesSec[activeK] = (clipTimesSec[activeK] ?: 0f) + safeDt * timeScale
-    }
-    val prevK = previousKey
-    if (prevK != null && prevK != FbxAnimKey.JUMP && crossAlpha < 0.999f) {
-      val prevScale =
-        when (prevK) {
-          FbxAnimKey.RUN -> runTimeScale
-          FbxAnimKey.SWIM -> swimSpeedScale
-          else -> 1.0f
-        }
-      clipTimesSec[prevK] = (clipTimesSec[prevK] ?: 0f) + safeDt * prevScale
-    }
-
-    // Update direct full-3D skeletal retargeting sample & smooth quaternion SLERP weight for Fast_Run.fbx, Swimming.fbx & Jump-1.fbx
+    // Update direct full-3D skeletal retargeting target & true 0.20s crossFadeTo between Idle.fbx and Fast_Run.fbx
     val targetDirectKey: FbxAnimKey? =
       when {
         activeSwimFbx -> FbxAnimKey.SWIM
         activeJumpAirFbx -> FbxAnimKey.JUMP
         jumpLandingTailSec > 0f && hasJumpClip && !isShooting -> FbxAnimKey.JUMP
         activeRunFbx -> FbxAnimKey.RUN
+        activeIdleFbx -> FbxAnimKey.IDLE
         else -> null
       }
     if (targetDirectKey != null) {
-      lastDirectKey = targetDirectKey
+      if (currentDirectKey == null) {
+        currentDirectKey = targetDirectKey
+        fromDirectKey = null
+        directCrossDurationSec = 0.20f
+        directCrossElapsedSec = directCrossDurationSec
+        directCrossFadeAlpha = 1f
+      } else if (targetDirectKey != currentDirectKey) {
+        val reversingActiveCross = fromDirectKey == targetDirectKey && directCrossFadeAlpha < 0.999f
+        val newDur =
+          when (targetDirectKey) {
+            FbxAnimKey.JUMP -> 0.08f
+            FbxAnimKey.SWIM -> 0.24f
+            else -> 0.20f
+          }
+        val prevElapsedFrac = if (reversingActiveCross) (1f - directCrossFadeAlpha).coerceIn(0f, 1f) else 0f
+        fromDirectKey = currentDirectKey
+        currentDirectKey = targetDirectKey
+        directCrossDurationSec = newDur
+        directCrossElapsedSec = prevElapsedFrac * newDur
+        if (!reversingActiveCross && targetDirectKey == FbxAnimKey.RUN) {
+          clipTimesSec[FbxAnimKey.RUN] = 0f
+        }
+      }
+      lastDirectKey = currentDirectKey
+      if (fromDirectKey != null) {
+        directCrossElapsedSec = (directCrossElapsedSec + safeDt).coerceAtMost(directCrossDurationSec)
+        val raw = (directCrossElapsedSec / directCrossDurationSec.coerceAtLeast(0.01f)).coerceIn(0f, 1f)
+        directCrossFadeAlpha = raw * raw * (3f - 2f * raw)
+        if (raw >= 1f) {
+          fromDirectKey = null
+          directCrossFadeAlpha = 1f
+        }
+      } else {
+        directCrossFadeAlpha = 1f
+      }
+    } else {
+      currentDirectKey = null
+      fromDirectKey = null
+      directCrossFadeAlpha = 1f
+    }
+
+    // Advance active & cross-fading clip timers:
+    // While moving, run clip timeScale is clamped cleanly in [0.9, 1.2]; never slow down below 0.9x.
+    val swimSpeedScale =
+      if (speedNorm > 0.08f) (0.88f + speedNorm.coerceIn(0f, 1.2f) * 0.34f).coerceIn(0.85f, 1.28f)
+      else 0.58f
+    val clampedRunTimeScale = speedNorm.coerceIn(0.9f, 1.2f)
+    fun scaleForKey(k: FbxAnimKey): Float =
+      when (k) {
+        FbxAnimKey.RUN -> clampedRunTimeScale
+        FbxAnimKey.SWIM -> swimSpeedScale
+        FbxAnimKey.IDLE, FbxAnimKey.SHOOT, FbxAnimKey.GAMEPLAY, FbxAnimKey.SALUTE, FbxAnimKey.JUMP -> 1.0f
+      }
+
+    val activeK = currentKey
+    if (activeK != null && activeK != FbxAnimKey.JUMP) {
+      clipTimesSec[activeK] = (clipTimesSec[activeK] ?: 0f) + safeDt * scaleForKey(activeK)
+    }
+    val prevK = previousKey
+    if (prevK != null && prevK != FbxAnimKey.JUMP && prevK != activeK && crossAlpha < 0.999f) {
+      clipTimesSec[prevK] = (clipTimesSec[prevK] ?: 0f) + safeDt * scaleForKey(prevK)
+    }
+    val fromDirK = fromDirectKey
+    if (fromDirK != null && fromDirK != FbxAnimKey.JUMP && fromDirK != activeK && fromDirK != prevK) {
+      clipTimesSec[fromDirK] = (clipTimesSec[fromDirK] ?: 0f) + safeDt * scaleForKey(fromDirK)
+    }
+
+    if (targetDirectKey != null) {
       val fadeInDur =
         when (targetDirectKey) {
           FbxAnimKey.JUMP -> 0.075f
-          FbxAnimKey.RUN -> 0.20f
+          FbxAnimKey.RUN, FbxAnimKey.IDLE -> 0.20f
           else -> 0.24f
         }
       val targetW =
         if (targetDirectKey == FbxAnimKey.JUMP && !activeJumpAirFbx) {
           // Softly taper landing crouch back into run/idle during the landing tail
-          val maxTail = if (isMovingOnFoot) 0.13f else 0.22f
+          val maxTail = if (movingOnFoot) 0.13f else 0.22f
           ((jumpLandingTailSec / maxTail).coerceIn(0f, 1f) * 0.85f)
         } else {
           1f
@@ -397,7 +481,7 @@ class CharacterAnimationMixer(
         when (lastDirectKey) {
           FbxAnimKey.JUMP -> 0.14f
           FbxAnimKey.RUN -> 0.20f
-          else -> 0.22f
+          else -> 0.20f
         }
       directFadeWeight = (directFadeWeight - (safeDt / fadeOutDur)).coerceIn(0f, 1f)
       if (directFadeWeight <= 0.001f) {
@@ -405,38 +489,58 @@ class CharacterAnimationMixer(
       }
     }
 
-    val sampledDirectKey = targetDirectKey ?: lastDirectKey
+    val sampledDirectKey = currentDirectKey ?: lastDirectKey
     val directClip = sampledDirectKey?.let { actions[it] }
     if (directClip != null && directFadeWeight > 0.001f) {
       val smoothW = directFadeWeight * directFadeWeight * (3f - 2f * directFadeWeight)
       val keepGunArms =
-        (sampledDirectKey == FbxAnimKey.JUMP || sampledDirectKey == FbxAnimKey.RUN) &&
+        (sampledDirectKey == FbxAnimKey.JUMP || sampledDirectKey == FbxAnimKey.RUN || sampledDirectKey == FbxAnimKey.IDLE) &&
           equippedWeapon != WeaponType.FISTS
       activeDirectSample =
         directClip.sampleDirectSkeleton(
           timeSec = clipTimesSec[sampledDirectKey] ?: 0f,
           mode = sampledDirectKey.poseMode,
-          loop = sampledDirectKey == FbxAnimKey.SWIM || sampledDirectKey == FbxAnimKey.RUN,
+          loop = sampledDirectKey == FbxAnimKey.SWIM || sampledDirectKey == FbxAnimKey.RUN || sampledDirectKey == FbxAnimKey.IDLE,
           turnBankNorm = smoothedTurnBank,
           preserveWeaponArms = keepGunArms,
         )
+      val prevDirKeyActive = fromDirectKey
+      val prevDirClip = if (directCrossFadeAlpha < 0.999f && prevDirKeyActive != null) actions[prevDirKeyActive] else null
+      prevDirectSample =
+        if (prevDirClip != null && prevDirKeyActive != null) {
+          val prevKeepGun =
+            (prevDirKeyActive == FbxAnimKey.JUMP || prevDirKeyActive == FbxAnimKey.RUN || prevDirKeyActive == FbxAnimKey.IDLE) &&
+              equippedWeapon != WeaponType.FISTS
+          prevDirClip.sampleDirectSkeleton(
+            timeSec = clipTimesSec[prevDirKeyActive] ?: 0f,
+            mode = prevDirKeyActive.poseMode,
+            loop = prevDirKeyActive == FbxAnimKey.SWIM || prevDirKeyActive == FbxAnimKey.RUN || prevDirKeyActive == FbxAnimKey.IDLE,
+            turnBankNorm = smoothedTurnBank,
+            preserveWeaponArms = prevKeepGun,
+          )
+        } else {
+          null
+        }
       activeDirectWeight = smoothW
     } else {
       activeDirectSample = null
+      prevDirectSample = null
       activeDirectWeight = 0f
+      directCrossFadeAlpha = 1f
     }
 
-    // Smoothly blend out to procedural straight basePose during Lobby standing and special overrides
-    val useBaseOverride = hasSpecialOverride || (inLobby && !isMovingOnFoot && !isShooting && !isSaluting && !inAirOrWater)
+    // Smoothly blend out to special overrides (skydive, crouch, prone, combat); keep Idle.fbx active in Lobby too when present
+    val useBaseOverride =
+      hasSpecialOverride || (!hasIdleClip && inLobby && !movingOnFoot && !isShooting && !isSaluting && !inAirOrWater)
     val overrideStep = (safeDt / if (useBaseOverride) 0.045f else 0.14f).coerceIn(0f, 1f)
     overrideFadeWeight =
       if (useBaseOverride) (overrideFadeWeight + overrideStep).coerceIn(0f, 1f)
       else (overrideFadeWeight - overrideStep).coerceIn(0f, 1f)
 
     fun sampleKeyOrFallback(key: FbxAnimKey?): GlbCharacterPose {
-      if (key == FbxAnimKey.RUN) {
-        // Running is driven directly by Fast_Run.fbx quaternion skeletal tracks via activeDirectSample;
-        // return basePose here so old procedural running no longer overrides the character and crossFade to idle stays clean.
+      if (key == FbxAnimKey.RUN || key == FbxAnimKey.IDLE) {
+        // Idle & running are driven directly by Idle.fbx / Fast_Run.fbx quaternion skeletal tracks via activeDirectSample;
+        // return basePose here so old procedural idle/running no longer overrides the character's bones.
         return basePose
       }
       val clip = key?.let { actions[it] } ?: return basePose
@@ -605,6 +709,9 @@ class GlbGpuModel private constructor(
 
   val hasRunningFbxClip: Boolean
     get() = animMixer.hasClip(FbxAnimKey.RUN)
+
+  val hasIdleFbxClip: Boolean
+    get() = animMixer.hasClip(FbxAnimKey.IDLE)
 
   fun hasFbxClip(key: FbxAnimKey): Boolean = animMixer.hasClip(key)
 
@@ -839,15 +946,15 @@ class GlbGpuModel private constructor(
         !isJumpingOnFoot &&
         equippedWeapon != WeaponType.FISTS &&
         (muzzleFlash > 0.01f || aimNorm > 0.1f)
-    val isMovingOnFoot = !hasSpecialOverride && !isSwimming && !isJumpingOnFoot && speedNorm > 0.08f
-    val useFbxRunInsteadOfProcedural =
-      hasRunningFbxClip && stats.rig.hasLocomotionRig && !hasSpecialOverride && !isSwimming && !isJumpingOnFoot && !isShooting
+    val isMovingOnFoot = !hasSpecialOverride && !isSwimming && !isJumpingOnFoot && speedNorm >= RUN_STOP_SPEED_THRESHOLD
+    val useFbxIdleOrRunInsteadOfProcedural =
+      (hasRunningFbxClip || hasIdleFbxClip) && stats.rig.hasLocomotionRig && !hasSpecialOverride && !isSwimming && !isJumpingOnFoot && !isShooting
 
     val basePose =
       buildHumanoidPose(
-        walkCycle = if (useFbxRunInsteadOfProcedural) 0f else walkCycle,
-        speedNorm = if (useFbxRunInsteadOfProcedural) 0f else speedNorm,
-        isSprinting = if (useFbxRunInsteadOfProcedural) false else isSprinting,
+        walkCycle = if (useFbxIdleOrRunInsteadOfProcedural) 0f else walkCycle,
+        speedNorm = if (useFbxIdleOrRunInsteadOfProcedural) 0f else speedNorm,
+        isSprinting = if (useFbxIdleOrRunInsteadOfProcedural) false else isSprinting,
         isSwimming = isSwimming,
         fallProgress = fallProgress,
         worldTimeSec = worldTimeSec,
@@ -868,7 +975,7 @@ class GlbGpuModel private constructor(
         jumpNorm = jumpNorm,
         jumpVelYNorm = jumpVelYNorm,
         jumpLegLeadSign = jumpLegLeadSign,
-        turnBankNorm = if (useFbxRunInsteadOfProcedural) 0f else turnBankNorm,
+        turnBankNorm = if (useFbxIdleOrRunInsteadOfProcedural) 0f else turnBankNorm,
         landingReaction = landingReaction,
         landingProgress = landingProgress,
       )
@@ -879,7 +986,7 @@ class GlbGpuModel private constructor(
         hasSpecialOverride || isSwimming || isJumpingOnFoot || activeEmote == EmoteType.SALUTE -> null
         isShooting && embeddedClips.containsKey(EmbeddedHeroAnimSlot.SHOOT) -> EmbeddedHeroAnimSlot.SHOOT
         isMovingOnFoot && !(hasRunningFbxClip && stats.rig.hasLocomotionRig) && embeddedClips.containsKey(EmbeddedHeroAnimSlot.RUN) -> EmbeddedHeroAnimSlot.RUN
-        !isMovingOnFoot && !isShooting && embeddedClips.containsKey(EmbeddedHeroAnimSlot.IDLE) -> EmbeddedHeroAnimSlot.IDLE
+        !isMovingOnFoot && !isShooting && !(hasIdleFbxClip && stats.rig.hasLocomotionRig) && embeddedClips.containsKey(EmbeddedHeroAnimSlot.IDLE) -> EmbeddedHeroAnimSlot.IDLE
         else -> null
       }
 
@@ -945,6 +1052,8 @@ class GlbGpuModel private constructor(
       embeddedWeight = effectiveEmbedWeight,
       fbxDirectSample = if (stats.rig.hasLocomotionRig) animMixer.activeDirectSample else null,
       fbxDirectWeight = if (stats.rig.hasLocomotionRig) animMixer.activeDirectWeight else 0f,
+      fbxPrevDirectSample = if (stats.rig.hasLocomotionRig) animMixer.prevDirectSample else null,
+      fbxCrossFadeAlpha = if (stats.rig.hasLocomotionRig) animMixer.directCrossFadeAlpha else 1f,
     )
     for (i in gpuParts.indices) {
       gpuParts[i].mesh.updateVertices(poseWorkspace.partAnimatedVerts[i])
@@ -1167,6 +1276,7 @@ class GlbGpuModel private constructor(
     // Natural 1.92 cycles/s (0.52 s/cycle) athletic sprint cadence at 4.2 m/s, unified 12.5 deg pelvis/kamar +
     // 17.5 deg spine (~30 deg continuous forward diagonal), fluid ±12 deg counter-twist, wide scissor stride
     // with high rear heel kick, and dynamic elbows (-112 deg forward chest fold opening to -40 deg on back-swing).
+    const val RUN_STOP_SPEED_THRESHOLD = 0.10f
     const val RUN_SPEED_MPS = 4.2f
     const val RUN_CYCLE_DURATION_SEC = 0.52f
     const val RUN_CYCLE_HZ = 1.92f

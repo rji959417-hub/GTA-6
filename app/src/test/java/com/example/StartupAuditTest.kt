@@ -107,6 +107,18 @@ class StartupAuditTest {
     assertTrue("Fast_Run.fbx must contain curve tracks", fastRunClip.hasCurveTracks())
     assertTrue("Fast_Run.fbx duration must be > 0.35s", fastRunClip.durationSec > 0.35f)
 
+    val idleFile =
+      listOf(
+        File("Idle.fbx"),
+        File("../Idle.fbx"),
+        File("public/assets/aistudio/Idle.fbx"),
+        File("../public/assets/aistudio/Idle.fbx"),
+      ).firstOrNull { it.isFile }
+    assertNotNull("Idle.fbx must exist", idleFile)
+    val idleClip = FbxAnimLoader.parseFbxBytes(idleFile!!.readBytes(), fallbackName = "Idle.fbx")
+    assertTrue("Idle.fbx must contain curve tracks", idleClip.hasCurveTracks())
+    assertTrue("Idle.fbx duration must be > 0.5s", idleClip.durationSec > 0.5f)
+
     assertFalse(File("Fast Run.fbx").exists())
     assertFalse(File("Fast Run .fbx").exists())
     assertFalse(File("../Fast Run .fbx").exists())
