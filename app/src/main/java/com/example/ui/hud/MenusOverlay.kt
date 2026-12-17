@@ -145,7 +145,7 @@ fun TitleScreenOverlay(
           )
           Spacer(modifier = Modifier.height(2.dp))
           Text(
-            text = "VICE HORIZON",
+            text = "NS ARENA",
             style = MaterialTheme.typography.displayMedium,
             color = TextPrimary,
           )
@@ -204,7 +204,7 @@ fun TitleScreenOverlay(
         )
         Spacer(modifier = Modifier.height(4.dp))
         Text(
-          text = "VICE HORIZON",
+          text = "NS ARENA",
           style = MaterialTheme.typography.displayLarge,
           color = TextPrimary,
         )

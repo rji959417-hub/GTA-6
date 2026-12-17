@@ -309,14 +309,23 @@ class VehicleGlbGpuModel private constructor(
 
       return try {
         val parsed = GlbLoader.parseVehicleGlbBytes(bytes, targetLengthMeters = targetLengthMeters)
-        val texMaxDim = if (isEmulatorEnvironment()) 512 else 1024
+        val isEmu = isEmulatorEnvironment()
         val decodedBitmaps =
-          parsed.images.map { img ->
+          parsed.images.mapIndexed { idx, img ->
             if (img.rawRgbaPixels != null) {
               null
             } else {
-              val encoded = img.encodedBytes ?: return@map null
-              decodeSampledPowerOfTwoBitmap(encoded, maxDim = texMaxDim, preferArgb8888 = true, tag = TAG)
+              val encoded = img.encodedBytes ?: return@mapIndexed null
+              val maxDim =
+                if (idx == 14 && cleanName.contains("nissan", ignoreCase = true)) 1024
+                else if (isEmu) 512
+                else 1024
+              val bmp = decodeSampledPowerOfTwoBitmap(encoded, maxDim = maxDim, preferArgb8888 = true, tag = TAG)
+              if (bmp != null) {
+                LiveryTexturePainter.customizeVehicleBitmap(cleanName, idx, bmp)
+              } else {
+                null
+              }
             }
           }
         PreloadedVehicleGlbData(

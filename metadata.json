@@ -1,6 +1,6 @@
 {
-  "name": "Free Fire India",
-  "description": "3D open-world Battle Royale lobby and sandbox where you can squad up, equip weapons, explore maps, and drive sports cars.",
+  "name": "NS Arena",
+  "description": "NS Arena — 3D open-world Battle Royale lobby and sandbox where you can squad up, equip weapons, explore maps, and drive sports cars.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

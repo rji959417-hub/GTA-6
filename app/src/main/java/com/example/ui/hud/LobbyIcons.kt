@@ -140,10 +140,21 @@ fun FreeFireIndiaLogo(
   ) {
     Row(
       verticalAlignment = Alignment.CenterVertically,
-      horizontalArrangement = Arrangement.spacedBy(1.dp),
+      horizontalArrangement = Arrangement.spacedBy(2.dp),
     ) {
       Text(
-        text = "FREE",
+        text = "NS",
+        fontFamily = TacticalCondensedFontFamily,
+        fontWeight = FontWeight.Black,
+        fontStyle = FontStyle.Italic,
+        fontSize = if (compact) 11.sp else 13.sp,
+        lineHeight = if (compact) 11.sp else 13.sp,
+        color = FFGoldBright,
+        letterSpacing = 0.6.sp,
+      )
+      SpacerLine(width = 2.dp)
+      Text(
+        text = "ARENA",
         fontFamily = TacticalCondensedFontFamily,
         fontWeight = FontWeight.Black,
         fontStyle = FontStyle.Italic,
@@ -151,26 +162,6 @@ fun FreeFireIndiaLogo(
         lineHeight = if (compact) 11.sp else 13.sp,
         color = Color(0xFFF6F8FC),
         letterSpacing = 0.5.sp,
-      )
-      SpacerLine(width = 2.dp)
-      Text(
-        text = "F",
-        fontFamily = TacticalCondensedFontFamily,
-        fontWeight = FontWeight.Black,
-        fontStyle = FontStyle.Italic,
-        fontSize = if (compact) 11.sp else 13.sp,
-        lineHeight = if (compact) 11.sp else 13.sp,
-        color = FFGoldBright,
-      )
-      Text(
-        text = "IRE",
-        fontFamily = TacticalCondensedFontFamily,
-        fontWeight = FontWeight.Black,
-        fontStyle = FontStyle.Italic,
-        fontSize = if (compact) 11.sp else 13.sp,
-        lineHeight = if (compact) 11.sp else 13.sp,
-        color = Color(0xFFF6F8FC),
-        letterSpacing = 0.4.sp,
       )
     }
     Box(

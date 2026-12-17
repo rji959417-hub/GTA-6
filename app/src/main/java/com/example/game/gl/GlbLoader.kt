@@ -26,6 +26,7 @@ enum class GlbOutfitSlot {
   HEADGEAR,
   SKIN,
   UNDERSUIT,
+  KEEP_ORIGINAL,
 }
 
 data class GlbMaterialData(
@@ -4330,6 +4331,10 @@ object GlbLoader {
         lc.contains(".r") || lc.contains("_r_") || lc.contains("-r-") || lc.contains(" r ") ||
         lc.contains("b_r_") || lc.contains("mixamorig:right")
 
+    var plainSpine = -1
+    var numberedSpine1 = -1
+    var numberedSpine2 = -1
+    var numberedSpine3 = -1
     for (i in nodeNames.indices) {
       val lc = nodeNames[i].lowercase().trim()
       if (lc.isEmpty()) continue
@@ -4338,10 +4343,22 @@ object GlbLoader {
 
       when {
         hips < 0 && (lc.contains("hips") || lc.contains("pelvis") || lc == "bip01") -> hips = i
-        lc.contains("spine1") || lc.contains("spine_01") || lc.contains("spine.001") -> if (spine1 < 0) spine1 = i
-        lc.contains("spine2") || lc.contains("spine_02") || lc.contains("spine.002") || lc.contains("chest") -> if (spine2 < 0) spine2 = i
-        lc.contains("spine3") || lc.contains("spine_03") || lc.contains("spine.003") -> if (spine3 < 0) spine3 = i
-        lc.contains("spine") && spine1 < 0 -> spine1 = i
+        lc.contains("spine1") || lc.contains("spine_01") || lc.contains("spine.001") -> {
+          if (numberedSpine1 < 0) numberedSpine1 = i
+          if (spine1 < 0) spine1 = i
+        }
+        lc.contains("spine2") || lc.contains("spine_02") || lc.contains("spine.002") || lc.contains("chest") -> {
+          if (numberedSpine2 < 0) numberedSpine2 = i
+          if (spine2 < 0) spine2 = i
+        }
+        lc.contains("spine3") || lc.contains("spine_03") || lc.contains("spine.003") -> {
+          if (numberedSpine3 < 0) numberedSpine3 = i
+          if (spine3 < 0) spine3 = i
+        }
+        lc.contains("spine") -> {
+          if (plainSpine < 0) plainSpine = i
+          if (spine1 < 0) spine1 = i
+        }
         neck < 0 && lc.contains("neck") -> neck = i
         head < 0 && (lc == "head" || lc.startsWith("head") || lc.contains(":head") || lc.contains("_head") || lc.contains(" head")) ->
           if (!lc.contains("headtop") && !lc.contains("cpd_")) head = i
@@ -4370,6 +4387,12 @@ object GlbLoader {
           rightThigh < 0 && (lc.contains("thigh") || lc.contains("upleg") || lc.contains("upper_leg") || (lc.contains("leg") && !lc.contains("lower"))) -> rightThigh = i
         }
       }
+    }
+    // In Spine -> Spine1 -> Spine2 chains (e.g., ReadyPlayerMe / Mixamo), preserve all 3 spine joints smoothly
+    if (plainSpine >= 0 && numberedSpine1 >= 0 && numberedSpine2 >= 0 && numberedSpine3 < 0) {
+      spine1 = plainSpine
+      spine2 = numberedSpine1
+      spine3 = numberedSpine2
     }
 
     return HumanRigMapping(
@@ -4731,6 +4754,17 @@ object GlbLoader {
           0f
         }
       val doubleSided = obj.bool("doubleSided", false)
+      val matNameLc = obj.str("name")?.lowercase().orEmpty()
+      val outfitSlot =
+        when {
+          matNameLc.contains("wolf3d_outfit_top") -> GlbOutfitSlot.TUNIC
+          matNameLc.contains("wolf3d_outfit_bottom") -> GlbOutfitSlot.PANTS
+          matNameLc.contains("wolf3d_outfit_footwear") -> GlbOutfitSlot.SHOES
+          matNameLc.contains("wolf3d_skin") || matNameLc.contains("wolf3d_body") -> GlbOutfitSlot.SKIN
+          matNameLc.contains("wolf3d_hair") -> GlbOutfitSlot.HEADGEAR
+          matNameLc.contains("wolf3d_eye") || matNameLc.contains("wolf3d_teeth") -> GlbOutfitSlot.KEEP_ORIGINAL
+          else -> null
+        }
       GlbMaterialData(
         baseColor = baseColor,
         metallic = metallic.coerceIn(0f, 1f),
@@ -4738,6 +4772,7 @@ object GlbLoader {
         emissive = emissive,
         baseColorImageIndex = imgIndex,
         doubleSided = doubleSided,
+        outfitSlot = outfitSlot,
       )
     }
   }

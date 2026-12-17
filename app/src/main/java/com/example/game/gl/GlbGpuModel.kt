@@ -1226,6 +1226,7 @@ class GlbGpuModel private constructor(
           GlbOutfitSlot.HEADGEAR -> Triple(appearance.headgearColor, 2f, MaterialSurface.CLOTH.id)
           GlbOutfitSlot.SKIN -> Triple(skinTint, 1f, MaterialSurface.SKIN.id)
           GlbOutfitSlot.UNDERSUIT -> Triple(undersuitTint, 2f, MaterialSurface.CLOTH.id)
+          GlbOutfitSlot.KEEP_ORIGINAL -> Triple(mat.baseColor, 1f, MaterialSurface.SKIN.id)
           null ->
             when (idx) {
               0 -> Triple(appearance.shoeColor, 2f, MaterialSurface.CLOTH.id)
@@ -1311,7 +1312,7 @@ class GlbGpuModel private constructor(
     @Volatile
     private var cachedLocalFbxClips: Pair<Map<FbxAnimKey, FbxAnimationClip>, Set<FbxAnimKey>>? = null
     private val localFbxCacheLock = Any()
-    const val PRIMARY_HERO_GLB_ASSET = "/freefire_3d_model_charector.glb"
+    const val PRIMARY_HERO_GLB_ASSET = "/cyber_male_charector.glb"
     const val FAST_RUN_HERO_FBX_ASSET = "/fast run.fbx"
     const val FAST_RUN_ORIGINAL_FBX_ASSET = "/Fast Run.fbx"
     const val SHIFU_FF_GLB_ASSET = "/freefire_3d_model_shifu_ff.glb"
@@ -2206,7 +2207,9 @@ class GlbGpuModel private constructor(
       context: Context?,
       assetPath: String = PRIMARY_HERO_GLB_ASSET,
       targetHeightMeters: Float = TARGET_HERO_HEIGHT_METERS,
-      isPrimaryHeroAsset: Boolean = assetPath.contains("freefire_3d_model_charector", ignoreCase = true),
+      isPrimaryHeroAsset: Boolean =
+        assetPath.contains("cyber_male_charector", ignoreCase = true) ||
+          assetPath.contains("freefire_3d_model_charector", ignoreCase = true),
     ): PreloadedGlbData? {
       if (context == null) return null
       val cleanName = assetPath.trimStart('/')

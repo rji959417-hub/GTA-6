@@ -1335,7 +1335,7 @@ class GameSimulation(var world: WorldData) {
         }
       }
       onCombatSfx?.invoke(CombatSfxEvent.LAND_ROLL)
-      showBanner("TOUCHDOWN! WELCOME TO VICE HORIZON")
+      showBanner("TOUCHDOWN! WELCOME TO NS ARENA")
     } else if (deepWater && playerY <= 0.1f) {
       playerY = -0.78f
       playerVelY = 0f

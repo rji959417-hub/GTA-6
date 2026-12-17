@@ -169,11 +169,11 @@ internal fun FreeFireLobbyModalHost(
 
   val title =
     when (activeModal) {
-      LobbyModalKind.STORE -> "FREE FIRE STORE"
+      LobbyModalKind.STORE -> "NS ARENA STORE"
       LobbyModalKind.LUCK_ROYALE -> "LUCK ROYALE"
       LobbyModalKind.BOOYAH_PASS -> "BOOYAH PASS · GOODIES!"
       LobbyModalKind.MISSIONS -> "DAILY & RANKED MISSIONS"
-      LobbyModalKind.EVENTS -> "FFWS PRIDE · EVENTS"
+      LobbyModalKind.EVENTS -> "NS ARENA · EVENTS"
       LobbyModalKind.DOWNLOAD -> "EXPANSION DOWNLOAD"
       LobbyModalKind.PRESET -> "CHARACTER"
       LobbyModalKind.EMOTE -> "EMOTES & POSES"
@@ -846,8 +846,8 @@ internal fun FreeFireLobbyModalHost(
 
         LobbyModalKind.MAIL -> {
           LobbyFeatureTile(
-            title = "FFWS PRIDE LOGIN BONUS",
-            subtitle = "System Notice · Welcome to Free Fire India Lobby",
+            title = "NS ARENA LOGIN BONUS",
+            subtitle = "System Notice · Welcome to NS Arena Lobby",
             badge = "READ",
             accent = FFGoldBright,
             onClick = onDismiss,

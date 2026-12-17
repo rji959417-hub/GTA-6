@@ -397,6 +397,7 @@ class BuildingGlbGpuModel private constructor(
           )
         val texMaxDim =
           when {
+            cleanName == AIR_FORCE_ONE_GLB_ASSET -> 1024
             isEmulatorEnvironment() -> 512
             isCityPack -> 1024
             else -> 1024
@@ -407,7 +408,12 @@ class BuildingGlbGpuModel private constructor(
               null
             } else {
               val encoded = img.encodedBytes ?: return@mapIndexed null
-              decodeSampledPowerOfTwoBitmap(encoded, maxDim = texMaxDim, preferArgb8888 = true, tag = TAG)
+              val bmp = decodeSampledPowerOfTwoBitmap(encoded, maxDim = texMaxDim, preferArgb8888 = true, tag = TAG)
+              if (bmp != null && cleanName == AIR_FORCE_ONE_GLB_ASSET) {
+                LiveryTexturePainter.customizeAirForceOneBitmap(bmp, idx)
+              } else {
+                bmp
+              }
             }
           }
         PreloadedBuildingGlbData(

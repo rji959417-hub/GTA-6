@@ -11,9 +11,9 @@ enum class HeroCharacterModel(
 ) {
   CLASSIC_GLB(
     id = "classic_glb",
-    displayName = "CLASSIC HERO",
-    subtitle = "Hooded White & Crimson Tactical Street Runner",
-    assetPath = "/freefire_3d_model_charector.glb",
+    displayName = "CYBER HERO",
+    subtitle = "Cyber Male Tactical Street Runner",
+    assetPath = "/cyber_male_charector.glb",
     posterResName = "img_char_classic_poster",
   ),
   FAST_RUN_FBX(

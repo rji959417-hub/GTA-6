@@ -37,8 +37,60 @@ class GlbLoaderTest {
   }
 
   @Test
+  fun cyberMaleCharacterGlbNormalizesScaleGroundsFeetAndRigsCleanly() {
+    assertEquals("/cyber_male_charector.glb", GlbGpuModel.PRIMARY_HERO_GLB_ASSET)
+    assertEquals(1.34f, GlbGpuModel.TARGET_HERO_HEIGHT_METERS, 0.001f)
+
+    val file =
+      listOf(
+        File("cyber_male_charector.glb"),
+        File("../cyber_male_charector.glb"),
+        File("public/assets/aistudio/cyber_male_charector.glb"),
+        File("../public/assets/aistudio/cyber_male_charector.glb"),
+      ).firstOrNull { it.isFile }
+    org.junit.Assert.assertNotNull("Expected cyber_male_charector.glb in project root or assets", file)
+
+    val parsed =
+      GlbLoader.parseGlbBytes(
+        glbBytes = file!!.readBytes(),
+        targetHeightMeters = GlbGpuModel.TARGET_HERO_HEIGHT_METERS,
+      )
+
+    assertEquals("Feet must rest flush on Y=0 ground", 0f, parsed.normalizedBounds.minY, 0.01f)
+    assertEquals("Hero height must match existing character (1.34m)", 1.34f, parsed.normalizedBounds.maxY, 0.01f)
+    assertEquals("Normalized height must equal 1.34m", 1.34f, parsed.normalizedBounds.height, 0.01f)
+    assertEquals("Hero must be centered horizontally on X", 0f, (parsed.normalizedBounds.minX + parsed.normalizedBounds.maxX) * 0.5f, 0.03f)
+    assertEquals("Hero must be centered horizontally on Z", 0f, (parsed.normalizedBounds.minZ + parsed.normalizedBounds.maxZ) * 0.5f, 0.05f)
+    assertTrue("Model faces +Z movement direction (no 180 flip)", !parsed.rotated180Y)
+    assertTrue("Height must clearly exceed Z depth so character stands upright", parsed.normalizedBounds.height > parsed.normalizedBounds.depth * 1.5f)
+    assertTrue("Cyber male character must load mesh parts", parsed.parts.isNotEmpty())
+    assertTrue("Cyber male character must have full locomotion rig", parsed.rig.hasLocomotionRig)
+    assertTrue("3-segment spine must map Spine, Spine1, Spine2", parsed.rig.spine1 >= 0 && parsed.rig.spine2 >= 0 && parsed.rig.spine3 >= 0)
+    assertTrue("Should detect fingers or hands cleanly", parsed.rig.leftHand >= 0 && parsed.rig.rightHand >= 0)
+
+    val ws = GlbLoader.PoseWorkspace(parsed)
+    val runPoseA =
+      GlbGpuModel.buildHumanoidPose(
+        walkCycle = kotlin.math.PI.toFloat() * 0.5f,
+        speedNorm = 1.15f,
+        isSprinting = true,
+        isSwimming = false,
+        fallProgress = 0f,
+        worldTimeSec = 0.5f,
+      )
+    ws.evaluatePose(runPoseA)
+    val lFootZ_A = ws.nodeAnimMats[parsed.rig.leftFoot][14]
+    val rFootZ_A = ws.nodeAnimMats[parsed.rig.rightFoot][14]
+    val lHandZ_A = ws.nodeAnimMats[parsed.rig.leftHand][14]
+    val rHandZ_A = ws.nodeAnimMats[parsed.rig.rightHand][14]
+    assertTrue("Running phase A must separate feet cleanly (L=$lFootZ_A R=$rFootZ_A)", kotlin.math.abs(lFootZ_A - rFootZ_A) in 0.25f..0.85f)
+    assertTrue("Running phase A must swing arms opposite to legs (LHand=$lHandZ_A RHand=$rHandZ_A)", kotlin.math.abs(lHandZ_A - rHandZ_A) > 0.12f)
+    assertTrue("Left hand and left foot must swing opposite during run", (lFootZ_A - rFootZ_A) * (lHandZ_A - rHandZ_A) < 0f)
+  }
+
+  @Test
   fun freefireCharacterGlbNormalizesScaleAndGroundsToZeroY() {
-    assertEquals("/freefire_3d_model_charector.glb", GlbGpuModel.PRIMARY_HERO_GLB_ASSET)
+    assertEquals("/cyber_male_charector.glb", GlbGpuModel.PRIMARY_HERO_GLB_ASSET)
     assertEquals(1.34f, GlbGpuModel.TARGET_HERO_HEIGHT_METERS, 0.001f)
 
     val file =

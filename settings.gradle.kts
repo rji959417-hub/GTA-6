@@ -22,6 +22,6 @@ dependencyResolutionManagement {
   }
 }
 
-rootProject.name = "Free Fire India"
+rootProject.name = "NS Arena"
 
 include(":app")

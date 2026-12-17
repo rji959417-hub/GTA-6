@@ -170,6 +170,8 @@ class ViceGlRenderer(
   private val buildingGlbModels = ConcurrentHashMap<String, BuildingGlbGpuModel>()
   private val grassGlbModels = ConcurrentHashMap<String, GrassGlbGpuModel>()
   private var airForceOneModel: BuildingGlbGpuModel? = null
+  private var carIndianFlagHoodTexId = 0
+  private var carIndianFlagSideTexId = 0
   private var cachedHeightWorldVersion = -1
   private var cachedTreeHeights = FloatArray(0)
   private var cachedStreetLightHeights = FloatArray(0)
@@ -358,6 +360,12 @@ class ViceGlRenderer(
     preloadedGrassModels.clear()
     airForceOneModel?.release()
     airForceOneModel = null
+    if (carIndianFlagHoodTexId != 0 || carIndianFlagSideTexId != 0) {
+      val del = intArrayOf(carIndianFlagHoodTexId, carIndianFlagSideTexId).filter { it != 0 }.toIntArray()
+      if (del.isNotEmpty()) GLES20.glDeleteTextures(del.size, del, 0)
+      carIndianFlagHoodTexId = 0
+      carIndianFlagSideTexId = 0
+    }
     preloadedAirForceOne?.recycleBitmaps()
     preloadedAirForceOne = null
     baseAssetsAttempted = false
@@ -1030,6 +1038,7 @@ class ViceGlRenderer(
           }
           8 -> {
             initBaseMeshes()
+            initCarIndianFlagTextures()
             worldInitStage = 9
           }
           9 -> {
@@ -2807,6 +2816,7 @@ class ViceGlRenderer(
         uUseBaseTex = worldShader.loc("uUseBaseTex"),
         uBaseTex = worldShader.loc("uBaseTex"),
       )
+      drawVehicleIndianFlagPennant(car, base, uModel, uBaseColor, uMaterialType, uEmissive, uMetallic, uRoughness)
       drawVehicleBoostFlamesAndUnderglow(car, base, uModel, uBaseColor, uMaterialType, uEmissive)
       return
     }
@@ -3017,6 +3027,8 @@ class ViceGlRenderer(
     drawChildBox(base, 0f, 0.68f, -2.13f, 1.66f, 0.14f, 0.07f, uModel)
     boxMesh.draw()
 
+    drawVehicleIndianFlagHoodDecal(base, uModel, uBaseColor, uMaterialType, uEmissive, uMetallic, uRoughness)
+    drawVehicleIndianFlagPennant(car, base, uModel, uBaseColor, uMaterialType, uEmissive, uMetallic, uRoughness)
     drawVehicleBoostFlamesAndUnderglow(car, base, uModel, uBaseColor, uMaterialType, uEmissive)
 
     // 4 Rotating Wheels
@@ -3089,6 +3101,124 @@ class ViceGlRenderer(
       }
       GLES20.glUniform1f(uEmissive, 0f)
     }
+  }
+
+  private fun initCarIndianFlagTextures() {
+    if (carIndianFlagHoodTexId == 0) {
+      val bmp = LiveryTexturePainter.createCarIndianFlagBitmap(512, 256, flipVerticalForBoxSide = false)
+      carIndianFlagHoodTexId = uploadUiBitmapTexture(bmp)
+      if (!bmp.isRecycled) bmp.recycle()
+    }
+    if (carIndianFlagSideTexId == 0) {
+      val bmp = LiveryTexturePainter.createCarIndianFlagBitmap(512, 256, flipVerticalForBoxSide = true)
+      carIndianFlagSideTexId = uploadUiBitmapTexture(bmp)
+      if (!bmp.isRecycled) bmp.recycle()
+    }
+  }
+
+  private fun uploadUiBitmapTexture(bmp: android.graphics.Bitmap): Int {
+    val tex = IntArray(1)
+    GLES20.glGenTextures(1, tex, 0)
+    val texId = tex[0]
+    if (texId == 0) return 0
+    GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, texId)
+    GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_LINEAR_MIPMAP_LINEAR)
+    GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR)
+    GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE)
+    GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE)
+    android.opengl.GLUtils.texImage2D(GLES20.GL_TEXTURE_2D, 0, bmp, 0)
+    GLES20.glGenerateMipmap(GLES20.GL_TEXTURE_2D)
+    GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, 0)
+    return texId
+  }
+
+  private fun drawVehicleIndianFlagHoodDecal(
+    base: FloatArray,
+    uModel: Int,
+    uBaseColor: Int,
+    uMaterialType: Int,
+    uEmissive: Int,
+    uMetallic: Int,
+    uRoughness: Int,
+  ) {
+    if (carIndianFlagHoodTexId == 0) return
+    val uUseBaseTex = worldShader.loc("uUseBaseTex")
+    val uBaseTex = worldShader.loc("uBaseTex")
+    if (uUseBaseTex < 0 || uBaseTex < 0) return
+
+    GLES20.glActiveTexture(GLES20.GL_TEXTURE1)
+    GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, carIndianFlagHoodTexId)
+    GLES20.glUniform1i(uBaseTex, 1)
+    GLES20.glUniform1f(uUseBaseTex, 1f)
+    GLES20.glUniform3f(uBaseColor, 1f, 1f, 1f)
+    GLES20.glUniform1i(uMaterialType, MaterialSurface.CAR_PAINT.id)
+    GLES20.glUniform1f(uEmissive, 0.08f)
+    GLES20.glUniform1f(uMetallic, 0.12f)
+    GLES20.glUniform1f(uRoughness, 0.25f)
+
+    // Hood Indian National Flag wrap
+    drawChildBox(base, 0f, 0.892f, 1.32f, 0.82f, 0.022f, 0.54f, uModel)
+    boxMesh.draw()
+
+    GLES20.glUniform1f(uEmissive, 0f)
+    GLES20.glUniform1f(uUseBaseTex, 0f)
+    GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, 0)
+    GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
+  }
+
+  private fun drawVehicleIndianFlagPennant(
+    car: VehicleRuntimeState,
+    base: FloatArray,
+    uModel: Int,
+    uBaseColor: Int,
+    uMaterialType: Int,
+    uEmissive: Int,
+    uMetallic: Int,
+    uRoughness: Int,
+  ) {
+    if (carIndianFlagSideTexId == 0) return
+    val uUseBaseTex = worldShader.loc("uUseBaseTex")
+    val uBaseTex = worldShader.loc("uBaseTex")
+    if (uUseBaseTex < 0 || uBaseTex < 0) return
+
+    // Sleek rear-deck chrome flagpole + waving Indian Flag (clearly visible behind car while driving)
+    val flagBaseY = 1.10f
+    val mastX = -0.66f
+    val mastZ = -1.78f
+    val flutterYaw = sin(sim.worldTimeSec * 9f + abs(car.forwardSpeed) * 0.6f) * (6f + abs(car.forwardSpeed).coerceIn(0f, 18f) * 0.8f)
+
+    GLES20.glUniform1f(uUseBaseTex, 0f)
+    GLES20.glUniform1i(uMaterialType, MaterialSurface.SLATE.id)
+    GLES20.glUniform1f(uEmissive, 0f)
+    GLES20.glUniform1f(uMetallic, 0.85f)
+    GLES20.glUniform1f(uRoughness, 0.18f)
+    GLES20.glUniform3f(uBaseColor, 0.86f, 0.88f, 0.92f)
+    drawChildBox(base, mastX, flagBaseY + 0.24f, mastZ, 0.025f, 0.48f, 0.025f, uModel)
+    boxMesh.draw()
+
+    GLES20.glActiveTexture(GLES20.GL_TEXTURE1)
+    GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, carIndianFlagSideTexId)
+    GLES20.glUniform1i(uBaseTex, 1)
+    GLES20.glUniform1f(uUseBaseTex, 1f)
+    GLES20.glUniform3f(uBaseColor, 1f, 1f, 1f)
+    GLES20.glUniform1i(uMaterialType, MaterialSurface.CLOTH.id)
+    GLES20.glUniform1f(uEmissive, 0.10f)
+    GLES20.glUniform1f(uMetallic, 0.04f)
+    GLES20.glUniform1f(uRoughness, 0.60f)
+
+    Matrix.setIdentityM(tmpMat, 0)
+    Matrix.translateM(tmpMat, 0, mastX, flagBaseY + 0.37f, mastZ)
+    Matrix.rotateM(tmpMat, 0, flutterYaw, 0f, 1f, 0f)
+    Matrix.translateM(tmpMat, 0, 0f, 0f, -0.18f)
+    Matrix.scaleM(tmpMat, 0, 0.018f, 0.24f, 0.36f)
+    Matrix.multiplyMM(modelMat, 0, base, 0, tmpMat, 0)
+    GLES20.glUniformMatrix4fv(uModel, 1, false, modelMat, 0)
+    boxMesh.draw()
+
+    GLES20.glUniform1f(uEmissive, 0f)
+    GLES20.glUniform1f(uUseBaseTex, 0f)
+    GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, 0)
+    GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
   }
 
   private fun drawSpeedboat(
