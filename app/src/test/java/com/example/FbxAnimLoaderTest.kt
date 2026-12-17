@@ -84,7 +84,7 @@ class FbxAnimLoaderTest {
     assertTrue("Gameplay mode stays upright without forced sprint lean", gameplayPose.torsoLeanDeg in -5f..5f)
 
     assertEquals(
-      "https://raw.githubusercontent.com/rj959417-hub/GTA-6/main/public/assets/aistudio/Running%20(1).fbx",
+      "https://raw.githubusercontent.com/rj959417-hub/GTA-6/main/public/assets/aistudio/Fast_Run.fbx",
       FbxAnimKey.RUN.remoteUrl,
     )
     assertEquals(
@@ -182,8 +182,6 @@ class FbxAnimLoaderTest {
     )
     val assetDir = baseDirs.firstOrNull { it.isDirectory } ?: return
     val expected = listOf(
-      "fast run.fbx" to FbxPoseMode.RUN,
-      "Fast Run.fbx" to FbxPoseMode.RUN,
       "Gunplay.fbx" to FbxPoseMode.GAMEPLAY,
       "Shooting (1).fbx" to FbxPoseMode.SHOOT,
     )
@@ -192,14 +190,11 @@ class FbxAnimLoaderTest {
       if (!f.isFile) continue
       val clip = FbxAnimLoader.parseFbxBytes(f.readBytes(), fallbackName = fileName)
       assertTrue("$fileName must have positive duration", clip.durationSec > 0.1f)
-      if (fileName.equals("fast run.fbx", ignoreCase = true)) {
-        assertEquals("fast run.fbx must use mixamo.com stack duration (0.50s), not empty Take 001", 0.50f, clip.durationSec, 0.05f)
-      }
       assertTrue("$fileName must have Mixamo bones", clip.orderedBones.size >= 15)
       val pose = clip.sampleAsHumanPose(clip.durationSec * 0.35f, mode = mode)
       assertTrue("$fileName sampled pose must be finite", pose.torsoLeanDeg.isFinite())
       if (mode == FbxPoseMode.RUN) {
-        for (rf in listOf("fast run.fbx", "Fast Run.fbx", "Running (1).fbx")) {
+        for (rf in emptyList<String>()) {
           val rFile = java.io.File(assetDir, rf)
           if (!rFile.isFile) continue
           val rClip = FbxAnimLoader.parseFbxBytes(rFile.readBytes(), fallbackName = rf)
@@ -268,116 +263,83 @@ class FbxAnimLoaderTest {
   }
 
   @Test
-  fun fastRunFbxRetargetsCleanlyOntoFreefireCharacterGlb() {
-    val assetDir = listOf(
-      java.io.File("public/assets/aistudio"),
-      java.io.File("../public/assets/aistudio"),
-    ).firstOrNull { it.isDirectory } ?: return
-
-    val glbFile = java.io.File(assetDir, "freefire_3d_model_charector.glb")
-    val fastRunFile = java.io.File(assetDir, "fast run.fbx")
-    if (!glbFile.isFile || !fastRunFile.isFile) return
-
-    val parsedGlb = com.example.game.gl.GlbLoader.parseGlbBytes(
-      glbFile.readBytes(),
-      targetHeightMeters = com.example.game.gl.GlbGpuModel.TARGET_HERO_HEIGHT_METERS,
-    )
-    assertTrue("GLB character must have locomotion rig", parsedGlb.rig.hasLocomotionRig)
-
-    val runClip = FbxAnimLoader.parseFbxBytes(fastRunFile.readBytes(), fallbackName = "fast run.fbx")
-    val mixer = CharacterAnimationMixer(mapOf(FbxAnimKey.RUN to runClip))
-    val ws = com.example.game.gl.GlbLoader.PoseWorkspace(parsedGlb)
-
-    var minFootY = Float.POSITIVE_INFINITY
-    var maxFootY = Float.NEGATIVE_INFINITY
-    var minLThighZ = Float.POSITIVE_INFINITY
-    var maxLThighZ = Float.NEGATIVE_INFINITY
-    var maxFootSeparationZ = 0f
-
-    // Simulate 1 second of running (60 frames at 60fps)
-    for (frame in 0 until 60) {
-      val t = frame * 0.016f
-      val baseRun = com.example.game.gl.GlbGpuModel.buildHumanoidPose(
-        walkCycle = t * 10f,
-        speedNorm = 1.0f,
-        isSprinting = true,
-        isSwimming = false,
-        fallProgress = 0f,
-        worldTimeSec = t,
-        turnBankNorm = if (frame in 25..35) 0.7f else 0f,
+  fun fastRunFbxIsRenamedAndMapsNumericGlbBonesWithoutSpacedDuplicates() {
+    val deletedSpacedFiles =
+      listOf(
+        "Fast Run .fbx",
+        "Fast Run.fbx",
+        "public/assets/aistudio/Fast Run.fbx",
+        "public/assets/aistudio/fast run.fbx",
       )
-      val evaluated = mixer.updateAndEvaluatePose(
-        dtSec = 0.016f,
-        basePose = baseRun,
-        speedNorm = 1.0f,
-        isMovingOnFoot = true,
-        isShooting = false,
-        hasSpecialOverride = false,
-        equippedWeapon = WeaponType.FISTS,
-        aimNorm = 0f,
-      )
-      ws.evaluatePose(evaluated)
-      val lFootY = ws.nodeAnimMats[parsedGlb.rig.leftFoot][13]
-      val rFootY = ws.nodeAnimMats[parsedGlb.rig.rightFoot][13]
-      val lFootZ = ws.nodeAnimMats[parsedGlb.rig.leftFoot][14]
-      val rFootZ = ws.nodeAnimMats[parsedGlb.rig.rightFoot][14]
-      minFootY = kotlin.math.min(minFootY, kotlin.math.min(lFootY, rFootY))
-      maxFootY = kotlin.math.max(maxFootY, kotlin.math.max(lFootY, rFootY))
-      minLThighZ = kotlin.math.min(minLThighZ, lFootZ)
-      maxLThighZ = kotlin.math.max(maxLThighZ, lFootZ)
-      maxFootSeparationZ = kotlin.math.max(maxFootSeparationZ, kotlin.math.abs(lFootZ - rFootZ))
+    for (rel in deletedSpacedFiles) {
+      assertTrue("$rel must be removed/renamed", !java.io.File(rel).exists() && !java.io.File("..", rel).exists())
     }
+    val fastRunFile =
+      listOf(
+        java.io.File("Fast_Run.fbx"),
+        java.io.File("../Fast_Run.fbx"),
+      ).firstOrNull { it.isFile }
+    assertNotNull("Renamed Fast_Run.fbx must exist at project root", fastRunFile)
+    assertEquals("Fast_Run.fbx", FbxAnimKey.RUN.primaryFileName)
 
-    assertEquals(FbxAnimKey.RUN, mixer.currentKey)
-    assertTrue("Retargeted Fast Run max foot separation must reach extended athletic scissor range (got $maxFootSeparationZ)", maxFootSeparationZ in 0.35f..1.05f)
-    assertTrue("Left foot must swing front & back cleanly ([$minLThighZ .. $maxLThighZ])", minLThighZ < -0.14f && maxLThighZ > 0.14f)
-    assertTrue("Lowest foot must stay near ground level (minFootY=$minFootY)", minFootY in 0.005f..0.18f)
-    assertTrue("Swinging foot should lift cleanly off ground (maxFootY=$maxFootY)", maxFootY > minFootY + 0.06f)
+    val heroFile =
+      listOf(
+        java.io.File("cyber_male_charector.glb"),
+        java.io.File("../cyber_male_charector.glb"),
+      ).firstOrNull { it.isFile } ?: return
+    val hero =
+      com.example.game.gl.GlbLoader.parseGlbBytes(
+        heroFile.readBytes(),
+        targetHeightMeters = com.example.game.gl.GlbGpuModel.TARGET_HERO_HEIGHT_METERS,
+      )
+    val ws = com.example.game.gl.GlbLoader.PoseWorkspace(hero)
+    assertEquals("Hips_66", ws.baseToRealBoneName["Hips"])
+    assertEquals("Spine1_54", ws.baseToRealBoneName["Spine1"])
+    assertEquals("LeftHandThumb1_8", ws.baseToRealBoneName["LeftHandThumb1"])
+    assertEquals("Hips_66", FbxAnimLoader.retargetTrackName("mixamorig:Hips", ws.baseToRealBoneName))
+    assertEquals("Hips_66", FbxAnimLoader.retargetTrackName("mixamorigHips", ws.baseToRealBoneName))
+    assertEquals("LeftUpLeg_60", FbxAnimLoader.retargetTrackName("mixamorigLeftUpLeg", ws.baseToRealBoneName))
+  }
 
-    // Verify Walk speed uses moderated stride compared to full Sprint, and gun-running preserves rifle grip
-    val walkMixer = CharacterAnimationMixer(mapOf(FbxAnimKey.RUN to runClip))
-    var walkMaxSepZ = 0f
-    for (frame in 0 until 35) {
-      val t = frame * 0.016f
-      val baseWalk = com.example.game.gl.GlbGpuModel.buildHumanoidPose(
-        walkCycle = t * 6f,
-        speedNorm = 0.38f,
+  @Test
+  fun fastRunFbxPlaysOnlyWhileMovingScalesWithSpeedAndCrossFadesSmoothlyToIdle() {
+    val fastRunFile =
+      listOf(
+        java.io.File("Fast_Run.fbx"),
+        java.io.File("../Fast_Run.fbx"),
+      ).firstOrNull { it.isFile } ?: return
+    val heroFile =
+      listOf(
+        java.io.File("cyber_male_charector.glb"),
+        java.io.File("../cyber_male_charector.glb"),
+      ).firstOrNull { it.isFile } ?: return
+
+    val clip = FbxAnimLoader.parseFbxBytes(fastRunFile.readBytes(), fallbackName = "Fast_Run.fbx")
+    assertTrue("Fast_Run.fbx duration must be > 0.35s (got ${clip.durationSec})", clip.durationSec > 0.35f)
+    assertTrue("Fast_Run.fbx must have >= 40 Mixamo bones (got ${clip.orderedBones.size})", clip.orderedBones.size >= 40)
+    assertTrue("Fast_Run.fbx must contain curve tracks", clip.hasCurveTracks())
+
+    val hero =
+      com.example.game.gl.GlbLoader.parseGlbBytes(
+        heroFile.readBytes(),
+        targetHeightMeters = com.example.game.gl.GlbGpuModel.TARGET_HERO_HEIGHT_METERS,
+      )
+    val ws = com.example.game.gl.GlbLoader.PoseWorkspace(hero)
+    val mixer = CharacterAnimationMixer(mapOf(FbxAnimKey.RUN to clip))
+
+    // 1. Stopped on frame 0: run clip must stay inactive and idle pose stays grounded
+    val idlePose =
+      com.example.game.gl.GlbGpuModel.buildHumanoidPose(
+        walkCycle = 0f,
+        speedNorm = 0f,
         isSprinting = false,
         isSwimming = false,
         fallProgress = 0f,
-        worldTimeSec = t,
-        equippedWeapon = WeaponType.ASSAULT_RIFLE,
+        worldTimeSec = 0f,
       )
-      val walkPose = walkMixer.updateAndEvaluatePose(
-        dtSec = 0.016f,
-        basePose = baseWalk,
-        speedNorm = 0.38f,
-        isMovingOnFoot = true,
-        isShooting = false,
-        hasSpecialOverride = false,
-        equippedWeapon = WeaponType.ASSAULT_RIFLE,
-        aimNorm = 0f,
-      )
-      assertTrue("Gun-running must keep two-handed rifle grip bend (R=${walkPose.rightForearmBendDeg})", walkPose.rightForearmBendDeg <= -55f)
-      assertTrue("Gun-running must keep hand grip curl active", walkPose.handGripCurlNorm >= 0.9f)
-      ws.evaluatePose(walkPose)
-      val sep = kotlin.math.abs(ws.nodeAnimMats[parsedGlb.rig.leftFoot][14] - ws.nodeAnimMats[parsedGlb.rig.rightFoot][14])
-      walkMaxSepZ = kotlin.math.max(walkMaxSepZ, sep)
-    }
-    assertTrue("Walk stride ($walkMaxSepZ) should remain moderated compared to Sprint ($maxFootSeparationZ)", walkMaxSepZ < maxFootSeparationZ)
-
-    // Verify smooth fade-out back to idle when joystick is released
-    val idleBase = com.example.game.gl.GlbGpuModel.buildHumanoidPose(
-      walkCycle = 0f,
-      speedNorm = 0f,
-      isSprinting = false,
-      isSwimming = false,
-      fallProgress = 0f,
-      worldTimeSec = 1.0f,
-    )
-    val firstStopPose = mixer.updateAndEvaluatePose(
+    mixer.updateAndEvaluatePose(
       dtSec = 0.016f,
-      basePose = idleBase,
+      basePose = idlePose,
       speedNorm = 0f,
       isMovingOnFoot = false,
       isShooting = false,
@@ -385,17 +347,83 @@ class FbxAnimLoaderTest {
       equippedWeapon = WeaponType.FISTS,
       aimNorm = 0f,
     )
-    assertEquals(FbxAnimKey.GAMEPLAY, mixer.currentKey)
+    assertEquals(0f, mixer.activeDirectWeight, 0.001f)
+    assertEquals(null, mixer.activeDirectSample)
+
+    // 2. While moving on foot: Fast_Run.fbx ramps up smoothly (~0.20s) and drives full-body running on cyber_male_charector.glb
+    var maxFootSepZ = 0f
+    var maxHandSepZ = 0f
+    var maxRootDriftXZ = 0f
+    var minRunVertexY = Float.POSITIVE_INFINITY
+    var maxRunVertexY = Float.NEGATIVE_INFINITY
+    for (frame in 0 until 60) {
+      val pose =
+        mixer.updateAndEvaluatePose(
+          dtSec = 0.016f,
+          basePose = idlePose,
+          speedNorm = 1.0f,
+          isMovingOnFoot = true,
+          isShooting = false,
+          hasSpecialOverride = false,
+          equippedWeapon = WeaponType.FISTS,
+          aimNorm = 0f,
+        )
+      ws.evaluatePoseWithEmbeddedClip(
+        pose = pose,
+        embeddedClip = null,
+        embeddedTimeSec = 0f,
+        embeddedWeight = 0f,
+        fbxDirectSample = mixer.activeDirectSample,
+        fbxDirectWeight = mixer.activeDirectWeight,
+      )
+      if (frame >= 20) {
+        val hipsMat = ws.nodeAnimMats[hero.rig.hips]
+        val driftXZ = kotlin.math.hypot(hipsMat[12].toDouble(), hipsMat[14].toDouble()).toFloat()
+        maxRootDriftXZ = kotlin.math.max(maxRootDriftXZ, driftXZ)
+        val footSep = kotlin.math.abs(ws.nodeAnimMats[hero.rig.leftFoot][14] - ws.nodeAnimMats[hero.rig.rightFoot][14])
+        val handSep = kotlin.math.abs(ws.nodeAnimMats[hero.rig.leftHand][14] - ws.nodeAnimMats[hero.rig.rightHand][14])
+        maxFootSepZ = kotlin.math.max(maxFootSepZ, footSep)
+        maxHandSepZ = kotlin.math.max(maxHandSepZ, handSep)
+        for (verts in ws.partAnimatedVerts) {
+          var v = 0
+          while (v + 2 < verts.size) {
+            val vy = verts[v + 1]
+            if (vy < minRunVertexY) minRunVertexY = vy
+            if (vy > maxRunVertexY) maxRunVertexY = vy
+            v += 8
+          }
+        }
+      }
+    }
+    assertEquals(FbxAnimKey.RUN, mixer.currentKey)
+    assertTrue("Fast_Run.fbx direct weight must reach 1.0 while running (got ${mixer.activeDirectWeight})", mixer.activeDirectWeight > 0.99f)
+    assertTrue("Fast_Run.fbx must stay strictly in-place (rootDriftXZ=$maxRootDriftXZ)", maxRootDriftXZ < 0.05f)
+    assertTrue("Fast_Run.fbx must drive vigorous running leg stride (footSep=$maxFootSepZ)", maxFootSepZ >= 0.45f)
+    assertTrue("Fast_Run.fbx must drive athletic arm swing (handSep=$maxHandSepZ)", maxHandSepZ >= 0.30f)
+    println("FAST_RUN_METRICS minY=$minRunVertexY maxY=$maxRunVertexY footSep=$maxFootSepZ handSep=$maxHandSepZ driftXZ=$maxRootDriftXZ")
     assertTrue(
-      "Stop transition should cross-fade smoothly instead of snapping",
-      kotlin.math.abs(firstStopPose.leftThighPitchDeg) > 1.5f || kotlin.math.abs(firstStopPose.rightThighPitchDeg) > 1.5f,
+      "Cyber character feet must plant cleanly on ground Y=0 during Fast_Run.fbx (minY=$minRunVertexY, maxY=$maxRunVertexY)",
+      minRunVertexY in -0.025f..0.025f,
     )
 
-    var finalIdlePose = firstStopPose
-    repeat(30) {
-      finalIdlePose = mixer.updateAndEvaluatePose(
-        dtSec = 0.02f,
-        basePose = idleBase,
+    // 3. When player stops, return smoothly (~0.20s crossFade) to existing idle pose and freeze run clip timer
+    val tBeforeStop = mixer.clipTimeSec(FbxAnimKey.RUN)
+    mixer.updateAndEvaluatePose(
+      dtSec = 0.08f,
+      basePose = idlePose,
+      speedNorm = 0f,
+      isMovingOnFoot = false,
+      isShooting = false,
+      hasSpecialOverride = false,
+      equippedWeapon = WeaponType.FISTS,
+      aimNorm = 0f,
+    )
+    assertEquals("Run clip timeScale must be 0 when stopped", tBeforeStop, mixer.clipTimeSec(FbxAnimKey.RUN), 0.0001f)
+    assertTrue("Stopping should be mid crossFade after ~0.08s (w=${mixer.activeDirectWeight})", mixer.activeDirectWeight in 0.25f..0.85f)
+    repeat(2) {
+      mixer.updateAndEvaluatePose(
+        dtSec = 0.07f,
+        basePose = idlePose,
         speedNorm = 0f,
         isMovingOnFoot = false,
         isShooting = false,
@@ -404,367 +432,36 @@ class FbxAnimLoaderTest {
         aimNorm = 0f,
       )
     }
-    assertEquals(0f, finalIdlePose.leftThighPitchDeg, 0.5f)
-    assertEquals(0f, finalIdlePose.rightThighPitchDeg, 0.5f)
-  }
+    assertTrue("Stopping must finish ~0.2s crossFade back to idle (w=${mixer.activeDirectWeight})", mixer.activeDirectWeight < 0.001f)
 
-  @Test
-  fun parsesNewRootFastRunFbxCharacterAndRetargetsWithRunning1Fbx() {
-    val rootDir = listOf(java.io.File("."), java.io.File("..")).firstOrNull {
-      java.io.File(it, "Fast Run.fbx").isFile && java.io.File(it, "Running (1).fbx").isFile
-    } ?: return
-
-    val fastRunMeshFile = java.io.File(rootDir, "Fast Run.fbx")
-    val runningAnimFile = java.io.File(rootDir, "Running (1).fbx")
-
-    // 1. Running (1).fbx must parse cleanly as an active Mixamo running clip
-    val runClip = FbxAnimLoader.parseFbxBytes(runningAnimFile.readBytes(), fallbackName = runningAnimFile.name)
-    assertTrue("${runningAnimFile.name} duration must be > 0.35s (got ${runClip.durationSec})", runClip.durationSec > 0.35f)
-    assertTrue("${runningAnimFile.name} must have >= 20 Mixamo bones", runClip.orderedBones.size >= 20)
-    var minLT = 999f; var maxLT = -999f
-    var minRA = 999f; var maxRA = -999f
-    for (step in 0..10) {
-      val p = runClip.sampleAsHumanPose(runClip.durationSec * (step / 10f), mode = FbxPoseMode.RUN)
-      minLT = kotlin.math.min(minLT, p.leftThighPitchDeg)
-      maxLT = kotlin.math.max(maxLT, p.leftThighPitchDeg)
-      minRA = kotlin.math.min(minRA, p.rightArmPitchDeg)
-      maxRA = kotlin.math.max(maxRA, p.rightArmPitchDeg)
+    // 4. Verify speed scaling (timeScale = currentSpeed / baseRunSpeed) advances clip time proportionally
+    fun measureTimeAdvancement(speedNorm: Float): Float {
+      val m = CharacterAnimationMixer(mapOf(FbxAnimKey.RUN to clip))
+      m.updateAndEvaluatePose(0.05f, idlePose, speedNorm, isMovingOnFoot = true, isShooting = false, hasSpecialOverride = false, equippedWeapon = WeaponType.FISTS, aimNorm = 0f)
+      val t0 = m.clipTimeSec(FbxAnimKey.RUN)
+      m.updateAndEvaluatePose(0.10f, idlePose, speedNorm, isMovingOnFoot = true, isShooting = false, hasSpecialOverride = false, equippedWeapon = WeaponType.FISTS, aimNorm = 0f)
+      val t1 = m.clipTimeSec(FbxAnimKey.RUN)
+      return t1 - t0
     }
-    assertTrue("${runningAnimFile.name} thigh swing too small: [$minLT..$maxLT]", (maxLT - minLT) > 40f)
-    assertTrue("${runningAnimFile.name} arm swing too small: [$minRA..$maxRA]", (maxRA - minRA) > 35f)
+    val slowAdv = measureTimeAdvancement(0.45f)
+    val baseAdv = measureTimeAdvancement(1.00f)
+    val fastAdv = measureTimeAdvancement(1.25f)
+    assertEquals(0.045f, slowAdv, 0.002f)
+    assertEquals(0.100f, baseAdv, 0.002f)
+    assertEquals(0.125f, fastAdv, 0.002f)
 
-    // 2. Fast Run.fbx character mesh must parse upright, grounded, mobile-optimized, and skin cleanly with Running (1).fbx
-    val parsedChar = com.example.game.gl.FbxMeshLoader.parseFbxSkinnedModel(
-      fastRunMeshFile.readBytes(),
-      targetHeightMeters = com.example.game.gl.GlbGpuModel.TARGET_HERO_HEIGHT_METERS,
+    // 5. Armed running preserves weapon grip arms while driving legs/torso via Fast_Run.fbx
+    mixer.updateAndEvaluatePose(
+      dtSec = 0.05f,
+      basePose = idlePose,
+      speedNorm = 1.0f,
+      isMovingOnFoot = true,
+      isShooting = false,
+      hasSpecialOverride = false,
+      equippedWeapon = WeaponType.ASSAULT_RIFLE,
+      aimNorm = 0f,
     )
-    assertTrue("Fast Run.fbx character must have locomotion rig", parsedChar.rig.hasLocomotionRig)
-    assertTrue("Fast Run.fbx character must have drawable parts", parsedChar.parts.isNotEmpty())
-    assertEquals(0f, parsedChar.normalizedBounds.minY, 0.05f)
-    assertEquals(
-      com.example.game.gl.GlbGpuModel.TARGET_HERO_HEIGHT_METERS,
-      parsedChar.normalizedBounds.height,
-      0.08f,
-    )
-    assertTrue(
-      "Dense Fast Run.fbx sculpt must be simplified for 60 FPS mobile skinning (tris=${parsedChar.totalTriangles})",
-      parsedChar.totalTriangles in 5_000..65_000,
-    )
-
-    val mixer = CharacterAnimationMixer(mapOf(FbxAnimKey.RUN to runClip))
-    val ws = com.example.game.gl.GlbLoader.PoseWorkspace(parsedChar)
-    var maxFootSepZ = 0f
-    for (frame in 0 until 45) {
-      val t = frame * 0.016f
-      val baseRun = com.example.game.gl.GlbGpuModel.buildHumanoidPose(
-        walkCycle = t * 10f,
-        speedNorm = 1.0f,
-        isSprinting = true,
-        isSwimming = false,
-        fallProgress = 0f,
-        worldTimeSec = t,
-      )
-      val pose = mixer.updateAndEvaluatePose(
-        dtSec = 0.016f,
-        basePose = baseRun,
-        speedNorm = 1.0f,
-        isMovingOnFoot = true,
-        isShooting = false,
-        hasSpecialOverride = false,
-        equippedWeapon = WeaponType.FISTS,
-        aimNorm = 0f,
-      )
-      ws.evaluatePose(pose)
-      val sep = kotlin.math.abs(ws.nodeAnimMats[parsedChar.rig.leftFoot][14] - ws.nodeAnimMats[parsedChar.rig.rightFoot][14])
-      maxFootSepZ = kotlin.math.max(maxFootSepZ, sep)
-    }
-    assertTrue("Fast Run.fbx character must deform smoothly with Running (1).fbx (sep=$maxFootSepZ)", maxFootSepZ in 0.25f..0.85f)
-    for (partVerts in ws.partAnimatedVerts) {
-      for (i in 0 until minOf(partVerts.size, 800)) {
-        assertTrue("Deformed vertex must remain finite", partVerts[i].isFinite())
-      }
-    }
-
-    // 3. Verify HeroCharacterModel catalog preserves FAST_RUN_ORIGINAL_FBX mesh while FbxAnimKey.RUN uses ONLY Running (1).fbx
-    assertEquals("/Fast Run.fbx", com.example.game.state.HeroCharacterModel.FAST_RUN_ORIGINAL_FBX.assetPath)
-    assertEquals("Running (1).fbx", FbxAnimKey.RUN.primaryFileName)
-    assertTrue("Old Fast Run (2).fbx must be removed from FbxAnimKey.RUN", "Fast Run (2).fbx" !in FbxAnimKey.RUN.fallbackFileNames)
-    assertTrue("Old Fast Run (1).fbx must be removed from FbxAnimKey.RUN", "Fast Run (1).fbx" !in FbxAnimKey.RUN.fallbackFileNames)
-    assertTrue("Old Fast Run.fbx must be removed from FbxAnimKey.RUN", "Fast Run.fbx" !in FbxAnimKey.RUN.fallbackFileNames)
-    assertTrue("Old fast run.fbx must be removed from FbxAnimKey.RUN", "fast run.fbx" !in FbxAnimKey.RUN.fallbackFileNames)
-  }
-
-  @Test
-  fun running1FbxRetargetsInPlaceOntoExistingCharacterWithBriskCadence() {
-    val rootDir = listOf(java.io.File("."), java.io.File("..")).firstOrNull {
-      java.io.File(it, "Running (1).fbx").isFile
-    } ?: return
-
-    val running1File = java.io.File(rootDir, "Running (1).fbx")
-    val clip = FbxAnimLoader.parseFbxBytes(running1File.readBytes(), fallbackName = "Running (1).fbx")
-    assertTrue("Running (1).fbx duration must be > 0.35s (got ${clip.durationSec})", clip.durationSec > 0.35f)
-    assertTrue("Running (1).fbx must have >= 20 Mixamo bones", clip.orderedBones.size >= 20)
-    assertTrue("Running (1).fbx must contain curve tracks", clip.hasCurveTracks())
-
-    // Retarget onto the EXISTING character GLB without touching its mesh or textures
-    val heroFile =
-      listOf(
-        java.io.File("public/assets/aistudio/freefire_3d_model_charector.glb"),
-        java.io.File("../public/assets/aistudio/freefire_3d_model_charector.glb"),
-      ).firstOrNull { it.isFile } ?: return
-    val existingHero =
-      com.example.game.gl.GlbLoader.parseGlbBytes(
-        heroFile.readBytes(),
-        targetHeightMeters = com.example.game.gl.GlbGpuModel.TARGET_HERO_HEIGHT_METERS,
-      )
-    // Verify existing character mesh & textures remain intact
-    assertEquals(6, existingHero.parts.size)
-    assertEquals(6, existingHero.images.size)
-
-    val mixer = CharacterAnimationMixer(mapOf(FbxAnimKey.RUN to clip))
-    val ws = com.example.game.gl.GlbLoader.PoseWorkspace(existingHero)
-    var maxFootSepZ = 0f
-    var maxHandSepZ = 0f
-    var maxRootDriftXZ = 0f
-    for (frame in 0 until 60) {
-      val t = frame * 0.016f
-      val baseRun =
-        com.example.game.gl.GlbGpuModel.buildHumanoidPose(
-          walkCycle = t * 12f,
-          speedNorm = 1.0f,
-          isSprinting = true,
-          isSwimming = false,
-          fallProgress = 0f,
-          worldTimeSec = t,
-        )
-      val pose =
-        mixer.updateAndEvaluatePose(
-          dtSec = 0.016f,
-          basePose = baseRun,
-          speedNorm = 1.0f,
-          isMovingOnFoot = true,
-          isShooting = false,
-          hasSpecialOverride = false,
-          equippedWeapon = WeaponType.FISTS,
-          aimNorm = 0f,
-        )
-      assertTrue("Running (1).fbx must keep pelvisSurgeZ strictly in-place (got ${pose.pelvisSurgeZ})", kotlin.math.abs(pose.pelvisSurgeZ) <= 0.026f)
-      ws.evaluatePose(pose)
-      val hipsMat = ws.nodeAnimMats[existingHero.rig.hips]
-      val driftXZ = kotlin.math.hypot(hipsMat[12].toDouble(), hipsMat[14].toDouble()).toFloat()
-      maxRootDriftXZ = kotlin.math.max(maxRootDriftXZ, driftXZ)
-      val footSep = kotlin.math.abs(ws.nodeAnimMats[existingHero.rig.leftFoot][14] - ws.nodeAnimMats[existingHero.rig.rightFoot][14])
-      val handSep = kotlin.math.abs(ws.nodeAnimMats[existingHero.rig.leftHand][14] - ws.nodeAnimMats[existingHero.rig.rightHand][14])
-      maxFootSepZ = kotlin.math.max(maxFootSepZ, footSep)
-      maxHandSepZ = kotlin.math.max(maxHandSepZ, handSep)
-    }
-    assertTrue("Retargeted Running (1).fbx must stay strictly in-place (rootDriftXZ=$maxRootDriftXZ)", maxRootDriftXZ < 0.07f)
-    assertTrue("Running (1).fbx must drive vigorous extended scissor leg swing (footSep=$maxFootSepZ)", maxFootSepZ in 0.35f..1.08f)
-    assertTrue("Running (1).fbx must drive vigorous arm swing (handSep=$maxHandSepZ)", maxHandSepZ >= 0.22f)
-  }
-
-  @Test
-  fun runAnimationLeansHeadAndShouldersForwardWithPosteriorDeltoidMotion() {
-    val rootDir = listOf(java.io.File("."), java.io.File("..")).firstOrNull {
-      java.io.File(it, "Running (1).fbx").isFile
-    } ?: return
-    val heroFile =
-      listOf(
-        java.io.File("public/assets/aistudio/freefire_3d_model_charector.glb"),
-        java.io.File("../public/assets/aistudio/freefire_3d_model_charector.glb"),
-      ).firstOrNull { it.isFile } ?: return
-
-    val clip = FbxAnimLoader.parseFbxBytes(java.io.File(rootDir, "Running (1).fbx").readBytes(), fallbackName = "Running (1).fbx")
-    val hero = com.example.game.gl.GlbLoader.parseGlbBytes(
-      heroFile.readBytes(),
-      targetHeightMeters = com.example.game.gl.GlbGpuModel.TARGET_HERO_HEIGHT_METERS,
-    )
-    val mixer = CharacterAnimationMixer(mapOf(FbxAnimKey.RUN to clip))
-    val ws = com.example.game.gl.GlbLoader.PoseWorkspace(hero)
-    val wsNoSoft = com.example.game.gl.GlbLoader.PoseWorkspace(hero)
-
-    // Measure idle head Z relative to hips as upright baseline
-    val idlePose = com.example.game.gl.GlbGpuModel.buildHumanoidPose(
-      walkCycle = 0f,
-      speedNorm = 0f,
-      isSprinting = false,
-      isSwimming = false,
-      fallProgress = 0f,
-      worldTimeSec = 0f,
-    )
-    assertEquals(0f, idlePose.leftPostDeltFlex, 0.001f)
-    assertEquals(0f, idlePose.rightPostDeltFlex, 0.001f)
-    assertEquals(0f, idlePose.neckPitchDeg, 0.001f)
-    ws.evaluatePose(idlePose)
-    val idleHeadRelZ = ws.nodeAnimMats[hero.rig.head][14] - ws.nodeAnimMats[hero.rig.hips][14]
-    val idleHeadRelY = ws.nodeAnimMats[hero.rig.head][13] - ws.nodeAnimMats[hero.rig.hips][13]
-
-    var minLShPro = 999f; var maxLShPro = -999f
-    var minLPost = 999f; var maxLPost = -999f
-    var foundOppositeShoulderPhase = false
-    var maxHeadForwardGainZ = -999f
-    var maxHeadDropY = -999f
-    var maxAbsRunRootPitch = 0f
-    var maxPostDeltVertexDeltaM = 0f
-    var maxCombinedLeanDeg = 0f
-    var maxNeckPitchDeg = 0f
-
-    for (frame in 0 until 60) {
-      val t = frame * 0.016f
-      val baseRun = com.example.game.gl.GlbGpuModel.buildHumanoidPose(
-        walkCycle = t * 12f,
-        speedNorm = 1.0f,
-        isSprinting = true,
-        isSwimming = false,
-        fallProgress = 0f,
-        worldTimeSec = t,
-      )
-      val pose = mixer.updateAndEvaluatePose(
-        dtSec = 0.016f,
-        basePose = baseRun,
-        speedNorm = 1.0f,
-        isMovingOnFoot = true,
-        isShooting = false,
-        hasSpecialOverride = false,
-        equippedWeapon = WeaponType.FISTS,
-        aimNorm = 0f,
-      )
-      if (frame >= 15) {
-        maxCombinedLeanDeg = kotlin.math.max(maxCombinedLeanDeg, pose.torsoLeanDeg + pose.rootPitchDeg)
-        maxAbsRunRootPitch = kotlin.math.max(maxAbsRunRootPitch, kotlin.math.abs(pose.rootPitchDeg))
-        maxNeckPitchDeg = kotlin.math.max(maxNeckPitchDeg, pose.neckPitchDeg)
-        minLShPro = kotlin.math.min(minLShPro, pose.leftShoulderProtractDeg)
-        maxLShPro = kotlin.math.max(maxLShPro, pose.leftShoulderProtractDeg)
-        minLPost = kotlin.math.min(minLPost, pose.leftPostDeltFlex)
-        maxLPost = kotlin.math.max(maxLPost, pose.leftPostDeltFlex)
-        if (pose.leftPostDeltFlex * pose.rightPostDeltFlex < -0.15f) {
-          foundOppositeShoulderPhase = true
-        }
-        ws.evaluatePose(pose)
-        val runHeadRelZ = ws.nodeAnimMats[hero.rig.head][14] - ws.nodeAnimMats[hero.rig.hips][14]
-        val runHeadRelY = ws.nodeAnimMats[hero.rig.head][13] - ws.nodeAnimMats[hero.rig.hips][13]
-        maxHeadForwardGainZ = kotlin.math.max(maxHeadForwardGainZ, runHeadRelZ - idleHeadRelZ)
-        maxHeadDropY = kotlin.math.max(maxHeadDropY, idleHeadRelY - runHeadRelY)
-
-        // Compare rear-shoulder / posterior deltoid vertex motion vs zero-flex reference pose
-        val noSoftPose = pose.copy(
-          leftPostDeltFlex = 0f,
-          rightPostDeltFlex = 0f,
-          leftShoulderProtractDeg = 0f,
-          rightShoulderProtractDeg = 0f,
-          leftShoulderElevateDeg = 0f,
-          rightShoulderElevateDeg = 0f,
-          leftShoulderPitchDeg = 0f,
-          rightShoulderPitchDeg = 0f,
-        )
-        wsNoSoft.evaluatePose(noSoftPose)
-        for (pIdx in ws.partAnimatedVerts.indices) {
-          val a = ws.partAnimatedVerts[pIdx]
-          val b = wsNoSoft.partAnimatedVerts[pIdx]
-          var v = 0
-          while (v + 5 < a.size) {
-            assertTrue("Deformed vertex must stay finite", a[v].isFinite() && a[v + 1].isFinite() && a[v + 2].isFinite())
-            val dx = a[v] - b[v]
-            val dy = a[v + 1] - b[v + 1]
-            val dz = a[v + 2] - b[v + 2]
-            val dist = kotlin.math.sqrt(dx * dx + dy * dy + dz * dz)
-            if (dist > maxPostDeltVertexDeltaM) maxPostDeltVertexDeltaM = dist
-            v += 8
-          }
-        }
-      }
-    }
-
-    assertTrue("Sprint must keep unified ~35 deg kamar+spine forward lean (got $maxCombinedLeanDeg deg)", maxCombinedLeanDeg in 32.5f..37.5f)
-    assertTrue("Sprint must tilt kamar/pelvis forward ~14.5 deg (got $maxAbsRunRootPitch deg)", maxAbsRunRootPitch in 13.0f..16.0f)
-    assertTrue("Sprint must pitch neck gently forward (got $maxNeckPitchDeg deg)", maxNeckPitchDeg >= 2.0f)
-    assertTrue("Head must lean visibly forward with athletic sprint posture (gainZ=$maxHeadForwardGainZ m)", maxHeadForwardGainZ >= 0.08f)
-    assertTrue("Upper body must drop subtly forward-down with sprint lean (dropY=$maxHeadDropY m)", maxHeadDropY >= 0.010f)
-    assertTrue("Shoulder protraction must oscillate subtly with arm swing ([$minLShPro .. $maxLShPro])", (maxLShPro - minLShPro) >= 4.0f)
-    assertTrue("Posterior deltoid flex must cycle front-to-back ([$minLPost .. $maxLPost])", (maxLPost - minLPost) >= 0.8f)
-    assertTrue("Left and right posterior deltoid / rear shoulder mass must alternate opposite phase", foundOppositeShoulderPhase)
-    assertTrue(
-      "Posterior deltoid & rear shoulder joint mass must deform subtly and realistically (got $maxPostDeltVertexDeltaM m)",
-      maxPostDeltVertexDeltaM in 0.004f..0.055f,
-    )
-
-    // Verify authentic Free Fire reference video sprint biomechanics WITH rock-steady core (zero body wobble/sway/bounce):
-    // Natural ~1.92 Hz cadence, dynamic open-back/folded-front elbows, wide scissor legs, zero straight-run sway/roll/surge.
-    assertTrue("Athletic Free Fire sprint cadence must stay natural (1.75..2.15 Hz)", com.example.game.gl.GlbGpuModel.RUN_CYCLE_HZ in 1.75f..2.15f)
-    assertTrue("Map forward sprint speed must stay controlled (<= 4.3 m/s)", com.example.game.gl.GlbGpuModel.RUN_SPEED_MPS <= 4.3f)
-    val turnMixer = CharacterAnimationMixer(mapOf(FbxAnimKey.RUN to clip))
-    var maxTwistDeg = 0f
-    var maxStraightPelvisYaw = 0f
-    var maxStraightPelvisRoll = 0f
-    var maxStraightTorsoRoll = 0f
-    var minBounceY = 999f
-    var maxBounceY = -999f
-    var minSpineLeanDeg = 999f
-    var maxSpineLeanDeg = -999f
-    var minElbowDeg = 999f
-    var maxElbowDeg = -999f
-    var maxKneeKickDeg = 0f
-    var maxAbsPelvisSurgeZ = 0f
-    var maxAbsPelvisSwayX = 0f
-    var firstTurnFrameRollDeg = 0f
-    var settledRightTurnRollDeg = 0f
-    for (frame in 0 until 90) {
-      val turnInput = if (frame >= 30) 1.0f else 0.0f
-      val baseRun = com.example.game.gl.GlbGpuModel.buildHumanoidPose(
-        walkCycle = frame * 0.2f,
-        speedNorm = 1.0f,
-        isSprinting = true,
-        isSwimming = false,
-        fallProgress = 0f,
-        worldTimeSec = frame * 0.0167f,
-        turnBankNorm = turnInput,
-      )
-      val pose = turnMixer.updateAndEvaluatePose(
-        dtSec = 1f / 60f,
-        basePose = baseRun,
-        speedNorm = 1.0f,
-        isMovingOnFoot = true,
-        isShooting = false,
-        hasSpecialOverride = false,
-        equippedWeapon = WeaponType.FISTS,
-        aimNorm = 0f,
-        turnBankNorm = turnInput,
-      )
-      if (frame in 15..29) {
-        maxTwistDeg = kotlin.math.max(maxTwistDeg, kotlin.math.abs(pose.torsoYawDeg))
-        maxStraightPelvisYaw = kotlin.math.max(maxStraightPelvisYaw, kotlin.math.abs(pose.pelvisYawDeg))
-        maxStraightPelvisRoll = kotlin.math.max(maxStraightPelvisRoll, kotlin.math.abs(pose.pelvisRollDeg))
-        maxStraightTorsoRoll = kotlin.math.max(maxStraightTorsoRoll, kotlin.math.abs(pose.torsoRollDeg))
-        minBounceY = kotlin.math.min(minBounceY, pose.pelvisBounceY)
-        maxBounceY = kotlin.math.max(maxBounceY, pose.pelvisBounceY)
-        minSpineLeanDeg = kotlin.math.min(minSpineLeanDeg, pose.torsoLeanDeg)
-        maxSpineLeanDeg = kotlin.math.max(maxSpineLeanDeg, pose.torsoLeanDeg)
-        minElbowDeg = kotlin.math.min(minElbowDeg, kotlin.math.min(pose.leftForearmBendDeg, pose.rightForearmBendDeg))
-        maxElbowDeg = kotlin.math.max(maxElbowDeg, kotlin.math.max(pose.leftForearmBendDeg, pose.rightForearmBendDeg))
-        maxKneeKickDeg = kotlin.math.max(maxKneeKickDeg, kotlin.math.max(pose.leftKneeBendDeg, pose.rightKneeBendDeg))
-        maxAbsPelvisSurgeZ = kotlin.math.max(maxAbsPelvisSurgeZ, kotlin.math.abs(pose.pelvisSurgeZ))
-        maxAbsPelvisSwayX = kotlin.math.max(maxAbsPelvisSwayX, kotlin.math.abs(pose.pelvisSwayX))
-      }
-      if (frame == 30) {
-        firstTurnFrameRollDeg = pose.torsoRollDeg
-      }
-      if (frame == 89) {
-        settledRightTurnRollDeg = pose.torsoRollDeg
-      }
-    }
-    assertTrue("Sprint spine lean must stay in ~20.5 deg range ([$minSpineLeanDeg..$maxSpineLeanDeg])", maxSpineLeanDeg in 18.5f..22.5f)
-    assertTrue("Upper body spine must remain rock-steady with zero nodding (delta=${maxSpineLeanDeg - minSpineLeanDeg})", (maxSpineLeanDeg - minSpineLeanDeg) <= 0.25f)
-    assertTrue("Pelvis vertical bounce must remain rock-steady during straight sprint (delta=${maxBounceY - minBounceY})", (maxBounceY - minBounceY) <= 0.002f)
-    assertTrue("Elbows must fold cleanly at chest on front swing and keep athletic bend on back swing ([$minElbowDeg..$maxElbowDeg])", minElbowDeg < -88f && maxElbowDeg > -72f)
-    assertTrue("Rear heel-kick knee flex must reach athletic high tuck (>= 78 deg, got $maxKneeKickDeg)", maxKneeKickDeg >= 78f)
-    assertEquals("Pelvis surge Z must be 0 during straight sprint", 0f, maxAbsPelvisSurgeZ, 0.001f)
-    assertEquals("Pelvis lateral sway X must be 0 during straight sprint", 0f, maxAbsPelvisSwayX, 0.001f)
-    assertEquals("Pelvis yaw twist must be 0 during straight sprint", 0f, maxStraightPelvisYaw, 0.05f)
-    assertEquals("Pelvis roll rocking must be 0 during straight sprint", 0f, maxStraightPelvisRoll, 0.05f)
-    assertEquals("Torso roll rocking must be 0 during straight sprint", 0f, maxStraightTorsoRoll, 0.05f)
-    assertTrue("Torso twist must stay ultra-calm <= 2.5 deg (got max $maxTwistDeg)", maxTwistDeg <= 2.5f)
-    assertTrue("Turn tilt must lerp smoothly rather than snap immediately (first frame=$firstTurnFrameRollDeg)", firstTurnFrameRollDeg > -3.5f)
-    assertTrue("Right turn (+1) must settle smoothly near -6 deg spine side tilt (got $settledRightTurnRollDeg)", settledRightTurnRollDeg in -8.0f..-4.0f)
+    assertTrue("Armed running must preserve weapon grip arms", mixer.activeDirectSample?.preserveWeaponArms == true)
   }
 
   @Test

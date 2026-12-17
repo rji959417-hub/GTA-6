@@ -2682,8 +2682,10 @@ object GlbLoader {
     private val leftArmBindToTInvMat = FloatArray(9)
     private val rightArmBindToTMat = FloatArray(9)
     private val rightArmBindToTInvMat = FloatArray(9)
+    val baseToRealBoneName: Map<String, String> =
+      FbxAnimLoader.buildBaseToRealBoneMap(Array(model.nodes.size) { idx -> model.nodes[idx].name })
     private val cleanLowerNodeNames = Array(model.nodes.size) { idx ->
-      FbxAnimLoader.stripMixamoPrefix(model.nodes[idx].name).lowercase()
+      FbxAnimLoader.normalizeBoneBaseName(model.nodes[idx].name).lowercase()
     }
     private val isLeftArmDescendant = BooleanArray(model.nodes.size)
     private val isRightArmDescendant = BooleanArray(model.nodes.size)

@@ -202,6 +202,11 @@ data class FbxAnimationClip(
           else (rawDeltaY * 0.14f).coerceIn(0f, 0.045f)
         hipsRollOffsetDeg = -clampedTurn * 6f
       }
+      FbxPoseMode.RUN -> {
+        // Steady athletic hip drop keeps bent-knee running shoes planted cleanly on Y=0 with zero vertical bounce/shake.
+        hipsDeltaY = -0.034f
+        hipsRollOffsetDeg = -clampedTurn * 5f
+      }
       else -> {
         hipsDeltaY = 0f
         hipsRollOffsetDeg = 0f
@@ -784,7 +789,44 @@ object FbxAnimLoader {
     return clean.trim()
   }
 
+  /** Strips trailing Blender/GLB numeric node suffixes like "_66", "_55", or ".001" while preserving anatomical digits like "Spine1" or "LeftHandThumb1". */
+  fun stripNumericBoneSuffix(cleanName: String): String {
+    return cleanName.replace(NUMERIC_BONE_SUFFIX_REGEX, "").trim()
+  }
+
+  fun normalizeBoneBaseName(rawName: String): String {
+    return stripNumericBoneSuffix(stripMixamoPrefix(rawName))
+  }
+
+  /**
+   * Builds a map from normalized base bone name (e.g. "Hips", "Spine1", "LeftHandThumb1")
+   * to the real GLB bone node name (e.g. "Hips_66", "Spine1_54", "LeftHandThumb1_8").
+   */
+  fun buildBaseToRealBoneMap(glbBoneNames: Array<String>): Map<String, String> {
+    val map = LinkedHashMap<String, String>(glbBoneNames.size * 2)
+    for (rawName in glbBoneNames) {
+      if (rawName.isBlank()) continue
+      val base = normalizeBoneBaseName(rawName)
+      if (base.isNotEmpty() && !map.containsKey(base)) {
+        map[base] = rawName
+      }
+    }
+    return map
+  }
+
+  /**
+   * Strips "mixamorig:" / "mixamorig" from an FBX bone/track name and resolves it to the matching
+   * real GLB bone name from [baseToRealBoneMap].
+   */
+  fun retargetTrackName(fbxTrackName: String, baseToRealBoneMap: Map<String, String>): String {
+    val base = normalizeBoneBaseName(fbxTrackName)
+    return baseToRealBoneMap[base]
+      ?: baseToRealBoneMap.entries.firstOrNull { it.key.equals(base, ignoreCase = true) }?.value
+      ?: base
+  }
+
   private val MIXAMO_PREFIX_REGEX = Regex("mixamorig[:_]?", RegexOption.IGNORE_CASE)
+  private val NUMERIC_BONE_SUFFIX_REGEX = Regex("(?:_[0-9]+|\\.[0-9]+)$")
 
   fun parseFbxBytes(bytes: ByteArray, fallbackName: String = "Running"): FbxAnimationClip {
     require(bytes.size >= 27) { "FBX file too small (${bytes.size} bytes)" }

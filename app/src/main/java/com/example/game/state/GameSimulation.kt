@@ -2432,11 +2432,7 @@ class GameSimulation(var world: WorldData) {
   @Synchronized
   fun currentHeroAppearance(): com.example.game.world.CharacterAppearance {
     val base =
-      if (selectedHeroModel == HeroCharacterModel.FAST_RUN_FBX && heroPresetIndex == 0) {
-        HeroCharacterModel.CLASSIC_OLD_CLOTH_APPEARANCE
-      } else {
-        HERO_PRESETS.getOrElse(heroPresetIndex) { "HERO" to com.example.game.world.CartoonPresets.PLAYER_HERO }.second
-      }
+      HERO_PRESETS.getOrElse(heroPresetIndex) { "HERO" to com.example.game.world.CartoonPresets.PLAYER_HERO }.second
     val tunic = equippedCloth.tunicColor ?: base.tunicColor
     val vest = if (equippedCloth != ClothStyle.PRESET_DEFAULT) equippedCloth.vestColor else base.vestColor
     val hairStyle = equippedHair.hairStyle ?: base.hairStyle

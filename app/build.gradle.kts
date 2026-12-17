@@ -133,10 +133,10 @@ val syncPublicGlbAssets =
       fileTree(rootDir) {
         include(
           "cyber_male_charector.glb",
+          "Fast_Run.fbx",
           "air_force_one.glb",
           "low_poly_city_v2.glb",
           "pack_-_low_poly_-_15_building.glb",
-          "Fast Run.fbx",
           "Running (1).fbx",
           "Jump-1.fbx",
           "Swimming.fbx",

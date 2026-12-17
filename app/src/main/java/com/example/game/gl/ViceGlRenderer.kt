@@ -469,13 +469,6 @@ class ViceGlRenderer(
           context = ctx,
           targetHeightMeters = GlbGpuModel.TARGET_HERO_HEIGHT_METERS,
         )
-      HeroCharacterModel.FAST_RUN_FBX ->
-        GlbGpuModel.preloadFromAssets(
-          context = ctx,
-          assetPath = GlbGpuModel.FAST_RUN_HERO_FBX_ASSET,
-          targetHeightMeters = GlbGpuModel.TARGET_HERO_HEIGHT_METERS,
-          isPrimaryHeroAsset = false,
-        )
       HeroCharacterModel.SHIFU_FF ->
         GlbGpuModel.preloadFromAssets(
           context = ctx,
@@ -487,13 +480,6 @@ class ViceGlRenderer(
         GlbGpuModel.preloadFromAssets(
           context = ctx,
           assetPath = GlbGpuModel.NEYMAR_GLB_ASSET,
-          targetHeightMeters = GlbGpuModel.TARGET_HERO_HEIGHT_METERS,
-          isPrimaryHeroAsset = false,
-        )
-      HeroCharacterModel.FAST_RUN_ORIGINAL_FBX ->
-        GlbGpuModel.preloadFromAssets(
-          context = ctx,
-          assetPath = GlbGpuModel.FAST_RUN_ORIGINAL_FBX_ASSET,
           targetHeightMeters = GlbGpuModel.TARGET_HERO_HEIGHT_METERS,
           isPrimaryHeroAsset = false,
         )
@@ -2392,8 +2378,7 @@ class ViceGlRenderer(
       val glbHero = heroGlbModel
       if (glbHero != null) {
         val useCustomClothAppearance =
-          sim.selectedHeroModel == HeroCharacterModel.FAST_RUN_FBX ||
-            sim.equippedCloth != ClothStyle.PRESET_DEFAULT ||
+          sim.equippedCloth != ClothStyle.PRESET_DEFAULT ||
             sim.equippedHair != HairCustomization.PRESET_DEFAULT ||
             sim.equippedPants != PantsStyle.PRESET_DEFAULT ||
             sim.heroPresetIndex != 0
@@ -4236,6 +4221,7 @@ class ViceGlRenderer(
       speedNorm = sim.playerSpeedNorm,
       isSprinting = isSprinting,
       isGrounded = sim.isGrounded && !sim.isSwimming && sim.dropPhase == DropPhase.GROUND,
+      hasFbxDirectRun = glbHero.hasRunningFbxClip,
     )
   }
 

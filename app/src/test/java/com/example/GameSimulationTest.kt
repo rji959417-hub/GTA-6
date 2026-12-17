@@ -3847,52 +3847,7 @@ class GameSimulationTest {
   }
 
   @Test
-  fun fastRunCharacterFbxLoadsWithClassicClothesAndVaultPosters() {
-    // 1. Verify Fast Run FBX character loads with Mixamo rig, T-pose arm adduction, and outfit slots
-    val fbxFile =
-      listOf(
-        java.io.File("public/assets/aistudio/fast run.fbx"),
-        java.io.File("../public/assets/aistudio/fast run.fbx"),
-      ).firstOrNull { it.isFile }
-    assertNotNull("Expected fast run.fbx character asset on disk", fbxFile)
-    val fbxBytes = fbxFile!!.readBytes()
-    assertTrue("Should recognize binary FBX header", com.example.game.gl.FbxMeshLoader.isFbxBytes(fbxBytes))
-
-    val parsed =
-      com.example.game.gl.FbxMeshLoader.parseFbxSkinnedModel(
-        fbxBytes,
-        targetHeightMeters = com.example.game.gl.GlbGpuModel.TARGET_HERO_HEIGHT_METERS,
-      )
-    assertEquals(1.34f, parsed.normalizedBounds.height, 0.02f)
-    assertTrue("FBX character must produce GPU parts", parsed.parts.isNotEmpty())
-    assertTrue("FBX character must expose full humanoid locomotion rig", parsed.rig.hasLocomotionRig)
-    assertTrue("FBX rig must map left/right shin bones", parsed.rig.leftShin >= 0 && parsed.rig.rightShin >= 0)
-    assertTrue("Mixamo T-pose arm adduction should engage (${parsed.rig.armAdductDeg})", parsed.rig.armAdductDeg > 35f)
-
-    val slots = parsed.parts.mapNotNull { it.material.outfitSlot }.toSet()
-    assertTrue(com.example.game.gl.GlbOutfitSlot.SHOES in slots)
-    assertTrue(com.example.game.gl.GlbOutfitSlot.PANTS in slots)
-    assertTrue(com.example.game.gl.GlbOutfitSlot.TUNIC in slots)
-    assertTrue(com.example.game.gl.GlbOutfitSlot.VEST in slots)
-    assertTrue(com.example.game.gl.GlbOutfitSlot.HEADGEAR in slots)
-    assertTrue(com.example.game.gl.GlbOutfitSlot.SKIN in slots)
-    assertTrue(com.example.game.gl.GlbOutfitSlot.UNDERSUIT in slots)
-
-    // Evaluate sprint pose across Fast Run character vertices
-    val ws = com.example.game.gl.GlbLoader.PoseWorkspace(parsed)
-    val sprintPose =
-      com.example.game.gl.GlbGpuModel.buildHumanoidPose(
-        walkCycle = kotlin.math.PI.toFloat() * 0.5f,
-        speedNorm = 1.0f,
-        isSprinting = true,
-        isSwimming = false,
-        fallProgress = 0f,
-        worldTimeSec = 1.0f,
-      )
-    ws.evaluatePose(sprintPose)
-    assertTrue(ws.partAnimatedVerts.all { verts -> verts.all { it.isFinite() } })
-
-    // 2. Verify HeroCharacterModel exposes both Classic Hero & Fast Runner posters (while Vault holds outfits)
+  fun cyberHeroCharacterAndVaultOutfitsWorkCleanly() {
     val vaultItems = com.example.game.state.VaultCatalog.DEFAULT_ITEMS
     assertTrue("Vault must not hold character posters", vaultItems.none { it.id == "hero_char_classic" || it.id == "hero_char_fastrun" })
     assertEquals(
@@ -3900,8 +3855,8 @@ class GameSimulationTest {
       com.example.game.state.HeroCharacterModel.CLASSIC_GLB.posterResName,
     )
     assertEquals(
-      "img_char_fastrun_poster",
-      com.example.game.state.HeroCharacterModel.FAST_RUN_FBX.posterResName,
+      "/cyber_male_charector.glb",
+      com.example.game.state.HeroCharacterModel.CLASSIC_GLB.assetPath,
     )
     for (cloth in ClothStyle.entries) {
       assertTrue("Vault Fashion Top must include ${cloth.name}", vaultItems.any { it.id == "cloth_${cloth.name}" })
@@ -3914,37 +3869,28 @@ class GameSimulationTest {
       assertTrue("Vault Fashion Bottom must include ${pants.name}", vaultItems.any { it.id == "pants_${pants.name}" })
     }
 
-    // 3. Verify Fast Runner dresses in Old Character's Classic Clothes & supports swapping all custom outfits
     val sim = GameSimulation(WorldBuilder.buildKeyBayside())
     sim.playerCash = 2000
     assertEquals(com.example.game.state.HeroCharacterModel.CLASSIC_GLB, sim.selectedHeroModel)
+    assertEquals(
+      com.example.game.state.HeroCharacterModel.CLASSIC_GLB,
+      com.example.game.state.HeroCharacterModel.fromId("fast_run_fbx"),
+    )
 
-    sim.selectHeroCharacterModel(com.example.game.state.HeroCharacterModel.FAST_RUN_FBX)
+    sim.selectHeroCharacterModel(com.example.game.state.HeroCharacterModel.SHIFU_FF)
     assertEquals(
-      com.example.game.state.HeroCharacterModel.FAST_RUN_FBX,
+      com.example.game.state.HeroCharacterModel.SHIFU_FF,
       sim.snapshotHud(isMuted = false).selectedHeroModel,
-    )
-    val defaultFastRunLook = sim.currentHeroAppearance()
-    assertEquals(
-      com.example.game.state.HeroCharacterModel.CLASSIC_OLD_CLOTH_APPEARANCE.tunicColor[0],
-      defaultFastRunLook.tunicColor[0],
-      0.001f,
-    )
-    assertEquals(
-      com.example.game.state.HeroCharacterModel.CLASSIC_OLD_CLOTH_APPEARANCE.vestColor!![0],
-      defaultFastRunLook.vestColor!![0],
-      0.001f,
     )
 
     assertTrue(sim.buyOrEquipCloth(ClothStyle.CYBER_NEON))
     assertTrue(sim.buyOrEquipHair(HairCustomization.CYBER_SPIKES))
     assertTrue(sim.buyOrEquipPants(PantsStyle.CYBER_DENIM))
-    val customFastRunLook = sim.currentHeroAppearance()
-    assertEquals(ClothStyle.CYBER_NEON.tunicColor!![0], customFastRunLook.tunicColor[0], 0.001f)
-    assertEquals(HairCustomization.CYBER_SPIKES.hairColor!![1], customFastRunLook.headgearColor[1], 0.001f)
-    assertEquals(PantsStyle.CYBER_DENIM.pantsColor!![2], customFastRunLook.pantsColor[2], 0.001f)
+    val customLook = sim.currentHeroAppearance()
+    assertEquals(ClothStyle.CYBER_NEON.tunicColor!![0], customLook.tunicColor[0], 0.001f)
+    assertEquals(HairCustomization.CYBER_SPIKES.hairColor!![1], customLook.headgearColor[1], 0.001f)
+    assertEquals(PantsStyle.CYBER_DENIM.pantsColor!![2], customLook.pantsColor[2], 0.001f)
 
-    // Switching back to Classic Hero preserves ability to play with old character anytime
     sim.selectHeroCharacterModel(com.example.game.state.HeroCharacterModel.CLASSIC_GLB)
     assertEquals(
       com.example.game.state.HeroCharacterModel.CLASSIC_GLB,
