@@ -15,7 +15,7 @@ enum class CameraDistanceMode(
   val carDist: Float,
   val baseFovDeg: Float,
 ) {
-  STANDARD("WIDE STD", 2.05f, 6.6f, 54f),
+  STANDARD("WIDE STD", CAM_THIRD_PERSON_DISTANCE_M, 6.6f, CAM_VERTICAL_FOV_DEG),
   CLOSE("CLOSE CAM", 1.65f, 5.0f, 52f),
   WIDE("ULTRA WIDE", 2.85f, 8.4f, 62f),
   PANORAMA("PANORAMA", 3.85f, 10.4f, 70f),

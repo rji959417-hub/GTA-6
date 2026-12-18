@@ -620,11 +620,11 @@ void main() {
       albedoSrgb = texel.rgb * uBaseColor;
     }
     fragAlpha *= texel.a;
-    float alphaCutoff = (uMaterialType == 7) ? 0.34 : 0.08;
+    float alphaCutoff = (uMaterialType == 15) ? 0.50 : ((uMaterialType == 7) ? 0.34 : 0.08);
     if (fragAlpha < alphaCutoff) {
       discard;
     }
-    if (uMaterialType == 7) {
+    if (uMaterialType == 7 || uMaterialType == 15) {
       if (!gl_FrontFacing) N = -N;
       N = normalize(mix(N, vec3(0.0, 1.0, 0.0), 0.38));
     }
@@ -670,7 +670,7 @@ void main() {
       float ccNdf = distributionGGX(NdotH, 0.08);
       float ccF = 0.04 + 0.96 * pow(clamp(1.0 - HdotV, 0.0, 1.0), 5.0);
       directLight += sunRadiance * (ccNdf * ccF * 0.22) * NdotL * shadow;
-    } else if (uMaterialType == 7) {
+    } else if (uMaterialType == 7 || uMaterialType == 15) {
       // Sunlit foliage subsurface translucency when backlit (palms, trees, 3D grass)
       float backLight = pow(clamp(dot(V, -L), 0.0, 1.0), 3.0) * 0.48 + max(dot(-N, L), 0.0) * 0.22;
       directLight += albedoLin * sunRadiance * backLight * mix(0.45, 1.0, shadow);
@@ -1037,9 +1037,9 @@ void main() {
     vec4 texel = texture2D(uBaseTex, vUv);
     albedo = (uUseBaseTex > 1.5) ? mix(texel.rgb * uBaseColor, uBaseColor, 0.55) : (texel.rgb * uBaseColor);
     fragAlpha *= texel.a;
-    float alphaCutoff = (uMaterialType == 7) ? 0.34 : 0.08;
+    float alphaCutoff = (uMaterialType == 15) ? 0.50 : ((uMaterialType == 7) ? 0.34 : 0.08);
     if (fragAlpha < alphaCutoff) discard;
-    if (uMaterialType == 7) {
+    if (uMaterialType == 7 || uMaterialType == 15) {
       if (!gl_FrontFacing) N = -N;
       N = normalize(mix(N, vec3(0.0, 1.0, 0.0), 0.38));
     }
@@ -1092,6 +1092,140 @@ void main() {
   float fog = clamp(distCam * 0.0009, 0.0, 0.72);
   col = mix(col, uSkyHorizon * 0.88, fog);
   gl_FragColor = vec4(clamp(col, 0.0, 1.0), uIsOcean > 0.5 ? 0.90 : 0.82);
+}
+"""
+
+  fun treeInstancedVertex(useLogDepth: Boolean): String =
+    """#version 300 es
+layout(location = 0) in vec3 aPos;
+layout(location = 1) in vec3 aNormal;
+layout(location = 2) in vec2 aUv;
+layout(location = 3) in vec4 aInstCol0;
+layout(location = 4) in vec4 aInstCol1;
+layout(location = 5) in vec4 aInstCol2;
+layout(location = 6) in vec4 aInstCol3;
+
+uniform mat4 uViewProj;
+
+out vec3 vWorldPos;
+out vec3 vWorldNormal;
+out vec2 vUv;
+${if (useLogDepth) "out float vFragDepth;" else ""}
+
+void main() {
+  mat4 instModel = mat4(aInstCol0, aInstCol1, aInstCol2, aInstCol3);
+  vec4 wp = instModel * vec4(aPos, 1.0);
+  vWorldPos = wp.xyz;
+  vec3 worldN = instModel[0].xyz * aNormal.x + instModel[1].xyz * aNormal.y + instModel[2].xyz * aNormal.z;
+  vWorldNormal = normalize(worldN);
+  vUv = aUv;
+  gl_Position = uViewProj * wp;
+${if (useLogDepth) "  vFragDepth = 1.0 + gl_Position.w;" else ""}
+}
+"""
+
+  fun treeInstancedFragment(useLogDepth: Boolean): String =
+    """#version 300 es
+#ifdef GL_FRAGMENT_PRECISION_HIGH
+precision highp float;
+#else
+precision mediump float;
+#endif
+
+in vec3 vWorldPos;
+in vec3 vWorldNormal;
+in vec2 vUv;
+${if (useLogDepth) "in float vFragDepth;\nuniform float uLogDepthBufFC;" else ""}
+
+uniform vec3 uBaseColor;
+uniform float uRoughness;
+uniform float uMetallic;
+uniform float uAlphaTest;
+uniform float uIsLeaf;
+uniform sampler2D uBaseTex;
+uniform float uUseBaseTex;
+uniform vec3 uCamPos;
+uniform vec3 uSunDir;
+uniform vec3 uSunColor;
+uniform vec3 uSkyZenith;
+uniform vec3 uSkyHorizon;
+uniform float uNightFactor;
+uniform float uToneMappingExposure;
+
+out vec4 outColor;
+
+vec3 toLinear(vec3 c) {
+  return pow(max(c, vec3(0.0001)), vec3(2.2));
+}
+
+vec3 toSrgb(vec3 c) {
+  return pow(max(c, vec3(0.0)), vec3(1.0 / 2.2));
+}
+
+vec3 acesFilmicToneMap(vec3 x) {
+  float a = 2.51;
+  float b = 0.03;
+  float c = 2.43;
+  float d = 0.59;
+  float e = 0.14;
+  return clamp((x * (a * x + b)) / (x * (c * x + d) + e), 0.0, 1.0);
+}
+
+void main() {
+  vec3 albedoSrgb = uBaseColor;
+  if (uUseBaseTex > 0.5) {
+    vec4 texel = texture(uBaseTex, vUv);
+    if (uAlphaTest > 0.01 && texel.a < uAlphaTest) {
+      discard;
+    }
+    albedoSrgb = texel.rgb * uBaseColor;
+  }
+
+  vec3 N = normalize(vWorldNormal);
+  if (!gl_FrontFacing) N = -N;
+  if (uIsLeaf > 0.5) {
+    N = normalize(mix(N, vec3(0.0, 1.0, 0.0), 0.36));
+  }
+
+  vec3 V = normalize(uCamPos - vWorldPos);
+  vec3 L = normalize(uSunDir);
+
+  vec3 albedoLin = toLinear(albedoSrgb);
+  vec3 sunLin = toLinear(uSunColor);
+  vec3 skyZLin = toLinear(uSkyZenith);
+  vec3 skyHLin = toLinear(uSkyHorizon);
+
+  float NdotL = max(dot(N, L), 0.0);
+  float hemi = N.y * 0.5 + 0.5;
+  vec3 sunRadiance = sunLin * mix(2.75, 1.55, uNightFactor);
+
+  vec3 directLight = (albedoLin / 3.14159265) * sunRadiance * NdotL;
+  if (uIsLeaf > 0.5) {
+    float backLight = pow(clamp(dot(V, -L), 0.0, 1.0), 3.0) * 0.44 + max(dot(-N, L), 0.0) * 0.20;
+    directLight += albedoLin * sunRadiance * backLight;
+  }
+
+  vec3 groundBounceLin = mix(skyHLin * 0.34, vec3(0.14, 0.13, 0.10), 0.48);
+  vec3 envIrradiance = mix(groundBounceLin, mix(skyHLin, skyZLin, 0.38), hemi) * mix(1.06, 0.42, uNightFactor);
+  envIrradiance += vec3(0.025, 0.030, 0.052) * uNightFactor;
+  float cavityAO = 0.84 + 0.16 * hemi;
+  vec3 ambientDiffuse = albedoLin * envIrradiance * cavityAO * (1.0 - clamp(uMetallic, 0.0, 1.0) * 0.5);
+
+  vec3 colorLin = ambientDiffuse + directLight;
+
+  float distCam = length(uCamPos - vWorldPos);
+  float fogD = distCam * 0.00175;
+  float fog = 1.0 - exp(-(fogD * fogD));
+  float viewSunCos = max(dot(-V, L), 0.0);
+  vec3 fogColorLin = mix(skyHLin * 0.95, skyZLin * 0.80, 0.18) + sunLin * pow(viewSunCos, 6.0) * 0.14 * (1.0 - uNightFactor * 0.6);
+  colorLin = mix(colorLin, fogColorLin, clamp(fog, 0.0, 0.78));
+
+  float exposure = (uToneMappingExposure > 0.01) ? uToneMappingExposure : 1.0;
+  vec3 mapped = acesFilmicToneMap(colorLin * exposure);
+  float luma = dot(mapped, vec3(0.2126, 0.7152, 0.0722));
+  mapped = clamp(mix(vec3(luma), mapped, 1.08), 0.0, 1.0);
+  outColor = vec4(toSrgb(mapped), 1.0);
+${if (useLogDepth) "  if (uLogDepthBufFC > 0.0) {\n    gl_FragDepth = log2(max(1e-6, vFragDepth)) * uLogDepthBufFC * 0.5;\n  }" else ""}
 }
 """
 }

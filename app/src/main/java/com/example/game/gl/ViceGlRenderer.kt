@@ -169,6 +169,8 @@ class ViceGlRenderer(
   private val weaponGlbModels = ConcurrentHashMap<String, WeaponGlbGpuModel>()
   private val buildingGlbModels = ConcurrentHashMap<String, BuildingGlbGpuModel>()
   private val grassGlbModels = ConcurrentHashMap<String, GrassGlbGpuModel>()
+  private var treeGlbModel: TreeGlbGpuModel? = null
+  private var treeInstancedShader: ShaderProgram? = null
   private var airForceOneModel: BuildingGlbGpuModel? = null
   private var carIndianFlagHoodTexId = 0
   private var carIndianFlagSideTexId = 0
@@ -268,6 +270,7 @@ class ViceGlRenderer(
   private val preloadedWeaponModels = ConcurrentHashMap<String, WeaponGlbGpuModel.PreloadedWeaponGlbData>()
   private val preloadedBuildingModels = ConcurrentHashMap<String, BuildingGlbGpuModel.PreloadedBuildingGlbData>()
   private val preloadedGrassModels = ConcurrentHashMap<String, GrassGlbGpuModel.PreloadedGrassGlbData>()
+  @Volatile private var preloadedTreeModel: TreeGlbGpuModel.PreloadedTreeGlbData? = null
   @Volatile private var preloadedAirForceOne: BuildingGlbGpuModel.PreloadedBuildingGlbData? = null
   @Volatile private var preloadRunning = false
   @Volatile private var preloadingTargetVersion = -1
@@ -358,6 +361,12 @@ class ViceGlRenderer(
     grassGlbModels.clear()
     preloadedGrassModels.values.forEach { it.recycleBitmaps() }
     preloadedGrassModels.clear()
+    treeGlbModel?.release()
+    treeGlbModel = null
+    treeInstancedShader?.release()
+    treeInstancedShader = null
+    preloadedTreeModel?.recycleBitmaps()
+    preloadedTreeModel = null
     airForceOneModel?.release()
     airForceOneModel = null
     if (carIndianFlagHoodTexId != 0 || carIndianFlagSideTexId != 0) {
@@ -765,6 +774,23 @@ class ViceGlRenderer(
               }
             }
 
+            // 6B. Realistic Forest Tree GLB (`low_poly_tree.glb`) for instanced scatter
+            if (treeGlbModel == null &&
+              preloadedTreeModel == null &&
+              attemptedCityAssetGroups.add("tree:low_poly_tree")
+            ) {
+              try {
+                val loadedTree = TreeGlbGpuModel.preloadFromAssets(context = ctx)
+                if (loadedTree != null) {
+                  if (surfaceGeneration.get() == myGen) preloadedTreeModel = loadedTree
+                  else loadedTree.recycleBitmaps()
+                }
+              } catch (t: Throwable) {
+                Log.e("ViceGL", "Tree GLB preload failed", t)
+              }
+              if (!waitForUploadQueueDrain(myGen)) return@Thread
+            }
+
             // 7. Grass foliage packs (one at a time, loaded last after core world is live)
             val grassTargets =
               listOf(
@@ -1053,6 +1079,18 @@ class ViceGlRenderer(
               surfaceReady = false
               return
             }
+            if (glVersionCached.contains("ES 3.")) {
+              val candidateTreeShader =
+                ShaderProgram(
+                  ViceShaders.treeInstancedVertex(worldLogDepthActive),
+                  ViceShaders.treeInstancedFragment(worldLogDepthActive),
+                )
+              if (candidateTreeShader.programId != 0) {
+                treeInstancedShader = candidateTreeShader
+              } else {
+                candidateTreeShader.release()
+              }
+            }
             worldInitStage = 10
           }
           10 -> {
@@ -1190,6 +1228,17 @@ class ViceGlRenderer(
           }
           uploadedOneGlb = true
         }
+      }
+    }
+    if (!uploadedOneGlb) {
+      val readyTree = preloadedTreeModel
+      if (readyTree != null) {
+        preloadedTreeModel = null
+        TreeGlbGpuModel.uploadPreloaded(readyTree)?.let { uploaded ->
+          treeGlbModel?.release()
+          treeGlbModel = uploaded
+        }
+        uploadedOneGlb = true
       }
     }
     if (!uploadedOneGlb) {
@@ -1511,60 +1560,7 @@ class ViceGlRenderer(
       )
     }
 
-    ensureStaticGroundHeightCache()
-    for ((treeIdx, tree) in sim.world.trees.withIndex()) {
-      val tdx = tree.x - focusX
-      val tdz = tree.z - focusZ
-      if (tdx * tdx + tdz * tdz > 62f * 62f) continue
-      val groundY = cachedTreeHeights[treeIdx]
-      when (tree.kind) {
-        TreeKind.PALM -> {
-          GLES20.glUniform1f(uWind, 0f)
-          setBoxModel(tree.x, groundY + tree.height * 0.54f, tree.z, 0.34f, tree.height * 1.08f, 0.34f, tree.yawDeg)
-          Matrix.multiplyMM(mvpMat, 0, lightViewProjMat, 0, modelMat, 0)
-          GLES20.glUniformMatrix4fv(uLightMvp, 1, false, mvpMat, 0)
-          cylinderMesh.draw()
-
-          GLES20.glUniform1f(uWind, 0.85f)
-          for (i in 0 until 7) {
-            val a = tree.yawDeg + i * (360f / 7f)
-            Matrix.setIdentityM(modelMat, 0)
-            Matrix.translateM(modelMat, 0, tree.x, groundY + tree.height * 1.06f, tree.z)
-            Matrix.rotateM(modelMat, 0, a, 0f, 1f, 0f)
-            Matrix.multiplyMM(mvpMat, 0, lightViewProjMat, 0, modelMat, 0)
-            GLES20.glUniformMatrix4fv(uLightMvp, 1, false, mvpMat, 0)
-            palmFrondMesh.draw()
-          }
-        }
-        TreeKind.PINE_CONIFER -> {
-          GLES20.glUniform1f(uWind, 0f)
-          setBoxModel(tree.x, groundY + tree.height * 0.25f, tree.z, 0.44f, tree.height * 0.50f, 0.44f, tree.yawDeg)
-          Matrix.multiplyMM(mvpMat, 0, lightViewProjMat, 0, modelMat, 0)
-          GLES20.glUniformMatrix4fv(uLightMvp, 1, false, mvpMat, 0)
-          cylinderMesh.draw()
-
-          GLES20.glUniform1f(uWind, 0.35f)
-          setBoxModel(tree.x, groundY + tree.height * 0.65f, tree.z, 3.3f, tree.height * 0.56f, 3.3f, tree.yawDeg)
-          Matrix.multiplyMM(mvpMat, 0, lightViewProjMat, 0, modelMat, 0)
-          GLES20.glUniformMatrix4fv(uLightMvp, 1, false, mvpMat, 0)
-          coneMesh.draw()
-        }
-        else -> {
-          GLES20.glUniform1f(uWind, 0f)
-          setBoxModel(tree.x, groundY + tree.height * 0.28f, tree.z, 0.55f, tree.height * 0.56f, 0.55f, tree.yawDeg)
-          Matrix.multiplyMM(mvpMat, 0, lightViewProjMat, 0, modelMat, 0)
-          GLES20.glUniformMatrix4fv(uLightMvp, 1, false, mvpMat, 0)
-          cylinderMesh.draw()
-
-          GLES20.glUniform1f(uWind, 0.4f)
-          setBoxModel(tree.x, groundY + tree.height * 0.68f, tree.z, 3.6f, 3.0f, 3.6f, tree.yawDeg)
-          Matrix.multiplyMM(mvpMat, 0, lightViewProjMat, 0, modelMat, 0)
-          GLES20.glUniformMatrix4fv(uLightMvp, 1, false, mvpMat, 0)
-          sphereMesh.draw()
-        }
-      }
-    }
-
+    // Shadows disabled for trees to keep mobile fillrate & shadow pass fast.
     GLES20.glUniform1f(uWind, 0f)
     for (v in sim.vehicles) {
       val vdx = v.x - focusX
@@ -1773,212 +1769,261 @@ class ViceGlRenderer(
       }
     }
 
-    // 2. Diverse Tree Species with 6-Plane Frustum Culling + 3-Tier Adaptive LOD
-    ensureStaticGroundHeightCache()
-    val treeMaxDist = 255f * lodScale
-    val treeMaxDistSq = treeMaxDist * treeMaxDist
-    val treeNearDistSq = (68f * lodScale) * (68f * lodScale)
-    val treeMidDistSq = (145f * lodScale) * (145f * lodScale)
-    for ((treeIdx, tree) in sim.world.trees.withIndex()) {
-      val dSq = distSqToCam(tree.x, tree.z)
-      if (dSq > treeMaxDistSq) continue
-      val baseY = cachedTreeHeights[treeIdx] - 0.15f
-      val boundR = tree.height * 0.78f + 3.2f
-      if (!isSphereInFrustum(tree.x, baseY + tree.height * 0.52f, tree.z, boundR)) continue
-      val lodTier =
-        when {
-          dSq <= treeNearDistSq -> 0
-          dSq <= treeMidDistSq -> 1
-          else -> 2
+    // 2. Instanced Realistic Forest Trees (`low_poly_tree.glb`) with 120-unit camera distance culling & no shadows
+    val instancedTree = treeGlbModel
+    val forestTrees = sim.world.forestTrees
+    if (instancedTree != null && forestTrees.isNotEmpty()) {
+      val visibleTrees =
+        instancedTree.prepareVisibleInstances(
+          trees = forestTrees,
+          camX = sim.camPos.x,
+          camY = sim.camPos.y,
+          camZ = sim.camPos.z,
+          frustumPlanes = frustumPlanes,
+          maxDistance = TreeGlbGpuModel.DEFAULT_CULL_DISTANCE_UNITS,
+        )
+      if (visibleTrees > 0) {
+        val instShader = treeInstancedShader
+        if (instShader != null && instShader.programId != 0) {
+          instancedTree.drawHardwareInstanced(
+            shader = instShader,
+            viewProjMat = viewProjMat,
+            camX = sim.camPos.x,
+            camY = sim.camPos.y,
+            camZ = sim.camPos.z,
+            sunDir = sunDir,
+            sunColor = sunColor,
+            skyZenith = skyZenith,
+            skyHorizon = skyHorizon,
+            nightFactor = nightFactor,
+            exposure = toneMappingExposure,
+            logDepthBufFc = if (worldLogDepthActive) logDepthBufFC else 0f,
+          )
+          worldShader.use()
+          if (uUseBaseTexCached >= 0) GLES20.glUniform1f(uUseBaseTexCached, 0f)
+        } else {
+          instancedTree.drawBatchedFallback(
+            uModel = uModel,
+            uBaseColor = uBaseColor,
+            uMaterialType = uMaterialType,
+            uEmissive = uEmissive,
+            uMetallic = uMetallic,
+            uRoughness = uRoughness,
+            uAlpha = uAlpha,
+            uWind = uWind,
+            uUseBaseTex = uUseBaseTexCached,
+            uBaseTex = uBaseTexCached,
+          )
         }
-      when (tree.kind) {
-        TreeKind.PALM -> {
-          GLES20.glUniform1f(uWind, 0f)
-          GLES20.glUniform1i(uMaterialType, MaterialSurface.WOOD.id)
-          GLES20.glUniform1f(uEmissive, 0f)
-          GLES20.glUniform1f(uMetallic, 0f)
-          GLES20.glUniform1f(uRoughness, 0.88f)
+      }
+    } else {
+      // Brief startup fallback while `low_poly_tree.glb` is still preloading on worker thread
+      ensureStaticGroundHeightCache()
+      val treeMaxDist = 255f * lodScale
+      val treeMaxDistSq = treeMaxDist * treeMaxDist
+      val treeNearDistSq = (68f * lodScale) * (68f * lodScale)
+      val treeMidDistSq = (145f * lodScale) * (145f * lodScale)
+      for ((treeIdx, tree) in sim.world.trees.withIndex()) {
+        val dSq = distSqToCam(tree.x, tree.z)
+        if (dSq > treeMaxDistSq) continue
+        val baseY = cachedTreeHeights[treeIdx] - 0.15f
+        val boundR = tree.height * 0.78f + 3.2f
+        if (!isSphereInFrustum(tree.x, baseY + tree.height * 0.52f, tree.z, boundR)) continue
+        val lodTier =
+          when {
+            dSq <= treeNearDistSq -> 0
+            dSq <= treeMidDistSq -> 1
+            else -> 2
+          }
+        when (tree.kind) {
+          TreeKind.PALM -> {
+            GLES20.glUniform1f(uWind, 0f)
+            GLES20.glUniform1i(uMaterialType, MaterialSurface.WOOD.id)
+            GLES20.glUniform1f(uEmissive, 0f)
+            GLES20.glUniform1f(uMetallic, 0f)
+            GLES20.glUniform1f(uRoughness, 0.88f)
 
-          val palmHeight = tree.height * 1.16f
-          val leanDir = Math.toRadians(tree.yawDeg.toDouble()).toFloat()
-          var curX = tree.x
-          var curZ = tree.z
-          var curY = baseY
-          if (lodTier == 0) {
-            val segH = palmHeight * 0.21f
-            for (s in 0 until 5) {
-              val radius = 0.32f - s * 0.036f
-              val lean = s * 0.18f
-              curX += sin(leanDir) * lean * 0.28f
-              curZ += cos(leanDir) * lean * 0.28f
-              GLES20.glUniform3fv(uBaseColor, 1, if (s % 2 == 0) palmBarkA else palmBarkB, 0)
-              Matrix.setIdentityM(modelMat, 0)
-              Matrix.translateM(modelMat, 0, curX, curY + segH * 0.5f, curZ)
-              Matrix.rotateM(modelMat, 0, tree.yawDeg, 0f, 1f, 0f)
-              Matrix.rotateM(modelMat, 0, s * 2.2f, 1f, 0f, 0f)
-              Matrix.scaleM(modelMat, 0, radius, segH * 1.06f, radius)
+            val palmHeight = tree.height * 1.16f
+            val leanDir = Math.toRadians(tree.yawDeg.toDouble()).toFloat()
+            var curX = tree.x
+            var curZ = tree.z
+            var curY = baseY
+            if (lodTier == 0) {
+              val segH = palmHeight * 0.21f
+              for (s in 0 until 5) {
+                val radius = 0.32f - s * 0.036f
+                val lean = s * 0.18f
+                curX += sin(leanDir) * lean * 0.28f
+                curZ += cos(leanDir) * lean * 0.28f
+                GLES20.glUniform3fv(uBaseColor, 1, if (s % 2 == 0) palmBarkA else palmBarkB, 0)
+                Matrix.setIdentityM(modelMat, 0)
+                Matrix.translateM(modelMat, 0, curX, curY + segH * 0.5f, curZ)
+                Matrix.rotateM(modelMat, 0, tree.yawDeg, 0f, 1f, 0f)
+                Matrix.rotateM(modelMat, 0, s * 2.2f, 1f, 0f, 0f)
+                Matrix.scaleM(modelMat, 0, radius, segH * 1.06f, radius)
+                GLES20.glUniformMatrix4fv(uModel, 1, false, modelMat, 0)
+                cylinderMesh.draw()
+                curY += segH * 0.96f
+              }
+            } else if (lodTier == 1) {
+              val segH = palmHeight * 0.50f
+              for (s in 0 until 2) {
+                val radius = 0.30f - s * 0.06f
+                val lean = s * 0.42f
+                curX += sin(leanDir) * lean * 0.32f
+                curZ += cos(leanDir) * lean * 0.32f
+                GLES20.glUniform3fv(uBaseColor, 1, if (s == 0) palmBarkA else palmBarkB, 0)
+                Matrix.setIdentityM(modelMat, 0)
+                Matrix.translateM(modelMat, 0, curX, curY + segH * 0.5f, curZ)
+                Matrix.rotateM(modelMat, 0, tree.yawDeg, 0f, 1f, 0f)
+                Matrix.rotateM(modelMat, 0, s * 4.0f, 1f, 0f, 0f)
+                Matrix.scaleM(modelMat, 0, radius, segH * 1.04f, radius)
+                GLES20.glUniformMatrix4fv(uModel, 1, false, modelMat, 0)
+                cylinderMesh.draw()
+                curY += segH * 0.96f
+              }
+            } else {
+              GLES20.glUniform3fv(uBaseColor, 1, palmBarkA, 0)
+              setBoxModel(tree.x, baseY + palmHeight * 0.48f, tree.z, 0.28f, palmHeight * 0.98f, 0.28f, tree.yawDeg)
               GLES20.glUniformMatrix4fv(uModel, 1, false, modelMat, 0)
               cylinderMesh.draw()
-              curY += segH * 0.96f
+              curY = baseY + palmHeight * 0.96f
             }
-          } else if (lodTier == 1) {
-            val segH = palmHeight * 0.50f
-            for (s in 0 until 2) {
-              val radius = 0.30f - s * 0.06f
-              val lean = s * 0.42f
-              curX += sin(leanDir) * lean * 0.32f
-              curZ += cos(leanDir) * lean * 0.32f
-              GLES20.glUniform3fv(uBaseColor, 1, if (s == 0) palmBarkA else palmBarkB, 0)
+
+            GLES20.glDisable(GLES20.GL_CULL_FACE)
+            GLES20.glUniform1i(uMaterialType, MaterialSurface.FOLIAGE.id)
+            GLES20.glUniform1f(uRoughness, 0.64f)
+            GLES20.glUniform1f(uWind, if (lodTier == 0) 0.85f else 0.40f)
+
+            GLES20.glUniform3fv(uBaseColor, 1, palmGreenOuter, 0)
+            val outerCount = if (lodTier == 0) 7 else if (lodTier == 1) 5 else 3
+            val stepDeg = 360f / outerCount.toFloat()
+            for (i in 0 until outerCount) {
+              val frondYaw = tree.yawDeg + i * stepDeg
+              val scale = (if (lodTier == 2) 1.08f else 0.92f) + (i % 2) * 0.14f
               Matrix.setIdentityM(modelMat, 0)
-              Matrix.translateM(modelMat, 0, curX, curY + segH * 0.5f, curZ)
-              Matrix.rotateM(modelMat, 0, tree.yawDeg, 0f, 1f, 0f)
-              Matrix.rotateM(modelMat, 0, s * 4.0f, 1f, 0f, 0f)
-              Matrix.scaleM(modelMat, 0, radius, segH * 1.04f, radius)
-              GLES20.glUniformMatrix4fv(uModel, 1, false, modelMat, 0)
-              cylinderMesh.draw()
-              curY += segH * 0.96f
-            }
-          } else {
-            GLES20.glUniform3fv(uBaseColor, 1, palmBarkA, 0)
-            setBoxModel(tree.x, baseY + palmHeight * 0.48f, tree.z, 0.28f, palmHeight * 0.98f, 0.28f, tree.yawDeg)
-            GLES20.glUniformMatrix4fv(uModel, 1, false, modelMat, 0)
-            cylinderMesh.draw()
-            curY = baseY + palmHeight * 0.96f
-          }
-
-          GLES20.glDisable(GLES20.GL_CULL_FACE)
-          GLES20.glUniform1i(uMaterialType, MaterialSurface.FOLIAGE.id)
-          GLES20.glUniform1f(uRoughness, 0.64f)
-          GLES20.glUniform1f(uWind, if (lodTier == 0) 0.85f else 0.40f)
-
-          GLES20.glUniform3fv(uBaseColor, 1, palmGreenOuter, 0)
-          val outerCount = if (lodTier == 0) 7 else if (lodTier == 1) 5 else 3
-          val stepDeg = 360f / outerCount.toFloat()
-          for (i in 0 until outerCount) {
-            val frondYaw = tree.yawDeg + i * stepDeg
-            val scale = (if (lodTier == 2) 1.08f else 0.92f) + (i % 2) * 0.14f
-            Matrix.setIdentityM(modelMat, 0)
-            Matrix.translateM(modelMat, 0, curX, curY, curZ)
-            Matrix.rotateM(modelMat, 0, frondYaw, 0f, 1f, 0f)
-            Matrix.rotateM(modelMat, 0, 8f + (i % 2) * 8f, 1f, 0f, 0f)
-            Matrix.scaleM(modelMat, 0, scale, scale, scale)
-            GLES20.glUniformMatrix4fv(uModel, 1, false, modelMat, 0)
-            palmFrondMesh.draw()
-          }
-
-          if (lodTier == 0) {
-            GLES20.glUniform3fv(uBaseColor, 1, palmGreenInner, 0)
-            for (i in 0 until 4) {
-              val frondYaw = tree.yawDeg + 28f + i * 90f
-              val scale = 0.78f + (i % 2) * 0.12f
-              Matrix.setIdentityM(modelMat, 0)
-              Matrix.translateM(modelMat, 0, curX, curY + 0.08f, curZ)
+              Matrix.translateM(modelMat, 0, curX, curY, curZ)
               Matrix.rotateM(modelMat, 0, frondYaw, 0f, 1f, 0f)
-              Matrix.rotateM(modelMat, 0, -20f, 1f, 0f, 0f)
+              Matrix.rotateM(modelMat, 0, 8f + (i % 2) * 8f, 1f, 0f, 0f)
               Matrix.scaleM(modelMat, 0, scale, scale, scale)
               GLES20.glUniformMatrix4fv(uModel, 1, false, modelMat, 0)
               palmFrondMesh.draw()
             }
-          }
-          GLES20.glEnable(GLES20.GL_CULL_FACE)
-        }
-        TreeKind.PINE_CONIFER -> {
-          GLES20.glUniform1f(uWind, 0f)
-          GLES20.glUniform1i(uMaterialType, MaterialSurface.WOOD.id)
-          GLES20.glUniform1f(uEmissive, 0f)
-          GLES20.glUniform1f(uMetallic, 0f)
-          GLES20.glUniform1f(uRoughness, 0.88f)
-          GLES20.glUniform3fv(uBaseColor, 1, pineTrunk, 0)
-          setBoxModel(tree.x, baseY + tree.height * 0.24f, tree.z, 0.44f, tree.height * 0.48f, 0.44f, tree.yawDeg)
-          GLES20.glUniformMatrix4fv(uModel, 1, false, modelMat, 0)
-          cylinderMesh.draw()
 
-          GLES20.glUniform1i(uMaterialType, MaterialSurface.FOLIAGE.id)
-          GLES20.glUniform1f(uRoughness, 0.74f)
-          GLES20.glUniform1f(uWind, if (lodTier == 0) 0.25f else 0f)
-          if (lodTier == 2) {
-            GLES20.glUniform3fv(uBaseColor, 1, pineGreen1, 0)
-            setBoxModel(tree.x, baseY + tree.height * 0.62f, tree.z, 3.8f, tree.height * 0.66f, 3.8f, tree.yawDeg)
-            GLES20.glUniformMatrix4fv(uModel, 1, false, modelMat, 0)
-            coneMesh.draw()
-          } else {
-            GLES20.glUniform3fv(uBaseColor, 1, pineGreen1, 0)
-            setBoxModel(tree.x, baseY + tree.height * 0.44f, tree.z, 3.8f, tree.height * 0.34f, 3.8f, tree.yawDeg)
-            GLES20.glUniformMatrix4fv(uModel, 1, false, modelMat, 0)
-            coneMesh.draw()
             if (lodTier == 0) {
-              setBoxModel(tree.x, baseY + tree.height * 0.64f, tree.z, 2.9f, tree.height * 0.32f, 2.9f, tree.yawDeg)
+              GLES20.glUniform3fv(uBaseColor, 1, palmGreenInner, 0)
+              for (i in 0 until 4) {
+                val frondYaw = tree.yawDeg + 28f + i * 90f
+                val scale = 0.78f + (i % 2) * 0.12f
+                Matrix.setIdentityM(modelMat, 0)
+                Matrix.translateM(modelMat, 0, curX, curY + 0.08f, curZ)
+                Matrix.rotateM(modelMat, 0, frondYaw, 0f, 1f, 0f)
+                Matrix.rotateM(modelMat, 0, -20f, 1f, 0f, 0f)
+                Matrix.scaleM(modelMat, 0, scale, scale, scale)
+                GLES20.glUniformMatrix4fv(uModel, 1, false, modelMat, 0)
+                palmFrondMesh.draw()
+              }
+            }
+            GLES20.glEnable(GLES20.GL_CULL_FACE)
+          }
+          TreeKind.PINE_CONIFER -> {
+            GLES20.glUniform1f(uWind, 0f)
+            GLES20.glUniform1i(uMaterialType, MaterialSurface.WOOD.id)
+            GLES20.glUniform1f(uEmissive, 0f)
+            GLES20.glUniform1f(uMetallic, 0f)
+            GLES20.glUniform1f(uRoughness, 0.88f)
+            GLES20.glUniform3fv(uBaseColor, 1, pineTrunk, 0)
+            setBoxModel(tree.x, baseY + tree.height * 0.24f, tree.z, 0.44f, tree.height * 0.48f, 0.44f, tree.yawDeg)
+            GLES20.glUniformMatrix4fv(uModel, 1, false, modelMat, 0)
+            cylinderMesh.draw()
+
+            GLES20.glUniform1i(uMaterialType, MaterialSurface.FOLIAGE.id)
+            GLES20.glUniform1f(uRoughness, 0.74f)
+            GLES20.glUniform1f(uWind, if (lodTier == 0) 0.25f else 0f)
+            if (lodTier == 2) {
+              GLES20.glUniform3fv(uBaseColor, 1, pineGreen1, 0)
+              setBoxModel(tree.x, baseY + tree.height * 0.62f, tree.z, 3.8f, tree.height * 0.66f, 3.8f, tree.yawDeg)
+              GLES20.glUniformMatrix4fv(uModel, 1, false, modelMat, 0)
+              coneMesh.draw()
+            } else {
+              GLES20.glUniform3fv(uBaseColor, 1, pineGreen1, 0)
+              setBoxModel(tree.x, baseY + tree.height * 0.44f, tree.z, 3.8f, tree.height * 0.34f, 3.8f, tree.yawDeg)
+              GLES20.glUniformMatrix4fv(uModel, 1, false, modelMat, 0)
+              coneMesh.draw()
+              if (lodTier == 0) {
+                setBoxModel(tree.x, baseY + tree.height * 0.64f, tree.z, 2.9f, tree.height * 0.32f, 2.9f, tree.yawDeg)
+                GLES20.glUniformMatrix4fv(uModel, 1, false, modelMat, 0)
+                coneMesh.draw()
+              }
+              GLES20.glUniform3fv(uBaseColor, 1, pineGreen2, 0)
+              setBoxModel(
+                tree.x,
+                baseY + tree.height * (if (lodTier == 0) 0.84f else 0.74f),
+                tree.z,
+                if (lodTier == 0) 1.9f else 2.6f,
+                tree.height * (if (lodTier == 0) 0.28f else 0.42f),
+                if (lodTier == 0) 1.9f else 2.6f,
+                tree.yawDeg,
+              )
               GLES20.glUniformMatrix4fv(uModel, 1, false, modelMat, 0)
               coneMesh.draw()
             }
-            GLES20.glUniform3fv(uBaseColor, 1, pineGreen2, 0)
-            setBoxModel(
-              tree.x,
-              baseY + tree.height * (if (lodTier == 0) 0.84f else 0.74f),
-              tree.z,
-              if (lodTier == 0) 1.9f else 2.6f,
-              tree.height * (if (lodTier == 0) 0.28f else 0.42f),
-              if (lodTier == 0) 1.9f else 2.6f,
-              tree.yawDeg,
-            )
-            GLES20.glUniformMatrix4fv(uModel, 1, false, modelMat, 0)
-            coneMesh.draw()
           }
-        }
-        TreeKind.CYPRESS_ACACIA -> {
-          GLES20.glUniform1f(uWind, 0f)
-          GLES20.glUniform1i(uMaterialType, MaterialSurface.WOOD.id)
-          GLES20.glUniform1f(uEmissive, 0f)
-          GLES20.glUniform1f(uMetallic, 0f)
-          GLES20.glUniform1f(uRoughness, 0.86f)
-          GLES20.glUniform3fv(uBaseColor, 1, trunkColor, 0)
-          setBoxModel(tree.x, baseY + tree.height * 0.28f, tree.z, 0.42f, tree.height * 0.58f, 0.42f, tree.yawDeg)
-          GLES20.glUniformMatrix4fv(uModel, 1, false, modelMat, 0)
-          cylinderMesh.draw()
+          TreeKind.CYPRESS_ACACIA -> {
+            GLES20.glUniform1f(uWind, 0f)
+            GLES20.glUniform1i(uMaterialType, MaterialSurface.WOOD.id)
+            GLES20.glUniform1f(uEmissive, 0f)
+            GLES20.glUniform1f(uMetallic, 0f)
+            GLES20.glUniform1f(uRoughness, 0.86f)
+            GLES20.glUniform3fv(uBaseColor, 1, trunkColor, 0)
+            setBoxModel(tree.x, baseY + tree.height * 0.28f, tree.z, 0.42f, tree.height * 0.58f, 0.42f, tree.yawDeg)
+            GLES20.glUniformMatrix4fv(uModel, 1, false, modelMat, 0)
+            cylinderMesh.draw()
 
-          GLES20.glUniform1i(uMaterialType, MaterialSurface.FOLIAGE.id)
-          GLES20.glUniform1f(uRoughness, 0.70f)
-          GLES20.glUniform1f(uWind, if (lodTier == 0) 0.35f else 0f)
-          GLES20.glUniform3fv(uBaseColor, 1, acaciaGreen, 0)
-          setBoxModel(tree.x, baseY + tree.height * 0.64f, tree.z, 5.2f, 1.45f, 4.8f, tree.yawDeg)
-          GLES20.glUniformMatrix4fv(uModel, 1, false, modelMat, 0)
-          sphereMesh.draw()
-          if (lodTier < 2) {
-            setBoxModel(tree.x + 1.2f, baseY + tree.height * 0.72f, tree.z - 0.8f, 3.2f, 1.15f, 3.0f, tree.yawDeg)
+            GLES20.glUniform1i(uMaterialType, MaterialSurface.FOLIAGE.id)
+            GLES20.glUniform1f(uRoughness, 0.70f)
+            GLES20.glUniform1f(uWind, if (lodTier == 0) 0.35f else 0f)
+            GLES20.glUniform3fv(uBaseColor, 1, acaciaGreen, 0)
+            setBoxModel(tree.x, baseY + tree.height * 0.64f, tree.z, 5.2f, 1.45f, 4.8f, tree.yawDeg)
             GLES20.glUniformMatrix4fv(uModel, 1, false, modelMat, 0)
             sphereMesh.draw()
-          }
-        }
-        TreeKind.TROPICAL_SHADE -> {
-          GLES20.glUniform1f(uWind, 0f)
-          GLES20.glUniform1i(uMaterialType, MaterialSurface.WOOD.id)
-          GLES20.glUniform1f(uEmissive, 0f)
-          GLES20.glUniform1f(uMetallic, 0f)
-          GLES20.glUniform1f(uRoughness, 0.86f)
-          GLES20.glUniform3fv(uBaseColor, 1, trunkColor, 0)
-
-          setBoxModel(tree.x, baseY + tree.height * 0.26f, tree.z, 0.52f, tree.height * 0.54f, 0.52f, tree.yawDeg)
-          GLES20.glUniformMatrix4fv(uModel, 1, false, modelMat, 0)
-          cylinderMesh.draw()
-
-          GLES20.glUniform1i(uMaterialType, MaterialSurface.FOLIAGE.id)
-          GLES20.glUniform1f(uRoughness, 0.72f)
-          GLES20.glUniform1f(uWind, if (lodTier == 0) 0.35f else 0f)
-
-          val crownY = baseY + tree.height * 0.64f
-          GLES20.glUniform3fv(uBaseColor, 1, shadeGreen1, 0)
-          setBoxModel(tree.x, crownY + 0.35f, tree.z, 3.7f, 2.8f, 3.7f, tree.yawDeg)
-          GLES20.glUniformMatrix4fv(uModel, 1, false, modelMat, 0)
-          sphereMesh.draw()
-          if (lodTier < 2) {
-            GLES20.glUniform3fv(uBaseColor, 1, shadeGreen2, 0)
-            setBoxModel(tree.x - 1.15f, crownY - 0.15f, tree.z + 0.75f, 2.6f, 2.2f, 2.6f, tree.yawDeg)
-            GLES20.glUniformMatrix4fv(uModel, 1, false, modelMat, 0)
-            sphereMesh.draw()
-            if (lodTier == 0) {
-              setBoxModel(tree.x + 1.15f, crownY - 0.10f, tree.z - 0.65f, 2.7f, 2.2f, 2.7f, tree.yawDeg)
+            if (lodTier < 2) {
+              setBoxModel(tree.x + 1.2f, baseY + tree.height * 0.72f, tree.z - 0.8f, 3.2f, 1.15f, 3.0f, tree.yawDeg)
               GLES20.glUniformMatrix4fv(uModel, 1, false, modelMat, 0)
               sphereMesh.draw()
+            }
+          }
+          TreeKind.TROPICAL_SHADE -> {
+            GLES20.glUniform1f(uWind, 0f)
+            GLES20.glUniform1i(uMaterialType, MaterialSurface.WOOD.id)
+            GLES20.glUniform1f(uEmissive, 0f)
+            GLES20.glUniform1f(uMetallic, 0f)
+            GLES20.glUniform1f(uRoughness, 0.86f)
+            GLES20.glUniform3fv(uBaseColor, 1, trunkColor, 0)
+
+            setBoxModel(tree.x, baseY + tree.height * 0.26f, tree.z, 0.52f, tree.height * 0.54f, 0.52f, tree.yawDeg)
+            GLES20.glUniformMatrix4fv(uModel, 1, false, modelMat, 0)
+            cylinderMesh.draw()
+
+            GLES20.glUniform1i(uMaterialType, MaterialSurface.FOLIAGE.id)
+            GLES20.glUniform1f(uRoughness, 0.72f)
+            GLES20.glUniform1f(uWind, if (lodTier == 0) 0.35f else 0f)
+
+            val crownY = baseY + tree.height * 0.64f
+            GLES20.glUniform3fv(uBaseColor, 1, shadeGreen1, 0)
+            setBoxModel(tree.x, crownY + 0.35f, tree.z, 3.7f, 2.8f, 3.7f, tree.yawDeg)
+            GLES20.glUniformMatrix4fv(uModel, 1, false, modelMat, 0)
+            sphereMesh.draw()
+            if (lodTier < 2) {
+              GLES20.glUniform3fv(uBaseColor, 1, shadeGreen2, 0)
+              setBoxModel(tree.x - 1.15f, crownY - 0.15f, tree.z + 0.75f, 2.6f, 2.2f, 2.6f, tree.yawDeg)
+              GLES20.glUniformMatrix4fv(uModel, 1, false, modelMat, 0)
+              sphereMesh.draw()
+              if (lodTier == 0) {
+                setBoxModel(tree.x + 1.15f, crownY - 0.10f, tree.z - 0.65f, 2.7f, 2.2f, 2.7f, tree.yawDeg)
+                GLES20.glUniformMatrix4fv(uModel, 1, false, modelMat, 0)
+                sphereMesh.draw()
+              }
             }
           }
         }
@@ -4309,6 +4354,7 @@ class ViceGlRenderer(
       speedNorm = speedNorm,
       isSprinting = isSprinting,
       isGrounded = !isSwimming && !isSkydiving && !isParachuting,
+      hasFbxDirectRun = entry.model.hasRunningFbxClip || entry.model.hasIdleFbxClip,
     )
 
     entry.model.drawLitWithAppearance(

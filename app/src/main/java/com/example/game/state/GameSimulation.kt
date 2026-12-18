@@ -15,6 +15,7 @@ import com.example.game.world.WorldBuilder
 import com.example.game.world.WorldData
 import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.asin
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.exp
@@ -24,6 +25,23 @@ import kotlin.math.min
 import kotlin.math.sin
 import kotlin.math.sqrt
 import kotlin.math.tan
+
+// Free Fire third-person in-game camera tuning constants (H = character height = 1.34 m).
+// Edit these constants to tune camera distance, height, look-at point, and vertical FOV.
+const val HERO_HEIGHT_M: Float = 1.34f
+const val CAM_DISTANCE_H_MULT: Float = 1.7f
+const val CAM_HEIGHT_H_MULT: Float = 1.3f
+const val CAM_LOOK_AT_HEIGHT_H_MULT: Float = 0.8f
+const val CAM_VERTICAL_FOV_DEG: Float = 62f
+
+const val CAM_THIRD_PERSON_DISTANCE_M: Float = HERO_HEIGHT_M * CAM_DISTANCE_H_MULT
+const val CAM_THIRD_PERSON_HEIGHT_M: Float = HERO_HEIGHT_M * CAM_HEIGHT_H_MULT
+const val CAM_THIRD_PERSON_LOOK_AT_HEIGHT_M: Float = HERO_HEIGHT_M * CAM_LOOK_AT_HEIGHT_H_MULT
+val CAM_THIRD_PERSON_DEFAULT_PITCH_RAD: Float =
+  asin(
+    ((CAM_HEIGHT_H_MULT - CAM_LOOK_AT_HEIGHT_H_MULT) / CAM_DISTANCE_H_MULT.coerceAtLeast(0.5f))
+      .coerceIn(-0.85f, 0.85f),
+  )
 
 class GameSimulation(var world: WorldData) {
   val input = InputState()
@@ -618,9 +636,9 @@ class GameSimulation(var world: WorldData) {
   var currentInsideHouse: HouseSpec? = null
 
   var camYawRad: Float = world.playerSpawnYaw + PI.toFloat()
-  var camPitchRad: Float = 0.16f
-  var camPos: Vec3 = Vec3(playerX, 2.2f, playerZ + 2.85f)
-  var camLookAt: Vec3 = Vec3(playerX, 1.5f, playerZ)
+  var camPitchRad: Float = CAM_THIRD_PERSON_DEFAULT_PITCH_RAD
+  var camPos: Vec3 = Vec3(playerX, CAM_THIRD_PERSON_HEIGHT_M, playerZ + CAM_THIRD_PERSON_DISTANCE_M * cos(CAM_THIRD_PERSON_DEFAULT_PITCH_RAD))
+  var camLookAt: Vec3 = Vec3(playerX, CAM_THIRD_PERSON_LOOK_AT_HEIGHT_M, playerZ)
   var camFovDeg: Float = CameraDistanceMode.STANDARD.baseFovDeg
   private var smoothedCamGroundY: Float = playerY
 
@@ -1322,7 +1340,7 @@ class GameSimulation(var world: WorldData) {
       camLandingDipY = -0.18f
       smoothedCamGroundY = playerY
       dropPhase = DropPhase.GROUND
-      camPitchRad = 0.04f
+      camPitchRad = CAM_THIRD_PERSON_DEFAULT_PITCH_RAD
       for (friend in pedestrians) {
         if (friend.isFriend && friend.reactionState != NpcReactionState.KNOCKED_DOWN) {
           val offsetA = playerYawRad + (if (friend.friendSlot == 0) -2.2f else if (friend.friendSlot == 1) 2.2f else 3.14f)
@@ -1344,7 +1362,7 @@ class GameSimulation(var world: WorldData) {
       airPeakY = playerY
       airStartY = playerY
       dropPhase = DropPhase.GROUND
-      camPitchRad = 0.05f
+      camPitchRad = CAM_THIRD_PERSON_DEFAULT_PITCH_RAD
       showBanner("SPLASH LANDING! SWIM TO SHORE OR BOATS")
     }
   }
@@ -1880,7 +1898,7 @@ class GameSimulation(var world: WorldData) {
       camYawRad = normalizeAngleRad(playerYawRad + PI.toFloat())
       camPitchRad = camPitchRad.coerceIn(-1.08f, 0.14f)
     } else if (camPitchRad >= -0.02f) {
-      camPitchRad = 0.04f
+      camPitchRad = CAM_THIRD_PERSON_DEFAULT_PITCH_RAD
     }
     return isScoped
   }
@@ -3224,7 +3242,7 @@ class GameSimulation(var world: WorldData) {
     airStartY = playerY
     playerYawRad = PI.toFloat()
     camYawRad = normalizeAngleRad(playerYawRad + PI.toFloat())
-    camPitchRad = 0.04f
+    camPitchRad = CAM_THIRD_PERSON_DEFAULT_PITCH_RAD
     updateGunShopProximity()
   }
 
@@ -4056,7 +4074,7 @@ class GameSimulation(var world: WorldData) {
     val shoulderRightZ = -sin(viewYaw) * shoulderRight
     val shoulderPivot = Vec3(
       playerX + shoulderRightX,
-      groundY + 1.15f - sitLookDrop,
+      groundY + CAM_THIRD_PERSON_LOOK_AT_HEIGHT_M - sitLookDrop,
       playerZ + shoulderRightZ,
     )
     val upFrac = if (pitch < 0f) (-pitch / 1.20f).coerceIn(0f, 1f) else 0f
@@ -4066,17 +4084,8 @@ class GameSimulation(var world: WorldData) {
     val terrainClearY = TerrainHeightfield.elevationAt(camX, camZ) + 0.52f
     val minH = max(groundY + 0.42f, terrainClearY)
     val maxH = if (insideEnclosed) groundY + 3.05f else groundY + 26f
-    val pitchLiftGain =
-      when {
-        pitch <= 0.16f -> 0.45f
-        pitch <= 0.42f -> 0.45f + ((pitch - 0.16f) / 0.26f) * 0.55f
-        else -> 1.0f
-      }
-    val rawCamY = shoulderPivot.y + sin(pitch) * effectiveDist * pitchLiftGain
-    val neutralShoulderCap = groundY + 1.20f - sitLookDrop
-    val camY =
-      (if (pitch in -0.04f..0.18f) rawCamY.coerceAtMost(neutralShoulderCap) else rawCamY)
-        .coerceIn(minH, max(minH, maxH))
+    val rawCamY = shoulderPivot.y + sin(pitch) * effectiveDist
+    val camY = rawCamY.coerceIn(minH, max(minH, maxH))
     val origin = Vec3(camX, camY, camZ)
     val targetLook =
       if (pitch < 0f) {
@@ -5376,7 +5385,7 @@ class GameSimulation(var world: WorldData) {
         fireEquippedGun()
         isScoped = false
         if (camPitchRad >= -0.02f) {
-          camPitchRad = 0.04f
+          camPitchRad = CAM_THIRD_PERSON_DEFAULT_PITCH_RAD
         }
       } else if (input.fireQueued) {
         input.fireQueued = false
@@ -6649,7 +6658,7 @@ class GameSimulation(var world: WorldData) {
         val shoulderRightZ = -sin(viewYaw) * shoulderRight
         val shoulderPivot = Vec3(
           playerX + shoulderRightX + shakeX,
-          smoothedCamGroundY + 1.15f - sitLookDrop + camLandingDipY * 0.65f + shakeY,
+          smoothedCamGroundY + CAM_THIRD_PERSON_LOOK_AT_HEIGHT_M - sitLookDrop + camLandingDipY * 0.65f + shakeY,
           playerZ + shoulderRightZ,
         )
         val upFrac = if (pitch < 0f) (-pitch / 1.20f).coerceIn(0f, 1f) else 0f
@@ -6659,17 +6668,8 @@ class GameSimulation(var world: WorldData) {
         val terrainClearY = TerrainHeightfield.elevationAt(camX, camZ) + 0.52f
         val minH = max(smoothedCamGroundY + 0.42f + camLandingDipY * 0.35f, terrainClearY)
         val maxH = if (insideEnclosed) smoothedCamGroundY + 3.05f else smoothedCamGroundY + 26f
-        val pitchLiftGain =
-          when {
-            pitch <= 0.16f -> 0.45f
-            pitch <= 0.42f -> 0.45f + ((pitch - 0.16f) / 0.26f) * 0.55f
-            else -> 1.0f
-          }
-        val rawCamY = shoulderPivot.y + sin(pitch) * effectiveDist * pitchLiftGain
-        val neutralShoulderCap = smoothedCamGroundY + 1.20f - sitLookDrop
-        val targetCamY =
-          (if (pitch in -0.04f..0.18f) rawCamY.coerceAtMost(neutralShoulderCap) else rawCamY)
-            .coerceIn(minH, max(minH, maxH))
+        val rawCamY = shoulderPivot.y + sin(pitch) * effectiveDist
+        val targetCamY = rawCamY.coerceIn(minH, max(minH, maxH))
 
         // Rigid horizontal follow eliminates frame-delta lag jitter & map/horizon shaking during sprint,
         // while smooth vertical damping prevents terrain micro-bumps from jolting the camera.
@@ -7132,14 +7132,14 @@ class GameSimulation(var world: WorldData) {
       playerY = 0.34f
       playerYawRad = (-PI / 2.0).toFloat()
       camYawRad = (PI / 2.0).toFloat()
-      camPitchRad = 0.04f
+      camPitchRad = CAM_THIRD_PERSON_DEFAULT_PITCH_RAD
     } else {
       playerX = -198f
       playerZ = 90.0f
       playerY = 0.24f
       playerYawRad = 0f
       camYawRad = PI.toFloat()
-      camPitchRad = 0.04f
+      camPitchRad = CAM_THIRD_PERSON_DEFAULT_PITCH_RAD
     }
   }
 
@@ -7184,7 +7184,7 @@ class GameSimulation(var world: WorldData) {
     airPeakY = playerY
     airStartY = playerY
     camYawRad = normalizeAngleRad(playerYawRad + PI.toFloat())
-    camPitchRad = 0.04f
+    camPitchRad = CAM_THIRD_PERSON_DEFAULT_PITCH_RAD
   }
 
   @Synchronized
@@ -7305,7 +7305,7 @@ class GameSimulation(var world: WorldData) {
     airStartY = playerY
     playerYawRad = world.playerSpawnYaw
     camYawRad = normalizeAngleRad(playerYawRad + PI.toFloat())
-    camPitchRad = 0.04f
+    camPitchRad = CAM_THIRD_PERSON_DEFAULT_PITCH_RAD
     vehicles.forEachIndexed { idx, v ->
       val sp = world.vehicleSpawns[idx]
       v.x = sp.x

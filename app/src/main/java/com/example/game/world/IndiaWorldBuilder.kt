@@ -541,6 +541,22 @@ object IndiaWorldBuilder {
         Pair(-118f, -112f),
       )
 
+    val forestTrees =
+      ForestScatterBuilder.scatterForestTrees(
+        mapId = GameMapId.INDIA,
+        houses = houses,
+        glbBuildings = glbBuildings,
+        aabbs = aabbs,
+        circles = circles,
+        waterfalls = waterfalls,
+        vehicleSpawns = vehicleSpawns,
+        playerSpawnX = -18f,
+        playerSpawnZ = 8f,
+        gunShopCenter = Pair(-48f, -22f),
+        policeCenter = Pair(-12f, 42f),
+        marketCenter = Pair(-48f, 30f),
+      )
+
     return WorldData(
       houses = houses,
       trees = trees,
@@ -579,6 +595,7 @@ object IndiaWorldBuilder {
       interactiveDoors = interactiveDoors,
       policeStationSpawnPos = Pair(-12f, 27f),
       glbBuildings = glbBuildings,
+      forestTrees = forestTrees,
     )
   }
 

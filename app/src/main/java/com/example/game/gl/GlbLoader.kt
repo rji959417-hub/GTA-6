@@ -37,6 +37,8 @@ data class GlbMaterialData(
   val baseColorImageIndex: Int = -1,
   val doubleSided: Boolean = false,
   val outfitSlot: GlbOutfitSlot? = null,
+  val alphaMode: String = "OPAQUE",
+  val alphaCutoff: Float = 0.5f,
 )
 
 data class GlbNodeDef(
@@ -284,6 +286,26 @@ data class ParsedGrassGlbBundle(
 ) {
   val totalTriangles: Int
     get() = variants.sumOf { it.totalTriangles }
+}
+
+data class ParsedTreeGlbMesh(
+  val name: String,
+  val isLeaf: Boolean,
+  val parts: List<GlbMeshPartData>,
+) {
+  val totalTriangles: Int
+    get() = parts.sumOf { it.indices.size / 3 }
+}
+
+data class ParsedTreeGlbModel(
+  val meshes: List<ParsedTreeGlbMesh>,
+  val images: List<GlbImageData>,
+  val usedImageIndices: Set<Int>,
+  val normalizedBounds: GlbBounds,
+  val appliedScale: Float,
+) {
+  val totalTriangles: Int
+    get() = meshes.sumOf { it.totalTriangles }
 }
 
 /**
@@ -2664,6 +2686,306 @@ object GlbLoader {
   }
 
   /**
+   * Parses a realistic tree `.glb` (`low_poly_tree.glb` / `tree.glb`) preserving every mesh
+   * separately (trunk, leaves) with its original geometry & material so each mesh can be drawn
+   * as an instanced mesh sharing the exact same per-tree instance matrices.
+   * Leaf materials use `alphaMode = "MASK"`, `alphaCutoff = 0.5f`, and `doubleSided = true`.
+   */
+  fun parseTreeGlbBytes(
+    glbBytes: ByteArray,
+    targetHeightMeters: Float = 7.8f,
+  ): ParsedTreeGlbModel {
+    require(glbBytes.size >= 20) { "Tree GLB file too small (${glbBytes.size} bytes)" }
+    val bb = ByteBuffer.wrap(glbBytes).order(ByteOrder.LITTLE_ENDIAN)
+    val magic = bb.getInt(0)
+    val version = bb.getInt(4)
+    val totalLength = bb.getInt(8)
+    require(magic == GLB_MAGIC) { "Invalid GLB magic header: 0x${magic.toString(16)}" }
+    require(version == GLB_VERSION_2) { "Unsupported glTF version: $version" }
+    require(totalLength <= glbBytes.size) { "Truncated GLB container ($totalLength > ${glbBytes.size})" }
+
+    var jsonText: String? = null
+    var binChunk: ByteArray? = null
+    var offset = 12
+    while (offset + 8 <= glbBytes.size) {
+      val chunkLen = bb.getInt(offset)
+      val chunkType = bb.getInt(offset + 4)
+      val dataStart = offset + 8
+      require(chunkLen >= 0 && dataStart + chunkLen <= glbBytes.size) {
+        "Invalid GLB chunk bounds at offset=$offset len=$chunkLen"
+      }
+      when (chunkType) {
+        CHUNK_JSON -> if (jsonText == null) {
+          jsonText = String(glbBytes, dataStart, chunkLen, Charsets.UTF_8).trimEnd('\u0000', ' ')
+        }
+        CHUNK_BIN -> if (binChunk == null) {
+          binChunk = glbBytes.copyOfRange(dataStart, dataStart + chunkLen)
+        }
+      }
+      offset = dataStart + ((chunkLen + 3) and 3.inv())
+    }
+
+    val root = JsonParser(requireNotNull(jsonText) { "Tree GLB missing JSON chunk" }).parseObject()
+    val buffers = parseBuffers(root["buffers"] as? JArr, binChunk)
+    val bufferViews = parseBufferViews(root["bufferViews"] as? JArr)
+    val accessors = parseAccessors(root["accessors"] as? JArr)
+    val images = parseImages(root["images"] as? JArr, bufferViews, buffers).toMutableList()
+    val textures = parseTextures(root["textures"] as? JArr)
+    val materials = parseMaterials(root["materials"] as? JArr, textures)
+    val meshesArr = root["meshes"] as? JArr ?: throw IllegalArgumentException("Tree GLB contains no meshes")
+
+    val nodesArr = root["nodes"] as? JArr
+    val nodeCount = nodesArr?.items?.size ?: 0
+    val nodeTrs = Array(nodeCount) { idx -> parseNodeLocalTrs(nodesArr!!.objAt(idx)!!) }
+    val localMats = Array(nodeCount) { idx -> nodeTrs[idx].matrix }
+    val parentIdx = IntArray(nodeCount) { -1 }
+    val childrenList = Array(nodeCount) { IntArray(0) }
+    for (i in 0 until nodeCount) {
+      val cArr = nodesArr!!.objAt(i)?.get("children") as? JArr
+      if (cArr != null && cArr.items.isNotEmpty()) {
+        val list = ArrayList<Int>(cArr.items.size)
+        for (item in cArr.items) {
+          val ci = (item as? JNum)?.value?.toInt() ?: continue
+          if (ci in 0 until nodeCount) {
+            parentIdx[ci] = i
+            list.add(ci)
+          }
+        }
+        childrenList[i] = list.toIntArray()
+      }
+    }
+
+    val rootNodes =
+      if (nodesArr != null && nodeCount > 0) resolveRootNodes(root, nodesArr, parentIdx) else emptyList()
+    val bindWorlds = Array(nodeCount) { FloatArray(16).apply { setIdentity4(this) } }
+    val dfsOrderList = ArrayList<Int>(nodeCount)
+    val visited = BooleanArray(nodeCount)
+    fun dfs(idx: Int, parentWorld: FloatArray?) {
+      if (idx !in 0 until nodeCount || visited[idx]) return
+      visited[idx] = true
+      dfsOrderList.add(idx)
+      if (parentWorld != null) {
+        mulMat4(bindWorlds[idx], parentWorld, localMats[idx])
+      } else {
+        System.arraycopy(localMats[idx], 0, bindWorlds[idx], 0, 16)
+      }
+      for (c in childrenList[idx]) {
+        dfs(c, bindWorlds[idx])
+      }
+    }
+    val identity = FloatArray(16).apply { setIdentity4(this) }
+    for (r in rootNodes) dfs(r, identity)
+    for (i in 0 until nodeCount) if (!visited[i]) dfs(i, identity)
+    val dfsOrder = dfsOrderList.toIntArray()
+
+    data class TreeMeshEntry(
+      val name: String,
+      val prims: List<RawPrimitiveGeometry>,
+    )
+
+    val meshEntries = ArrayList<TreeMeshEntry>()
+    if (nodesArr != null && nodeCount > 0) {
+      for (nodeIdx in dfsOrder) {
+        val nodeObj = nodesArr.objAt(nodeIdx) ?: continue
+        val meshIdx = nodeObj.int("mesh", -1)
+        if (meshIdx !in meshesArr.items.indices) continue
+        val meshObj = meshesArr.objAt(meshIdx) ?: continue
+        val meshName = meshObj.str("name") ?: nodeObj.str("name") ?: "tree_mesh_$meshIdx"
+        val prims = ArrayList<RawPrimitiveGeometry>()
+        extractMeshPrimitives(
+          meshObj = meshObj,
+          nodeIndex = nodeIdx,
+          skinIndex = -1,
+          buffers = buffers,
+          bufferViews = bufferViews,
+          accessors = accessors,
+          materials = materials,
+          images = images,
+          out = prims,
+        )
+        if (prims.isNotEmpty()) {
+          meshEntries += TreeMeshEntry(meshName, prims)
+        }
+      }
+    } else {
+      for (mIdx in meshesArr.items.indices) {
+        val meshObj = meshesArr.objAt(mIdx) ?: continue
+        val meshName = meshObj.str("name") ?: "tree_mesh_$mIdx"
+        val prims = ArrayList<RawPrimitiveGeometry>()
+        extractMeshPrimitives(
+          meshObj = meshObj,
+          nodeIndex = -1,
+          skinIndex = -1,
+          buffers = buffers,
+          bufferViews = bufferViews,
+          accessors = accessors,
+          materials = materials,
+          images = images,
+          out = prims,
+        )
+        if (prims.isNotEmpty()) {
+          meshEntries += TreeMeshEntry(meshName, prims)
+        }
+      }
+    }
+    require(meshEntries.isNotEmpty()) { "Tree GLB contained zero drawable triangle primitives" }
+
+    // Transform all vertices by node hierarchy to compute unified grounded bounds
+    val entryWorldPositions =
+      meshEntries.map { entry ->
+        entry.prims.map { p ->
+          val wMat = if (p.rigidNodeIndex in bindWorlds.indices) bindWorlds[p.rigidNodeIndex] else identity
+          val vCount = p.rawPositions.size / 3
+          val out = FloatArray(vCount * 3)
+          for (v in 0 until vCount) {
+            val o = v * 3
+            val px = p.rawPositions[o]; val py = p.rawPositions[o + 1]; val pz = p.rawPositions[o + 2]
+            out[o] = wMat[0] * px + wMat[4] * py + wMat[8] * pz + wMat[12]
+            out[o + 1] = wMat[1] * px + wMat[5] * py + wMat[9] * pz + wMat[13]
+            out[o + 2] = wMat[2] * px + wMat[6] * py + wMat[10] * pz + wMat[14]
+          }
+          out
+        }
+      }
+
+    var minX = Float.POSITIVE_INFINITY; var maxX = Float.NEGATIVE_INFINITY
+    var minY = Float.POSITIVE_INFINITY; var maxY = Float.NEGATIVE_INFINITY
+    var minZ = Float.POSITIVE_INFINITY; var maxZ = Float.NEGATIVE_INFINITY
+    for (primPosList in entryWorldPositions) {
+      for (pos in primPosList) {
+        var i = 0
+        while (i + 2 < pos.size) {
+          val x = pos[i]; val y = pos[i + 1]; val z = pos[i + 2]
+          if (x < minX) minX = x; if (x > maxX) maxX = x
+          if (y < minY) minY = y; if (y > maxY) maxY = y
+          if (z < minZ) minZ = z; if (z > maxZ) maxZ = z
+          i += 3
+        }
+      }
+    }
+
+    val spanY = max(maxY - minY, 0.001f)
+    val scale = targetHeightMeters / spanY
+    val cx = (minX + maxX) * 0.5f
+    val groundY = minY
+    val cz = (minZ + maxZ) * 0.5f
+
+    var nMinX = Float.POSITIVE_INFINITY; var nMaxX = Float.NEGATIVE_INFINITY
+    var nMinY = Float.POSITIVE_INFINITY; var nMaxY = Float.NEGATIVE_INFINITY
+    var nMinZ = Float.POSITIVE_INFINITY; var nMaxZ = Float.NEGATIVE_INFINITY
+
+    val builtMeshes = ArrayList<ParsedTreeGlbMesh>(meshEntries.size)
+    for ((entryIdx, entry) in meshEntries.withIndex()) {
+      val primPosList = entryWorldPositions[entryIdx]
+      val parts = ArrayList<GlbMeshPartData>(entry.prims.size)
+      var entryHasLeaf = false
+      for ((pIdx, prim) in entry.prims.withIndex()) {
+        val pos = primPosList[pIdx]
+        val wMat = if (prim.rigidNodeIndex in bindWorlds.indices) bindWorlds[prim.rigidNodeIndex] else identity
+        val vCount = pos.size / 3
+        val flipWinding = determinant3x3(wMat) < 0f
+        val triIndices =
+          if (flipWinding) {
+            prim.indices.copyOf().also { arr ->
+              var k = 0
+              while (k + 2 < arr.size) {
+                val tmp = arr[k + 1]
+                arr[k + 1] = arr[k + 2]
+                arr[k + 2] = tmp
+                k += 3
+              }
+            }
+          } else {
+            prim.indices
+          }
+        if (triIndices.size < 3) continue
+        val norms = prim.rawNormals
+        val uvs = prim.uvs
+
+        val verts = FloatArray(vCount * 8)
+        for (v in 0 until vCount) {
+          val pOff = v * 3
+          val px = pos[pOff]; val py = pos[pOff + 1]; val pz = pos[pOff + 2]
+          val nx = wMat[0] * norms[pOff] + wMat[4] * norms[pOff + 1] + wMat[8] * norms[pOff + 2]
+          val ny = wMat[1] * norms[pOff] + wMat[5] * norms[pOff + 1] + wMat[9] * norms[pOff + 2]
+          val nz = wMat[2] * norms[pOff] + wMat[6] * norms[pOff + 1] + wMat[10] * norms[pOff + 2]
+          val nLen = sqrt(nx * nx + ny * ny + nz * nz).coerceAtLeast(1e-5f)
+
+          val sx = (px - cx) * scale
+          val sy = (py - groundY) * scale
+          val sz = (pz - cz) * scale
+          if (sx < nMinX) nMinX = sx; if (sx > nMaxX) nMaxX = sx
+          if (sy < nMinY) nMinY = sy; if (sy > nMaxY) nMaxY = sy
+          if (sz < nMinZ) nMinZ = sz; if (sz > nMaxZ) nMaxZ = sz
+
+          val o = v * 8
+          verts[o] = sx
+          verts[o + 1] = sy
+          verts[o + 2] = sz
+          verts[o + 3] = nx / nLen
+          verts[o + 4] = ny / nLen
+          verts[o + 5] = nz / nLen
+          verts[o + 6] = if (uvs != null && v * 2 + 1 < uvs.size) uvs[v * 2] else 0f
+          verts[o + 7] = if (uvs != null && v * 2 + 1 < uvs.size) uvs[v * 2 + 1] else 0f
+        }
+
+        val nameLc = entry.name.lowercase()
+        val isLeafPart =
+          prim.material.alphaMode == "MASK" ||
+            prim.material.alphaMode == "BLEND" ||
+            nameLc.contains("leaf") ||
+            nameLc.contains("leaves") ||
+            nameLc.contains("foliage") ||
+            nameLc.contains("canopy")
+        if (isLeafPart) entryHasLeaf = true
+
+        // Leaf materials use alphaTest (~0.5) instead of transparency, and double-sided rendering
+        val mat =
+          if (isLeafPart) {
+            prim.material.copy(
+              alphaMode = "MASK",
+              alphaCutoff = 0.5f,
+              doubleSided = true,
+            )
+          } else {
+            prim.material
+          }
+
+        splitIntoEs2Parts(
+          normVertices = verts,
+          rawVertices = verts,
+          indices = triIndices,
+          material = mat,
+          skinIndex = -1,
+          rigidNodeIndex = -1,
+          joints = null,
+          weights = null,
+          out = parts,
+        )
+      }
+      if (parts.isNotEmpty()) {
+        builtMeshes += ParsedTreeGlbMesh(name = entry.name, isLeaf = entryHasLeaf, parts = parts)
+      }
+    }
+
+    // Draw opaque trunk meshes first, then alpha-tested leaf meshes
+    val orderedMeshes = builtMeshes.sortedBy { if (it.isLeaf) 1 else 0 }
+    val usedImageIndices =
+      orderedMeshes
+        .flatMap { m -> m.parts }
+        .mapNotNull { part -> part.material.baseColorImageIndex.takeIf { it in images.indices } }
+        .toSet()
+
+    return ParsedTreeGlbModel(
+      meshes = orderedMeshes,
+      images = images,
+      usedImageIndices = usedImageIndices,
+      normalizedBounds = GlbBounds(nMinX, nMaxX, nMinY, nMaxY, nMinZ, nMaxZ),
+      appliedScale = scale,
+    )
+  }
+
+  /**
    * Reusable scratch workspace for zero-allocation real-time skeletal animation on CPU.
    */
   class PoseWorkspace(val model: ParsedGlbModel) {
@@ -2684,6 +3006,10 @@ object GlbLoader {
     private val leftArmBindToTInvMat = FloatArray(9)
     private val rightArmBindToTMat = FloatArray(9)
     private val rightArmBindToTInvMat = FloatArray(9)
+    private val leftLegBindToRestMat = FloatArray(9)
+    private val leftLegBindToRestInvMat = FloatArray(9)
+    private val rightLegBindToRestMat = FloatArray(9)
+    private val rightLegBindToRestInvMat = FloatArray(9)
     val baseToRealBoneName: Map<String, String> =
       FbxAnimLoader.buildBaseToRealBoneMap(Array(model.nodes.size) { idx -> model.nodes[idx].name })
     private val cleanLowerNodeNames = Array(model.nodes.size) { idx ->
@@ -2691,6 +3017,8 @@ object GlbLoader {
     }
     private val isLeftArmDescendant = BooleanArray(model.nodes.size)
     private val isRightArmDescendant = BooleanArray(model.nodes.size)
+    private val isLeftLegDescendant = BooleanArray(model.nodes.size)
+    private val isRightLegDescendant = BooleanArray(model.nodes.size)
     private val clipGroundCorrectionCache = HashMap<GlbAnimationClip, Float>()
     private val tmpVec3 = FloatArray(3)
     private val tmpQuat = FloatArray(4)
@@ -2904,6 +3232,52 @@ object GlbLoader {
       setRotateZ3(rightArmBindToTMat, rArmBindToTDeg)
       setRotateZ3(rightArmBindToTInvMat, -rArmBindToTDeg)
 
+      // Precompute bind-pose -> Mixamo vertical rest leg conjugation so splayed A-pose legs don't double-abduct
+      val lLegBindToRestDeg =
+        if (model.rig.leftThigh in model.nodes.indices) {
+          val t = model.nodes[model.rig.leftThigh]
+          val f =
+            model.nodes.getOrNull(model.rig.leftFoot)
+              ?: model.nodes.getOrNull(model.rig.leftShin)
+          if (f != null) {
+            val dx = f.bindPosX - t.bindPosX
+            val dy = f.bindPosY - t.bindPosY
+            if (dx * dx + dy * dy > 1e-6f && dy < -1e-4f) {
+              (-kotlin.math.atan2(dx.toDouble(), (-dy).toDouble()).toFloat() * radToDeg).coerceIn(-35f, 35f)
+            } else {
+              0f
+            }
+          } else {
+            0f
+          }
+        } else {
+          0f
+        }
+      val rLegBindToRestDeg =
+        if (model.rig.rightThigh in model.nodes.indices) {
+          val t = model.nodes[model.rig.rightThigh]
+          val f =
+            model.nodes.getOrNull(model.rig.rightFoot)
+              ?: model.nodes.getOrNull(model.rig.rightShin)
+          if (f != null) {
+            val dx = f.bindPosX - t.bindPosX
+            val dy = f.bindPosY - t.bindPosY
+            if (dx * dx + dy * dy > 1e-6f && dy < -1e-4f) {
+              (-kotlin.math.atan2(dx.toDouble(), (-dy).toDouble()).toFloat() * radToDeg).coerceIn(-35f, 35f)
+            } else {
+              0f
+            }
+          } else {
+            0f
+          }
+        } else {
+          0f
+        }
+      setRotateZ3(leftLegBindToRestMat, lLegBindToRestDeg)
+      setRotateZ3(leftLegBindToRestInvMat, -lLegBindToRestDeg)
+      setRotateZ3(rightLegBindToRestMat, rLegBindToRestDeg)
+      setRotateZ3(rightLegBindToRestInvMat, -rLegBindToRestDeg)
+
       for (nodeIdx in model.dfsOrder) {
         val p = model.nodes[nodeIdx].parentIndex
         if (p in model.nodes.indices) {
@@ -2912,6 +3286,12 @@ object GlbLoader {
           }
           if (p == model.rig.rightArm || isRightArmDescendant[p]) {
             isRightArmDescendant[nodeIdx] = true
+          }
+          if (p == model.rig.leftThigh || isLeftLegDescendant[p]) {
+            isLeftLegDescendant[nodeIdx] = true
+          }
+          if (p == model.rig.rightThigh || isRightLegDescendant[p]) {
+            isRightLegDescendant[nodeIdx] = true
           }
         }
       }
@@ -3674,35 +4054,73 @@ object GlbLoader {
             }
             rig.leftThigh -> {
               val d = lookup("leftupleg", "leftthigh", "l_thigh", "l leg")
-              if (d != null) System.arraycopy(d, 0, fbxMat3C, 0, 9) else applied = false
+              if (d != null) {
+                mulMat3(fbxMat3C, d, leftLegBindToRestMat)
+              } else {
+                applied = false
+              }
             }
             rig.leftShin -> {
               val d = lookup("leftleg", "leftknee", "leftshin", "l_calf", "l knee")
-              if (d != null) System.arraycopy(d, 0, fbxMat3C, 0, 9) else applied = false
+              if (d != null) {
+                mulMat3(fbxMat3A, d, leftLegBindToRestMat)
+                mulMat3(fbxMat3C, leftLegBindToRestInvMat, fbxMat3A)
+              } else {
+                applied = false
+              }
             }
             rig.leftFoot -> {
               val d = lookup("leftfoot", "leftankle", "l_foot", "l foot")
-              if (d != null) System.arraycopy(d, 0, fbxMat3C, 0, 9) else applied = false
+              if (d != null) {
+                mulMat3(fbxMat3A, d, leftLegBindToRestMat)
+                mulMat3(fbxMat3C, leftLegBindToRestInvMat, fbxMat3A)
+              } else {
+                applied = false
+              }
             }
             rig.leftToes -> {
               val d = lookup("lefttoebase", "lefttoe", "l_toe")
-              if (d != null) System.arraycopy(d, 0, fbxMat3C, 0, 9) else applied = false
+              if (d != null) {
+                mulMat3(fbxMat3A, d, leftLegBindToRestMat)
+                mulMat3(fbxMat3C, leftLegBindToRestInvMat, fbxMat3A)
+              } else {
+                applied = false
+              }
             }
             rig.rightThigh -> {
               val d = lookup("rightupleg", "rightthigh", "r_thigh", "r leg")
-              if (d != null) System.arraycopy(d, 0, fbxMat3C, 0, 9) else applied = false
+              if (d != null) {
+                mulMat3(fbxMat3C, d, rightLegBindToRestMat)
+              } else {
+                applied = false
+              }
             }
             rig.rightShin -> {
               val d = lookup("rightleg", "rightknee", "rightshin", "r_calf", "r knee")
-              if (d != null) System.arraycopy(d, 0, fbxMat3C, 0, 9) else applied = false
+              if (d != null) {
+                mulMat3(fbxMat3A, d, rightLegBindToRestMat)
+                mulMat3(fbxMat3C, rightLegBindToRestInvMat, fbxMat3A)
+              } else {
+                applied = false
+              }
             }
             rig.rightFoot -> {
               val d = lookup("rightfoot", "rightankle", "r_foot", "r foot")
-              if (d != null) System.arraycopy(d, 0, fbxMat3C, 0, 9) else applied = false
+              if (d != null) {
+                mulMat3(fbxMat3A, d, rightLegBindToRestMat)
+                mulMat3(fbxMat3C, rightLegBindToRestInvMat, fbxMat3A)
+              } else {
+                applied = false
+              }
             }
             rig.rightToes -> {
               val d = lookup("righttoebase", "righttoe", "r_toe")
-              if (d != null) System.arraycopy(d, 0, fbxMat3C, 0, 9) else applied = false
+              if (d != null) {
+                mulMat3(fbxMat3A, d, rightLegBindToRestMat)
+                mulMat3(fbxMat3C, rightLegBindToRestInvMat, fbxMat3A)
+              } else {
+                applied = false
+              }
             }
             else -> {
               val d = deltas[cleanLowerNodeNames[nodeIdx]]
@@ -3715,6 +4133,14 @@ object GlbLoader {
                   isRightArmDescendant[nodeIdx] -> {
                     mulMat3(fbxMat3A, d, rightArmBindToTMat)
                     mulMat3(fbxMat3C, rightArmBindToTInvMat, fbxMat3A)
+                  }
+                  isLeftLegDescendant[nodeIdx] -> {
+                    mulMat3(fbxMat3A, d, leftLegBindToRestMat)
+                    mulMat3(fbxMat3C, leftLegBindToRestInvMat, fbxMat3A)
+                  }
+                  isRightLegDescendant[nodeIdx] -> {
+                    mulMat3(fbxMat3A, d, rightLegBindToRestMat)
+                    mulMat3(fbxMat3C, rightLegBindToRestInvMat, fbxMat3A)
                   }
                   else -> System.arraycopy(d, 0, fbxMat3C, 0, 9)
                 }
@@ -4772,6 +5198,8 @@ object GlbLoader {
           0f
         }
       val doubleSided = obj.bool("doubleSided", false)
+      val alphaMode = obj.str("alphaMode")?.uppercase() ?: "OPAQUE"
+      val alphaCutoff = obj.float("alphaCutoff", 0.5f).coerceIn(0.01f, 0.99f)
       val matNameLc = obj.str("name")?.lowercase().orEmpty()
       val outfitSlot =
         when {
@@ -4791,6 +5219,8 @@ object GlbLoader {
         baseColorImageIndex = imgIndex,
         doubleSided = doubleSided,
         outfitSlot = outfitSlot,
+        alphaMode = alphaMode,
+        alphaCutoff = alphaCutoff,
       )
     }
   }

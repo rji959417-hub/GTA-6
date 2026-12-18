@@ -680,6 +680,22 @@ object NexteraWorldBuilder {
         Pair(-96f, -92f),
       )
 
+    val forestTrees =
+      ForestScatterBuilder.scatterForestTrees(
+        mapId = GameMapId.NEXTERA,
+        houses = houses,
+        glbBuildings = glbBuildings,
+        aabbs = aabbs,
+        circles = circles,
+        waterfalls = waterfalls,
+        vehicleSpawns = vehicleSpawns,
+        playerSpawnX = -56f,
+        playerSpawnZ = 8f,
+        gunShopCenter = Pair(-46f, -14f),
+        policeCenter = Pair(-12f, 44f),
+        marketCenter = Pair(-50f, 24f),
+      )
+
     return WorldData(
       houses = houses,
       trees = trees,
@@ -718,6 +734,7 @@ object NexteraWorldBuilder {
       policeStationSpawnPos = Pair(-12f, 29f),
       glbBuildings = glbBuildings,
       interactiveDoors = interactiveDoors,
+      forestTrees = forestTrees,
     )
   }
 

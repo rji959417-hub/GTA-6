@@ -141,6 +141,14 @@ data class TreeSpec(
   val tintShift: Float = 0f,
 )
 
+data class ForestTreeInstance(
+  val x: Float,
+  val y: Float,
+  val z: Float,
+  val yawDeg: Float,
+  val scale: Float,
+)
+
 data class StreetLightSpec(
   val x: Float,
   val z: Float,
@@ -292,4 +300,5 @@ data class WorldData(
   val interactiveDoors: List<InteractiveDoorSpec> = emptyList(),
   val policeStationCenter: Pair<Float, Float> = Pair(-12f, 44f),
   val policeStationSpawnPos: Pair<Float, Float> = Pair(-12f, 29f),
+  val forestTrees: List<ForestTreeInstance> = emptyList(),
 )

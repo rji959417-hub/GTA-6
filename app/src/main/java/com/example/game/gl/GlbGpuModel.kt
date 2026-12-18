@@ -707,6 +707,36 @@ class GlbGpuModel private constructor(
   val leftHandLocalPos: FloatArray
     get() = poseWorkspace.leftHandPos
 
+  init {
+    if (stats.rig.hasLocomotionRig && animMixer.hasClip(FbxAnimKey.IDLE)) {
+      val initialPose =
+        animMixer.updateAndEvaluatePose(
+          dtSec = 0.016f,
+          basePose = GlbCharacterPose(),
+          speedNorm = 0f,
+          isMovingOnFoot = false,
+          isShooting = false,
+          hasSpecialOverride = false,
+          equippedWeapon = WeaponType.FISTS,
+          aimNorm = 0f,
+          inLobby = true,
+        )
+      poseWorkspace.evaluatePoseWithEmbeddedClip(
+        pose = initialPose,
+        embeddedClip = null,
+        embeddedTimeSec = 0f,
+        embeddedWeight = 0f,
+        fbxDirectSample = animMixer.activeDirectSample,
+        fbxDirectWeight = animMixer.activeDirectWeight,
+        fbxPrevDirectSample = animMixer.prevDirectSample,
+        fbxCrossFadeAlpha = animMixer.directCrossFadeAlpha,
+      )
+      for (i in gpuParts.indices) {
+        gpuParts[i].mesh.updateVertices(poseWorkspace.partAnimatedVerts[i])
+      }
+    }
+  }
+
   val hasRunningFbxClip: Boolean
     get() = animMixer.hasClip(FbxAnimKey.RUN)
 

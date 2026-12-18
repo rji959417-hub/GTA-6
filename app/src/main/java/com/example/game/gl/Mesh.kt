@@ -1,6 +1,7 @@
 package com.example.game.gl
 
 import android.opengl.GLES20
+import android.opengl.GLES30
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.FloatBuffer
@@ -85,6 +86,20 @@ class Mesh(
     GLES20.glVertexAttribPointer(2, 2, GLES20.GL_FLOAT, false, stride, 6 * 4)
     GLES20.glBindBuffer(GLES20.GL_ELEMENT_ARRAY_BUFFER, eboId)
     GLES20.glDrawElements(GLES20.GL_TRIANGLES, indexCount, GLES20.GL_UNSIGNED_SHORT, 0)
+  }
+
+  fun drawInstanced(instanceCount: Int) {
+    if (vboId == 0 || eboId == 0 || indexCount <= 0 || instanceCount <= 0) return
+    GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, vboId)
+    val stride = 8 * 4
+    GLES20.glEnableVertexAttribArray(0)
+    GLES20.glVertexAttribPointer(0, 3, GLES20.GL_FLOAT, false, stride, 0)
+    GLES20.glEnableVertexAttribArray(1)
+    GLES20.glVertexAttribPointer(1, 3, GLES20.GL_FLOAT, false, stride, 3 * 4)
+    GLES20.glEnableVertexAttribArray(2)
+    GLES20.glVertexAttribPointer(2, 2, GLES20.GL_FLOAT, false, stride, 6 * 4)
+    GLES20.glBindBuffer(GLES20.GL_ELEMENT_ARRAY_BUFFER, eboId)
+    GLES30.glDrawElementsInstanced(GLES20.GL_TRIANGLES, indexCount, GLES20.GL_UNSIGNED_SHORT, 0, instanceCount)
   }
 
   fun release() {

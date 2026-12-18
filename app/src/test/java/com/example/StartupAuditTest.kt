@@ -128,6 +128,20 @@ class StartupAuditTest {
     val bgmAsset = SoundEngine.resolveBackgroundMusicAssetName(arrayOf("bagraund music mp3.mpeg", "bagraund_music_mp3_e099e810.mpeg"))
     assertNotNull("BGM asset must resolve", bgmAsset)
 
+    assertEquals("Nextera must scatter 80 forest trees", 80, nextera.forestTrees.size)
+    assertEquals("India must scatter 80 forest trees", 80, india.forestTrees.size)
+    for (tree in nextera.forestTrees) {
+      assertTrue("Tree scale must be in [0.8, 1.3] (got ${tree.scale})", tree.scale in 0.8f..1.3f)
+      assertTrue("Tree yaw must be in [0, 360)", tree.yawDeg in 0f..360f)
+      val expectedY = TerrainHeightfield.elevationAt(tree.x, tree.z, GameMapId.NEXTERA) - 0.08f
+      assertEquals("Tree must rest at terrain ground height", expectedY, tree.y, 0.02f)
+    }
+    for (tree in india.forestTrees) {
+      assertTrue("India tree scale must be in [0.8, 1.3] (got ${tree.scale})", tree.scale in 0.8f..1.3f)
+      val expectedY = TerrainHeightfield.elevationAt(tree.x, tree.z, GameMapId.INDIA) - 0.08f
+      assertEquals("India tree must rest at terrain ground height", expectedY, tree.y, 0.02f)
+    }
+
     println(
       "STARTUP_AUDIT_TIMINGS worldMs=$tWorld simMs=$tSim nexteraTerrainMs=$tNexteraTerrain " +
         "indiaTerrainMs=$tIndiaTerrain glbMs=$tGlb fbxMs=$tFbx",
@@ -153,5 +167,8 @@ class StartupAuditTest {
     assertTrue(ViceShaders.WORLD_FRAGMENT_FALLBACK.contains("gl_FragColor"))
     assertTrue(ViceShaders.SKY_FRAGMENT_FALLBACK.contains("gl_FragColor"))
     assertTrue(ViceShaders.WATER_FRAGMENT_FALLBACK.contains("gl_FragColor"))
+    val treeFrag = ViceShaders.treeInstancedFragment(false)
+    assertTrue("Tree fragment shader must support alphaTest cutout", treeFrag.contains("uAlphaTest"))
+    assertTrue("Tree fragment shader must flip normals for double-sided leaves", treeFrag.contains("gl_FrontFacing"))
   }
 }

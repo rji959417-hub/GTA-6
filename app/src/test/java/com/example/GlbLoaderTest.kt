@@ -1072,4 +1072,52 @@ class GlbLoaderTest {
       assertTrue("${vol.id} parts must be double-sided", parsed.parts.all { it.material.doubleSided })
     }
   }
+
+  @Test
+  fun lowPolyTreeGlbParsesInstancedMeshesWithAlphaTestLeafAndScattersClearOfObstacles() {
+    val treeFile =
+      listOf(
+        File(com.example.game.gl.TreeGlbGpuModel.LOW_POLY_TREE_GLB_ASSET),
+        File("../${com.example.game.gl.TreeGlbGpuModel.LOW_POLY_TREE_GLB_ASSET}"),
+        File("public/assets/aistudio/${com.example.game.gl.TreeGlbGpuModel.LOW_POLY_TREE_GLB_ASSET}"),
+        File("../public/assets/aistudio/${com.example.game.gl.TreeGlbGpuModel.LOW_POLY_TREE_GLB_ASSET}"),
+      ).firstOrNull { it.isFile }
+    org.junit.Assert.assertNotNull("Expected low_poly_tree.glb in project root", treeFile)
+
+    val parsed =
+      GlbLoader.parseTreeGlbBytes(
+        glbBytes = treeFile!!.readBytes(),
+        targetHeightMeters = com.example.game.gl.TreeGlbGpuModel.TARGET_TREE_HEIGHT_METERS,
+      )
+
+    assertEquals("low_poly_tree.glb must contain 2 instanced meshes (trunk + leaves)", 2, parsed.meshes.size)
+    assertTrue("Trunk mesh should draw before alpha-tested leaf mesh", !parsed.meshes[0].isLeaf && parsed.meshes[1].isLeaf)
+    assertEquals(0f, parsed.normalizedBounds.minY, 0.01f)
+    assertEquals(com.example.game.gl.TreeGlbGpuModel.TARGET_TREE_HEIGHT_METERS, parsed.normalizedBounds.height, 0.05f)
+    assertEquals(0f, (parsed.normalizedBounds.minX + parsed.normalizedBounds.maxX) * 0.5f, 0.05f)
+    assertEquals(0f, (parsed.normalizedBounds.minZ + parsed.normalizedBounds.maxZ) * 0.5f, 0.05f)
+    assertTrue("Tree GLB must preserve both trunk and leaf textures", parsed.usedImageIndices.size >= 2)
+
+    val leafMat = parsed.meshes[1].parts.first().material
+    assertEquals("MASK", leafMat.alphaMode)
+    assertEquals(0.5f, leafMat.alphaCutoff, 0.01f)
+    assertTrue("Leaf material must be double-sided", leafMat.doubleSided)
+
+    val nextera = com.example.game.world.WorldBuilder.buildKeyBayside()
+    assertEquals(80, nextera.forestTrees.size)
+    for (tree in nextera.forestTrees) {
+      assertTrue(
+        "Tree must stay away from water coast (signedCoastDist=${com.example.game.world.TerrainHeightfield.signedCoastDistance(tree.x, tree.z, com.example.game.state.GameMapId.NEXTERA)})",
+        com.example.game.world.TerrainHeightfield.signedCoastDistance(tree.x, tree.z, com.example.game.state.GameMapId.NEXTERA) <= -5.5f,
+      )
+      assertTrue(
+        "Tree must stay away from player spawn",
+        kotlin.math.hypot(tree.x - nextera.playerSpawnX, tree.z - nextera.playerSpawnZ) >= 18f,
+      )
+      assertTrue(
+        "Tree must stay clear of flat roads/infrastructure",
+        com.example.game.world.TerrainHeightfield.distanceToFlatInfrastructure(tree.x, tree.z, com.example.game.state.GameMapId.NEXTERA) >= 3.5f,
+      )
+    }
+  }
 }

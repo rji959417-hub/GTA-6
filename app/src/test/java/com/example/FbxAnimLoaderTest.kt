@@ -553,6 +553,85 @@ class FbxAnimLoaderTest {
   }
 
   @Test
+  fun diagLobbyIdlePose() {
+    val idleFile = listOf(java.io.File("Idle.fbx"), java.io.File("../Idle.fbx")).first { it.isFile }
+    val heroFile = listOf(java.io.File("cyber_male_charector.glb"), java.io.File("../cyber_male_charector.glb")).first { it.isFile }
+    val idleClip = FbxAnimLoader.parseFbxBytes(idleFile.readBytes(), fallbackName = "Idle.fbx")
+    val hero = com.example.game.gl.GlbLoader.parseGlbBytes(heroFile.readBytes(), targetHeightMeters = com.example.game.gl.GlbGpuModel.TARGET_HERO_HEIGHT_METERS)
+    val ws = com.example.game.gl.GlbLoader.PoseWorkspace(hero)
+    fun dump(label: String) {
+      val lh = ws.nodeAnimMats[hero.rig.leftHand]
+      val rh = ws.nodeAnimMats[hero.rig.rightHand]
+      val le = ws.nodeAnimMats[hero.rig.leftForearm]
+      val re = ws.nodeAnimMats[hero.rig.rightForearm]
+      val lf = ws.nodeAnimMats[hero.rig.leftFoot]
+      val rf = ws.nodeAnimMats[hero.rig.rightFoot]
+      val ls = ws.nodeAnimMats[hero.rig.leftArm]
+      val rs = ws.nodeAnimMats[hero.rig.rightArm]
+      val lt = ws.nodeAnimMats[hero.rig.leftThigh]
+      val rt = ws.nodeAnimMats[hero.rig.rightThigh]
+      val lk = ws.nodeAnimMats[hero.rig.leftShin]
+      val rk = ws.nodeAnimMats[hero.rig.rightShin]
+      var minX = Float.POSITIVE_INFINITY; var maxX = Float.NEGATIVE_INFINITY
+      var minY = Float.POSITIVE_INFINITY; var maxY = Float.NEGATIVE_INFINITY
+      var maxExtY = 0f
+      for (verts in ws.partAnimatedVerts) {
+        var i = 0
+        while (i + 7 < verts.size) {
+          val x = verts[i]; val y = verts[i + 1]
+          if (x < minX) minX = x
+          if (x > maxX) { maxX = x; maxExtY = y }
+          if (y < minY) minY = y; if (y > maxY) maxY = y
+          i += 8
+        }
+      }
+      println(
+        "DIAG[$label] lArm=(${"%.3f".format(ls[12])},${"%.3f".format(ls[13])}) lFore=(${"%.3f".format(le[12])},${"%.3f".format(le[13])},${"%.3f".format(le[14])}) rFore=(${"%.3f".format(re[12])},${"%.3f".format(re[13])}) " +
+          "lHand=(${"%.3f".format(lh[12])},${"%.3f".format(lh[13])},${"%.3f".format(lh[14])}) " +
+          "rHand=(${"%.3f".format(rh[12])},${"%.3f".format(rh[13])},${"%.3f".format(rh[14])}) " +
+          "lShin=(${"%.3f".format(lk[12])},${"%.3f".format(lk[13])}) rShin=(${"%.3f".format(rk[12])},${"%.3f".format(rk[13])}) " +
+          "lFoot=(${"%.3f".format(lf[12])},${"%.3f".format(lf[13])}) rFoot=(${"%.3f".format(rf[12])},${"%.3f".format(rf[13])}) " +
+          "xRange=[${"%.3f".format(minX)},${"%.3f".format(maxX)}]@y=${"%.3f".format(maxExtY)} spanX=${"%.3f".format(maxX - minX)} minY=${"%.3f".format(minY)}"
+      )
+    }
+    var rawMinX = Float.POSITIVE_INFINITY; var rawMaxX = Float.NEGATIVE_INFINITY
+    for (p in hero.parts) {
+      var i = 0
+      while (i + 7 < p.vertices.size) {
+        val x = p.vertices[i]
+        if (x < rawMinX) rawMinX = x; if (x > rawMaxX) rawMaxX = x
+        i += 8
+      }
+    }
+    println("DIAG[RAW_BIND_VERTICES] xRange=[${"%.3f".format(rawMinX)},${"%.3f".format(rawMaxX)}] spanX=${"%.3f".format(rawMaxX - rawMinX)}")
+    ws.evaluatePose(GlbCharacterPose())
+    dump("BIND_POSE_IDENTITY")
+    val mixer = CharacterAnimationMixer(mapOf(FbxAnimKey.IDLE to idleClip))
+    for (t in listOf(0.016f, 0.5f, 1.5f, 3.0f)) {
+      val p = mixer.updateAndEvaluatePose(t, GlbCharacterPose(), 0f, false, false, false, WeaponType.FISTS, 0f, inLobby = true)
+      ws.evaluatePoseWithEmbeddedClip(p, null, 0f, 0f, mixer.activeDirectSample, mixer.activeDirectWeight, mixer.prevDirectSample, mixer.directCrossFadeAlpha)
+      dump("IDLE_FISTS_dt=$t")
+    }
+    val gunpose = com.example.game.gl.GlbGpuModel.buildHumanoidPose(0f, 0f, false, false, 0f, 0f, equippedWeapon = WeaponType.ASSAULT_RIFLE)
+    val pGun = mixer.updateAndEvaluatePose(0.016f, gunpose, 0f, false, false, false, WeaponType.ASSAULT_RIFLE, 0f, inLobby = true)
+    ws.evaluatePoseWithEmbeddedClip(pGun, null, 0f, 0f, mixer.activeDirectSample, mixer.activeDirectWeight, mixer.prevDirectSample, mixer.directCrossFadeAlpha)
+    dump("IDLE_AR")
+
+    for (otherName in listOf("freefire_3d_model_shifu_ff.glb", "neymar_runing.glb", "public/assets/aistudio/freefire_3d_model_charector.glb")) {
+      val f = listOf(java.io.File(otherName), java.io.File("../$otherName")).firstOrNull { it.isFile } ?: continue
+      val m = com.example.game.gl.GlbLoader.parseGlbBytes(f.readBytes(), targetHeightMeters = com.example.game.gl.GlbGpuModel.TARGET_HERO_HEIGHT_METERS)
+      val mws = com.example.game.gl.GlbLoader.PoseWorkspace(m)
+      val mp = mixer.updateAndEvaluatePose(0.016f, GlbCharacterPose(), 0f, false, false, false, WeaponType.FISTS, 0f, inLobby = true)
+      mws.evaluatePoseWithEmbeddedClip(mp, null, 0f, 0f, mixer.activeDirectSample, mixer.activeDirectWeight, mixer.prevDirectSample, mixer.directCrossFadeAlpha)
+      val mlf = if (m.rig.leftFoot >= 0) mws.nodeAnimMats[m.rig.leftFoot] else FloatArray(16)
+      val mrf = if (m.rig.rightFoot >= 0) mws.nodeAnimMats[m.rig.rightFoot] else FloatArray(16)
+      val mlh = if (m.rig.leftHand >= 0) mws.nodeAnimMats[m.rig.leftHand] else FloatArray(16)
+      val mrh = if (m.rig.rightHand >= 0) mws.nodeAnimMats[m.rig.rightHand] else FloatArray(16)
+      println("DIAG_MODEL[$otherName] rig=${m.rig.hasLocomotionRig} anims=${m.animations.map { it.name }} lFootX=${"%.3f".format(mlf[12])} rFootX=${"%.3f".format(mrf[12])} lHand=(${"%.3f".format(mlh[12])},${"%.3f".format(mlh[13])}) rHand=(${"%.3f".format(mrh[12])},${"%.3f".format(mrh[13])})")
+    }
+  }
+
+  @Test
   fun swimmingAndJumpFbxRetargetFaithfullyOntoExistingCharacter() {
     assertEquals("Jump-1.fbx", FbxAnimKey.JUMP.primaryFileName)
     assertEquals("Swimming.fbx", FbxAnimKey.SWIM.primaryFileName)
