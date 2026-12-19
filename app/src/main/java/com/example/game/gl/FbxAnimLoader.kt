@@ -206,6 +206,7 @@ data class FbxAnimationClip(
       FbxPoseMode.IDLE -> {
         hipsDeltaY = 0f
         hipsRollOffsetDeg = 0f
+        applyIdleLegNarrowing(localDeltaMats, IDLE_LEG_ADDUCTION_DEG)
       }
       FbxPoseMode.RUN -> {
         // Steady athletic hip drop keeps bent-knee running shoes planted cleanly on Y=0 with zero vertical bounce/shake.
@@ -727,6 +728,33 @@ data class FbxAnimationClip(
       out[6] = cx * sy * cz + sx * sz
       out[7] = cx * sy * sz - sx * cz
       out[8] = cx * cy
+    }
+
+    private const val IDLE_LEG_ADDUCTION_DEG = 8.0f
+
+    private fun applyIdleLegNarrowing(
+      deltas: MutableMap<String, FloatArray>,
+      adductDeg: Float,
+    ) {
+      if (abs(adductDeg) < 0.01f) return
+      val rotLeftIn = FloatArray(9)
+      val rotRightIn = FloatArray(9)
+      eulerXyzToMat3(0f, 0f, -adductDeg, rotLeftIn)
+      eulerXyzToMat3(0f, 0f, adductDeg, rotRightIn)
+
+      fun preMul(keys: Array<String>, rot: FloatArray) {
+        for (k in keys) {
+          val d = deltas[k] ?: continue
+          val out = FloatArray(9)
+          mulMat3(out, rot, d)
+          deltas[k] = out
+        }
+      }
+      // Pull left (+X) and right (-X) thighs gently inward, then counter-level feet so soles rest flat
+      preMul(arrayOf("leftupleg", "leftthigh", "l_thigh", "l leg"), rotLeftIn)
+      preMul(arrayOf("rightupleg", "rightthigh", "r_thigh", "r leg"), rotRightIn)
+      preMul(arrayOf("leftfoot", "leftankle", "l_foot", "l foot"), rotRightIn)
+      preMul(arrayOf("rightfoot", "rightankle", "r_foot", "r foot"), rotLeftIn)
     }
 
     private fun mulMat3(dst: FloatArray, a: FloatArray, b: FloatArray) {

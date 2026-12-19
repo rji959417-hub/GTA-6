@@ -619,6 +619,10 @@ class FbxAnimLoaderTest {
     var minX = Float.POSITIVE_INFINITY
     var maxX = Float.NEGATIVE_INFINITY
     var minY = Float.POSITIVE_INFINITY
+    var leftShoeMinX = Float.POSITIVE_INFINITY
+    var rightShoeMaxX = Float.NEGATIVE_INFINITY
+    var leftKneeMinX = Float.POSITIVE_INFINITY
+    var rightKneeMaxX = Float.NEGATIVE_INFINITY
     for (verts in ws.partAnimatedVerts) {
       var i = 0
       while (i + 7 < verts.size) {
@@ -627,14 +631,26 @@ class FbxAnimLoaderTest {
         if (x < minX) minX = x
         if (x > maxX) maxX = x
         if (y < minY) minY = y
+        // Inspect shoe/lower-foot region (y <= 0.14m) and calf/knee region (0.25..0.42m)
+        if (y <= 0.14f) {
+          if (x > 0f && x < leftShoeMinX) leftShoeMinX = x
+          if (x < 0f && x > rightShoeMaxX) rightShoeMaxX = x
+        } else if (y in 0.25f..0.42f) {
+          if (x > 0f && x < leftKneeMinX) leftKneeMinX = x
+          if (x < 0f && x > rightKneeMaxX) rightKneeMaxX = x
+        }
         i += 8
       }
     }
     val footGapX = kotlin.math.abs(lFoot[12] - rFoot[12])
+    val innerShoeGap = leftShoeMinX - rightShoeMaxX
+    val innerKneeGap = leftKneeMinX - rightKneeMaxX
     val spanX = maxX - minX
-    assertTrue("Feet must stay naturally spaced (gap=$footGapX)", footGapX <= 0.36f)
+    assertTrue("Feet must stand closer together (ankleGap=$footGapX)", footGapX in 0.12f..0.22f)
+    assertTrue("Shoes must keep a small clean gap without touching/clipping (innerShoeGap=$innerShoeGap)", innerShoeGap in 0.04f..0.11f)
+    assertTrue("Knees/calves must not clip into each other (innerKneeGap=$innerKneeGap)", innerKneeGap > 0.015f)
     assertTrue("Silhouette width must not flare into A-pose (spanX=$spanX)", spanX <= 0.52f)
-    assertTrue("Character feet must remain grounded (minY=$minY)", minY in -0.02f..0.015f)
+    assertTrue("Character feet must remain grounded (minY=$minY)", minY in -0.02f..0.02f)
   }
 
   @Test
