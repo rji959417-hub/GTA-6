@@ -2,10 +2,15 @@ package com.example.game.gl
 
 import android.app.ActivityManager
 import android.content.Context
+import android.graphics.BitmapFactory
 import android.opengl.GLES20
 import android.opengl.GLSurfaceView
 import android.opengl.Matrix
 import android.util.Log
+import com.example.R
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.nio.FloatBuffer
 import com.example.game.state.BoatRuntimeState
 import com.example.game.state.ClothStyle
 import com.example.game.state.CombatMoveType
@@ -178,6 +183,12 @@ class ViceGlRenderer(
   private var airForceOneModel: BuildingGlbGpuModel? = null
   private var carIndianFlagHoodTexId = 0
   private var carIndianFlagSideTexId = 0
+  private var lobbyHangarTexId = 0
+  private var lobbyHangarImgAspect = 1344f / 756f
+  private var lobbyHangarLoadAttempted = false
+  private var lobbyBgShader: ShaderProgram? = null
+  private var lobbyBgVerts: FloatBuffer? = null
+  private val lobbyBgQuadData = FloatArray(16)
   private var cachedHeightWorldVersion = -1
   private var cachedTreeHeights = FloatArray(0)
   private var cachedStreetLightHeights = FloatArray(0)
@@ -380,6 +391,14 @@ class ViceGlRenderer(
       carIndianFlagHoodTexId = 0
       carIndianFlagSideTexId = 0
     }
+    if (lobbyHangarTexId != 0) {
+      GLES20.glDeleteTextures(1, intArrayOf(lobbyHangarTexId), 0)
+      lobbyHangarTexId = 0
+    }
+    lobbyHangarLoadAttempted = false
+    lobbyBgShader?.release()
+    lobbyBgShader = null
+    lobbyBgVerts = null
     preloadedAirForceOne?.recycleBitmaps()
     preloadedAirForceOne = null
     baseAssetsAttempted = false
@@ -1370,7 +1389,8 @@ class ViceGlRenderer(
 
       updateGlbHeroPoseForFrame(dt)
 
-      val shadowsEnabled = hasShadowMap && sim.input.graphicsQualityLevel >= 1
+      val useHangarLobby = !sim.isPlaying && ensureLobbyHangarResources()
+      val shadowsEnabled = !useHangarLobby && hasShadowMap && sim.input.graphicsQualityLevel >= 1
       val shouldRenderShadowsThisFrame =
         shadowsEnabled &&
           (!shadowRenderedOnce || sim.isScoped || (frameCounter % shadowUpdateIntervalFrames == 0))
@@ -1395,13 +1415,17 @@ class ViceGlRenderer(
       }
 
       GLES20.glViewport(0, 0, viewWidth, viewHeight)
-      GLES20.glClearColor(skyHorizon[0], skyHorizon[1], skyHorizon[2], 1f)
-      GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT or GLES20.GL_DEPTH_BUFFER_BIT)
+      if (useHangarLobby) {
+        drawHangarLobbyFrame()
+      } else {
+        GLES20.glClearColor(skyHorizon[0], skyHorizon[1], skyHorizon[2], 1f)
+        GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT or GLES20.GL_DEPTH_BUFFER_BIT)
 
-      drawSkyDome()
-      drawWorldOpaque()
-      drawWater()
-      drawGlassWindowsAndWindshields()
+        drawSkyDome()
+        drawWorldOpaque()
+        drawWater()
+        drawGlassWindowsAndWindshields()
+      }
 
       val targetFrameNs =
         when (sim.input.highFpsLevel) {
@@ -3204,6 +3228,351 @@ class ViceGlRenderer(
     GLES20.glGenerateMipmap(GLES20.GL_TEXTURE_2D)
     GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, 0)
     return texId
+  }
+
+  private fun ensureLobbyHangarResources(): Boolean {
+    if (!lobbyHangarLoadAttempted) {
+      lobbyHangarLoadAttempted = true
+      val res = appContext?.resources ?: return false
+      try {
+        val opts = android.graphics.BitmapFactory.Options().apply { inScaled = false }
+        val bmp = BitmapFactory.decodeResource(res, R.drawable.bg_lobby_hangar, opts)
+        if (bmp != null) {
+          if (bmp.width > 0 && bmp.height > 0) {
+            lobbyHangarImgAspect = bmp.width.toFloat() / bmp.height.toFloat()
+          }
+          val tex = IntArray(1)
+          GLES20.glGenTextures(1, tex, 0)
+          val texId = tex[0]
+          if (texId != 0) {
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, texId)
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_LINEAR)
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR)
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE)
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE)
+            android.opengl.GLUtils.texImage2D(GLES20.GL_TEXTURE_2D, 0, bmp, 0)
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, 0)
+            lobbyHangarTexId = texId
+          }
+          if (!bmp.isRecycled) bmp.recycle()
+        }
+      } catch (t: Throwable) {
+        Log.e("ViceGL", "Failed to load lobby hangar backdrop", t)
+      }
+      if (lobbyHangarTexId != 0) {
+        val vs =
+          """
+          attribute vec2 aPos;
+          attribute vec2 aUv;
+          varying vec2 vUv;
+          void main() {
+            vUv = aUv;
+            gl_Position = vec4(aPos, 0.999, 1.0);
+          }
+          """.trimIndent()
+        val fs =
+          """
+          precision mediump float;
+          varying vec2 vUv;
+          uniform sampler2D uTex;
+          void main() {
+            gl_FragColor = texture2D(uTex, vUv);
+          }
+          """.trimIndent()
+        val prog = ShaderProgram(vs, fs)
+        if (prog.programId != 0) {
+          lobbyBgShader = prog
+          lobbyBgVerts =
+            ByteBuffer.allocateDirect(16 * 4)
+              .order(ByteOrder.nativeOrder())
+              .asFloatBuffer()
+        } else {
+          Log.e("ViceGL", "Failed to compile lobby hangar shader")
+        }
+      }
+    }
+    return lobbyHangarTexId != 0 && lobbyBgShader != null && lobbyBgVerts != null
+  }
+
+  private fun drawHangarLobbyFrame() {
+    val bgShader = lobbyBgShader ?: return
+    val bgVerts = lobbyBgVerts ?: return
+
+    GLES20.glClearColor(0.05f, 0.08f, 0.11f, 1f)
+    GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT or GLES20.GL_DEPTH_BUFFER_BIT)
+
+    // 1. Center-crop hangar backdrop locked to the glowing circular turntable (x=0.49, y=0.79)
+    val viewAspect = (viewWidth.toFloat() / viewHeight.coerceAtLeast(1).toFloat()).coerceIn(0.25f, 4.0f)
+    val u0: Float
+    val u1: Float
+    val v0: Float
+    val v1: Float
+    if (viewAspect > lobbyHangarImgAspect) {
+      val vSpan = (lobbyHangarImgAspect / viewAspect).coerceIn(0.2f, 1f)
+      u0 = 0f
+      u1 = 1f
+      v0 = ((1f - vSpan) * 0.79f).coerceIn(0f, 1f - vSpan)
+      v1 = v0 + vSpan
+    } else {
+      val uSpan = (viewAspect / lobbyHangarImgAspect).coerceIn(0.2f, 1f)
+      v0 = 0f
+      v1 = 1f
+      u0 = ((1f - uSpan) * 0.49f).coerceIn(0f, 1f - uSpan)
+      u1 = u0 + uSpan
+    }
+    // GLUtils uploads image row 0 (top) to v=0, so NDC y=+1 maps to v0 and y=-1 maps to v1
+    val q = lobbyBgQuadData
+    q[0] = -1f; q[1] = -1f; q[2] = u0; q[3] = v1
+    q[4] =  1f; q[5] = -1f; q[6] = u1; q[7] = v1
+    q[8] = -1f; q[9] =  1f; q[10] = u0; q[11] = v0
+    q[12] =  1f; q[13] =  1f; q[14] = u1; q[15] = v0
+    bgVerts.position(0)
+    bgVerts.put(q)
+    bgVerts.position(0)
+
+    GLES20.glDisable(GLES20.GL_DEPTH_TEST)
+    GLES20.glDisable(GLES20.GL_CULL_FACE)
+    GLES20.glDisable(GLES20.GL_BLEND)
+    GLES20.glDepthMask(false)
+
+    bgShader.use()
+    GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
+    GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, lobbyHangarTexId)
+    val uTexLoc = bgShader.loc("uTex")
+    if (uTexLoc >= 0) GLES20.glUniform1i(uTexLoc, 0)
+
+    bgVerts.position(0)
+    GLES20.glEnableVertexAttribArray(0)
+    GLES20.glVertexAttribPointer(0, 2, GLES20.GL_FLOAT, false, 16, bgVerts)
+    bgVerts.position(2)
+    GLES20.glEnableVertexAttribArray(2)
+    GLES20.glVertexAttribPointer(2, 2, GLES20.GL_FLOAT, false, 16, bgVerts)
+    GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
+    GLES20.glDisableVertexAttribArray(0)
+    GLES20.glDisableVertexAttribArray(2)
+    GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, 0)
+
+    // 2. Restore 3D depth/culling state for the live lobby characters
+    GLES20.glDepthMask(true)
+    GLES20.glClear(GLES20.GL_DEPTH_BUFFER_BIT)
+    GLES20.glEnable(GLES20.GL_DEPTH_TEST)
+    GLES20.glEnable(GLES20.GL_CULL_FACE)
+    GLES20.glCullFace(GLES20.GL_BACK)
+
+    // Cool overhead hangar skylight lighting balanced with soft cyan/slate fill
+    sunDir[0] = 0.32f; sunDir[1] = 0.72f; sunDir[2] = 0.62f
+    sunColor[0] = 0.90f; sunColor[1] = 0.96f; sunColor[2] = 1.00f
+    skyZenith[0] = 0.20f; skyZenith[1] = 0.30f; skyZenith[2] = 0.40f
+    skyHorizon[0] = 0.36f; skyHorizon[1] = 0.40f; skyHorizon[2] = 0.46f
+    nightFactor = 0.14f
+
+    worldShader.use()
+    bindCommonWorldUniforms()
+    val uModel = worldShader.loc("uModel")
+    val uBaseColor = worldShader.loc("uBaseColor")
+    val uMaterialType = worldShader.loc("uMaterialType")
+    val uEmissive = worldShader.loc("uEmissive")
+    val uMetallic = worldShader.loc("uMetallic")
+    val uRoughness = worldShader.loc("uRoughness")
+    val uAlpha = worldShader.loc("uAlpha")
+    val uWind = worldShader.loc("uWind")
+    val uUseBaseTex = worldShader.loc("uUseBaseTex")
+    val uBaseTex = worldShader.loc("uBaseTex")
+    val uHasShadowMap = worldShader.loc("uHasShadowMap")
+    val uHeadlightOn = worldShader.loc("uHeadlightOn")
+
+    GLES20.glUniform1f(uWind, 0f)
+    GLES20.glUniform1f(uHasShadowMap, 0f)
+    GLES20.glUniform1f(uHeadlightOn, 0f)
+    GLES20.glUniform1f(uUseBaseTex, 0f)
+    GLES20.glUniform1f(uEmissive, 0f)
+
+    // 3. Soft translucent contact shadows grounding the hero & squadmates on the circular turntable
+    val lobbySquad = sim.lobbySquadSnapshot()
+    val lobbyOffsets = arrayOf(-1.18f to -0.55f, 1.18f to -0.55f, 1.98f to -0.92f)
+    val lobbyYaws = floatArrayOf(0.32f, -0.26f, -0.38f)
+
+    GLES20.glEnable(GLES20.GL_BLEND)
+    GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA)
+    GLES20.glDepthMask(false)
+    GLES20.glUniform1i(uMaterialType, MaterialSurface.SLATE.id)
+    GLES20.glUniform1f(uMetallic, 0f)
+    GLES20.glUniform1f(uRoughness, 1f)
+    GLES20.glUniform3f(uBaseColor, 0.01f, 0.02f, 0.03f)
+
+    GLES20.glUniform1f(uAlpha, 0.28f)
+    setBoxModel(sim.playerX, sim.playerY + 0.004f, sim.playerZ, 0.96f, 0.004f, 0.86f, 0f)
+    GLES20.glUniformMatrix4fv(uModel, 1, false, modelMat, 0)
+    cylinderMesh.draw()
+    GLES20.glUniform1f(uAlpha, 0.24f)
+    setBoxModel(sim.playerX, sim.playerY + 0.005f, sim.playerZ, 0.56f, 0.004f, 0.50f, 0f)
+    GLES20.glUniformMatrix4fv(uModel, 1, false, modelMat, 0)
+    cylinderMesh.draw()
+
+    for ((idx, _) in lobbySquad.take(3).withIndex()) {
+      val (ox, oz) = lobbyOffsets[idx]
+      val mx = sim.playerX + ox
+      val mz = sim.playerZ + oz
+      val my = sim.computeGroundHeight(mx, mz, 0f)
+      GLES20.glUniform1f(uAlpha, 0.26f)
+      setBoxModel(mx, my + 0.004f, mz, 0.82f, 0.004f, 0.74f, 0f)
+      GLES20.glUniformMatrix4fv(uModel, 1, false, modelMat, 0)
+      cylinderMesh.draw()
+    }
+
+    GLES20.glDepthMask(true)
+    GLES20.glDisable(GLES20.GL_BLEND)
+    GLES20.glUniform1f(uAlpha, 1f)
+
+    // 4. Joined Squadmates flanking hero on the circular hangar turntable
+    for ((idx, member) in lobbySquad.take(3).withIndex()) {
+      val (ox, oz) = lobbyOffsets[idx]
+      val mx = sim.playerX + ox
+      val mz = sim.playerZ + oz
+      val my = sim.computeGroundHeight(mx, mz, 0f)
+      val memberApp = GameSimulation.HERO_PRESETS.getOrElse(member.heroIndex) { "MATE" to CartoonPresets.LEAN_BUDDY_BLUE }.second
+      val renderedLobbyGlb =
+        drawGlbNpc(
+          poolKey = "lobby:$idx",
+          x = mx,
+          y = my,
+          z = mz,
+          yawRad = lobbyYaws[idx],
+          walkCycle = 0f,
+          speedNorm = 0f,
+          isSprinting = false,
+          isSwimming = false,
+          fallProgress = 0f,
+          worldTimeSec = sim.worldTimeSec + idx * 1.3f,
+          appearance = memberApp,
+          uModel = uModel,
+          uBaseColor = uBaseColor,
+          uMaterialType = uMaterialType,
+          uEmissive = uEmissive,
+          uMetallic = uMetallic,
+          uRoughness = uRoughness,
+          uAlpha = uAlpha,
+          equippedWeapon = member.weapon,
+          inLobby = true,
+        )
+      if (!renderedLobbyGlb) {
+        characterRenderer.drawWalkingCharacter(
+          x = mx,
+          y = my,
+          z = mz,
+          yawRad = lobbyYaws[idx],
+          walkCycle = 0f,
+          speedNorm = 0f,
+          isSprinting = false,
+          isSwimming = false,
+          armReachNorm = 0f,
+          fallProgress = 0f,
+          worldTimeSec = sim.worldTimeSec + idx * 1.3f,
+          appearance = memberApp,
+          uModel = uModel,
+          uBaseColor = uBaseColor,
+          uMaterialType = uMaterialType,
+          uEmissive = uEmissive,
+          uMetallic = uMetallic,
+          uRoughness = uRoughness,
+          equippedWeapon = member.weapon,
+        )
+      }
+    }
+
+    // 5. Playable Hero standing dead-center on the circular grated turntable
+    val heroAppearance = currentPlayerAppearance()
+    val glbHero = heroGlbModel
+    if (glbHero != null) {
+      val useCustomClothAppearance =
+        sim.equippedCloth != ClothStyle.PRESET_DEFAULT ||
+          sim.equippedHair != HairCustomization.PRESET_DEFAULT ||
+          sim.equippedPants != PantsStyle.PRESET_DEFAULT ||
+          sim.heroPresetIndex != 0
+      if (useCustomClothAppearance) {
+        glbHero.drawLitWithAppearance(
+          baseMatrix = glbPlayerMat,
+          appearance = heroAppearance,
+          uModel = uModel,
+          uBaseColor = uBaseColor,
+          uMaterialType = uMaterialType,
+          uEmissive = uEmissive,
+          uMetallic = uMetallic,
+          uRoughness = uRoughness,
+          uAlpha = uAlpha,
+          uUseBaseTex = uUseBaseTex,
+          uBaseTex = uBaseTex,
+        )
+      } else {
+        glbHero.drawLit(
+          baseMatrix = glbPlayerMat,
+          uModel = uModel,
+          uBaseColor = uBaseColor,
+          uMaterialType = uMaterialType,
+          uEmissive = uEmissive,
+          uMetallic = uMetallic,
+          uRoughness = uRoughness,
+          uAlpha = uAlpha,
+          uUseBaseTex = uUseBaseTex,
+          uBaseTex = uBaseTex,
+        )
+      }
+      if (sim.showGunInLobby && sim.equippedWeapon != WeaponType.FISTS) {
+        GlbGpuModel.computeDualHandGunSocket(
+          outLocalMatrix = glbGunLocalMat,
+          rightHandPos = glbHero.rightHandLocalPos,
+          leftHandPos = glbHero.leftHandLocalPos,
+          weapon = sim.equippedWeapon,
+          aimNorm = sim.aimNorm,
+          recoilNorm = sim.muzzleFlashNorm,
+        )
+        Matrix.multiplyMM(glbGunWorldMat, 0, glbPlayerMat, 0, glbGunLocalMat, 0)
+        drawEquippedWeapon3d(
+          gunMat = glbGunWorldMat,
+          weapon = sim.equippedWeapon,
+          modelAssetPath = sim.equippedWeaponModelAssetPath(),
+          muzzleFlash = sim.muzzleFlashNorm,
+          gunSkin = sim.equippedGunSkin,
+          uModel = uModel,
+          uBaseColor = uBaseColor,
+          uMaterialType = uMaterialType,
+          uEmissive = uEmissive,
+          uMetallic = uMetallic,
+          uRoughness = uRoughness,
+        )
+      }
+    } else {
+      characterRenderer.drawWalkingCharacter(
+        x = sim.playerX,
+        y = sim.playerY,
+        z = sim.playerZ,
+        yawRad = sim.playerYawRad,
+        walkCycle = sim.playerWalkCycle,
+        speedNorm = 0f,
+        isSprinting = false,
+        isSwimming = false,
+        armReachNorm = sim.playerArmReachNorm,
+        fallProgress = 0f,
+        worldTimeSec = sim.worldTimeSec,
+        appearance = heroAppearance,
+        uModel = uModel,
+        uBaseColor = uBaseColor,
+        uMaterialType = uMaterialType,
+        uEmissive = uEmissive,
+        uMetallic = uMetallic,
+        uRoughness = uRoughness,
+        equippedWeapon = if (sim.showGunInLobby) sim.equippedWeapon else WeaponType.FISTS,
+        aimNorm = sim.aimNorm,
+        muzzleFlash = sim.muzzleFlashNorm,
+        vestLevel = sim.playerVestLevel,
+        helmetLevel = sim.playerHelmetLevel,
+        gunSkin = sim.equippedGunSkin,
+      )
+    }
+
+    GLES20.glUniform1f(uAlpha, 1f)
+    GLES20.glUniform1f(uEmissive, 0f)
+    GLES20.glUniform1f(uUseBaseTex, 0f)
   }
 
   private fun drawVehicleIndianFlagHoodDecal(

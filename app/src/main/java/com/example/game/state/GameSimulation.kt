@@ -698,17 +698,17 @@ class GameSimulation(var world: WorldData) {
         input.consumeOrbitDelta()
       }
 
-      val camDist = if (isProfileScreenOpen) 2.15f else 1.92f
+      val camDist = if (isProfileScreenOpen) 2.15f else 2.20f
       val camShiftX = if (isProfileScreenOpen) 0.28f else 0f
       val dynSwayX = if (input.lobbyStyleDynamic && !isProfileScreenOpen) sin(worldTimeSec * 0.72f) * 0.12f else 0f
       val dynSwayY = if (input.lobbyStyleDynamic && !isProfileScreenOpen) cos(worldTimeSec * 1.05f) * 0.04f else 0f
       val dynZoom = if (input.lobbyStyleDynamic && !isProfileScreenOpen) sin(worldTimeSec * 0.58f) * 0.09f else 0f
       val camX = lobbyStageX + camShiftX + dynSwayX
-      val camY = lobbyGroundY + (if (isProfileScreenOpen) 0.86f else 0.90f) + dynSwayY
+      val camY = lobbyGroundY + 0.85f + dynSwayY
       val camZ = lobbyStageZ + camDist + dynZoom
       camPos = Vec3(camX, camY, camZ)
-      camLookAt = Vec3(lobbyStageX + camShiftX + dynSwayX * 0.25f, lobbyGroundY + 0.68f, lobbyStageZ - 1.2f)
-      camFovDeg = 50f
+      camLookAt = Vec3(lobbyStageX + camShiftX + dynSwayX * 0.25f, lobbyGroundY + 0.51f, lobbyStageZ - 1.2f)
+      camFovDeg = 52f
       return
     }
 
