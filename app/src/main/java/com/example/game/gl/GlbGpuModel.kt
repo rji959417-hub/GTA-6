@@ -707,6 +707,8 @@ class GlbGpuModel private constructor(
   val leftHandLocalPos: FloatArray
     get() = poseWorkspace.leftHandPos
 
+  private var needsInitialIdleUpload = false
+
   init {
     if (stats.rig.hasLocomotionRig && animMixer.hasClip(FbxAnimKey.IDLE)) {
       val initialPose =
@@ -731,9 +733,15 @@ class GlbGpuModel private constructor(
         fbxPrevDirectSample = animMixer.prevDirectSample,
         fbxCrossFadeAlpha = animMixer.directCrossFadeAlpha,
       )
-      for (i in gpuParts.indices) {
-        gpuParts[i].mesh.updateVertices(poseWorkspace.partAnimatedVerts[i])
-      }
+      needsInitialIdleUpload = true
+    }
+  }
+
+  private fun flushInitialIdleUploadIfNeeded() {
+    if (!needsInitialIdleUpload) return
+    needsInitialIdleUpload = false
+    for (i in gpuParts.indices) {
+      gpuParts[i].mesh.updateVertices(poseWorkspace.partAnimatedVerts[i])
     }
   }
 
@@ -941,6 +949,7 @@ class GlbGpuModel private constructor(
       } else {
         return
       }
+      needsInitialIdleUpload = false
       for (i in gpuParts.indices) {
         gpuParts[i].mesh.updateVertices(poseWorkspace.partAnimatedVerts[i])
       }
@@ -1085,6 +1094,7 @@ class GlbGpuModel private constructor(
       fbxPrevDirectSample = if (stats.rig.hasLocomotionRig) animMixer.prevDirectSample else null,
       fbxCrossFadeAlpha = if (stats.rig.hasLocomotionRig) animMixer.directCrossFadeAlpha else 1f,
     )
+    needsInitialIdleUpload = false
     for (i in gpuParts.indices) {
       gpuParts[i].mesh.updateVertices(poseWorkspace.partAnimatedVerts[i])
     }
@@ -1121,6 +1131,7 @@ class GlbGpuModel private constructor(
     uUseBaseTex: Int,
     uBaseTex: Int,
   ) {
+    flushInitialIdleUploadIfNeeded()
     System.arraycopy(baseMatrix, 0, modelMat, 0, 16)
     GLES20.glUniformMatrix4fv(uModel, 1, false, modelMat, 0)
 
@@ -1175,6 +1186,7 @@ class GlbGpuModel private constructor(
     uUseBaseTex: Int,
     uBaseTex: Int,
   ) {
+    flushInitialIdleUploadIfNeeded()
     System.arraycopy(baseMatrix, 0, modelMat, 0, 16)
     GLES20.glUniformMatrix4fv(uModel, 1, false, modelMat, 0)
 

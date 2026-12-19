@@ -62,10 +62,13 @@ class MainActivity : ComponentActivity() {
       statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
       navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
     )
-    runCatching {
-      WindowCompat.getInsetsController(window, window.decorView).apply {
-        systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-        hide(WindowInsetsCompat.Type.systemBars())
+    window.decorView.post {
+      if (isFinishing || isDestroyed) return@post
+      runCatching {
+        WindowCompat.getInsetsController(window, window.decorView).apply {
+          systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+          hide(WindowInsetsCompat.Type.systemBars())
+        }
       }
     }
     setContent {
@@ -167,12 +170,15 @@ class MainActivity : ComponentActivity() {
     if (!hasFocus) {
       keyboardController.clear(activeSimulation)
     } else {
-      runCatching {
-        val insets = ViewCompat.getRootWindowInsets(window.decorView)
-        if (insets == null || insets.isVisible(WindowInsetsCompat.Type.systemBars())) {
-          WindowCompat.getInsetsController(window, window.decorView).apply {
-            systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-            hide(WindowInsetsCompat.Type.systemBars())
+      window.decorView.post {
+        if (isFinishing || isDestroyed) return@post
+        runCatching {
+          val insets = ViewCompat.getRootWindowInsets(window.decorView)
+          if (insets == null || insets.isVisible(WindowInsetsCompat.Type.systemBars())) {
+            WindowCompat.getInsetsController(window, window.decorView).apply {
+              systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+              hide(WindowInsetsCompat.Type.systemBars())
+            }
           }
         }
       }

@@ -4072,9 +4072,10 @@ class GameSimulation(var world: WorldData) {
     val shoulderRight = if (hasShoulderAimOffset) 0.36f else 0.28f
     val shoulderRightX = cos(viewYaw) * shoulderRight
     val shoulderRightZ = -sin(viewYaw) * shoulderRight
+    val aimPivotY = groundY + 1.15f - sitLookDrop
     val shoulderPivot = Vec3(
       playerX + shoulderRightX,
-      groundY + CAM_THIRD_PERSON_LOOK_AT_HEIGHT_M - sitLookDrop,
+      aimPivotY,
       playerZ + shoulderRightZ,
     )
     val upFrac = if (pitch < 0f) (-pitch / 1.20f).coerceIn(0f, 1f) else 0f
@@ -4084,8 +4085,21 @@ class GameSimulation(var world: WorldData) {
     val terrainClearY = TerrainHeightfield.elevationAt(camX, camZ) + 0.52f
     val minH = max(groundY + 0.42f, terrainClearY)
     val maxH = if (insideEnclosed) groundY + 3.05f else groundY + 26f
-    val rawCamY = shoulderPivot.y + sin(pitch) * effectiveDist
-    val camY = rawCamY.coerceIn(minH, max(minH, maxH))
+    // Around the resting Free Fire camera pitch (~0.30 rad downward over the hero's head),
+    // keep the reticle aim ray level along the chest/shoulder line instead of hitting the dirt at ~3.5m.
+    // Dragging UP (pitch < 0) climbs cleanly and dragging steeply DOWN (pitch > 0.36) hits the ground.
+    val neutralCeiling = CAM_THIRD_PERSON_DEFAULT_PITCH_RAD + 0.05f
+    val pitchLiftGain =
+      when {
+        pitch <= neutralCeiling -> 0.45f
+        pitch <= 0.50f -> 0.45f + ((pitch - neutralCeiling) / (0.50f - neutralCeiling)) * 0.55f
+        else -> 1.0f
+      }
+    val rawCamY = shoulderPivot.y + sin(pitch) * effectiveDist * pitchLiftGain
+    val neutralShoulderCap = groundY + 1.20f - sitLookDrop
+    val camY =
+      (if (pitch in -0.04f..neutralCeiling) rawCamY.coerceAtMost(neutralShoulderCap) else rawCamY)
+        .coerceIn(minH, max(minH, maxH))
     val origin = Vec3(camX, camY, camZ)
     val targetLook =
       if (pitch < 0f) {

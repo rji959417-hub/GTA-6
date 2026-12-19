@@ -35,9 +35,17 @@ class ViceGlSurfaceView(
   private var lastViewH = 0
   private var dynamicResScale = 1.0f
   private var hasAppliedInitialResize = false
-  private val pendingResizeRunnable = Runnable {
-    hasAppliedInitialResize = true
-    applyClampedPixelRatioSize(lastViewW, lastViewH)
+  private val isEmulator = isEmulatorEnvironment()
+  private val pendingResizeRunnable: Runnable = object : Runnable {
+    override fun run() {
+      if (!isAttachedToWindow) return
+      if (!renderer.isSceneReady && !isEmulator) {
+        postDelayed(this, 600L)
+        return
+      }
+      hasAppliedInitialResize = true
+      applyClampedPixelRatioSize(lastViewW, lastViewH)
+    }
   }
 
   init {
@@ -62,9 +70,11 @@ class ViceGlSurfaceView(
     val clamped = scale.coerceIn(MIN_DYNAMIC_RES_SCALE, MAX_DYNAMIC_RES_SCALE)
     if (kotlin.math.abs(clamped - dynamicResScale) < 0.05f) return
     dynamicResScale = clamped
+    // Never interrupt the initial startup deferral or trigger SurfaceSyncGroup resizes on emulators
+    if (isEmulator || !hasAppliedInitialResize || !renderer.isSceneReady) return
     if (lastViewW > 0 && lastViewH > 0) {
       removeCallbacks(pendingResizeRunnable)
-      post(pendingResizeRunnable)
+      postDelayed(pendingResizeRunnable, 250L)
     }
   }
 
@@ -72,16 +82,16 @@ class ViceGlSurfaceView(
     super.onSizeChanged(w, h, oldw, oldh)
     lastViewW = w
     lastViewH = h
-    if (w <= 0 || h <= 0) return
-    // Defer SurfaceHolder.setFixedSize well past the initial layout and system-bar hide
+    if (w <= 0 || h <= 0 || isEmulator) return
+    // Defer SurfaceHolder.setFixedSize well past initial layout, shader compile, and system-bar hide
     // SurfaceSyncGroup transactions so wmsSync-VRI[MainActivity] never stalls for 1000ms.
     removeCallbacks(pendingResizeRunnable)
-    val delayMs = if (hasAppliedInitialResize) 64L else 1200L
+    val delayMs = if (hasAppliedInitialResize) 250L else 2000L
     postDelayed(pendingResizeRunnable, delayMs)
   }
 
   private fun applyClampedPixelRatioSize(viewW: Int, viewH: Int) {
-    if (viewW <= 0 || viewH <= 0 || !isAttachedToWindow) return
+    if (viewW <= 0 || viewH <= 0 || !isAttachedToWindow || isEmulator) return
     val dpr = resources.displayMetrics.density.coerceAtLeast(1f)
     val effectiveDpr = dpr.coerceAtMost(MAX_RENDER_PIXEL_RATIO)
     val scale = ((effectiveDpr / dpr) * dynamicResScale).coerceIn(0.38f, 1.0f)

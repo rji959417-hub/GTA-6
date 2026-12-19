@@ -68,6 +68,8 @@ class ViceGlRenderer(
     private set
   @Volatile var currentFpsEstimate: Float = 60f
     private set
+  @Volatile var isSceneReady: Boolean = false
+    private set
 
   private var adaptiveLodScale: Float = 1.0f
   private var shadowUpdateIntervalFrames: Int = 1
@@ -330,6 +332,7 @@ class ViceGlRenderer(
   override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
     surfaceGeneration.incrementAndGet()
     surfaceReady = false
+    isSceneReady = false
     skyReady = false
     hasShadowMap = false
     shadowRenderedOnce = false
@@ -1126,6 +1129,7 @@ class ViceGlRenderer(
                   "Shaders ready: world=${worldShader.programId}, sky=${skyShader.programId}, water=${waterShader.programId}, shadow=$hasShadowMap (${shadowSize}px, tier=$currentAdaptiveTier)",
                 )
                 worldInitStage = 12
+                isSceneReady = true
               }
             } else {
               if (!preloadRunning) {
@@ -1149,6 +1153,7 @@ class ViceGlRenderer(
                   }
                 loadedTerrainWorldVersion = -1
                 worldInitStage = 12
+                isSceneReady = true
               }
             }
           }
@@ -4509,7 +4514,7 @@ class ViceGlRenderer(
       }
     shadowUpdateIntervalFrames = if (tier == AdaptivePerformanceTier.LOW) 2 else 1
     currentDynamicResScale = if (tier == AdaptivePerformanceTier.LOW) 0.86f else 1.0f
-    onDynamicResolutionScaleChanged?.invoke(currentDynamicResScale)
+    // Let ViceGlSurfaceView apply the initial scale only after scene init finishes (and skip on emulators)
   }
 
   private fun updateAdaptivePerformanceGovernor(rawFrameMs: Float) {
@@ -4521,6 +4526,7 @@ class ViceGlRenderer(
 
     // Do not downgrade when user deliberately capped FPS at 30 (highFpsLevel == 0)
     if (sim.input.highFpsLevel == 0) return
+    val canResizeSurface = isSceneReady && !isEmulator && !hasPendingGpuUploads()
 
     val maxTierLod =
       when (currentAdaptiveTier) {
@@ -4534,10 +4540,12 @@ class ViceGlRenderer(
       stableFastFrames = 0
       shadowUpdateIntervalFrames = if (emaFrameMs > 24.5f) 3 else 2
       adaptiveLodScale = (adaptiveLodScale - 0.08f).coerceAtLeast(0.62f)
-      val nextRes = (currentDynamicResScale - 0.08f).coerceAtLeast(ViceGlSurfaceView.MIN_DYNAMIC_RES_SCALE)
-      if (abs(nextRes - currentDynamicResScale) >= 0.05f) {
-        currentDynamicResScale = nextRes
-        onDynamicResolutionScaleChanged?.invoke(currentDynamicResScale)
+      if (canResizeSurface) {
+        val nextRes = (currentDynamicResScale - 0.08f).coerceAtLeast(ViceGlSurfaceView.MIN_DYNAMIC_RES_SCALE)
+        if (abs(nextRes - currentDynamicResScale) >= 0.05f) {
+          currentDynamicResScale = nextRes
+          onDynamicResolutionScaleChanged?.invoke(currentDynamicResScale)
+        }
       }
     } else if (emaFrameMs < 14.8f) {
       // Sustained > 60 FPS: gently restore resolution and LOD headroom
@@ -4545,10 +4553,12 @@ class ViceGlRenderer(
       if (stableFastFrames >= 150) {
         stableFastFrames = 0
         adaptiveLodScale = (adaptiveLodScale + 0.06f).coerceAtMost(maxTierLod)
-        val nextRes = (currentDynamicResScale + 0.06f).coerceAtMost(ViceGlSurfaceView.MAX_DYNAMIC_RES_SCALE)
-        if (abs(nextRes - currentDynamicResScale) >= 0.05f) {
-          currentDynamicResScale = nextRes
-          onDynamicResolutionScaleChanged?.invoke(currentDynamicResScale)
+        if (canResizeSurface) {
+          val nextRes = (currentDynamicResScale + 0.06f).coerceAtMost(ViceGlSurfaceView.MAX_DYNAMIC_RES_SCALE)
+          if (abs(nextRes - currentDynamicResScale) >= 0.05f) {
+            currentDynamicResScale = nextRes
+            onDynamicResolutionScaleChanged?.invoke(currentDynamicResScale)
+          }
         }
         if (currentAdaptiveTier != AdaptivePerformanceTier.LOW && currentDynamicResScale >= 0.96f) {
           shadowUpdateIntervalFrames = 1

@@ -1579,6 +1579,57 @@ class GameSimulationTest {
   }
 
   @Test
+  fun freeFireThirdPersonCameraMatchesHeightRatioFramingAndDragRotate() {
+    val h = com.example.game.state.HERO_HEIGHT_M
+    assertEquals(1.34f, h, 0.001f)
+    val sim = GameSimulation(WorldBuilder.buildKeyBayside())
+    sim.isPlaying = true
+    sim.dropPhase = DropPhase.GROUND
+    sim.cameraMode = com.example.game.state.CameraDistanceMode.STANDARD
+    sim.teleportOnFootTo(0f, 0f, 0f)
+    repeat(60) { sim.step(0.03f) }
+
+    val camHeightAboveGround = sim.camPos.y - sim.playerY
+    val lookHeightAboveGround = sim.camLookAt.y - sim.playerY
+    val dx = sim.camPos.x - sim.camLookAt.x
+    val dy = sim.camPos.y - sim.camLookAt.y
+    val dz = sim.camPos.z - sim.camLookAt.z
+    val dist3d = kotlin.math.sqrt(dx * dx + dy * dy + dz * dz)
+
+    assertTrue("Camera height must be ~1.3*H above ground and above head (got $camHeightAboveGround)", camHeightAboveGround in (1.3f * h - 0.08f)..(1.3f * h + 0.08f) && camHeightAboveGround > h)
+    assertTrue("Look-at point must be ~0.8*H above ground (got $lookHeightAboveGround)", lookHeightAboveGround in (0.8f * h - 0.06f)..(0.8f * h + 0.06f))
+    assertTrue("Camera 3D distance must be ~1.7*H (got $dist3d)", dist3d in (1.7f * h - 0.08f)..(1.7f * h + 0.08f))
+    assertTrue("Vertical FOV must be 60-65 degrees (got ${sim.camFovDeg})", sim.camFovDeg in 60f..65f)
+
+    // Verify character midpoint (0.5*H) projects strictly below vertical center of screen
+    val fLen = kotlin.math.sqrt(dx * dx + dy * dy + dz * dz).coerceAtLeast(1e-5f)
+    val fwdX = -dx / fLen
+    val fwdY = -dy / fLen
+    val fwdZ = -dz / fLen
+    // right = normalize(fwd x worldUp(0,1,0)) = (-fwdZ, 0, fwdX)
+    val rLen = kotlin.math.sqrt(fwdZ * fwdZ + fwdX * fwdX).coerceAtLeast(1e-5f)
+    val rightX = -fwdZ / rLen
+    val rightZ = fwdX / rLen
+    // up = right x fwd
+    val upX = -rightZ * fwdY
+    val upY = rightZ * fwdX - rightX * fwdZ
+    val upZ = rightX * fwdY
+    val midX = sim.playerX - sim.camPos.x
+    val midY = (sim.playerY + 0.5f * h) - sim.camPos.y
+    val midZ = sim.playerZ - sim.camPos.z
+    val dotUp = midX * upX + midY * upY + midZ * upZ
+    assertTrue("Character midpoint must project below screen vertical center (dotUp=$dotUp)", dotUp < 0f)
+
+    // Verify drag-to-rotate still turns yaw and pitch smoothly
+    val yawBefore = sim.camYawRad
+    val pitchBefore = sim.camPitchRad
+    sim.input.addOrbitDelta(120f, 60f)
+    sim.step(0.03f)
+    assertTrue("Drag-to-rotate must change camera yaw", kotlin.math.abs(sim.camYawRad - yawBefore) > 0.05f)
+    assertTrue("Drag-to-rotate must change camera pitch", kotlin.math.abs(sim.camPitchRad - pitchBefore) > 0.05f)
+  }
+
+  @Test
   fun freefallAndParachuteCamerasFrameHeroClosely() {
     val sim = GameSimulation(WorldBuilder.buildKeyBayside())
     sim.startAirplaneDrop()
