@@ -4271,7 +4271,7 @@ class ViceGlRenderer(
       speedNorm = sim.playerSpeedNorm,
       isSprinting = isSprinting,
       isGrounded = sim.isGrounded && !sim.isSwimming && sim.dropPhase == DropPhase.GROUND,
-      hasFbxDirectRun = glbHero.hasRunningFbxClip || glbHero.hasIdleFbxClip,
+      hasFbxDirectRun = glbHero.hasRunningFbxClip || glbHero.hasIdleFbxClip || glbHero.hasRifleIdleFbxClip,
     )
   }
 
@@ -4359,7 +4359,7 @@ class ViceGlRenderer(
       speedNorm = speedNorm,
       isSprinting = isSprinting,
       isGrounded = !isSwimming && !isSkydiving && !isParachuting,
-      hasFbxDirectRun = entry.model.hasRunningFbxClip || entry.model.hasIdleFbxClip,
+      hasFbxDirectRun = entry.model.hasRunningFbxClip || entry.model.hasIdleFbxClip || entry.model.hasRifleIdleFbxClip,
     )
 
     entry.model.drawLitWithAppearance(

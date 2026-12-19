@@ -135,6 +135,7 @@ val syncPublicGlbAssets =
           "cyber_male_charector.glb",
           "Fast_Run.fbx",
           "Idle.fbx",
+          "Rifle Idle.fbx",
           "low_poly_tree.glb",
           "tree.glb",
           "air_force_one.glb",

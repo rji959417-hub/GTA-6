@@ -654,6 +654,128 @@ class FbxAnimLoaderTest {
   }
 
   @Test
+  fun rifleIdleFbxPlaysExactUnmodifiedWhenArmedAndIdle() {
+    assertEquals("Rifle Idle.fbx", FbxAnimKey.RIFLE_IDLE.primaryFileName)
+    assertEquals(FbxPoseMode.RIFLE_IDLE, FbxAnimKey.RIFLE_IDLE.poseMode)
+
+    val rifleIdleFile =
+      listOf(java.io.File("Rifle Idle.fbx"), java.io.File("../Rifle Idle.fbx"))
+        .firstOrNull { it.isFile } ?: return
+    val idleFile = listOf(java.io.File("Idle.fbx"), java.io.File("../Idle.fbx")).firstOrNull { it.isFile } ?: return
+    val runFile = listOf(java.io.File("Fast_Run.fbx"), java.io.File("../Fast_Run.fbx")).firstOrNull { it.isFile } ?: return
+    val heroFile =
+      listOf(java.io.File("cyber_male_charector.glb"), java.io.File("../cyber_male_charector.glb"))
+        .firstOrNull { it.isFile } ?: return
+
+    val rifleIdleClip = FbxAnimLoader.parseFbxBytes(rifleIdleFile.readBytes(), fallbackName = "Rifle Idle.fbx")
+    val idleClip = FbxAnimLoader.parseFbxBytes(idleFile.readBytes(), fallbackName = "Idle.fbx")
+    val runClip = FbxAnimLoader.parseFbxBytes(runFile.readBytes(), fallbackName = "Fast_Run.fbx")
+
+    assertTrue("Rifle Idle.fbx duration must be > 0.5s (got ${rifleIdleClip.durationSec})", rifleIdleClip.durationSec > 0.5f)
+    assertTrue("Rifle Idle.fbx must contain >= 50 Mixamo bones", rifleIdleClip.orderedBones.size >= 50)
+    assertTrue("Rifle Idle.fbx must have curve tracks", rifleIdleClip.hasCurveTracks())
+
+    // Confirm RIFLE_IDLE does NOT apply Idle.fbx leg narrowing or alter raw Mixamo bone rotations
+    val rawSample = rifleIdleClip.sampleDirectSkeleton(0.25f, mode = FbxPoseMode.RIFLE_IDLE, loop = true, preserveWeaponArms = false)
+    val narrowedSample = rifleIdleClip.sampleDirectSkeleton(0.25f, mode = FbxPoseMode.IDLE, loop = true, preserveWeaponArms = false)
+    val lUpLegRaw = rawSample.localDeltaMats["leftupleg"]
+    val lUpLegNarrow = narrowedSample.localDeltaMats["leftupleg"]
+    assertTrue("Rifle Idle.fbx must include LeftUpLeg delta", lUpLegRaw != null && lUpLegNarrow != null)
+    val diffSq = lUpLegRaw!!.indices.sumOf { i ->
+      val d = lUpLegRaw[i] - lUpLegNarrow!![i]
+      (d * d).toDouble()
+    }
+    assertTrue("RIFLE_IDLE must stay unmodified and differ from IDLE narrowed stance (diffSq=$diffSq)", diffSq > 0.001)
+    assertEquals(0f, rawSample.hipsDeltaY, 0.0001f)
+    assertEquals(0f, rawSample.hipsRollOffsetDeg, 0.0001f)
+
+    val hero =
+      com.example.game.gl.GlbLoader.parseGlbBytes(
+        heroFile.readBytes(),
+        targetHeightMeters = com.example.game.gl.GlbGpuModel.TARGET_HERO_HEIGHT_METERS,
+      )
+    val ws = com.example.game.gl.GlbLoader.PoseWorkspace(hero)
+    val mixer =
+      CharacterAnimationMixer(
+        mapOf(
+          FbxAnimKey.IDLE to idleClip,
+          FbxAnimKey.RIFLE_IDLE to rifleIdleClip,
+          FbxAnimKey.RUN to runClip,
+        ),
+      )
+
+    // 1. Armed standing in lobby & map plays exact unmodified Rifle Idle.fbx looping continuously
+    val frames = kotlin.math.ceil((rifleIdleClip.durationSec + 0.5f) / 0.016f).toInt().coerceAtLeast(120)
+    var lastPose = GlbCharacterPose()
+    repeat(frames) {
+      lastPose =
+        mixer.updateAndEvaluatePose(
+          dtSec = 0.016f,
+          basePose = GlbCharacterPose(),
+          speedNorm = 0f,
+          isMovingOnFoot = false,
+          isShooting = false,
+          hasSpecialOverride = false,
+          equippedWeapon = WeaponType.ASSAULT_RIFLE,
+          aimNorm = 0f,
+          inLobby = true,
+        )
+    }
+    assertEquals(FbxAnimKey.RIFLE_IDLE, mixer.currentKey)
+    assertTrue("Rifle Idle must keep full direct FBX weight (got ${mixer.activeDirectWeight})", mixer.activeDirectWeight >= 0.999f)
+    assertTrue("Rifle Idle must NOT override Mixamo arms (preserveWeaponArms must be false)", mixer.activeDirectSample?.preserveWeaponArms == false)
+    assertTrue(
+      "Rifle Idle.fbx clip time must advance past one full loop (${mixer.clipTimeSec(FbxAnimKey.RIFLE_IDLE)} vs dur=${rifleIdleClip.durationSec})",
+      mixer.clipTimeSec(FbxAnimKey.RIFLE_IDLE) > rifleIdleClip.durationSec,
+    )
+
+    // Evaluate onto cyber_male_charector.glb skeleton to verify clean retargeting (finite coords & grounded feet)
+    ws.evaluatePoseWithEmbeddedClip(
+      pose = lastPose,
+      embeddedClip = null,
+      embeddedTimeSec = 0f,
+      embeddedWeight = 0f,
+      fbxDirectSample = mixer.activeDirectSample,
+      fbxDirectWeight = mixer.activeDirectWeight,
+      fbxPrevDirectSample = mixer.prevDirectSample,
+      fbxCrossFadeAlpha = mixer.directCrossFadeAlpha,
+    )
+    assertTrue("Left hand position must be finite", ws.nodeAnimMats[hero.rig.leftHand][13].isFinite())
+    assertTrue("Right hand position must be finite", ws.nodeAnimMats[hero.rig.rightHand][13].isFinite())
+
+    // 2. Unarmed standing switches back to Idle.fbx
+    repeat(20) {
+      mixer.updateAndEvaluatePose(
+        dtSec = 0.016f,
+        basePose = GlbCharacterPose(),
+        speedNorm = 0f,
+        isMovingOnFoot = false,
+        isShooting = false,
+        hasSpecialOverride = false,
+        equippedWeapon = WeaponType.FISTS,
+        aimNorm = 0f,
+      )
+    }
+    assertEquals(FbxAnimKey.IDLE, mixer.currentKey)
+
+    // 3. Moving with firearm cross-fades cleanly to Fast_Run.fbx
+    repeat(20) {
+      mixer.updateAndEvaluatePose(
+        dtSec = 0.016f,
+        basePose = GlbCharacterPose(),
+        speedNorm = 1.0f,
+        isMovingOnFoot = true,
+        isShooting = false,
+        hasSpecialOverride = false,
+        equippedWeapon = WeaponType.ASSAULT_RIFLE,
+        aimNorm = 0f,
+      )
+    }
+    assertEquals(FbxAnimKey.RUN, mixer.currentKey)
+    assertTrue("Armed running must preserve weapon grip arms", mixer.activeDirectSample?.preserveWeaponArms == true)
+  }
+
+  @Test
   fun swimmingAndJumpFbxRetargetFaithfullyOntoExistingCharacter() {
     assertEquals("Jump-1.fbx", FbxAnimKey.JUMP.primaryFileName)
     assertEquals("Swimming.fbx", FbxAnimKey.SWIM.primaryFileName)

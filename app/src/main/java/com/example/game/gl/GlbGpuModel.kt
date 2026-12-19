@@ -42,6 +42,13 @@ enum class FbxAnimKey(
     remoteUrl = "https://raw.githubusercontent.com/rj959417-hub/GTA-6/main/public/assets/aistudio/Idle.fbx",
     poseMode = FbxPoseMode.IDLE,
   ),
+  RIFLE_IDLE(
+    key = "rifle_idle",
+    primaryFileName = "Rifle Idle.fbx",
+    fallbackFileNames = listOf("rifle_idle.fbx", "Rifle_Idle.fbx", "Rifle%20Idle.fbx"),
+    remoteUrl = "https://raw.githubusercontent.com/rj959417-hub/GTA-6/main/public/assets/aistudio/Rifle%20Idle.fbx",
+    poseMode = FbxPoseMode.RIFLE_IDLE,
+  ),
   RUN(
     key = "run",
     primaryFileName = "Fast_Run.fbx",
@@ -273,6 +280,7 @@ class CharacterAnimationMixer(
     val hasJumpClip = actions.containsKey(FbxAnimKey.JUMP)
     val hasRunClip = actions.containsKey(FbxAnimKey.RUN)
     val hasIdleClip = actions.containsKey(FbxAnimKey.IDLE)
+    val hasRifleIdleClip = actions.containsKey(FbxAnimKey.RIFLE_IDLE)
     val movingOnFoot = isMovingOnFoot && speedNorm >= GlbGpuModel.RUN_STOP_SPEED_THRESHOLD
     val activeSwimFbx = isSwimming && !hasSpecialOverride && hasSwimClip
     val activeJumpAirFbx = isJumping && !isSwimming && !hasSpecialOverride && hasJumpClip
@@ -319,7 +327,12 @@ class CharacterAnimationMixer(
 
     val isSaluting = !hasSpecialOverride && !inAirOrWater && !isShooting && !movingOnFoot && activeEmote == EmoteType.SALUTE
     val activeRunFbx = movingOnFoot && !isShooting && !inAirOrWater && !hasSpecialOverride && hasRunClip
-    val activeIdleFbx = !movingOnFoot && !isShooting && !inAirOrWater && !hasSpecialOverride && !isSaluting && hasIdleClip
+    val activeRifleIdleFbx =
+      !movingOnFoot && !isShooting && !inAirOrWater && !hasSpecialOverride && !isSaluting &&
+        equippedWeapon != WeaponType.FISTS && hasRifleIdleClip
+    val activeIdleFbx =
+      !movingOnFoot && !isShooting && !inAirOrWater && !hasSpecialOverride && !isSaluting &&
+        !activeRifleIdleFbx && hasIdleClip
     val desiredKey =
       when {
         activeSwimFbx -> FbxAnimKey.SWIM
@@ -327,6 +340,7 @@ class CharacterAnimationMixer(
         isShooting -> FbxAnimKey.SHOOT
         movingOnFoot -> FbxAnimKey.RUN
         isSaluting -> FbxAnimKey.SALUTE
+        activeRifleIdleFbx -> FbxAnimKey.RIFLE_IDLE
         hasIdleClip -> FbxAnimKey.IDLE
         else -> FbxAnimKey.GAMEPLAY
       }
@@ -338,7 +352,7 @@ class CharacterAnimationMixer(
         desiredKey == FbxAnimKey.SWIM -> 0.24f
         desiredKey == FbxAnimKey.SHOOT -> 0.12f
         desiredKey == FbxAnimKey.SALUTE -> 0.16f
-        desiredKey == FbxAnimKey.RUN || desiredKey == FbxAnimKey.IDLE -> 0.20f
+        desiredKey == FbxAnimKey.RUN || desiredKey == FbxAnimKey.IDLE || desiredKey == FbxAnimKey.RIFLE_IDLE -> 0.20f
         else -> 0.20f
       }
     playAnim(desiredKey, fadeDurationSec = initialFade)
@@ -386,6 +400,7 @@ class CharacterAnimationMixer(
         activeJumpAirFbx -> FbxAnimKey.JUMP
         jumpLandingTailSec > 0f && hasJumpClip && !isShooting -> FbxAnimKey.JUMP
         activeRunFbx -> FbxAnimKey.RUN
+        activeRifleIdleFbx -> FbxAnimKey.RIFLE_IDLE
         activeIdleFbx -> FbxAnimKey.IDLE
         else -> null
       }
@@ -441,7 +456,7 @@ class CharacterAnimationMixer(
       when (k) {
         FbxAnimKey.RUN -> clampedRunTimeScale
         FbxAnimKey.SWIM -> swimSpeedScale
-        FbxAnimKey.IDLE, FbxAnimKey.SHOOT, FbxAnimKey.GAMEPLAY, FbxAnimKey.SALUTE, FbxAnimKey.JUMP -> 1.0f
+        FbxAnimKey.IDLE, FbxAnimKey.RIFLE_IDLE, FbxAnimKey.SHOOT, FbxAnimKey.GAMEPLAY, FbxAnimKey.SALUTE, FbxAnimKey.JUMP -> 1.0f
       }
 
     val activeK = currentKey
@@ -461,7 +476,7 @@ class CharacterAnimationMixer(
       val fadeInDur =
         when (targetDirectKey) {
           FbxAnimKey.JUMP -> 0.075f
-          FbxAnimKey.RUN, FbxAnimKey.IDLE -> 0.20f
+          FbxAnimKey.RUN, FbxAnimKey.IDLE, FbxAnimKey.RIFLE_IDLE -> 0.20f
           else -> 0.24f
         }
       val targetW =
@@ -500,7 +515,7 @@ class CharacterAnimationMixer(
         directClip.sampleDirectSkeleton(
           timeSec = clipTimesSec[sampledDirectKey] ?: 0f,
           mode = sampledDirectKey.poseMode,
-          loop = sampledDirectKey == FbxAnimKey.SWIM || sampledDirectKey == FbxAnimKey.RUN || sampledDirectKey == FbxAnimKey.IDLE,
+          loop = sampledDirectKey == FbxAnimKey.SWIM || sampledDirectKey == FbxAnimKey.RUN || sampledDirectKey == FbxAnimKey.IDLE || sampledDirectKey == FbxAnimKey.RIFLE_IDLE,
           turnBankNorm = smoothedTurnBank,
           preserveWeaponArms = keepGunArms,
         )
@@ -514,7 +529,7 @@ class CharacterAnimationMixer(
           prevDirClip.sampleDirectSkeleton(
             timeSec = clipTimesSec[prevDirKeyActive] ?: 0f,
             mode = prevDirKeyActive.poseMode,
-            loop = prevDirKeyActive == FbxAnimKey.SWIM || prevDirKeyActive == FbxAnimKey.RUN || prevDirKeyActive == FbxAnimKey.IDLE,
+            loop = prevDirKeyActive == FbxAnimKey.SWIM || prevDirKeyActive == FbxAnimKey.RUN || prevDirKeyActive == FbxAnimKey.IDLE || prevDirKeyActive == FbxAnimKey.RIFLE_IDLE,
             turnBankNorm = smoothedTurnBank,
             preserveWeaponArms = prevKeepGun,
           )
@@ -531,15 +546,15 @@ class CharacterAnimationMixer(
 
     // Smoothly blend out to special overrides (skydive, crouch, prone, combat); keep Idle.fbx active in Lobby too when present
     val useBaseOverride =
-      hasSpecialOverride || (!hasIdleClip && inLobby && !movingOnFoot && !isShooting && !isSaluting && !inAirOrWater)
+      hasSpecialOverride || (!(hasIdleClip || (equippedWeapon != WeaponType.FISTS && hasRifleIdleClip)) && inLobby && !movingOnFoot && !isShooting && !isSaluting && !inAirOrWater)
     val overrideStep = (safeDt / if (useBaseOverride) 0.045f else 0.14f).coerceIn(0f, 1f)
     overrideFadeWeight =
       if (useBaseOverride) (overrideFadeWeight + overrideStep).coerceIn(0f, 1f)
       else (overrideFadeWeight - overrideStep).coerceIn(0f, 1f)
 
     fun sampleKeyOrFallback(key: FbxAnimKey?): GlbCharacterPose {
-      if (key == FbxAnimKey.RUN || key == FbxAnimKey.IDLE) {
-        // Idle & running are driven directly by Idle.fbx / Fast_Run.fbx quaternion skeletal tracks via activeDirectSample;
+      if (key == FbxAnimKey.RUN || key == FbxAnimKey.IDLE || key == FbxAnimKey.RIFLE_IDLE) {
+        // Idle, rifle idle & running are driven directly by Idle.fbx / Rifle Idle.fbx / Fast_Run.fbx quaternion skeletal tracks via activeDirectSample;
         // return basePose here so old procedural idle/running no longer overrides the character's bones.
         return basePose
       }
@@ -750,6 +765,9 @@ class GlbGpuModel private constructor(
 
   val hasIdleFbxClip: Boolean
     get() = animMixer.hasClip(FbxAnimKey.IDLE)
+
+  val hasRifleIdleFbxClip: Boolean
+    get() = animMixer.hasClip(FbxAnimKey.RIFLE_IDLE)
 
   fun hasFbxClip(key: FbxAnimKey): Boolean = animMixer.hasClip(key)
 
@@ -987,7 +1005,7 @@ class GlbGpuModel private constructor(
         (muzzleFlash > 0.01f || aimNorm > 0.1f)
     val isMovingOnFoot = !hasSpecialOverride && !isSwimming && !isJumpingOnFoot && speedNorm >= RUN_STOP_SPEED_THRESHOLD
     val useFbxIdleOrRunInsteadOfProcedural =
-      (hasRunningFbxClip || hasIdleFbxClip) && stats.rig.hasLocomotionRig && !hasSpecialOverride && !isSwimming && !isJumpingOnFoot && !isShooting
+      (hasRunningFbxClip || hasIdleFbxClip || hasRifleIdleFbxClip) && stats.rig.hasLocomotionRig && !hasSpecialOverride && !isSwimming && !isJumpingOnFoot && !isShooting
 
     val basePose =
       buildHumanoidPose(
@@ -1025,7 +1043,7 @@ class GlbGpuModel private constructor(
         hasSpecialOverride || isSwimming || isJumpingOnFoot || activeEmote == EmoteType.SALUTE -> null
         isShooting && embeddedClips.containsKey(EmbeddedHeroAnimSlot.SHOOT) -> EmbeddedHeroAnimSlot.SHOOT
         isMovingOnFoot && !(hasRunningFbxClip && stats.rig.hasLocomotionRig) && embeddedClips.containsKey(EmbeddedHeroAnimSlot.RUN) -> EmbeddedHeroAnimSlot.RUN
-        !isMovingOnFoot && !isShooting && !(hasIdleFbxClip && stats.rig.hasLocomotionRig) && embeddedClips.containsKey(EmbeddedHeroAnimSlot.IDLE) -> EmbeddedHeroAnimSlot.IDLE
+        !isMovingOnFoot && !isShooting && !((hasIdleFbxClip || (equippedWeapon != WeaponType.FISTS && hasRifleIdleFbxClip)) && stats.rig.hasLocomotionRig) && embeddedClips.containsKey(EmbeddedHeroAnimSlot.IDLE) -> EmbeddedHeroAnimSlot.IDLE
         else -> null
       }
 

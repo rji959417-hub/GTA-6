@@ -59,6 +59,7 @@ data class FbxBoneTrack(
 
 enum class FbxPoseMode {
   IDLE,
+  RIFLE_IDLE,
   RUN,
   SHOOT,
   GAMEPLAY,
@@ -207,6 +208,11 @@ data class FbxAnimationClip(
         hipsDeltaY = 0f
         hipsRollOffsetDeg = 0f
         applyIdleLegNarrowing(localDeltaMats, IDLE_LEG_ADDUCTION_DEG)
+      }
+      FbxPoseMode.RIFLE_IDLE -> {
+        // Exact unmodified Mixamo Rifle Idle.fbx pose (no narrowing, no clamping, no arm override)
+        hipsDeltaY = 0f
+        hipsRollOffsetDeg = 0f
       }
       FbxPoseMode.RUN -> {
         // Steady athletic hip drop keeps bent-knee running shoes planted cleanly on Y=0 with zero vertical bounce/shake.
@@ -482,6 +488,7 @@ data class FbxAnimationClip(
         rAnklePitch = rFoot[0].coerceIn(-24f, 24f)
       }
       FbxPoseMode.IDLE,
+      FbxPoseMode.RIFLE_IDLE,
       FbxPoseMode.GAMEPLAY -> {
         // Straight, upright standing posture without crouch or sideways hip tilt;
         // when playing Gunplay.fbx, preserve the directional two-handed/ready gunplay arm stance.
