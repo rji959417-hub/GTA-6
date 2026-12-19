@@ -144,6 +144,8 @@ class ViceGlRenderer(
 
   private lateinit var boxMesh: Mesh
   private lateinit var cylinderMesh: Mesh
+  private lateinit var hexPadMesh: Mesh
+  private lateinit var hexPadRingMesh: Mesh
   private lateinit var sphereMesh: Mesh
   private lateinit var palmFrondMesh: Mesh
   private lateinit var carBodyMesh: Mesh
@@ -872,6 +874,8 @@ class ViceGlRenderer(
   private fun initBaseMeshes() {
     boxMesh = MeshBuilder.createUnitBox()
     cylinderMesh = MeshBuilder.createCylinder(segments = 16)
+    hexPadMesh = MeshBuilder.createCylinder(segments = 6, radiusTop = 0.47f, radiusBottom = 0.52f)
+    hexPadRingMesh = MeshBuilder.createCylinder(segments = 6, radiusTop = 0.50f, radiusBottom = 0.50f)
     sphereMesh = MeshBuilder.createSphere(rings = 12, sectors = 18, inverted = false)
     palmFrondMesh = MeshBuilder.createPalmFrond()
     carBodyMesh = MeshBuilder.createSportsCarBody()
@@ -2333,29 +2337,54 @@ class ViceGlRenderer(
     // 8. Playable Hero Character (3D Lobby Showcase, On Foot, Skydiving, or Parachute Glide)
     val heroAppearance = currentPlayerAppearance()
     if (!sim.isPlaying) {
-      // Glowing Free Fire-style pedestal halo ring under Hero in 3D Lobby
+      // Tactical 3D beveled hexagonal pedestal pad under Hero in 3D Lobby
       val squadSnap = sim.lobbySquadSnapshot()
       val useLeaderTheme = sim.input.displayTeamLeaderLobby && squadSnap.isNotEmpty() && !sim.input.displayOwnLobby
-      val ringCol = if (useLeaderTheme) leaderLobbyRingColor else lobbyRingGold
-      val baseGlow = if (sim.input.lobbyStyleDynamic) 1.08f else 0.90f
-      val extraAura = if (sim.input.collectionSpecialEffects) 0.48f else 0f
+      val ringCol = if (useLeaderTheme) leaderLobbyRingColor else lobbyRingCyan
+      val accentCol = if (useLeaderTheme) lobbyRingGold else lobbyRingGold
+      val baseGlow = if (sim.input.lobbyStyleDynamic) 1.05f else 0.82f
+      val extraAura = if (sim.input.collectionSpecialEffects) 0.42f else 0f
+      val hexYaw = 30f
+      val padBaseColor = floatArrayOf(0.08f, 0.11f, 0.18f)
+      val padDeckColor = floatArrayOf(0.05f, 0.07f, 0.12f)
+
+      // 1. Solid outer dark metallic hex bevel base (top rests cleanly at playerY)
+      GLES20.glUniform1i(uMaterialType, MaterialSurface.SLATE.id)
+      GLES20.glUniform1f(uEmissive, 0f)
+      GLES20.glUniform1f(uMetallic, 0.72f)
+      GLES20.glUniform1f(uRoughness, 0.34f)
+      GLES20.glUniform3fv(uBaseColor, 1, padBaseColor, 0)
+      setBoxModel(sim.playerX, sim.playerY - 0.058f, sim.playerZ, 1.92f, 0.12f, 1.92f, hexYaw)
+      GLES20.glUniformMatrix4fv(uModel, 1, false, modelMat, 0)
+      hexPadMesh.draw()
+
+      // 2. Glowing outer hex trim lip
       GLES20.glUniform1i(uMaterialType, MaterialSurface.EMISSIVE.id)
       GLES20.glUniform1f(uEmissive, baseGlow + extraAura)
       GLES20.glUniform3fv(uBaseColor, 1, ringCol, 0)
-      setBoxModel(sim.playerX, sim.playerY + 0.05f, sim.playerZ, 1.38f, 0.025f, 1.38f, sim.worldTimeSec * 28f)
+      setBoxModel(sim.playerX, sim.playerY - 0.018f, sim.playerZ, 1.98f, 0.022f, 1.98f, hexYaw)
       GLES20.glUniformMatrix4fv(uModel, 1, false, modelMat, 0)
-      cylinderMesh.draw()
-      if (sim.input.collectionSpecialEffects) {
-        val pulseR = 1.72f + 0.14f * sin(sim.worldTimeSec * 4.5f)
-        GLES20.glUniform1f(uEmissive, 1.25f)
-        GLES20.glUniform3fv(uBaseColor, 1, lobbyRingCyan, 0)
-        setBoxModel(sim.playerX, sim.playerY + 0.07f, sim.playerZ, pulseR, 0.018f, pulseR, -sim.worldTimeSec * 52f)
-        GLES20.glUniformMatrix4fv(uModel, 1, false, modelMat, 0)
-        cylinderMesh.draw()
-      }
-      GLES20.glUniform1f(uEmissive, 0f)
+      hexPadRingMesh.draw()
 
-      // Joined Squadmates standing beside Hero in 3D Lobby
+      // 3. Subtle pulsing inner hex energy border right around character's feet
+      val pulseScale = 1.54f + 0.03f * sin(sim.worldTimeSec * 2.6f)
+      GLES20.glUniform1f(uEmissive, (baseGlow * 0.85f) + extraAura)
+      GLES20.glUniform3fv(uBaseColor, 1, if (sim.input.collectionSpecialEffects) accentCol else ringCol, 0)
+      setBoxModel(sim.playerX, sim.playerY + 0.001f, sim.playerZ, pulseScale, 0.009f, pulseScale, hexYaw)
+      GLES20.glUniformMatrix4fv(uModel, 1, false, modelMat, 0)
+      hexPadRingMesh.draw()
+
+      // 4. Recessed dark matte hex center plate directly beneath hero's shoes
+      GLES20.glUniform1i(uMaterialType, MaterialSurface.SLATE.id)
+      GLES20.glUniform1f(uEmissive, 0f)
+      GLES20.glUniform1f(uMetallic, 0.48f)
+      GLES20.glUniform1f(uRoughness, 0.48f)
+      GLES20.glUniform3fv(uBaseColor, 1, padDeckColor, 0)
+      setBoxModel(sim.playerX, sim.playerY + 0.002f, sim.playerZ, 1.46f, 0.010f, 1.46f, hexYaw)
+      GLES20.glUniformMatrix4fv(uModel, 1, false, modelMat, 0)
+      hexPadRingMesh.draw()
+
+      // Joined Squadmates standing beside Hero on compact matching hex pads
       val lobbySquad = sim.lobbySquadSnapshot()
       val lobbyOffsets = arrayOf(-1.26f to -0.58f, 1.30f to -0.62f, 2.35f to -1.28f)
       val lobbyYaws = floatArrayOf(0.32f, -0.26f, -0.38f)
@@ -2366,12 +2395,22 @@ class ViceGlRenderer(
         val my = sim.computeGroundHeight(mx, mz, 0f)
         val memberApp = GameSimulation.HERO_PRESETS.getOrElse(member.heroIndex) { "MATE" to CartoonPresets.LEAN_BUDDY_BLUE }.second
 
-        GLES20.glUniform1i(uMaterialType, MaterialSurface.EMISSIVE.id)
-        GLES20.glUniform1f(uEmissive, 0.78f)
-        GLES20.glUniform3fv(uBaseColor, 1, lobbyRingCyan, 0)
-        setBoxModel(mx, my + 0.05f, mz, 1.08f, 0.022f, 1.08f, sim.worldTimeSec * 36f)
+        GLES20.glUniform1i(uMaterialType, MaterialSurface.SLATE.id)
+        GLES20.glUniform1f(uEmissive, 0f)
+        GLES20.glUniform1f(uMetallic, 0.65f)
+        GLES20.glUniform1f(uRoughness, 0.38f)
+        GLES20.glUniform3fv(uBaseColor, 1, padBaseColor, 0)
+        setBoxModel(mx, my - 0.048f, mz, 1.24f, 0.10f, 1.24f, hexYaw)
         GLES20.glUniformMatrix4fv(uModel, 1, false, modelMat, 0)
-        cylinderMesh.draw()
+        hexPadMesh.draw()
+
+        GLES20.glUniform1i(uMaterialType, MaterialSurface.EMISSIVE.id)
+        GLES20.glUniform1f(uEmissive, 0.72f)
+        GLES20.glUniform3fv(uBaseColor, 1, lobbyRingCyan, 0)
+        setBoxModel(mx, my - 0.012f, mz, 1.29f, 0.016f, 1.29f, hexYaw)
+        GLES20.glUniformMatrix4fv(uModel, 1, false, modelMat, 0)
+        hexPadRingMesh.draw()
+
         GLES20.glUniform1f(uEmissive, 0f)
 
         val renderedLobbyGlb =

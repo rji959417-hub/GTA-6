@@ -1,8 +1,12 @@
 package com.example.ui.hud
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -15,7 +19,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -28,23 +31,19 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.Chat
-import androidx.compose.material.icons.filled.AutoAwesome
-import androidx.compose.material.icons.filled.Campaign
-import androidx.compose.material.icons.filled.Checklist
-import androidx.compose.material.icons.filled.CloudDownload
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.EmojiPeople
-import androidx.compose.material.icons.filled.Group
+import androidx.compose.material.icons.filled.GpsFixed
 import androidx.compose.material.icons.filled.Inventory2
-import androidx.compose.material.icons.filled.Layers
-import androidx.compose.material.icons.filled.Mail
-import androidx.compose.material.icons.filled.MarkEmailUnread
+import androidx.compose.material.icons.filled.Map
 import androidx.compose.material.icons.filled.Person
-import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.ShoppingCart
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
@@ -57,6 +56,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -66,13 +66,14 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.res.stringResource
 import com.example.R
 import com.example.game.state.EmoteType
 import com.example.game.state.GameMapId
@@ -81,43 +82,55 @@ import com.example.game.state.HudSnapshot
 import com.example.game.state.IndiaDropZone
 import com.example.game.state.LobbyDropZone
 import com.example.game.voice.VoiceChatUiState
+import com.example.ui.theme.BodyFontFamily
+import com.example.ui.theme.ElectricCyan
 import com.example.ui.theme.PalmMint
 import com.example.ui.theme.TacticalCondensedFontFamily
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
 import com.example.ui.theme.ViceVoid
 
-private class LobbyScaleSpec(vw: Float, vh: Float, private val userScale: Float = 1f) {
-  val compact: Boolean = vh <= 500f || vw <= 950f
-  private val factor = (if (compact) 0.88f else 1.0f) * userScale
+private enum class LobbyMatchMode(
+  val title: String,
+  val subtitleFallback: String,
+) {
+  RANKED("RANKED", "INDIA"),
+  QUICK("QUICK", "FAST DROP"),
+  TRAINING("TRAINING", "FREE RANGE"),
+}
+
+private class LobbyScaleSpec(vw: Float, vh: Float, userScale: Float = 1f) {
+  val compact: Boolean = vh <= 430f || vw <= 860f
+  private val factor = (if (compact) 0.90f else 1.0f) * userScale.coerceIn(0.75f, 1.35f)
 
   private fun clampDp(v: Float, min: Float, max: Float): Dp =
-    (v * factor).coerceIn(min * userScale.coerceIn(0.6f, 1.5f), max * userScale.coerceIn(0.6f, 1.5f)).dp
+    (v * factor).coerceIn(min, max).dp
 
   private fun clampSp(v: Float, min: Float, max: Float): TextUnit =
-    (v * factor).coerceIn(min * userScale.coerceIn(0.65f, 1.45f), max * userScale.coerceIn(0.65f, 1.45f)).sp
+    (v * factor).coerceIn(min, max).sp
 
-  val padH: Dp = clampDp(vw * 0.008f, 4f, 8f)
-  val padV: Dp = clampDp(vh * 0.008f, 3f, 6f)
+  val padH: Dp = clampDp(vw * 0.018f, 10f, 20f)
+  val padV: Dp = clampDp(vh * 0.018f, 6f, 14f)
 
-  val headerHeight: Dp = clampDp(vh * 0.072f, 24f, 30f)
-  val avatarSize: Dp = clampDp(vh * 0.062f, 20f, 26f)
+  val headerHeight: Dp = clampDp(vh * 0.105f, 38f, 48f)
+  val avatarSize: Dp = clampDp(vh * 0.088f, 30f, 40f)
 
-  val leftRailWidth: Dp = clampDp(vw * 0.130f, 88f, 114f)
-  val leftItemHeight: Dp = clampDp(vh * 0.068f, 22f, 27f)
-  val leftItemGap: Dp = clampDp(vh * 0.012f, 3f, 5f)
-  val leftIconSize: Dp = clampDp(vh * 0.034f, 11f, 14f)
+  val diamondSize: Dp = clampDp(vh * 0.090f, 28f, 38f)
+  val diamondGap: Dp = clampDp(vh * 0.042f, 12f, 20f)
 
-  val rightPanelWidth: Dp = clampDp(vw * 0.215f, 146f, 186f)
-  val modeCardHeight: Dp = clampDp(vh * 0.078f, 26f, 32f)
-  val startBtnHeight: Dp = clampDp(vh * 0.092f, 31f, 38f)
+  val modeWidth: Dp = clampDp(vw * 0.21f, 140f, 186f)
+  val modeHeight: Dp = clampDp(vh * 0.115f, 40f, 52f)
+  val deployWidth: Dp = clampDp(vw * 0.22f, 152f, 198f)
+  val deployHeight: Dp = clampDp(vh * 0.128f, 46f, 58f)
 
-  val bottomBarHeight: Dp = clampDp(vh * 0.078f, 26f, 32f)
-  val bottomIconSize: Dp = clampDp(vh * 0.036f, 12f, 15f)
+  val dockHeight: Dp = clampDp(vh * 0.128f, 48f, 58f)
+  val dockIconSize: Dp = clampDp(vh * 0.052f, 18f, 23f)
 
-  val labelSp: TextUnit = clampSp(vh * 0.024f, 8.2f, 10.2f)
-  val microSp: TextUnit = clampSp(vh * 0.019f, 6.8f, 8.2f)
-  val startSp: TextUnit = clampSp(vh * 0.036f, 12.5f, 15.5f)
+  val nameSp: TextUnit = clampSp(vh * 0.033f, 12f, 15f)
+  val chipSp: TextUnit = clampSp(vh * 0.031f, 11f, 14f)
+  val modeSp: TextUnit = clampSp(vh * 0.036f, 13f, 16f)
+  val microSp: TextUnit = clampSp(vh * 0.024f, 8.5f, 10.5f)
+  val deploySp: TextUnit = clampSp(vh * 0.048f, 17f, 22f)
 }
 
 @Composable
@@ -177,9 +190,9 @@ fun ViceLobbyOverlay(
   modifier: Modifier = Modifier,
 ) {
   val haptics = LocalHapticFeedback.current
-  val batteryPercent = rememberDeviceBatteryPercent()
 
-  var showInviteRail by remember { mutableStateOf(true) }
+  var selectedMode by remember { mutableStateOf(LobbyMatchMode.RANKED) }
+  var showSquadDrawer by remember { mutableStateOf(false) }
   var showMapPicker by remember { mutableStateOf(false) }
   var activeModal by remember { mutableStateOf(LobbyModalKind.NONE) }
   var diamondsCount by remember { mutableIntStateOf(2) }
@@ -189,9 +202,14 @@ fun ViceLobbyOverlay(
 
   val totalSquadCount = 1 + hud.lobbySquadMembers.size
   val displayName = accountDisplayName.ifBlank { "NS☞RAFTAR√②" }
+  val activeMapLabel =
+    when (hud.activeMapId) {
+      GameMapId.INDIA -> "INDIA"
+      GameMapId.NEXTERA -> "NEXTERA"
+    }
 
-  LaunchedEffect(activeModal) {
-    if (activeModal == LobbyModalKind.TEAMCODE || activeModal == LobbyModalKind.CHAT_INVITE) {
+  LaunchedEffect(activeModal, showSquadDrawer) {
+    if (activeModal == LobbyModalKind.TEAMCODE || activeModal == LobbyModalKind.CHAT_INVITE || showSquadDrawer) {
       onActivateVoiceBridge()
     }
   }
@@ -203,17 +221,25 @@ fun ViceLobbyOverlay(
   }
 
   Box(modifier = modifier.fillMaxSize()) {
-    // 1. Center drag-to-spin 3D Hero stage (unchanged 3D camera orbit)
+    // 1. Open center 3D stage with subtle edge vignette and drag-to-spin orbit
     val isDynamicLobby = lobbyStyle == "Dynamic"
     Box(
       modifier =
         Modifier.fillMaxSize()
           .background(
             Brush.horizontalGradient(
-              0.0f to (if (isDynamicLobby) Color(0xFF102038) else ViceVoid).copy(alpha = if (isDynamicLobby) 0.48f else 0.42f),
+              0.0f to (if (isDynamicLobby) Color(0xFF0C1829) else ViceVoid).copy(alpha = 0.56f),
+              0.24f to Color.Transparent,
+              0.76f to Color.Transparent,
+              1.0f to (if (isDynamicLobby) Color(0xFF1F1228) else ViceVoid).copy(alpha = 0.58f),
+            )
+          )
+          .background(
+            Brush.verticalGradient(
+              0.0f to Color(0x880B0F1A),
               0.16f to Color.Transparent,
-              0.84f to Color.Transparent,
-              1.0f to (if (isDynamicLobby) Color(0xFF281726) else ViceVoid).copy(alpha = if (isDynamicLobby) 0.52f else 0.46f),
+              0.82f to Color.Transparent,
+              1.0f to Color(0x990A0E17),
             )
           )
           .pointerInput(Unit) {
@@ -224,7 +250,7 @@ fun ViceLobbyOverlay(
           }
     )
 
-    // 2. Responsive Free Fire Lobby Frame
+    // 2. Clean wireframe-matched Lobby HUD
     BoxWithConstraints(
       modifier =
         Modifier.fillMaxSize()
@@ -236,7 +262,7 @@ fun ViceLobbyOverlay(
 
       Box(modifier = Modifier.fillMaxSize().padding(horizontal = s.padH, vertical = s.padV)) {
         // -----------------------------------------------------------
-        // TOP HEADER BAR: Profile + Gold + Diamonds + Rank + Mail/Settings/Wifi/Battery
+        // TOP BAR: Profile              Coins  Gems  ⚙
         // -----------------------------------------------------------
         Row(
           verticalAlignment = Alignment.CenterVertically,
@@ -244,564 +270,460 @@ fun ViceLobbyOverlay(
           modifier =
             Modifier.align(Alignment.TopCenter)
               .fillMaxWidth()
-              .height(s.headerHeight)
-              .background(
-                Brush.verticalGradient(listOf(Color(0xD90E111B), Color(0x99121726), Color.Transparent))
-              ),
+              .height(s.headerHeight),
         ) {
-          // Top-Left cluster: Profile -> Gold -> Diamonds -> Rank 1 -> Card -> Download
+          // Top-Left: Profile Pill
           Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(if (s.compact) 6.dp else 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier =
+              Modifier.minimumInteractiveComponentSize()
+                .height(s.headerHeight)
+                .clip(RoundedCornerShape(10.dp))
+                .background(
+                  Brush.horizontalGradient(listOf(Color(0xD8121826), Color(0x9E192236)))
+                )
+                .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(10.dp))
+                .clickable(onClick = onOpenProfile)
+                .padding(start = 4.dp, end = 10.dp)
+                .testTag("lobby_profile_plate"),
           ) {
-            // Profile Bar
-            Row(
-              verticalAlignment = Alignment.CenterVertically,
-              horizontalArrangement = Arrangement.spacedBy(5.dp),
-              modifier =
-                Modifier.height(s.headerHeight)
-                  .clip(RoundedCornerShape(4.dp))
-                  .background(
-                    Brush.horizontalGradient(listOf(Color(0xEE181D2B), Color(0x88141824)))
-                  )
-                  .clickable(onClick = onOpenProfile)
-                  .padding(end = 6.dp)
-                  .testTag("lobby_profile_plate"),
-            ) {
-              ProfileHeartAvatar(levelText = "63", size = s.avatarSize)
+            ProfileHeartAvatar(levelText = "63", size = s.avatarSize)
+            Column(verticalArrangement = Arrangement.Center) {
               Text(
                 text = displayName,
+                fontFamily = BodyFontFamily,
                 fontWeight = FontWeight.Bold,
-                fontSize = s.labelSp,
+                fontSize = s.nameSp,
+                lineHeight = s.nameSp,
                 color = TextPrimary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
               )
-              HeroicWingEmblem(modifier = Modifier.size(if (s.compact) 15.dp else 18.dp))
-            }
-
-            // Gold Coins ("F" + cash)
-            Row(
-              verticalAlignment = Alignment.CenterVertically,
-              horizontalArrangement = Arrangement.spacedBy(3.dp),
-              modifier = Modifier.clickable { activeModal = LobbyModalKind.STORE },
-            ) {
-              GoldFCoinIcon(modifier = Modifier.size(if (s.compact) 13.dp else 15.dp))
               Text(
-                text = "${hud.playerCash}",
+                text = "LVL 63 · ${selectedMode.title}",
                 fontFamily = TacticalCondensedFontFamily,
-                fontWeight = FontWeight.ExtraBold,
-                fontSize = s.labelSp,
-                color = TextPrimary,
+                fontWeight = FontWeight.Bold,
+                fontSize = s.microSp,
+                lineHeight = s.microSp,
+                letterSpacing = 0.6.sp,
+                color = ElectricCyan.copy(alpha = 0.90f),
               )
             }
-
-            // Diamonds ("2+")
-            Row(
-              verticalAlignment = Alignment.CenterVertically,
-              horizontalArrangement = Arrangement.spacedBy(3.dp),
-              modifier = Modifier.clickable { activeModal = LobbyModalKind.STORE },
-            ) {
-              BlueDiamondIcon(modifier = Modifier.size(if (s.compact) 13.dp else 15.dp))
-              Text(
-                text = "$diamondsCount+",
-                fontFamily = TacticalCondensedFontFamily,
-                fontWeight = FontWeight.ExtraBold,
-                fontSize = s.labelSp,
-                color = TextPrimary,
-              )
-            }
-
-            CrownTierOneIcon(modifier = Modifier.size(if (s.compact) 15.dp else 18.dp))
-            MembershipCardIcon(modifier = Modifier.size(if (s.compact) 16.dp else 19.dp))
-
-            // Top Download + Gift dot
-            Box(
-              modifier =
-                Modifier.size(if (s.compact) 19.dp else 22.dp)
-                  .clickable { activeModal = LobbyModalKind.DOWNLOAD }
-                  .testTag("lobby_top_download_button"),
-            ) {
-              Icon(
-                imageVector = Icons.Filled.CloudDownload,
-                contentDescription = "Download center",
-                tint = Color.White,
-                modifier = Modifier.align(Alignment.Center).size(if (s.compact) 15.dp else 17.dp),
-              )
-              Box(
-                modifier =
-                  Modifier.align(Alignment.TopEnd)
-                    .size(6.dp)
-                    .clip(CircleShape)
-                    .background(FFAmberOrange)
-              )
-            }
+            HeroicWingEmblem(modifier = Modifier.size(if (s.compact) 18.dp else 22.dp))
           }
 
-          // Top-Right cluster: FREE FIRE INDIA + Guild + Friends + Mail + Settings + Wifi + Battery
+          // Top-Right: Coins | Gems | Settings ⚙
           Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(if (s.compact) 6.dp else 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
           ) {
-            FreeFireIndiaLogo(compact = s.compact)
-
-            Icon(
-              imageVector = Icons.Filled.Shield,
-              contentDescription = "Guild",
-              tint = Color(0xFFD5DCE8),
-              modifier =
-                Modifier.size(if (s.compact) 14.dp else 16.dp)
-                  .clickable { showInviteRail = true },
-            )
-            Icon(
-              imageVector = Icons.Filled.Group,
-              contentDescription = "Friends Panel",
-              tint = Color(0xFFD5DCE8),
-              modifier =
-                Modifier.size(if (s.compact) 14.dp else 16.dp)
-                  .clickable { showInviteRail = !showInviteRail },
-            )
-            Icon(
-              imageVector = Icons.Filled.Mail,
-              contentDescription = "Mailbox",
-              tint = Color(0xFFD5DCE8),
-              modifier =
-                Modifier.size(if (s.compact) 14.dp else 16.dp)
-                  .clickable { activeModal = LobbyModalKind.MAIL }
-                  .testTag("lobby_mail_button"),
-            )
-            Icon(
-              imageVector = Icons.Filled.Settings,
-              contentDescription = "Settings",
-              tint = Color(0xFFD5DCE8),
-              modifier =
-                Modifier.size(if (s.compact) 14.dp else 16.dp)
-                  .clickable(onClick = onOpenHudSettings)
-                  .testTag("lobby_hud_settings_button"),
-            )
             if (networkOptimization) {
               Text(
                 text = "OPT",
                 fontFamily = TacticalCondensedFontFamily,
                 fontWeight = FontWeight.ExtraBold,
-                fontSize = 8.sp,
+                fontSize = 9.sp,
                 color = Color(0xFF0E161E),
                 modifier =
-                  Modifier.clip(RoundedCornerShape(2.dp))
+                  Modifier.clip(RoundedCornerShape(4.dp))
                     .background(PalmMint)
-                    .padding(horizontal = 4.dp, vertical = 1.dp)
+                    .padding(horizontal = 5.dp, vertical = 2.dp)
                     .testTag("lobby_net_opt_badge"),
               )
             }
-            LobbyWifiSignalIcon(modifier = Modifier.size(if (s.compact) 13.dp else 15.dp))
-            LobbyBatteryLevelIcon(
-              percent = batteryPercent,
-              modifier = Modifier.width(if (s.compact) 17.dp else 20.dp).height(if (s.compact) 11.dp else 13.dp),
-            )
-          }
-        }
 
-        // -----------------------------------------------------------
-        // TOP-CENTER: Gold-Framed Season Ribbon + Incoming Invite / Alerts
-        // -----------------------------------------------------------
-        Column(
-          horizontalAlignment = Alignment.CenterHorizontally,
-          verticalArrangement = Arrangement.spacedBy(4.dp),
-          modifier = Modifier.align(Alignment.TopCenter).padding(top = s.headerHeight + 2.dp),
-        ) {
-          Box(
-            contentAlignment = Alignment.Center,
-            modifier =
-              Modifier.widthIn(min = 138.dp, max = 210.dp)
-                .clip(RoundedCornerShape(3.dp))
-                .background(Color(0xD91A1610))
-                .border(1.dp, FFBorderGold, RoundedCornerShape(3.dp))
-                .clickable { activeModal = LobbyModalKind.EVENTS }
-                .padding(horizontal = 10.dp, vertical = 3.dp),
-          ) {
-            val bannerDefaultText =
-              when {
-                postMatchRecommendationBanner != null &&
-                  (recommendFriendsAfterMatches || recommendTeamsAfterMatches) ->
-                  postMatchRecommendationBanner
-                displayTeamLeaderLobby && hud.lobbySquadMembers.isNotEmpty() && !displayOwnLobby ->
-                  "TEAM LEADER LOBBY · ${hud.lobbySquadMembers.first().name.uppercase()}"
-                displayOwnLobby ->
-                  "MY LOBBY · ${displayName.uppercase()}"
-                collectionSpecialEffects ->
-                  "COLLECTION SPECIAL EFFECTS · ${hud.equippedGunSkin.displayName.uppercase()}"
-                pushDiamondMembership ->
-                  "DIAMOND MEMBERSHIP ACTIVE · DAILY REWARDS READY"
-                else -> "SCORE TO HIGHEST LEVEL WITH ANY NEW DIAMONDS"
-              }
-            Text(
-              text = spectateToast ?: hud.lastHitBanner ?: bannerDefaultText,
-              fontFamily = TacticalCondensedFontFamily,
-              fontWeight = FontWeight.Bold,
-              fontSize = s.microSp,
-              color = if (hud.lastHitBanner != null) FFGoldBright else Color(0xFFFFE59E),
-              maxLines = 1,
-              overflow = TextOverflow.Ellipsis,
-            )
-          }
-
-          val incoming = voiceState.incomingInvite
-          if (incoming != null && lobbyPopupFriendRequests) {
-            SquadInvitePopup(
-              invite = incoming,
-              onAccept = onAcceptIncomingInvite,
-              onDecline = onDeclineIncomingInvite,
-            )
-          }
-        }
-
-        // -----------------------------------------------------------
-        // TOP-LEFT EVENT CAROUSEL: FFWS PRIDE + 18d
-        // -----------------------------------------------------------
-        FFWSPrideBannerCluster(
-          compact = s.compact,
-          onOpenEvents = { activeModal = LobbyModalKind.EVENTS },
-          modifier = Modifier.align(Alignment.TopStart).padding(top = s.headerHeight + 4.dp),
-        )
-
-        // -----------------------------------------------------------
-        // LEFT VERTICAL MENU: STORE | LUCK ROYALE | BOOYAH PASS + GOODIES! | MISSIONS | EVENTS + DOWNLOAD
-        // -----------------------------------------------------------
-        Column(
-          verticalArrangement = Arrangement.spacedBy(s.leftItemGap),
-          modifier =
-            Modifier.align(Alignment.CenterStart)
-              .padding(top = s.headerHeight + 26.dp, bottom = s.bottomBarHeight + 20.dp),
-        ) {
-          LobbyLeftRibbonButton(
-            label = "STORE",
-            width = s.leftRailWidth,
-            height = s.leftItemHeight,
-            labelSp = s.labelSp,
-            onClick = { activeModal = LobbyModalKind.STORE },
-            testTagName = "lobby_store_button",
-            iconContent = {
-              Icon(
-                imageVector = Icons.Filled.ShoppingCart,
-                contentDescription = "Store",
-                tint = FFGoldBright,
-                modifier = Modifier.size(s.leftIconSize),
-              )
-            },
-          )
-          LobbyLeftRibbonButton(
-            label = "LUCK ROYALE",
-            width = s.leftRailWidth,
-            height = s.leftItemHeight,
-            labelSp = s.labelSp,
-            onClick = { activeModal = LobbyModalKind.LUCK_ROYALE },
-            testTagName = "lobby_luck_royale_button",
-            iconContent = {
-              LuckRoyaleCardIcon(modifier = Modifier.size(s.leftIconSize))
-            },
-          )
-          Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(3.dp),
-          ) {
-            LobbyLeftRibbonButton(
-              label = "BOOYAH PASS",
-              width = s.leftRailWidth,
-              height = s.leftItemHeight,
-              labelSp = s.labelSp,
-              onClick = { activeModal = LobbyModalKind.BOOYAH_PASS },
-              testTagName = "lobby_booyah_pass_button",
-              iconContent = {
-                BooyahBEmblemIcon(modifier = Modifier.size(s.leftIconSize))
-              },
-            )
-            BooyahGoodiesTag(
-              compact = s.compact,
-              onClick = { activeModal = LobbyModalKind.BOOYAH_PASS },
-            )
-          }
-          LobbyLeftRibbonButton(
-            label = "MISSIONS",
-            width = s.leftRailWidth,
-            height = s.leftItemHeight,
-            labelSp = s.labelSp,
-            onClick = { activeModal = LobbyModalKind.MISSIONS },
-            testTagName = "lobby_missions_button",
-            iconContent = {
-              Icon(
-                imageVector = Icons.Filled.Checklist,
-                contentDescription = "Missions",
-                tint = Color(0xFFEAF0F8),
-                modifier = Modifier.size(s.leftIconSize),
-              )
-            },
-          )
-          LobbyLeftRibbonButton(
-            label = "EVENTS",
-            width = s.leftRailWidth,
-            height = s.leftItemHeight,
-            labelSp = s.labelSp,
-            onClick = { activeModal = LobbyModalKind.EVENTS },
-            testTagName = "lobby_events_button",
-            iconContent = {
-              Icon(
-                imageVector = Icons.Filled.MarkEmailUnread,
-                contentDescription = "Events",
-                tint = Color(0xFFEAF0F8),
-                modifier = Modifier.size(s.leftIconSize),
-              )
-            },
-          )
-
-          // Download icon + DOWNLOAD caption below Events
-          Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            modifier =
-              Modifier.padding(start = s.leftRailWidth * 0.62f, top = 2.dp)
-                .clickable { activeModal = LobbyModalKind.DOWNLOAD }
-                .testTag("lobby_left_download_button"),
-          ) {
-            Icon(
-              imageVector = Icons.Filled.CloudDownload,
-              contentDescription = "Download Packs",
-              tint = Color(0xFFF3F6FA),
-              modifier = Modifier.size(if (s.compact) 14.dp else 16.dp),
-            )
-            Text(
-              text = "DOWNLOAD",
-              fontFamily = TacticalCondensedFontFamily,
-              fontWeight = FontWeight.Bold,
-              fontSize = 7.sp,
-              lineHeight = 7.sp,
-              color = Color(0xFFEAF0F8),
-            )
-          }
-        }
-
-        // -----------------------------------------------------------
-        // BOTTOM-LEFT: Chat Strip ("| d] Bɪʜᴀʀɪ_ZØD: Team Inv") + Dock (NS | VAULT | WEAPON | PRESET | LAB)
-        // -----------------------------------------------------------
-        Column(
-          verticalArrangement = Arrangement.spacedBy(4.dp),
-          modifier = Modifier.align(Alignment.BottomStart),
-        ) {
-          // Chat Preview Strip (gated by Chat Bubble setting)
-          if (chatBubbleEnabled) {
+            // Coins chip
             Row(
               verticalAlignment = Alignment.CenterVertically,
               horizontalArrangement = Arrangement.spacedBy(5.dp),
               modifier =
-                Modifier.clip(RoundedCornerShape(3.dp))
-                  .background(Color(0x99121622))
-                  .clickable { activeModal = LobbyModalKind.CHAT_INVITE }
-                  .padding(horizontal = 6.dp, vertical = 2.5.dp)
-                  .testTag("lobby_chat_preview_bar"),
+                Modifier.minimumInteractiveComponentSize()
+                  .height(if (s.compact) 32.dp else 36.dp)
+                  .clip(RoundedCornerShape(8.dp))
+                  .background(Color(0xC8111724))
+                  .border(0.9.dp, FFGoldBright.copy(alpha = 0.36f), RoundedCornerShape(8.dp))
+                  .clickable { activeModal = LobbyModalKind.STORE }
+                  .padding(horizontal = 9.dp)
+                  .testTag("lobby_coins_chip"),
             ) {
-              Icon(Icons.Filled.Campaign, contentDescription = null, tint = Color(0xFFD6DCE8), modifier = Modifier.size(11.dp))
-              Icon(Icons.AutoMirrored.Filled.Chat, contentDescription = null, tint = Color(0xFFD6DCE8), modifier = Modifier.size(11.dp))
-              val lobbyInvite = voiceState.incomingInvite
+              GoldFCoinIcon(modifier = Modifier.size(if (s.compact) 16.dp else 18.dp))
               Text(
-                text =
-                  when {
-                    hud.lobbySquadMembers.isNotEmpty() -> "| Squad: ${hud.lobbySquadMembers.joinToString(", ") { it.name }}"
-                    lobbyInvite != null -> "| Request: ${lobbyInvite.senderName}"
-                    else -> "| d] Bɪʜᴀʀɪ_ZØD: Team Inv"
-                  },
-                fontSize = s.microSp,
-                fontWeight = FontWeight.Medium,
-                color = if (hud.lobbySquadMembers.isNotEmpty()) PalmMint else Color(0xFFE4E9F2),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+                text = "${hud.playerCash}",
+                fontFamily = TacticalCondensedFontFamily,
+                fontWeight = FontWeight.ExtraBold,
+                fontSize = s.chipSp,
+                color = TextPrimary,
               )
             }
-          }
 
-          // Bottom Navigation Bar: NS | VAULT | WEAPON | PRESET | LAB
-          Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier =
-              Modifier.height(s.bottomBarHeight)
-                .clip(RoundedCornerShape(4.dp))
-                .background(
-                  Brush.horizontalGradient(listOf(Color(0xE6141926), Color(0xCC1B2234), Color(0x88141926)))
-                )
-                .border(0.8.dp, Color(0x33FFFFFF), RoundedCornerShape(4.dp))
-                .padding(horizontal = 4.dp),
-          ) {
-            Box(
-              contentAlignment = Alignment.Center,
-              modifier =
-                Modifier.size(s.bottomBarHeight - 2.dp)
-                  .clickable(onClick = onOpenProfile)
-                  .padding(4.dp)
-                  .testTag("lobby_ns_emblem_button"),
-            ) {
-              NsEmblemIcon(modifier = Modifier.fillMaxSize())
-            }
-            LobbyDockDivider()
-            LobbyDockButton(
-              icon = Icons.Filled.Inventory2,
-              label = "VAULT",
-              iconSize = s.bottomIconSize,
-              labelSp = s.labelSp,
-              onClick = onOpenStyleShop,
-              testTagName = "lobby_vault_button",
-            )
-            LobbyDockDivider()
-            LobbyDockButton(
-              label = "WEAPON",
-              iconSize = s.bottomIconSize,
-              labelSp = s.labelSp,
-              onClick = onOpenGunShop,
-              testTagName = "lobby_weapon_shop_button",
-              customIcon = { WeaponPistolSilhouetteIcon(modifier = Modifier.size(s.bottomIconSize)) },
-            )
-            LobbyDockDivider()
-            LobbyDockButton(
-              icon = Icons.Filled.Person,
-              label = "CHARACTER",
-              iconSize = s.bottomIconSize,
-              labelSp = s.labelSp,
-              onClick = { activeModal = LobbyModalKind.PRESET },
-              testTagName = "lobby_character_button",
-            )
-            LobbyDockDivider()
-            LobbyDockButton(
-              label = "LAB",
-              iconSize = s.bottomIconSize,
-              labelSp = s.labelSp,
-              onClick = { activeModal = LobbyModalKind.LAB },
-              testTagName = "lobby_lab_button",
-              customIcon = { LabTriangleIcon(modifier = Modifier.size(s.bottomIconSize)) },
-            )
-          }
-        }
-
-        // -----------------------------------------------------------
-        // RIGHT SIDE: 10d Tile (when collapsed) + Floating Squad Circles + Collapsible Friends Rail
-        // -----------------------------------------------------------
-        if (!showInviteRail) {
-          EventCountdownTile(
-            daysLabel = "10d",
-            accent = FFCyanDiamond,
-            size = if (s.compact) 36.dp else 42.dp,
-            onClick = { activeModal = LobbyModalKind.EVENTS },
-            testTagName = "lobby_event_10d_tile",
-            modifier =
-              Modifier.align(Alignment.TopEnd)
-                .padding(top = s.headerHeight + 6.dp, end = 22.dp),
-          )
-        }
-
-        Row(
-          verticalAlignment = Alignment.Bottom,
-          horizontalArrangement = Arrangement.spacedBy(8.dp),
-          modifier =
-            Modifier.align(Alignment.TopEnd)
-              .padding(
-                top = s.headerHeight + 4.dp,
-                bottom = s.modeCardHeight + s.startBtnHeight + 10.dp,
-              ),
-        ) {
-          // Small center-right quick squad & preset circle buttons
-          Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-            modifier = Modifier.padding(bottom = 6.dp),
-          ) {
-            Box(
-              contentAlignment = Alignment.Center,
-              modifier =
-                Modifier.size(if (s.compact) 22.dp else 26.dp)
-                  .clip(RoundedCornerShape(4.dp))
-                  .background(Color(0xCC171B28))
-                  .border(0.8.dp, Color(0x55FFFFFF), RoundedCornerShape(4.dp))
-                  .clickable { activeModal = LobbyModalKind.TEAMCODE }
-                  .testTag("lobby_quick_invite_circle"),
-            ) {
-              Icon(Icons.Filled.PersonAdd, contentDescription = "Quick Invite", tint = Color.White, modifier = Modifier.size(13.dp))
-            }
-            Box(
-              contentAlignment = Alignment.Center,
+            // Gems chip
+            Row(
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(5.dp),
               modifier =
                 Modifier.minimumInteractiveComponentSize()
-                  .size(if (s.compact) 30.dp else 36.dp)
-                  .clip(CircleShape)
-                  .background(Color(0xCC171B28))
-                  .border(1.2.dp, FFCyanDiamond.copy(alpha = 0.85f), CircleShape)
-                  .clickable { activeModal = LobbyModalKind.EMOTE }
-                  .testTag("lobby_emote_button"),
+                  .height(if (s.compact) 32.dp else 36.dp)
+                  .clip(RoundedCornerShape(8.dp))
+                  .background(Color(0xC8111724))
+                  .border(0.9.dp, FFCyanDiamond.copy(alpha = 0.42f), RoundedCornerShape(8.dp))
+                  .clickable { activeModal = LobbyModalKind.STORE }
+                  .padding(horizontal = 9.dp)
+                  .testTag("lobby_gems_chip"),
             ) {
-              Icon(
-                Icons.Filled.EmojiPeople,
-                contentDescription = stringResource(R.string.action_emote),
-                tint = FFCyanDiamond,
-                modifier = Modifier.size(16.dp),
+              BlueDiamondIcon(modifier = Modifier.size(if (s.compact) 16.dp else 18.dp))
+              Text(
+                text = "$diamondsCount+",
+                fontFamily = TacticalCondensedFontFamily,
+                fontWeight = FontWeight.ExtraBold,
+                fontSize = s.chipSp,
+                color = TextPrimary,
               )
             }
-            Box(
-              contentAlignment = Alignment.Center,
+
+            // Settings Gear (48.dp touch target)
+            IconButton(
+              onClick = onOpenHudSettings,
               modifier =
-                Modifier.size(if (s.compact) 30.dp else 36.dp)
-                  .clip(CircleShape)
-                  .background(Color(0xCC171B28))
-                  .border(1.2.dp, Color(0x99FFFFFF), CircleShape)
-                  .clickable { activeModal = LobbyModalKind.PRESET }
-                  .testTag("lobby_quick_preset_circle"),
+                Modifier.clip(RoundedCornerShape(10.dp))
+                  .background(Color(0xC8111724))
+                  .border(0.9.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(10.dp))
+                  .testTag("lobby_hud_settings_button"),
             ) {
-              Icon(Icons.Filled.AutoAwesome, contentDescription = "Quick Preset", tint = FFGoldBright, modifier = Modifier.size(16.dp))
+              Icon(
+                imageVector = Icons.Filled.Settings,
+                contentDescription = "Settings",
+                tint = Color(0xFFEAF0F8),
+                modifier = Modifier.size(21.dp),
+              )
             }
           }
+        }
 
-          FreeFireFriendsPanel(
-            expanded = showInviteRail,
-            panelWidth = s.rightPanelWidth,
-            compact = s.compact,
-            hud = hud,
-            voiceState = voiceState,
-            onToggleExpand = { showInviteRail = !showInviteRail },
-            onRemotePeerIdChange = onRemotePeerIdChange,
-            onInvitePeerById = onInvitePeerById,
-            onInviteAiBuddy = onInviteAiBuddy,
-            onRemoveSquadMember = onRemoveSquadMember,
-            onOpenTeamcode = { activeModal = LobbyModalKind.TEAMCODE },
-            onOpenLeaderboard = { activeModal = LobbyModalKind.LEADERBOARD },
-            onSpectateFriend = { friendName ->
-              spectateToast =
-                "SPECTATING $friendName · YOUR SPECTATE: ${if (allowFriendsToSpectate) "ON" else "OFF"}"
+        // Top-Center contextual alert / incoming squad invite (hidden when idle to stay clean)
+        val incoming = voiceState.incomingInvite
+        val transientBanner =
+          spectateToast
+            ?: hud.lastHitBanner
+            ?: if (postMatchRecommendationBanner != null && (recommendFriendsAfterMatches || recommendTeamsAfterMatches)) {
+              postMatchRecommendationBanner
+            } else {
+              null
+            }
+        if ((incoming != null && lobbyPopupFriendRequests) || transientBanner != null) {
+          Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+            modifier = Modifier.align(Alignment.TopCenter).padding(top = s.headerHeight + 4.dp),
+          ) {
+            if (transientBanner != null) {
+              Box(
+                contentAlignment = Alignment.Center,
+                modifier =
+                  Modifier.widthIn(min = 120.dp, max = 260.dp)
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(Color(0xD9161B29))
+                    .border(0.9.dp, FFBorderGold, RoundedCornerShape(6.dp))
+                    .clickable { spectateToast = null }
+                    .padding(horizontal = 12.dp, vertical = 4.dp),
+              ) {
+                Text(
+                  text = transientBanner,
+                  fontFamily = TacticalCondensedFontFamily,
+                  fontWeight = FontWeight.Bold,
+                  fontSize = s.microSp,
+                  color = FFGoldBright,
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis,
+                )
+              }
+            }
+            if (incoming != null && lobbyPopupFriendRequests) {
+              SquadInvitePopup(
+                invite = incoming,
+                onAccept = onAcceptIncomingInvite,
+                onDecline = onDeclineIncomingInvite,
+              )
+            }
+          }
+        }
+
+        // -----------------------------------------------------------
+        // LEFT RAIL: Squad + 4 vertical ◇ diamond slots
+        // -----------------------------------------------------------
+        Column(
+          horizontalAlignment = Alignment.CenterHorizontally,
+          verticalArrangement = Arrangement.spacedBy(s.diamondGap),
+          modifier =
+            Modifier.align(Alignment.CenterStart)
+              .padding(start = 6.dp, top = s.headerHeight * 0.45f, bottom = s.dockHeight * 0.45f),
+        ) {
+          // Squad header pill
+          Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier =
+              Modifier.minimumInteractiveComponentSize()
+                .clip(RoundedCornerShape(6.dp))
+                .clickable {
+                  if (outOfMatchVibration) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                  showSquadDrawer = !showSquadDrawer
+                }
+                .padding(horizontal = 6.dp, vertical = 2.dp)
+                .testTag("lobby_squad_header"),
+          ) {
+            Text(
+              text = "SQUAD",
+              fontFamily = TacticalCondensedFontFamily,
+              fontWeight = FontWeight.Black,
+              fontSize = s.chipSp,
+              letterSpacing = 1.4.sp,
+              color = TextPrimary,
+            )
+            Text(
+              text = "$totalSquadCount/4",
+              fontFamily = TacticalCondensedFontFamily,
+              fontWeight = FontWeight.Bold,
+              fontSize = s.microSp,
+              color = if (totalSquadCount > 1) PalmMint else ElectricCyan,
+            )
+          }
+
+          // 4 vertical diamond slots (◇)
+          repeat(4) { slotIdx ->
+            val member = if (slotIdx == 0) null else hud.lobbySquadMembers.getOrNull(slotIdx - 1)
+            val isSelf = slotIdx == 0
+            val labelChar =
+              when {
+                isSelf -> displayName.firstOrNull { it.isLetterOrDigit() }?.uppercaseChar()?.toString() ?: "Y"
+                member != null -> member.name.firstOrNull { it.isLetterOrDigit() }?.uppercaseChar()?.toString() ?: "M"
+                else -> null
+              }
+            SquadDiamondSlot(
+              size = s.diamondSize,
+              isSelf = isSelf,
+              isFilled = isSelf || member != null,
+              initial = labelChar,
+              onClick = {
+                if (outOfMatchVibration) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                if (isSelf) onOpenProfile() else showSquadDrawer = true
+              },
+              testTagName = "lobby_squad_diamond_$slotIdx",
+            )
+          }
+        }
+
+        // -----------------------------------------------------------
+        // RIGHT COLUMN: [Ranked] / [Quick] / [Training]
+        // -----------------------------------------------------------
+        Column(
+          horizontalAlignment = Alignment.End,
+          verticalArrangement = Arrangement.spacedBy(if (s.compact) 8.dp else 10.dp),
+          modifier =
+            Modifier.align(Alignment.CenterEnd)
+              .padding(bottom = s.deployHeight * 0.45f),
+        ) {
+          LobbyModeCard(
+            title = "RANKED",
+            subtitle = activeMapLabel,
+            icon = Icons.Filled.EmojiEvents,
+            accent = FFGoldBright,
+            selected = selectedMode == LobbyMatchMode.RANKED,
+            width = s.modeWidth,
+            height = s.modeHeight,
+            titleSp = s.modeSp,
+            subSp = s.microSp,
+            showMapChip = true,
+            onClick = {
+              if (outOfMatchVibration) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+              if (selectedMode == LobbyMatchMode.RANKED) {
+                showMapPicker = true
+              } else {
+                selectedMode = LobbyMatchMode.RANKED
+              }
             },
-            friendRecommendationViaFriendsSystem = friendRecommendationViaFriendsSystem,
-            teamUpRecommendation = teamUpRecommendation,
-            offlineFriendNotification = pushOfflineFriendNotification,
-            outOfMatchVibration = outOfMatchVibration,
+            onMapAction = {
+              if (outOfMatchVibration) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+              showMapPicker = true
+            },
+            testTagName = "lobby_mode_ranked",
+          )
+
+          LobbyModeCard(
+            title = "QUICK",
+            subtitle = "FAST DROP",
+            icon = Icons.Filled.Bolt,
+            accent = ElectricCyan,
+            selected = selectedMode == LobbyMatchMode.QUICK,
+            width = s.modeWidth,
+            height = s.modeHeight,
+            titleSp = s.modeSp,
+            subSp = s.microSp,
+            showMapChip = false,
+            onClick = {
+              if (outOfMatchVibration) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+              selectedMode = LobbyMatchMode.QUICK
+            },
+            testTagName = "lobby_mode_quick",
+          )
+
+          LobbyModeCard(
+            title = "TRAINING",
+            subtitle = "FREE RANGE",
+            icon = Icons.Filled.GpsFixed,
+            accent = PalmMint,
+            selected = selectedMode == LobbyMatchMode.TRAINING,
+            width = s.modeWidth,
+            height = s.modeHeight,
+            titleSp = s.modeSp,
+            subSp = s.microSp,
+            showMapChip = false,
+            onClick = {
+              if (outOfMatchVibration) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+              selectedMode = LobbyMatchMode.TRAINING
+            },
+            testTagName = "lobby_mode_training",
           )
         }
 
         // -----------------------------------------------------------
-        // BOTTOM-RIGHT LAUNCH DOCK: Cube 3 + BR-RANKED + Golden START
+        // BOTTOM-LEFT: [dock: 5 icons]
         // -----------------------------------------------------------
-        FreeFireStartDock(
-          hud = hud,
-          totalSquadCount = totalSquadCount,
-          dockWidth = s.rightPanelWidth,
-          modeCardHeight = s.modeCardHeight,
-          startBtnHeight = s.startBtnHeight,
-          startSp = s.startSp,
-          onOpenCrateStore = { activeModal = LobbyModalKind.STORE },
-          onOpenModePicker = {
-            if (outOfMatchVibration) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-            showMapPicker = true
-          },
-          onStartMatch = {
+        Row(
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(2.dp),
+          modifier =
+            Modifier.align(Alignment.BottomStart)
+              .height(s.dockHeight)
+              .clip(RoundedCornerShape(12.dp))
+              .background(
+                Brush.horizontalGradient(listOf(Color(0xDC101624), Color(0xCC161E30), Color(0xDC101624)))
+              )
+              .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(12.dp))
+              .padding(horizontal = 6.dp),
+        ) {
+          LobbyIconDockItem(
+            label = "VAULT",
+            iconSize = s.dockIconSize,
+            labelSp = s.microSp,
+            onClick = onOpenStyleShop,
+            testTagName = "lobby_vault_button",
+            icon = Icons.Filled.Inventory2,
+          )
+          LobbyDockSeparator()
+          LobbyIconDockItem(
+            label = "GUNS",
+            iconSize = s.dockIconSize,
+            labelSp = s.microSp,
+            onClick = onOpenGunShop,
+            testTagName = "lobby_weapon_shop_button",
+            customIcon = { WeaponPistolSilhouetteIcon(modifier = Modifier.size(s.dockIconSize)) },
+          )
+          LobbyDockSeparator()
+          LobbyIconDockItem(
+            label = "HERO",
+            iconSize = s.dockIconSize,
+            labelSp = s.microSp,
+            onClick = { activeModal = LobbyModalKind.PRESET },
+            testTagName = "lobby_character_button",
+            icon = Icons.Filled.Person,
+          )
+          LobbyDockSeparator()
+          LobbyIconDockItem(
+            label = "EMOTE",
+            iconSize = s.dockIconSize,
+            labelSp = s.microSp,
+            onClick = { activeModal = LobbyModalKind.EMOTE },
+            testTagName = "lobby_emote_button",
+            icon = Icons.Filled.EmojiPeople,
+          )
+          LobbyDockSeparator()
+          LobbyIconDockItem(
+            label = "STORE",
+            iconSize = s.dockIconSize,
+            labelSp = s.microSp,
+            onClick = { activeModal = LobbyModalKind.STORE },
+            testTagName = "lobby_store_button",
+            icon = Icons.Filled.ShoppingCart,
+          )
+        }
+
+        // -----------------------------------------------------------
+        // BOTTOM-RIGHT: [DEPLOY]
+        // -----------------------------------------------------------
+        LobbyDeployButton(
+          label = if (totalSquadCount > 1) "DEPLOY ($totalSquadCount)" else "DEPLOY",
+          width = s.deployWidth,
+          height = s.deployHeight,
+          textSp = s.deploySp,
+          onClick = {
             if (outOfMatchVibration) haptics.performHapticFeedback(HapticFeedbackType.LongPress)
             onStartMatch()
           },
           modifier = Modifier.align(Alignment.BottomEnd),
         )
+
+        // -----------------------------------------------------------
+        // SLIDE-IN SQUAD / FRIENDS DRAWER (opened by tapping Squad or ◇ slot)
+        // -----------------------------------------------------------
+        AnimatedVisibility(
+          visible = showSquadDrawer,
+          enter = slideInHorizontally(initialOffsetX = { -it / 2 }) + fadeIn(),
+          exit = slideOutHorizontally(targetOffsetX = { -it / 2 }) + fadeOut(),
+          modifier = Modifier.align(Alignment.CenterStart).padding(top = s.headerHeight + 6.dp, bottom = s.dockHeight + 6.dp),
+        ) {
+          Row(
+            verticalAlignment = Alignment.Top,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+          ) {
+            FreeFireFriendsPanel(
+              expanded = true,
+              panelWidth = if (s.compact) 180.dp else 210.dp,
+              compact = s.compact,
+              hud = hud,
+              voiceState = voiceState,
+              onToggleExpand = { showSquadDrawer = false },
+              onRemotePeerIdChange = onRemotePeerIdChange,
+              onInvitePeerById = onInvitePeerById,
+              onInviteAiBuddy = onInviteAiBuddy,
+              onRemoveSquadMember = onRemoveSquadMember,
+              onOpenTeamcode = {
+                showSquadDrawer = false
+                activeModal = LobbyModalKind.TEAMCODE
+              },
+              onOpenLeaderboard = {
+                showSquadDrawer = false
+                activeModal = LobbyModalKind.LEADERBOARD
+              },
+              onSpectateFriend = { friendName ->
+                spectateToast =
+                  "SPECTATING $friendName · YOUR SPECTATE: ${if (allowFriendsToSpectate) "ON" else "OFF"}"
+              },
+              friendRecommendationViaFriendsSystem = friendRecommendationViaFriendsSystem,
+              teamUpRecommendation = teamUpRecommendation,
+              offlineFriendNotification = pushOfflineFriendNotification,
+              outOfMatchVibration = outOfMatchVibration,
+            )
+            IconButton(
+              onClick = { showSquadDrawer = false },
+              modifier =
+                Modifier.clip(CircleShape)
+                  .background(Color(0xD8121826))
+                  .border(1.dp, Color.White.copy(alpha = 0.22f), CircleShape)
+                  .testTag("lobby_squad_drawer_close"),
+            ) {
+              Icon(
+                imageVector = Icons.Filled.Close,
+                contentDescription = stringResource(R.string.action_close),
+                tint = TextPrimary,
+                modifier = Modifier.size(18.dp),
+              )
+            }
+          }
+        }
       }
     }
 
-    // 3. Interactive Feature Modals (Store, Luck Royale, Booyah Pass, Missions, Events, Preset, Lab, Teamcode, Leaderboard)
+    // 3. Existing Feature Modals (Store, Preset, Emote, Teamcode, Leaderboard, etc.)
     FreeFireLobbyModalHost(
       activeModal = activeModal,
       hud = hud,
@@ -872,46 +794,172 @@ fun ViceLobbyOverlay(
 }
 
 @Composable
-private fun LobbyLeftRibbonButton(
-  label: String,
-  width: Dp,
-  height: Dp,
-  labelSp: TextUnit,
+private fun SquadDiamondSlot(
+  size: Dp,
+  isSelf: Boolean,
+  isFilled: Boolean,
+  initial: String?,
   onClick: () -> Unit,
   testTagName: String,
-  iconContent: @Composable () -> Unit,
 ) {
-  Row(
-    verticalAlignment = Alignment.CenterVertically,
-    horizontalArrangement = Arrangement.spacedBy(6.dp),
+  val borderColor =
+    when {
+      isSelf -> FFGoldBright.copy(alpha = 0.92f)
+      isFilled -> PalmMint.copy(alpha = 0.92f)
+      else -> Color.White.copy(alpha = 0.34f)
+    }
+  val fillBrush =
+    when {
+      isSelf -> Brush.linearGradient(listOf(Color(0xE630220A), Color(0xE6141A29)))
+      isFilled -> Brush.linearGradient(listOf(Color(0xE6103630), Color(0xE6101B29)))
+      else -> Brush.linearGradient(listOf(Color(0x88101624), Color(0x55101624)))
+    }
+
+  Box(
+    contentAlignment = Alignment.Center,
     modifier =
-      Modifier.width(width)
-        .height(height)
-        .clip(RoundedCornerShape(3.dp))
-        .background(
-          Brush.horizontalGradient(listOf(Color(0xD9161B29), Color(0x991C2234), Color(0x22101522)))
-        )
-        .border(0.7.dp, Color(0x38FFFFFF), RoundedCornerShape(3.dp))
+      Modifier.minimumInteractiveComponentSize()
+        .size(size)
         .clickable(onClick = onClick)
-        .padding(horizontal = 7.dp)
         .testTag(testTagName),
   ) {
-    iconContent()
-    Text(
-      text = label,
-      fontFamily = TacticalCondensedFontFamily,
-      fontWeight = FontWeight.ExtraBold,
-      fontSize = labelSp,
-      lineHeight = labelSp,
-      color = Color(0xFFF4F7FC),
-      maxLines = 1,
-      overflow = TextOverflow.Ellipsis,
-    )
+    Box(
+      contentAlignment = Alignment.Center,
+      modifier =
+        Modifier.size(size * 0.80f)
+          .rotate(45f)
+          .clip(RoundedCornerShape(4.dp))
+          .background(fillBrush)
+          .border(if (isFilled) 1.5.dp else 1.1.dp, borderColor, RoundedCornerShape(4.dp)),
+    ) {
+      // Counter-rotate inner content so glyph stays upright
+      Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier.rotate(-45f),
+      ) {
+        if (initial != null) {
+          Text(
+            text = initial,
+            fontFamily = TacticalCondensedFontFamily,
+            fontWeight = FontWeight.Black,
+            fontSize = (size.value * 0.36f).coerceIn(10f, 14f).sp,
+            color = if (isSelf) FFGoldBright else PalmMint,
+          )
+        } else {
+          Icon(
+            imageVector = Icons.Filled.Add,
+            contentDescription = "Invite Squadmate",
+            tint = Color.White.copy(alpha = 0.62f),
+            modifier = Modifier.size((size.value * 0.42f).coerceIn(12f, 16f).dp),
+          )
+        }
+      }
+    }
   }
 }
 
 @Composable
-private fun LobbyDockButton(
+private fun LobbyModeCard(
+  title: String,
+  subtitle: String,
+  icon: ImageVector,
+  accent: Color,
+  selected: Boolean,
+  width: Dp,
+  height: Dp,
+  titleSp: TextUnit,
+  subSp: TextUnit,
+  showMapChip: Boolean,
+  onClick: () -> Unit,
+  onMapAction: (() -> Unit)? = null,
+  testTagName: String,
+) {
+  val borderCol by animateColorAsState(
+    targetValue = if (selected) accent else Color.White.copy(alpha = 0.14f),
+    animationSpec = spring(stiffness = 500f),
+    label = "mode_border",
+  )
+  val bgStart by animateColorAsState(
+    targetValue = if (selected) Color(0xEC1B2438) else Color(0xB8101624),
+    animationSpec = spring(stiffness = 500f),
+    label = "mode_bg",
+  )
+
+  Row(
+    verticalAlignment = Alignment.CenterVertically,
+    modifier =
+      Modifier.width(width)
+        .height(height)
+        .clip(RoundedCornerShape(8.dp))
+        .background(
+          Brush.horizontalGradient(
+            listOf(bgStart, if (selected) accent.copy(alpha = 0.18f) else Color(0xA6101624))
+          )
+        )
+        .border(if (selected) 1.4.dp else 0.9.dp, borderCol, RoundedCornerShape(8.dp))
+        .clickable(onClick = onClick)
+        .testTag(testTagName),
+  ) {
+    // Active left accent bar
+    Box(
+      modifier =
+        Modifier.width(if (selected) 4.dp else 0.dp)
+          .height(height * 0.65f)
+          .clip(RoundedCornerShape(topEnd = 3.dp, bottomEnd = 3.dp))
+          .background(accent)
+    )
+    Spacer(Modifier.width(if (selected) 9.dp else 12.dp))
+    Icon(
+      imageVector = icon,
+      contentDescription = title,
+      tint = if (selected) accent else Color(0xFFB8C4D8),
+      modifier = Modifier.size(19.dp),
+    )
+    Spacer(Modifier.width(9.dp))
+    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.Center) {
+      Text(
+        text = title,
+        fontFamily = TacticalCondensedFontFamily,
+        fontWeight = FontWeight.Black,
+        fontStyle = FontStyle.Italic,
+        fontSize = titleSp,
+        lineHeight = titleSp,
+        letterSpacing = 0.8.sp,
+        color = if (selected) TextPrimary else Color(0xFFD5DDEA),
+        maxLines = 1,
+      )
+      Text(
+        text = subtitle,
+        fontFamily = TacticalCondensedFontFamily,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = subSp,
+        lineHeight = subSp,
+        letterSpacing = 0.5.sp,
+        color = if (selected) accent else TextSecondary.copy(alpha = 0.78f),
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+      )
+    }
+    if (showMapChip && onMapAction != null) {
+      IconButton(
+        onClick = onMapAction,
+        modifier = Modifier.testTag("cycle_drop_zone_button"),
+      ) {
+        Icon(
+          imageVector = Icons.Filled.Map,
+          contentDescription = "Select Map",
+          tint = if (selected) accent else Color(0xFFC5D0E4),
+          modifier = Modifier.size(18.dp),
+        )
+      }
+    } else {
+      Spacer(Modifier.width(10.dp))
+    }
+  }
+}
+
+@Composable
+private fun LobbyIconDockItem(
   label: String,
   iconSize: Dp,
   labelSp: TextUnit,
@@ -920,14 +968,15 @@ private fun LobbyDockButton(
   icon: ImageVector? = null,
   customIcon: (@Composable () -> Unit)? = null,
 ) {
-  Row(
-    verticalAlignment = Alignment.CenterVertically,
-    horizontalArrangement = Arrangement.spacedBy(5.dp),
+  Column(
+    horizontalAlignment = Alignment.CenterHorizontally,
+    verticalArrangement = Arrangement.Center,
     modifier =
-      Modifier.fillMaxHeight()
-        .clip(RoundedCornerShape(3.dp))
+      Modifier.minimumInteractiveComponentSize()
+        .widthIn(min = 50.dp)
+        .clip(RoundedCornerShape(8.dp))
         .clickable(onClick = onClick)
-        .padding(horizontal = 8.dp)
+        .padding(horizontal = 6.dp, vertical = 4.dp)
         .testTag(testTagName),
   ) {
     if (customIcon != null) {
@@ -940,25 +989,85 @@ private fun LobbyDockButton(
         modifier = Modifier.size(iconSize),
       )
     }
+    Spacer(Modifier.height(2.dp))
     Text(
       text = label,
       fontFamily = TacticalCondensedFontFamily,
-      fontWeight = FontWeight.ExtraBold,
+      fontWeight = FontWeight.Bold,
       fontSize = labelSp,
-      color = Color(0xFFF3F6FB),
+      lineHeight = labelSp,
+      letterSpacing = 0.4.sp,
+      color = Color(0xFFD5DDEA),
       maxLines = 1,
     )
   }
 }
 
 @Composable
-private fun LobbyDockDivider() {
+private fun LobbyDockSeparator() {
   Box(
     modifier =
       Modifier.width(1.dp)
-        .height(14.dp)
-        .background(Color.White.copy(alpha = 0.22f))
+        .height(22.dp)
+        .background(Color.White.copy(alpha = 0.14f))
   )
+}
+
+@Composable
+private fun LobbyDeployButton(
+  label: String,
+  width: Dp,
+  height: Dp,
+  textSp: TextUnit,
+  onClick: () -> Unit,
+  modifier: Modifier = Modifier,
+) {
+  Box(
+    contentAlignment = Alignment.Center,
+    modifier =
+      modifier
+        .width(width)
+        .height(height)
+        .clip(RoundedCornerShape(10.dp))
+        .background(
+          Brush.horizontalGradient(
+            listOf(Color(0xFFFF9800), FFGoldBright, Color(0xFFFFDD57), Color(0xFFFFA000))
+          )
+        )
+        .border(1.5.dp, Color(0xFFFFF6C8), RoundedCornerShape(10.dp))
+        .clickable(onClick = onClick)
+        .testTag("play_button"),
+  ) {
+    // Diagonal metallic highlight slash
+    Canvas(modifier = Modifier.fillMaxSize()) {
+      val w = size.width
+      val h = size.height
+      val slash =
+        Path().apply {
+          moveTo(w * 0.16f, 0f)
+          lineTo(w * 0.30f, 0f)
+          lineTo(w * 0.18f, h)
+          lineTo(w * 0.04f, h)
+          close()
+        }
+      drawPath(slash, color = Color(0x30FFFFFF))
+      drawLine(
+        color = Color(0x455C3200),
+        start = Offset(0f, h - 1.5f),
+        end = Offset(w, h - 1.5f),
+        strokeWidth = 3f,
+      )
+    }
+    Text(
+      text = label,
+      fontFamily = TacticalCondensedFontFamily,
+      fontWeight = FontWeight.Black,
+      fontStyle = FontStyle.Italic,
+      fontSize = textSp,
+      letterSpacing = 2.sp,
+      color = Color(0xFF231500),
+    )
+  }
 }
 
 @Composable
