@@ -86,9 +86,9 @@ enum class FbxAnimKey(
   ),
   JUMP(
     key = "jump",
-    primaryFileName = "Jump-1.fbx",
-    fallbackFileNames = listOf("Jump.fbx", "Jump%20(1).fbx", "jump-1.fbx", "jump.fbx"),
-    remoteUrl = "https://raw.githubusercontent.com/rj959417-hub/GTA-6/main/public/assets/aistudio/Jump-1.fbx",
+    primaryFileName = "Jump (1).fbx",
+    fallbackFileNames = listOf("Jump%20(1).fbx", "jump_1.fbx", "jump.fbx"),
+    remoteUrl = "https://raw.githubusercontent.com/rj959417-hub/GTA-6/main/public/assets/aistudio/Jump%20(1).fbx",
     poseMode = FbxPoseMode.JUMP,
   ),
   SWIM(
@@ -147,7 +147,7 @@ class CharacterAnimationMixer(
   private var idleTransitionActive = false
   private var wasMovingOnFoot = false
 
-  // Direct full-3D skeletal retargeting state for Idle.fbx, Fast_Run.fbx, Swimming.fbx & Jump-1.fbx
+  // Direct full-3D skeletal retargeting state for Idle.fbx, Rifle Idle.fbx, Fast_Run.fbx, Swimming.fbx & Jump (1).fbx
   var activeDirectSample: FbxDirectSkeletonSample? = null
     private set
   var prevDirectSample: FbxDirectSkeletonSample? = null
@@ -285,7 +285,7 @@ class CharacterAnimationMixer(
     val activeSwimFbx = isSwimming && !hasSpecialOverride && hasSwimClip
     val activeJumpAirFbx = isJumping && !isSwimming && !hasSpecialOverride && hasJumpClip
 
-    // Trigger brief natural landing absorption tail from Jump-1.fbx on touchdown
+    // Trigger brief natural landing absorption tail from Jump (1).fbx on touchdown
     if (wasJumpingLastFrame && !activeJumpAirFbx && !activeSwimFbx && !hasSpecialOverride && hasJumpClip) {
       jumpLandingTailSec = if (movingOnFoot) 0.13f else 0.22f
     }
@@ -364,17 +364,17 @@ class CharacterAnimationMixer(
     val rawAlpha = (fadeElapsedSec / fadeDur).coerceIn(0f, 1f)
     val crossAlpha = rawAlpha * rawAlpha * (3f - 2f * rawAlpha)
 
-    // Advance Jump-1.fbx phase monotonically in sync with jump launch -> mid-air tuck -> landing absorption
+    // Advance Jump (1).fbx phase monotonically in sync with jump launch -> mid-air tuck -> landing absorption
     val jumpClip = actions[FbxAnimKey.JUMP]
     if (jumpClip != null) {
       val jDur = jumpClip.durationSec.coerceAtLeast(0.45f)
       if (activeJumpAirFbx) {
         if (!wasJumpingLastFrame) {
-          // Start right at the explosive push-off spring (~27% into Jump-1.fbx) for crisp zero-lag takeoff
+          // Start right at the explosive push-off spring (~27% into Jump (1).fbx) for crisp zero-lag takeoff
           clipTimesSec[FbxAnimKey.JUMP] = jDur * 0.27f
         } else {
           val curT = clipTimesSec[FbxAnimKey.JUMP] ?: (jDur * 0.27f)
-          // Map real jump velocity (+1 launch -> 0 apex -> -1 descent) across Jump-1.fbx's airborne arc (28%..68%)
+          // Map real jump velocity (+1 launch -> 0 apex -> -1 descent) across Jump (1).fbx's airborne arc (28%..68%)
           val airProgress = ((1f - jumpVelYNorm.coerceIn(-1f, 1f)) * 0.5f).coerceIn(0f, 1f)
           val physicsTarget = jDur * (0.28f + airProgress * 0.40f)
           val naturalStep = safeDt * (jDur / 1.50f).coerceIn(0.95f, 1.55f)

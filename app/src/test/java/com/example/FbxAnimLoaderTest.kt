@@ -777,11 +777,12 @@ class FbxAnimLoaderTest {
 
   @Test
   fun swimmingAndJumpFbxRetargetFaithfullyOntoExistingCharacter() {
-    assertEquals("Jump-1.fbx", FbxAnimKey.JUMP.primaryFileName)
+    assertEquals("Jump (1).fbx", FbxAnimKey.JUMP.primaryFileName)
+    assertTrue("Old Jump-1.fbx must be removed from fallbacks", FbxAnimKey.JUMP.fallbackFileNames.none { it.contains("Jump-1", ignoreCase = true) })
     assertEquals("Swimming.fbx", FbxAnimKey.SWIM.primaryFileName)
 
     val rootDir = listOf(java.io.File("."), java.io.File("..")).firstOrNull {
-      java.io.File(it, "Swimming.fbx").isFile && java.io.File(it, "Jump-1.fbx").isFile
+      java.io.File(it, "Swimming.fbx").isFile && java.io.File(it, "Jump (1).fbx").isFile
     } ?: return
     val heroFile = listOf(
       java.io.File("public/assets/aistudio/freefire_3d_model_charector.glb"),
@@ -789,13 +790,17 @@ class FbxAnimLoaderTest {
     ).firstOrNull { it.isFile } ?: return
 
     val swimClip = FbxAnimLoader.parseFbxBytes(java.io.File(rootDir, "Swimming.fbx").readBytes(), fallbackName = "Swimming.fbx")
-    val jumpClip = FbxAnimLoader.parseFbxBytes(java.io.File(rootDir, "Jump-1.fbx").readBytes(), fallbackName = "Jump-1.fbx")
+    val jumpClip = FbxAnimLoader.parseFbxBytes(java.io.File(rootDir, "Jump (1).fbx").readBytes(), fallbackName = "Jump (1).fbx")
     assertTrue("Swimming.fbx duration must be > 2.0s (got ${swimClip.durationSec})", swimClip.durationSec > 2.0f)
-    assertTrue("Jump-1.fbx duration must be > 1.5s (got ${jumpClip.durationSec})", jumpClip.durationSec > 1.5f)
+    assertTrue("Jump (1).fbx duration must be > 1.5s (got ${jumpClip.durationSec})", jumpClip.durationSec > 1.5f)
     assertTrue("Swimming.fbx must contain >= 50 Mixamo bones", swimClip.orderedBones.size >= 50)
-    assertTrue("Jump-1.fbx must contain >= 50 Mixamo bones", jumpClip.orderedBones.size >= 50)
+    assertTrue("Jump (1).fbx must contain >= 50 Mixamo bones", jumpClip.orderedBones.size >= 50)
     assertTrue("Swimming.fbx must have curve tracks", swimClip.hasCurveTracks())
-    assertTrue("Jump-1.fbx must have curve tracks", jumpClip.hasCurveTracks())
+    assertTrue("Jump (1).fbx must have curve tracks", jumpClip.hasCurveTracks())
+
+    val rawJumpSample = jumpClip.sampleDirectSkeleton(jumpClip.durationSec * 0.5f, mode = FbxPoseMode.JUMP, loop = false, turnBankNorm = 1.0f, preserveWeaponArms = false)
+    assertEquals("JUMP must not add artificial hip roll tilt", 0f, rawJumpSample.hipsRollOffsetDeg, 0.0001f)
+    assertEquals("JUMP must not add upward hipsDeltaY on top of physics arc", 0f, rawJumpSample.hipsDeltaY, 0.0001f)
 
     val hero = com.example.game.gl.GlbLoader.parseGlbBytes(
       heroFile.readBytes(),
@@ -889,7 +894,7 @@ class FbxAnimLoaderTest {
     }
     assertTrue("Exiting water must smoothly SLERP direct swim weight back to 0 (got ${mixer.activeDirectWeight})", mixer.activeDirectWeight < 0.02f)
 
-    // 2. Test Jump-1.fbx real 0.70s jump arc + landing absorption tail onto existing character
+    // 2. Test Jump (1).fbx real 0.70s jump arc + landing absorption tail onto existing character
     var maxJumpHandY = Float.NEGATIVE_INFINITY
     var maxJumpFootY = Float.NEGATIVE_INFINITY
     var minJumpFootY = Float.POSITIVE_INFINITY
@@ -921,8 +926,9 @@ class FbxAnimLoaderTest {
     }
     assertEquals(FbxAnimKey.JUMP, mixer.currentKey)
     assertTrue("Jump direct skeletal weight must reach full blend (peak=$peakDirectWeight)", peakDirectWeight > 0.95f)
-    assertTrue("Jump-1.fbx must lift hands athletically during jump (maxHandY=$maxJumpHandY)", maxJumpHandY > 1.02f)
-    assertTrue("Jump-1.fbx must tuck knees/feet naturally in mid-air (range=${maxJumpFootY - minJumpFootY})", (maxJumpFootY - minJumpFootY) > 0.14f)
+    assertTrue("Unarmed Jump (1).fbx must keep preserveWeaponArms=false", mixer.activeDirectSample?.preserveWeaponArms == false)
+    assertTrue("Jump (1).fbx must lift hands athletically during jump (maxHandY=$maxJumpHandY)", maxJumpHandY > 0.88f)
+    assertTrue("Jump (1).fbx must tuck knees/feet naturally in mid-air (range=${maxJumpFootY - minJumpFootY})", (maxJumpFootY - minJumpFootY) > 0.14f)
 
     // Verify landing tail keeps smooth transition for a few frames then fades to 0
     val idleBase = com.example.game.gl.GlbGpuModel.buildHumanoidPose(
@@ -933,7 +939,7 @@ class FbxAnimLoaderTest {
       isShooting = false, hasSpecialOverride = false, equippedWeapon = WeaponType.FISTS, aimNorm = 0f,
       isSwimming = false, isJumping = false, jumpVelYNorm = 0f,
     )
-    assertTrue("Landing tail must hold smooth Jump-1.fbx recovery on touchdown (w=${mixer.activeDirectWeight})", mixer.activeDirectWeight > 0.3f)
+    assertTrue("Landing tail must hold smooth Jump (1).fbx recovery on touchdown (w=${mixer.activeDirectWeight})", mixer.activeDirectWeight > 0.3f)
     repeat(30) {
       mixer.updateAndEvaluatePose(
         dtSec = 0.0167f, basePose = idleBase, speedNorm = 0f, isMovingOnFoot = false,
@@ -943,7 +949,7 @@ class FbxAnimLoaderTest {
     }
     assertTrue("After landing recovery, direct jump weight must fade cleanly to 0 (w=${mixer.activeDirectWeight})", mixer.activeDirectWeight < 0.02f)
 
-    // Verify armed jump preserves weapon grip arms while driving legs/torso via Jump-1.fbx
+    // Verify armed jump preserves weapon grip arms while driving legs/torso via Jump (1).fbx
     mixer.updateAndEvaluatePose(
       dtSec = 0.05f, basePose = idleBase, speedNorm = 0.5f, isMovingOnFoot = false,
       isShooting = false, hasSpecialOverride = false, equippedWeapon = WeaponType.ASSAULT_RIFLE, aimNorm = 0f,

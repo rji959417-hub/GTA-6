@@ -142,7 +142,7 @@ val syncPublicGlbAssets =
           "low_poly_city_v2.glb",
           "pack_-_low_poly_-_15_building.glb",
           "Running (1).fbx",
-          "Jump-1.fbx",
+          "Jump (1).fbx",
           "Swimming.fbx",
         )
       },

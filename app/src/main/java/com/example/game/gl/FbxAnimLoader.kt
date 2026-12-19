@@ -198,11 +198,12 @@ data class FbxAnimationClip(
         hipsRollOffsetDeg = -clampedTurn * 14f
       }
       FbxPoseMode.JUMP -> {
-        // Keep natural downward crouch/landing dip while letting GameSimulation drive parabolic air height.
+        // Keep exact Mixamo Jump (1).fbx bone rotations unmodified (no artificial roll tilt);
+        // keep only subtle downward crouch/landing dip while GameSimulation drives parabolic air height.
         hipsDeltaY =
           if (rawDeltaY < 0f) (rawDeltaY * 0.85f).coerceIn(-0.20f, 0f)
-          else (rawDeltaY * 0.14f).coerceIn(0f, 0.045f)
-        hipsRollOffsetDeg = -clampedTurn * 6f
+          else 0f
+        hipsRollOffsetDeg = 0f
       }
       FbxPoseMode.IDLE -> {
         hipsDeltaY = 0f
