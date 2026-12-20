@@ -491,7 +491,7 @@ class BattleRoyaleBotController(private val sim: GameSimulation) {
       if (d <= maxDetect && abs(ped.y - sim.playerY) < 9.5f) {
         val los = sim.hasLineOfSight(ped.x, ped.y + 1.35f, ped.z, sim.playerX, sim.playerY + 1.25f, sim.playerZ)
         if (los || ped.isHostileTarget || ped.reactionState == NpcReactionState.FIGHTING_BACK) {
-          val hpBias = if (sim.playerHealth < 45f) 0.78f else 1.0f
+          val hpBias = if (sim.playerHealth < 90f) 0.78f else 1.0f
           val score = d * (if (los) 0.80f else 1.25f) * hpBias
           bestScore = score
           bestTarget = BotTarget.PlayerTarget

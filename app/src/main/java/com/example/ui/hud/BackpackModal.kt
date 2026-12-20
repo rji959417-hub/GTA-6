@@ -163,7 +163,7 @@ fun BackpackModal(
             color = GoldenHour,
           )
           Text(
-            text = "HP ${hud.playerHealth}/100 · ${hud.equippedWeapon.displayName}",
+            text = "HP ${hud.playerHealth}/${hud.playerMaxHealth} · ${hud.equippedWeapon.displayName}",
             style = MaterialTheme.typography.labelSmall,
             color = PalmMint,
           )

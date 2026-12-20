@@ -499,7 +499,7 @@ fun HudCustomizeOverlay(
       ) {
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
           Text("EP 250/250", fontSize = (8f * statusS).sp, fontWeight = FontWeight.Bold, color = Color(0xFFFFCA28))
-          Text("HP 100/100", fontSize = (8f * statusS).sp, fontWeight = FontWeight.Bold, color = Color.White)
+          Text("HP 200/200", fontSize = (8f * statusS).sp, fontWeight = FontWeight.Bold, color = Color.White)
         }
         Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
           Box(modifier = Modifier.width((126f * statusS).dp).height((4f * statusS).dp).background(Color(0xFFFFB300)))

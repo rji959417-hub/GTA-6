@@ -295,7 +295,7 @@ fun ViceHorizonScreen(
     wasPlayingInMatch = true
     postMatchRecommendationBanner = null
     if (!settingsData.autoQuickMessages) return@LaunchedEffect
-    val isLowHp = hud.playerHealth in 1..35
+    val isLowHp = hud.playerHealth in 1..70
     if (isLowHp && !prevAutoMsgLowHp) {
       sim.sendQuickMessage("Need Medkit!")
     }
@@ -1682,10 +1682,10 @@ fun ViceHorizonScreen(
                   color = Color(0xFFFFCA28),
                 )
                 Text(
-                  text = "HP ${hud.playerHealth}/100",
+                  text = "HP ${hud.playerHealth}/${hud.playerMaxHealth}",
                   fontSize = if (compactLandscape) 8.sp else 9.sp,
                   fontWeight = FontWeight.ExtraBold,
-                  color = if (hud.playerHealth < 35) SunsetCoral else Color.White,
+                  color = if (hud.playerHealth < 70) SunsetCoral else Color.White,
                 )
               }
               Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -1710,9 +1710,9 @@ fun ViceHorizonScreen(
                 ) {
                   Box(
                     modifier =
-                      Modifier.fillMaxWidth((hud.playerHealth / 100f).coerceIn(0f, 1f))
+                      Modifier.fillMaxWidth((hud.playerHealth / hud.playerMaxHealth.coerceAtLeast(1).toFloat()).coerceIn(0f, 1f))
                         .fillMaxHeight()
-                        .background(if (hud.playerHealth < 35) SunsetCoral else Color.White),
+                        .background(if (hud.playerHealth < 70) SunsetCoral else Color.White),
                   )
                 }
               }
@@ -1755,7 +1755,7 @@ fun ViceHorizonScreen(
                 },
                 diameter = medkitD,
                 badgeText = "${hud.medkitCount}",
-                isActive = hud.medkitCount > 0 && hud.playerHealth < 70,
+                isActive = hud.medkitCount > 0 && hud.playerHealth < 140,
                 activeAccent = PalmMint,
                 modifier =
                   Modifier.align(Alignment.BottomStart)

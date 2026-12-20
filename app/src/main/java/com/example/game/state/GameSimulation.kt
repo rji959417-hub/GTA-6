@@ -88,7 +88,7 @@ class GameSimulation(var world: WorldData) {
   var isSwimming: Boolean = false
 
   // Health, economy, sitting, scope, weapons & street combat state
-  var playerHealth: Float = 100f
+  var playerHealth: Float = PLAYER_MAX_HP
   var playerCash: Int = 1200
   var wantedLevel: Int = 0
   private var wantedDecaySec: Float = 0f
@@ -896,8 +896,8 @@ class GameSimulation(var world: WorldData) {
     if (skillAlokCooldownSec > 0f) skillAlokCooldownSec = max(0f, skillAlokCooldownSec - dt)
     if (skillAlokActiveSec > 0f) {
       skillAlokActiveSec = max(0f, skillAlokActiveSec - dt)
-      if (playerHealth < 100f) {
-        playerHealth = min(100f, playerHealth + 4.5f * dt)
+      if (playerHealth < PLAYER_MAX_HP) {
+        playerHealth = min(PLAYER_MAX_HP, playerHealth + 4.5f * dt)
       }
     }
 
@@ -910,9 +910,9 @@ class GameSimulation(var world: WorldData) {
     }
     if (regenCooldownSec > 0f) {
       regenCooldownSec = max(0f, regenCooldownSec - dt)
-    } else if (!isPlayerKnockedDown && playerHealth > 0f && playerHealth < 100f) {
+    } else if (!isPlayerKnockedDown && playerHealth > 0f && playerHealth < PLAYER_MAX_HP) {
       val rate = if (isSitting) 5.0f else 2.0f
-      playerHealth = min(100f, playerHealth + rate * dt)
+      playerHealth = min(PLAYER_MAX_HP, playerHealth + rate * dt)
     }
 
     if (planeActiveInSky) {
@@ -1060,7 +1060,7 @@ class GameSimulation(var world: WorldData) {
     airborneLaunchVz = 0f
     camLandingDipY = 0f
     camImpactShake = 0f
-    playerHealth = 100f
+    playerHealth = PLAYER_MAX_HP
     playerVestLevel = 0
     playerVestDurability = 0f
     playerHelmetLevel = 0
@@ -2003,12 +2003,12 @@ class GameSimulation(var world: WorldData) {
       showBanner("NO MEDKITS IN BAG")
       return false
     }
-    if (playerHealth >= 99.5f) {
+    if (playerHealth >= PLAYER_MAX_HP - 0.5f) {
       showBanner("HEALTH ALREADY FULL")
       return false
     }
     bagItems.remove(med)
-    playerHealth = min(100f, playerHealth + med.kind.healAmount)
+    playerHealth = min(PLAYER_MAX_HP, playerHealth + med.kind.healAmount)
     onCombatSfx?.invoke(CombatSfxEvent.FRIEND)
     showBanner("MEDKIT USED · HP ${playerHealth.toInt()}")
     return true
@@ -2232,12 +2232,12 @@ class GameSimulation(var world: WorldData) {
     val item = bagItems[idx]
     return when (item.kind.category) {
       LootCategory.MEDICAL -> {
-        if (playerHealth >= 99.5f) {
+        if (playerHealth >= PLAYER_MAX_HP - 0.5f) {
           showBanner("HEALTH ALREADY FULL")
           false
         } else {
           bagItems.removeAt(idx)
-          playerHealth = min(100f, playerHealth + item.kind.healAmount)
+          playerHealth = min(PLAYER_MAX_HP, playerHealth + item.kind.healAmount)
           onCombatSfx?.invoke(CombatSfxEvent.FRIEND)
           showBanner("MEDKIT USED · +${item.kind.healAmount.toInt()} HP")
           true
@@ -2370,7 +2370,7 @@ class GameSimulation(var world: WorldData) {
     revivingFriendId = null
     reviveElapsedSec = 0f
     spectatedKillerPedId = null
-    playerHealth = 100f
+    playerHealth = PLAYER_MAX_HP
     wantedLevel = 0
     policeDispatchDelaySec = 0f
     isPoliceDispatchPending = false
@@ -6300,7 +6300,7 @@ class GameSimulation(var world: WorldData) {
     isPlayerKnockedDown = false
     isPlayerEliminated = false
     isSpectatingKiller = false
-    playerHealth = 75f
+    playerHealth = 150f
     playerFallProgress = 0f
     playerKnockBleedoutSec = 0f
     allyRevivingPlayerId = null
@@ -7250,7 +7250,7 @@ class GameSimulation(var world: WorldData) {
       return false
     }
     playerCash -= 25
-    playerHealth = min(100f, playerHealth + 35f)
+    playerHealth = min(PLAYER_MAX_HP, playerHealth + 35f)
     val item = stall.kind.itemNames.firstOrNull() ?: "Produce"
     onCombatSfx?.invoke(CombatSfxEvent.CASH)
     showBanner("BOUGHT $item · +35 HP")
@@ -8304,6 +8304,7 @@ class GameSimulation(var world: WorldData) {
       planeZ = planeZ,
       planeYawRad = planeYawRad,
       playerHealth = playerHealth.toInt(),
+      playerMaxHealth = PLAYER_MAX_HP.toInt(),
       playerCash = playerCash,
       wantedLevel = wantedLevel,
       equippedWeapon = equippedWeapon,
@@ -8587,7 +8588,7 @@ class GameSimulation(var world: WorldData) {
       worldLootItems.any { CollisionSolver.distXZ(playerX, playerZ, it.x, it.z) < 16f }
     val pool = input.customQuickMessages
     return when {
-      playerHealth <= 45f && !hasMedkit -> pool.firstOrNull { it.contains("Medkit", ignoreCase = true) || it.contains("Help", ignoreCase = true) } ?: "Need Medkit!"
+      playerHealth <= 70f && !hasMedkit -> pool.firstOrNull { it.contains("Medkit", ignoreCase = true) || it.contains("Help", ignoreCase = true) } ?: "Need Medkit!"
       !insideZone -> pool.firstOrNull { it.contains("Zone", ignoreCase = true) } ?: "Move to Safe Zone!"
       enemyClose -> pool.firstOrNull { it.contains("Enemy", ignoreCase = true) || it.contains("Attack", ignoreCase = true) || it.contains("Rush", ignoreCase = true) } ?: "Enemy ahead!"
       lootClose -> pool.firstOrNull { it.contains("Suppl", ignoreCase = true) } ?: "Supplies here!"
@@ -9549,6 +9550,7 @@ class GameSimulation(var world: WorldData) {
   }
 
   companion object {
+    const val PLAYER_MAX_HP = 200f
     const val MAX_BAG_SLOTS = 8
     const val PLAYTIME_COIN_INTERVAL_SEC = 60f
     const val PLAYTIME_COINS_PER_MINUTE = 50
