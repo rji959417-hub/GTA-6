@@ -56,6 +56,7 @@ class ViceGameViewModel(
   val permanentPlayerCode: StateFlow<String> = _permanentPlayerCode.asStateFlow()
 
   private var activeCloudInvite: SquadInviteDoc? = null
+  var hasCompletedStartupSequence: Boolean = false
   private var hasDisplayedCloudInvite = false
   private var activeSquadId: String? = null
   private var currentSquadRoom: SquadRoom? = null

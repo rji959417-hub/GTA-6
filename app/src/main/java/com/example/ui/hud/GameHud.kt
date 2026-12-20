@@ -145,6 +145,8 @@ fun ViceHorizonScreen(
   onUpdateSoundSettings: (Int, Int, Int, Boolean, Boolean, Boolean) -> Unit = { _, _, _, _, _, _ -> },
   onPlaySoundPreview: (CombatSfxEvent) -> Unit = {},
   onHudForceRefresh: () -> Unit,
+  showStartupSequence: Boolean = false,
+  onStartupSequenceComplete: () -> Unit = {},
 ) {
   val context = LocalContext.current
   val haptics = LocalHapticFeedback.current
@@ -572,7 +574,7 @@ fun ViceHorizonScreen(
 
     // 3. Free Fire-Style 3D Squad Lobby Overlay
     AnimatedVisibility(
-      visible = !hud.isPlaying && !hud.isGunShopOpen && !hud.isStyleShopOpen && !isProfileOpen,
+      visible = !showStartupSequence && !hud.isPlaying && !hud.isGunShopOpen && !hud.isStyleShopOpen && !isProfileOpen,
       enter = fadeIn(),
       exit = fadeOut(),
     ) {
@@ -2492,6 +2494,15 @@ fun ViceHorizonScreen(
         onClose = { isProfileOpen = false },
         outOfMatchVibration = settingsData.outOfMatchVibration,
         allowOthersToViewRole = settingsData.allowOthersToViewRole,
+      )
+    }
+
+    // Original NS Arena startup sequence (plays once per app launch before the lobby)
+    if (showStartupSequence && !hud.isPlaying) {
+      StartupSequenceOverlay(
+        renderer = renderer,
+        isAudioMuted = hud.isMuted,
+        onSequenceComplete = onStartupSequenceComplete,
       )
     }
   }

@@ -941,6 +941,7 @@ class GlbGpuModel private constructor(
     isDrivingCar: Boolean = false,
     carSteerAngleRad: Float = 0f,
     activeEmote: EmoteType = EmoteType.NONE,
+    extraHeadTurnYawDeg: Float = 0f,
   ) {
     if (!stats.rig.hasLocomotionRig && embeddedClips.isEmpty()) return
     val safeDt = dtSec.coerceIn(0.001f, 0.1f)
@@ -1111,6 +1112,7 @@ class GlbGpuModel private constructor(
       fbxDirectWeight = if (stats.rig.hasLocomotionRig) animMixer.activeDirectWeight else 0f,
       fbxPrevDirectSample = if (stats.rig.hasLocomotionRig) animMixer.prevDirectSample else null,
       fbxCrossFadeAlpha = if (stats.rig.hasLocomotionRig) animMixer.directCrossFadeAlpha else 1f,
+      extraHeadTurnYawDeg = extraHeadTurnYawDeg,
     )
     needsInitialIdleUpload = false
     for (i in gpuParts.indices) {
@@ -1189,6 +1191,20 @@ class GlbGpuModel private constructor(
     }
     GLES20.glUniform1f(uEmissive, 0f)
     GLES20.glUniform1f(uAlpha, 1f)
+  }
+
+  /** Draws raw animated part geometry with the currently bound shader (used for startup dual-rim lighting). */
+  fun drawGeometryOnly() {
+    flushInitialIdleUploadIfNeeded()
+    for (part in gpuParts) {
+      if (part.material.doubleSided) {
+        GLES20.glDisable(GLES20.GL_CULL_FACE)
+      }
+      part.mesh.draw()
+      if (part.material.doubleSided) {
+        GLES20.glEnable(GLES20.GL_CULL_FACE)
+      }
+    }
   }
 
   fun drawLitWithAppearance(

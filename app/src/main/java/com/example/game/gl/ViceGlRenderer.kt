@@ -75,6 +75,20 @@ class ViceGlRenderer(
     private set
   @Volatile var isSceneReady: Boolean = false
     private set
+  @Volatile var startupSequenceActive: Boolean = true
+  @Volatile var startupPhase: StartupPhase = StartupPhase.SPLASH
+  @Volatile var startupLoadingProgress: Float = 0f
+    private set
+  @Volatile var startupLoadingStatus: String = "Initializing engine…"
+    private set
+  @Volatile var startupLoadingElapsedSec: Float = 0f
+  @Volatile var startupBurstProgress: Float = 0f
+  @Volatile var startupAssetsReady: Boolean = false
+    private set
+  private var startupArenaRenderer: StartupArenaRenderer? = null
+  private val startupCamPos = FloatArray(3)
+  private val startupHeroMat = FloatArray(16)
+  private var startupHeroAnimTimeSec = 0f
 
   private var adaptiveLodScale: Float = 1.0f
   private var shadowUpdateIntervalFrames: Int = 1
@@ -399,6 +413,8 @@ class ViceGlRenderer(
     lobbyBgShader?.release()
     lobbyBgShader = null
     lobbyBgVerts = null
+    startupArenaRenderer?.release()
+    startupArenaRenderer = null
     preloadedAirForceOne?.recycleBitmaps()
     preloadedAirForceOne = null
     baseAssetsAttempted = false
@@ -1046,7 +1062,15 @@ class ViceGlRenderer(
     }
 
     if (worldInitStage < 12) {
-      renderBootSkyFrame()
+      if (startupSequenceActive && startupPhase == StartupPhase.SPLASH) {
+        GLES20.glClearColor(0f, 0f, 0f, 1f)
+        GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT or GLES20.GL_DEPTH_BUFFER_BIT)
+      } else if (startupSequenceActive && startupPhase == StartupPhase.LOADING) {
+        drawStartupArenaFrame(dtSec = 0.016f, isBurst = false, allowHeroDraw = false)
+      } else {
+        renderBootSkyFrame()
+      }
+      updateRealStartupLoadingProgress()
       try {
         when (worldInitStage) {
           0 -> {
@@ -1389,42 +1413,69 @@ class ViceGlRenderer(
 
       updateGlbHeroPoseForFrame(dt)
 
-      val useHangarLobby = !sim.isPlaying && ensureLobbyHangarResources()
-      val shadowsEnabled = !useHangarLobby && hasShadowMap && sim.input.graphicsQualityLevel >= 1
-      val shouldRenderShadowsThisFrame =
-        shadowsEnabled &&
-          (!shadowRenderedOnce || sim.isScoped || (frameCounter % shadowUpdateIntervalFrames == 0))
-      if (shouldRenderShadowsThisFrame) {
-        GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, shadowFbo)
-        GLES20.glViewport(0, 0, shadowSize, shadowSize)
-        GLES20.glClear(GLES20.GL_DEPTH_BUFFER_BIT)
-        GLES20.glEnable(GLES20.GL_POLYGON_OFFSET_FILL)
-        GLES20.glPolygonOffset(2.0f, 4.0f)
+      updateRealStartupLoadingProgress()
 
-        shadowShader.use()
-        val uLightMvp = shadowShader.loc("uLightMvp")
-        val uTime = shadowShader.loc("uTime")
-        val uWind = shadowShader.loc("uWind")
-        GLES20.glUniform1f(uTime, sim.worldTimeSec)
-
-        renderShadowCasters(uLightMvp, uWind)
-
-        GLES20.glDisable(GLES20.GL_POLYGON_OFFSET_FILL)
-        GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0)
-        shadowRenderedOnce = true
+      // Release startup GPU resources cleanly as soon as startup sequence completes or is skipped
+      if (!startupSequenceActive || startupPhase == StartupPhase.DONE) {
+        if (startupArenaRenderer != null) {
+          startupArenaRenderer?.release()
+          startupArenaRenderer = null
+        }
       }
 
-      GLES20.glViewport(0, 0, viewWidth, viewHeight)
-      if (useHangarLobby) {
-        drawHangarLobbyFrame()
+      if (startupSequenceActive && !sim.isPlaying) {
+        GLES20.glViewport(0, 0, viewWidth, viewHeight)
+        when (startupPhase) {
+          StartupPhase.SPLASH -> {
+            GLES20.glClearColor(0f, 0f, 0f, 1f)
+            GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT or GLES20.GL_DEPTH_BUFFER_BIT)
+          }
+          StartupPhase.LOADING -> {
+            drawStartupArenaFrame(dtSec = dt, isBurst = false, allowHeroDraw = true)
+          }
+          StartupPhase.INTRO_BURST -> {
+            drawStartupArenaFrame(dtSec = dt, isBurst = true, allowHeroDraw = true)
+          }
+          StartupPhase.DONE -> Unit
+        }
       } else {
-        GLES20.glClearColor(skyHorizon[0], skyHorizon[1], skyHorizon[2], 1f)
-        GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT or GLES20.GL_DEPTH_BUFFER_BIT)
+        val useHangarLobby = !sim.isPlaying && ensureLobbyHangarResources()
+        val shadowsEnabled = !useHangarLobby && hasShadowMap && sim.input.graphicsQualityLevel >= 1
+        val shouldRenderShadowsThisFrame =
+          shadowsEnabled &&
+            (!shadowRenderedOnce || sim.isScoped || (frameCounter % shadowUpdateIntervalFrames == 0))
+        if (shouldRenderShadowsThisFrame) {
+          GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, shadowFbo)
+          GLES20.glViewport(0, 0, shadowSize, shadowSize)
+          GLES20.glClear(GLES20.GL_DEPTH_BUFFER_BIT)
+          GLES20.glEnable(GLES20.GL_POLYGON_OFFSET_FILL)
+          GLES20.glPolygonOffset(2.0f, 4.0f)
 
-        drawSkyDome()
-        drawWorldOpaque()
-        drawWater()
-        drawGlassWindowsAndWindshields()
+          shadowShader.use()
+          val uLightMvp = shadowShader.loc("uLightMvp")
+          val uTime = shadowShader.loc("uTime")
+          val uWind = shadowShader.loc("uWind")
+          GLES20.glUniform1f(uTime, sim.worldTimeSec)
+
+          renderShadowCasters(uLightMvp, uWind)
+
+          GLES20.glDisable(GLES20.GL_POLYGON_OFFSET_FILL)
+          GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0)
+          shadowRenderedOnce = true
+        }
+
+        GLES20.glViewport(0, 0, viewWidth, viewHeight)
+        if (useHangarLobby) {
+          drawHangarLobbyFrame()
+        } else {
+          GLES20.glClearColor(skyHorizon[0], skyHorizon[1], skyHorizon[2], 1f)
+          GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT or GLES20.GL_DEPTH_BUFFER_BIT)
+
+          drawSkyDome()
+          drawWorldOpaque()
+          drawWater()
+          drawGlassWindowsAndWindshields()
+        }
       }
 
       val targetFrameNs =
@@ -3228,6 +3279,235 @@ class ViceGlRenderer(
     GLES20.glGenerateMipmap(GLES20.GL_TEXTURE_2D)
     GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, 0)
     return texId
+  }
+
+  private fun updateRealStartupLoadingProgress() {
+    // 1. Engine & shader staging (0.00 -> 0.28)
+    val stageFrac = (worldInitStage.toFloat() / 12f).coerceIn(0f, 1f)
+    // 2. Terrain chunk generation & GPU upload (0.28 -> 0.45)
+    val terrainFrac =
+      when {
+        isSceneReady -> 1f
+        preloadedTerrain != null -> {
+          val total = preloadedTerrain?.size?.coerceAtLeast(1) ?: 1
+          (stagedTerrainChunks.size.toFloat() / total.toFloat()).coerceIn(0f, 1f)
+        }
+        else -> 0f
+      }
+    // 3. cyber_male_charector.glb + Idle/Rifle/Run/Jump FBX animations (0.45 -> 0.74)
+    val classicHero = heroModels[HeroCharacterModel.CLASSIC_GLB]
+    val heroFrac =
+      when {
+        classicHero != null -> {
+          val clipBonus =
+            (if (classicHero.hasIdleFbxClip) 0.08f else 0f) +
+              (if (classicHero.hasRifleIdleFbxClip) 0.04f else 0f) +
+              (if (classicHero.hasRunningFbxClip) 0.04f else 0f)
+          (0.84f + clipBonus).coerceIn(0f, 1f)
+        }
+        preloadedHeroModels.containsKey(HeroCharacterModel.CLASSIC_GLB) -> 0.65f
+        requestedHeroQueue.contains(HeroCharacterModel.CLASSIC_GLB) -> 0.25f
+        else -> 0.05f
+      }
+    // 4. Weapon GLBs + drop plane preload/upload (0.74 -> 0.88)
+    val weaponCount = (weaponGlbModels.size + preloadedWeaponModels.size).coerceAtMost(3)
+    val planeReady = if (airForceOneModel != null || preloadedAirForceOne != null) 1f else 0f
+    val gearFrac = ((weaponCount.toFloat() / 3f) * 0.75f + planeReady * 0.25f).coerceIn(0f, 1f)
+    // 5. Lobby hangar backdrop texture ready (0.88 -> 1.00)
+    val hangarReady = if (lobbyHangarTexId != 0 || lobbyHangarLoadAttempted) 1f else 0f
+
+    val rawProgress =
+      stageFrac * 0.28f +
+        terrainFrac * 0.17f +
+        heroFrac * 0.29f +
+        gearFrac * 0.14f +
+        hangarReady * 0.12f
+
+    val status =
+      when {
+        worldInitStage < 6 -> "Initializing shaders & audio…"
+        worldInitStage < 11 -> "Compiling arena lighting…"
+        !isSceneReady -> "Building terrain chunks…"
+        classicHero == null -> "Loading cyber_male_charector.glb…"
+        weaponCount < 3 -> "Loading weapon models & FBX clips…"
+        hangarReady < 1f -> "Loading hangar bay…"
+        else -> "Arena ready"
+      }
+
+    val clamped = rawProgress.coerceIn(0f, 1f)
+    // Keep progress strictly monotonic so the hexagon bar never flickers backward
+    if (clamped >= startupLoadingProgress) {
+      startupLoadingProgress = clamped
+    }
+    startupLoadingStatus = status
+    // Mark assets genuinely ready once core world + primary hero GLB + hangar backdrop are loaded
+    if (isSceneReady && classicHero != null && hangarReady >= 1f) {
+      startupLoadingProgress = 1f
+      startupLoadingStatus = "Arena ready"
+      startupAssetsReady = true
+    } else if (isSceneReady && classicHero != null && weaponCount >= 1) {
+      // Kick off hangar backdrop texture load while still on the loading screen so the crossfade is instant
+      ensureLobbyHangarResources()
+    }
+  }
+
+  private fun drawStartupArenaFrame(
+    dtSec: Float,
+    isBurst: Boolean,
+    allowHeroDraw: Boolean,
+  ) {
+    val arena = startupArenaRenderer ?: StartupArenaRenderer().also { startupArenaRenderer = it }
+    if (!arena.ensureInitialized()) {
+      GLES20.glClearColor(0.015f, 0.025f, 0.068f, 1f)
+      GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT or GLES20.GL_DEPTH_BUFFER_BIT)
+      return
+    }
+
+    val burstP = if (isBurst) startupBurstProgress.coerceIn(0f, 1f) else 0f
+    val vp =
+      arena.computeCamera(
+        viewWidth = viewWidth,
+        viewHeight = viewHeight,
+        phase = if (isBurst) StartupPhase.INTRO_BURST else StartupPhase.LOADING,
+        loadingElapsedSec = startupLoadingElapsedSec,
+        burstProgress = burstP,
+        outCamPos = startupCamPos,
+      )
+
+    GLES20.glClearColor(0.014f, 0.024f, 0.068f, 1f)
+    GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT or GLES20.GL_DEPTH_BUFFER_BIT)
+    arena.drawArenaBackdropAndFloor(elapsedTimeSec, burstP, isBurst)
+
+    // Energy ring expands right behind the hero's upper body during Intro Burst
+    if (isBurst) {
+      arena.drawIntroEnergyRing(burstP)
+    }
+
+    if (!allowHeroDraw) return
+
+    // Always showcase cyber_male_charector.glb (CLASSIC_GLB) playing Idle.fbx
+    val hero = heroModels[HeroCharacterModel.CLASSIC_GLB] ?: heroGlbModel ?: return
+    startupHeroAnimTimeSec += dtSec
+
+    // Short confident head turn during Intro Burst (smooth glance left-to-center toward camera)
+    val headTurnYawDeg =
+      if (!isBurst) {
+        0f
+      } else {
+        when {
+          burstP < 0.18f -> 0f
+          burstP < 0.52f -> {
+            val k = ((burstP - 0.18f) / 0.34f).coerceIn(0f, 1f)
+            val s = k * k * (3f - 2f * k)
+            -18f * s
+          }
+          burstP < 0.85f -> {
+            val k = ((burstP - 0.52f) / 0.33f).coerceIn(0f, 1f)
+            val s = k * k * (3f - 2f * k)
+            -18f + 22f * s
+          }
+          else -> {
+            val k = ((burstP - 0.85f) / 0.15f).coerceIn(0f, 1f)
+            4f * (1f - k)
+          }
+        }
+      }
+
+    hero.updateAnimation(
+      walkCycle = 0f,
+      speedNorm = 0f,
+      isSprinting = false,
+      isSwimming = false,
+      fallProgress = 0f,
+      worldTimeSec = startupHeroAnimTimeSec,
+      dtSec = dtSec,
+      equippedWeapon = WeaponType.FISTS,
+      inLobby = true,
+      extraHeadTurnYawDeg = headTurnYawDeg,
+    )
+
+    // Stand on glowing hexagon pad at (0,0,0), angled slightly toward screen center
+    val heroYawRad = if (isBurst) -0.18f * (1f - burstP * 0.65f) else -0.24f
+    GlbGpuModel.computePlayerTransform(
+      outMatrix = startupHeroMat,
+      x = 0f,
+      y = 0f,
+      z = 0f,
+      yawRad = heroYawRad,
+      fallProgress = 0f,
+      sitProgress = 0f,
+      proneProgress = 0f,
+      landingReaction = null,
+      landingProgress = 0f,
+      hasSkeletalRig = hero.stats.rig.hasLocomotionRig,
+      walkCycle = 0f,
+      speedNorm = 0f,
+      isSprinting = false,
+      isGrounded = true,
+      hasFbxDirectRun = hero.hasRunningFbxClip || hero.hasIdleFbxClip || hero.hasRifleIdleFbxClip,
+    )
+
+    // Crisp cool key light + dark arena fill so details stay sharp before dual rim pass
+    val prevVp = FloatArray(16)
+    System.arraycopy(viewProjMat, 0, prevVp, 0, 16)
+    System.arraycopy(vp, 0, viewProjMat, 0, 16)
+
+    sunDir[0] = -0.35f; sunDir[1] = 0.68f; sunDir[2] = 0.64f
+    sunColor[0] = 0.80f; sunColor[1] = 0.90f; sunColor[2] = 1.00f
+    skyZenith[0] = 0.14f; skyZenith[1] = 0.24f; skyZenith[2] = 0.36f
+    skyHorizon[0] = 0.28f; skyHorizon[1] = 0.20f; skyHorizon[2] = 0.34f
+    nightFactor = 0.26f
+
+    worldShader.use()
+    bindCommonWorldUniforms()
+    GLES20.glUniform3f(worldShader.loc("uCamPos"), startupCamPos[0], startupCamPos[1], startupCamPos[2])
+    val uModel = worldShader.loc("uModel")
+    val uBaseColor = worldShader.loc("uBaseColor")
+    val uMaterialType = worldShader.loc("uMaterialType")
+    val uEmissive = worldShader.loc("uEmissive")
+    val uMetallic = worldShader.loc("uMetallic")
+    val uRoughness = worldShader.loc("uRoughness")
+    val uAlpha = worldShader.loc("uAlpha")
+    val uWind = worldShader.loc("uWind")
+    val uUseBaseTex = worldShader.loc("uUseBaseTex")
+    val uBaseTex = worldShader.loc("uBaseTex")
+    val uHasShadowMap = worldShader.loc("uHasShadowMap")
+    val uHeadlightOn = worldShader.loc("uHeadlightOn")
+
+    GLES20.glUniform1f(uWind, 0f)
+    GLES20.glUniform1f(uHasShadowMap, 0f)
+    GLES20.glUniform1f(uHeadlightOn, 0f)
+    GLES20.glUniform1f(uUseBaseTex, 0f)
+    GLES20.glUniform1f(uEmissive, 0f)
+    GLES20.glUniform1f(uAlpha, 1f)
+
+    GLES20.glEnable(GLES20.GL_DEPTH_TEST)
+    GLES20.glEnable(GLES20.GL_CULL_FACE)
+    GLES20.glCullFace(GLES20.GL_BACK)
+
+    hero.drawLit(
+      baseMatrix = startupHeroMat,
+      uModel = uModel,
+      uBaseColor = uBaseColor,
+      uMaterialType = uMaterialType,
+      uEmissive = uEmissive,
+      uMetallic = uMetallic,
+      uRoughness = uRoughness,
+      uAlpha = uAlpha,
+      uUseBaseTex = uUseBaseTex,
+      uBaseTex = uBaseTex,
+    )
+
+    // Layer dual electric cyan (left) & hot magenta (right) Fresnel rim lighting
+    val rimIntensity = if (isBurst) 1.05f + 0.55f * sin(burstP * kotlin.math.PI.toFloat()) else 0.96f
+    arena.drawDualRimOverlay(
+      hero = hero,
+      heroBaseMat = startupHeroMat,
+      camPos = startupCamPos,
+      intensity = rimIntensity,
+    )
+
+    System.arraycopy(prevVp, 0, viewProjMat, 0, 16)
   }
 
   private fun ensureLobbyHangarResources(): Boolean {

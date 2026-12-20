@@ -3317,6 +3317,7 @@ object GlbLoader {
       fbxDirectWeight: Float = 0f,
       fbxPrevDirectSample: FbxDirectSkeletonSample? = null,
       fbxCrossFadeAlpha: Float = 1f,
+      extraHeadTurnYawDeg: Float = 0f,
     ) {
       val nodes = model.nodes
       val rig = model.rig
@@ -3338,7 +3339,7 @@ object GlbLoader {
           val hasParent = node.parentIndex in nodes.indices
           val parentDelta = if (hasParent) nodeDeltaMats[node.parentIndex] else null
 
-          computeNodeDelta(nodeIdx, rig, pose, localDelta)
+          computeNodeDelta(nodeIdx, rig, pose, localDelta, extraHeadTurnYawDeg)
           if (parentDelta != null) {
             mulMat4(nodeDeltaMats[nodeIdx], parentDelta, localDelta)
           } else {
@@ -3357,9 +3358,9 @@ object GlbLoader {
       }
 
       if (computeDirect && fbxDirectSample != null) {
-        evaluateFbxDirectNodeMats(pose, fbxDirectSample, fbxDeltaMats, fbxNormMats)
+        evaluateFbxDirectNodeMats(pose, fbxDirectSample, fbxDeltaMats, fbxNormMats, extraHeadTurnYawDeg)
         if (computeCrossDirect && fbxPrevDirectSample != null) {
-          evaluateFbxDirectNodeMats(pose, fbxPrevDirectSample, fbxFromDeltaMats, fbxFromNormMats)
+          evaluateFbxDirectNodeMats(pose, fbxPrevDirectSample, fbxFromDeltaMats, fbxFromNormMats, extraHeadTurnYawDeg)
           for (i in nodes.indices) {
             blendRigidScaledMat4(fbxNormMats[i], fbxFromNormMats[i], fbxNormMats[i], crossAlpha)
           }
@@ -3703,6 +3704,7 @@ object GlbLoader {
       rig: HumanRigMapping,
       pose: GlbCharacterPose,
       out: FloatArray,
+      extraHeadTurnYawDeg: Float = 0f,
     ) {
       var rx = 0f
       var ry = 0f
@@ -3740,13 +3742,13 @@ object GlbLoader {
         rig.neck -> {
           val hasDedicatedNeckPitch = abs(pose.neckPitchDeg) > 0.01f
           rx = pose.neckPitchDeg + pose.headPitchDeg * (if (hasDedicatedNeckPitch) 0.14f else 0.40f)
-          ry = pose.headYawDeg * 0.40f
+          ry = pose.headYawDeg * 0.40f + extraHeadTurnYawDeg * 0.40f
           rz = pose.headRollDeg * 0.40f
         }
         rig.head -> {
           val hasDedicatedNeckPitch = abs(pose.neckPitchDeg) > 0.01f
           rx = pose.headPitchDeg * (if (hasDedicatedNeckPitch) 0.86f else 0.60f)
-          ry = pose.headYawDeg * 0.60f
+          ry = pose.headYawDeg * 0.60f + extraHeadTurnYawDeg * 0.60f
           rz = pose.headRollDeg * 0.60f
         }
         rig.leftShoulder -> {
@@ -3905,6 +3907,7 @@ object GlbLoader {
       sample: FbxDirectSkeletonSample,
       outDeltaMats: Array<FloatArray> = fbxDeltaMats,
       outNormMats: Array<FloatArray> = fbxNormMats,
+      extraHeadTurnYawDeg: Float = 0f,
     ) {
       val nodes = model.nodes
       val rig = model.rig
@@ -3974,11 +3977,33 @@ object GlbLoader {
             }
             rig.neck -> {
               val d = lookup("neck")
-              if (d != null) System.arraycopy(d, 0, fbxMat3C, 0, 9) else applied = false
+              if (d != null) {
+                System.arraycopy(d, 0, fbxMat3C, 0, 9)
+              } else if (abs(extraHeadTurnYawDeg) > 0.05f) {
+                setIdentity3(fbxMat3C)
+              } else {
+                applied = false
+              }
+              if (applied && abs(extraHeadTurnYawDeg) > 0.05f) {
+                setRotateY3(fbxMat3A, extraHeadTurnYawDeg * 0.40f)
+                mulMat3(fbxMat3B, fbxMat3A, fbxMat3C)
+                System.arraycopy(fbxMat3B, 0, fbxMat3C, 0, 9)
+              }
             }
             rig.head -> {
               val d = lookup("head")
-              if (d != null) System.arraycopy(d, 0, fbxMat3C, 0, 9) else applied = false
+              if (d != null) {
+                System.arraycopy(d, 0, fbxMat3C, 0, 9)
+              } else if (abs(extraHeadTurnYawDeg) > 0.05f) {
+                setIdentity3(fbxMat3C)
+              } else {
+                applied = false
+              }
+              if (applied && abs(extraHeadTurnYawDeg) > 0.05f) {
+                setRotateY3(fbxMat3A, extraHeadTurnYawDeg * 0.60f)
+                mulMat3(fbxMat3B, fbxMat3A, fbxMat3C)
+                System.arraycopy(fbxMat3B, 0, fbxMat3C, 0, 9)
+              }
             }
             rig.leftShoulder -> {
               val d = lookup("leftshoulder", "leftclavicle", "l_clavicle", "l_shoulder")

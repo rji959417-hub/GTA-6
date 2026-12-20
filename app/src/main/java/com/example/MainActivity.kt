@@ -103,8 +103,17 @@ class MainActivity : ComponentActivity() {
             sim = vm.simulation,
             onHudTick = { vm.refreshHudFromGlThread() },
             appContext = context.applicationContext,
-          )
+          ).apply {
+            startupSequenceActive = !vm.hasCompletedStartupSequence
+            if (vm.hasCompletedStartupSequence) {
+              startupPhase = com.example.game.gl.StartupPhase.DONE
+            }
+          }
         }
+        val showStartupSequenceState =
+          androidx.compose.runtime.remember(vm) {
+            androidx.compose.runtime.mutableStateOf(!vm.hasCompletedStartupSequence)
+          }
 
         androidx.compose.runtime.DisposableEffect(vm) {
           val lifecycle = this@MainActivity.lifecycle
@@ -146,6 +155,11 @@ class MainActivity : ComponentActivity() {
           },
           onPlaySoundPreview = { event -> vm.playSoundPreview(event) },
           onHudForceRefresh = { vm.refreshHudFromGlThread() },
+          showStartupSequence = showStartupSequenceState.value,
+          onStartupSequenceComplete = {
+            vm.hasCompletedStartupSequence = true
+            showStartupSequenceState.value = false
+          },
         )
       }
     }
