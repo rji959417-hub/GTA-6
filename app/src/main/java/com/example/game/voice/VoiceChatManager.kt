@@ -842,7 +842,7 @@ class VoiceChatManager {
       "ARENA_JOIN_REQ" -> {
         val name = map["name"]?.take(18)?.ifBlank { null } ?: senderPeer.uppercase()
         val heroIdx = map["heroIdx"]?.toIntOrNull() ?: 2
-        val weapon = map["weapon"]?.let { w -> WeaponType.entries.firstOrNull { it.name == w } } ?: WeaponType.ASSAULT_RIFLE
+        val weapon = map["weapon"]?.let { w -> WeaponType.entries.firstOrNull { it.name == w } } ?: WeaponType.AK47
         val behaviorRating = map["behavior"]?.toIntOrNull() ?: 100
         val isFriend = map["isFriend"] == "true" || senderPeer in knownFriendPeerIds
         val isArena = type == "ARENA_JOIN_REQ" || map["mode"]?.equals("ARENA", ignoreCase = true) == true
@@ -889,7 +889,7 @@ class VoiceChatManager {
       "SQUAD_JOIN_ACK" -> {
         val name = map["name"]?.take(18)?.ifBlank { null } ?: senderPeer.uppercase()
         val heroIdx = map["heroIdx"]?.toIntOrNull() ?: 2
-        val weapon = map["weapon"]?.let { w -> WeaponType.entries.firstOrNull { it.name == w } } ?: WeaponType.ASSAULT_RIFLE
+        val weapon = map["weapon"]?.let { w -> WeaponType.entries.firstOrNull { it.name == w } } ?: WeaponType.AK47
         val member =
           LobbySquadMember(
             id = senderPeer,
@@ -913,7 +913,7 @@ class VoiceChatManager {
       "LOBBY_SYNC" -> {
         val name = map["name"]?.take(18)?.ifBlank { null } ?: senderPeer.uppercase()
         val heroIdx = map["heroIdx"]?.toIntOrNull() ?: 2
-        val weapon = map["weapon"]?.let { w -> WeaponType.entries.firstOrNull { it.name == w } } ?: WeaponType.ASSAULT_RIFLE
+        val weapon = map["weapon"]?.let { w -> WeaponType.entries.firstOrNull { it.name == w } } ?: WeaponType.AK47
         val member =
           LobbySquadMember(
             id = senderPeer,

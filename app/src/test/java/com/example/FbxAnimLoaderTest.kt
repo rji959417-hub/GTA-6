@@ -124,7 +124,7 @@ class FbxAnimLoaderTest {
       isMovingOnFoot = false,
       isShooting = true,
       hasSpecialOverride = false,
-      equippedWeapon = WeaponType.ASSAULT_RIFLE,
+      equippedWeapon = WeaponType.AK47,
       aimNorm = 1f,
     )
     assertEquals(FbxAnimKey.SHOOT, mixer.currentKey)
@@ -167,7 +167,7 @@ class FbxAnimLoaderTest {
       isMovingOnFoot = false,
       isShooting = false,
       hasSpecialOverride = false,
-      equippedWeapon = WeaponType.ASSAULT_RIFLE,
+      equippedWeapon = WeaponType.AK47,
       aimNorm = 0f,
       inLobby = false,
     )
@@ -535,7 +535,7 @@ class FbxAnimLoaderTest {
       isMovingOnFoot = true,
       isShooting = false,
       hasSpecialOverride = false,
-      equippedWeapon = WeaponType.ASSAULT_RIFLE,
+      equippedWeapon = WeaponType.AK47,
       aimNorm = 0f,
     )
     assertTrue("Armed running must preserve weapon grip arms", mixer.activeDirectSample?.preserveWeaponArms == true)
@@ -546,7 +546,7 @@ class FbxAnimLoaderTest {
       isMovingOnFoot = false,
       isShooting = false,
       hasSpecialOverride = false,
-      equippedWeapon = WeaponType.ASSAULT_RIFLE,
+      equippedWeapon = WeaponType.AK47,
       aimNorm = 0f,
     )
     assertTrue("Armed idle must preserve weapon grip arms", mixer.activeDirectSample?.preserveWeaponArms == true)
@@ -716,7 +716,7 @@ class FbxAnimLoaderTest {
           isMovingOnFoot = false,
           isShooting = false,
           hasSpecialOverride = false,
-          equippedWeapon = WeaponType.ASSAULT_RIFLE,
+          equippedWeapon = WeaponType.AK47,
           aimNorm = 0f,
           inLobby = true,
         )
@@ -767,7 +767,7 @@ class FbxAnimLoaderTest {
         isMovingOnFoot = true,
         isShooting = false,
         hasSpecialOverride = false,
-        equippedWeapon = WeaponType.ASSAULT_RIFLE,
+        equippedWeapon = WeaponType.AK47,
         aimNorm = 0f,
       )
     }
@@ -952,7 +952,7 @@ class FbxAnimLoaderTest {
     // Verify armed jump preserves weapon grip arms while driving legs/torso via Jump (1).fbx
     mixer.updateAndEvaluatePose(
       dtSec = 0.05f, basePose = idleBase, speedNorm = 0.5f, isMovingOnFoot = false,
-      isShooting = false, hasSpecialOverride = false, equippedWeapon = WeaponType.ASSAULT_RIFLE, aimNorm = 0f,
+      isShooting = false, hasSpecialOverride = false, equippedWeapon = WeaponType.AK47, aimNorm = 0f,
       isSwimming = false, isJumping = true, jumpVelYNorm = 0.6f,
     )
     assertNotNull(mixer.activeDirectSample)

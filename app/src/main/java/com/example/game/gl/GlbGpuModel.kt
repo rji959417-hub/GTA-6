@@ -1524,17 +1524,17 @@ class GlbGpuModel private constructor(
       val compactBodyScale = TARGET_HERO_HEIGHT_METERS / 1.76f
       val gunScale =
         compactBodyScale *
-          when (weapon) {
-            WeaponType.PISTOL_9MM -> 0.96f
-            WeaponType.SMG_MICRO -> 0.93f
-            WeaponType.SHOTGUN -> 0.92f
-            WeaponType.SNIPER_RIFLE -> 0.90f
-            WeaponType.ASSAULT_RIFLE -> 0.93f
-            WeaponType.FISTS -> 1.0f
+          when {
+            weapon == WeaponType.FISTS -> 1.0f
+            weapon.isHeavyMg -> 0.96f
+            weapon.isRifle -> 0.93f
+            weapon.isSmg -> 0.92f
+            weapon == WeaponType.CLASSIC_GUN -> 0.94f
+            else -> 0.93f
           }
 
       // Anchor gun-local rear pistol grip (0, rearGripY, rearGripZ) directly inside rightHandPos palm center
-      val rearGripZ = if (weapon == WeaponType.PISTOL_9MM) 0.022f else 0.014f
+      val rearGripZ = if (weapon == WeaponType.CLASSIC_GUN) 0.020f else 0.014f
       val rearGripY = -0.018f
       val ax = rx - fx * rearGripZ * gunScale - yx * rearGripY * gunScale
       val ay = ry - fy * rearGripZ * gunScale - yy * rearGripY * gunScale
@@ -2002,7 +2002,7 @@ class GlbGpuModel private constructor(
           val aimBlend = aimNorm.coerceIn(0f, 1f)
           val gunStridePump = sin(walkCycle) * (4.5f + 4.5f * runStyle) * runAmp * (1f - jumpP)
           val gunElbowPump = sin(walkCycle + 0.4f) * 5.0f * runStyle * runAmp * (1f - jumpP)
-          val isPistol = equippedWeapon == WeaponType.PISTOL_9MM
+          val isPistol = equippedWeapon == WeaponType.CLASSIC_GUN
           val idleBreath = breath * 1.0f * idleFactor
           // Counter-pitch gun arms upward smoothly for the unified forward running lean so weapon stays aimed ahead
           val extraLeanAbove16 = (torsoLeanDeg + pelvisRunPitchDeg - 16f).coerceAtLeast(0f)

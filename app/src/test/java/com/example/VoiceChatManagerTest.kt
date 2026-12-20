@@ -119,14 +119,14 @@ class VoiceChatManagerTest {
     // Receive incoming P2P squad invite
     manager.handleSquadMessage(
       "vh-200002",
-      """{"type":"SQUAD_JOIN_REQ","peerId":"vh-200002","name":"NEON STRIKER","heroIdx":"2","weapon":"ASSAULT_RIFLE","ready":"true"}""",
+      """{"type":"SQUAD_JOIN_REQ","peerId":"vh-200002","name":"NEON STRIKER","heroIdx":"2","weapon":"AK47","ready":"true"}""",
     )
     val invite = manager.uiState.value.incomingInvite
     assertEquals("vh-200002", invite?.peerId)
     assertEquals("NEON STRIKER", invite?.senderName)
 
     // Accept invite -> remote player joins squad roster and sends SQUAD_JOIN_ACK
-    manager.acceptIncomingInvite("VICE HERO", 0, com.example.game.state.WeaponType.SMG_MICRO)
+    manager.acceptIncomingInvite("VICE HERO", 0, com.example.game.state.WeaponType.MP5)
     assertNull(manager.uiState.value.incomingInvite)
     assertEquals(1, manager.uiState.value.remoteSquadPeers.size)
     assertTrue(executedScripts.last().contains("SQUAD_JOIN_ACK"))
@@ -138,11 +138,11 @@ class VoiceChatManagerTest {
     // Receiving PLAYER_STATE updates 3D remote player pose
     manager.handleSquadMessage(
       "vh-200002",
-      """{"type":"PLAYER_STATE","peerId":"vh-200002","x":"14.5","y":"1.2","z":"-8.0","yaw":"1.57","spd":"0.9","spr":"true","sit":"false","drop":"GROUND","wpn":"ASSAULT_RIFLE","hero":"2"}""",
+      """{"type":"PLAYER_STATE","peerId":"vh-200002","x":"14.5","y":"1.2","z":"-8.0","yaw":"1.57","spd":"0.9","spr":"true","sit":"false","drop":"GROUND","wpn":"AK47","hero":"2"}""",
     )
     assertEquals(1, receivedPoses.size)
     assertEquals(14.5f, receivedPoses[0].x, 0.01f)
-    assertEquals(com.example.game.state.WeaponType.ASSAULT_RIFLE, receivedPoses[0].weapon)
+    assertEquals(com.example.game.state.WeaponType.AK47, receivedPoses[0].weapon)
   }
 
   @Test
@@ -157,7 +157,7 @@ class VoiceChatManagerTest {
     manager.onMicPermissionChanged(true)
 
     // 1. Inviter sends invite -> peer NOT in squad until YES is clicked
-    val sent = manager.invitePeerToLobby("vh-200002", "VICE HERO", 0, com.example.game.state.WeaponType.ASSAULT_RIFLE)
+    val sent = manager.invitePeerToLobby("vh-200002", "VICE HERO", 0, com.example.game.state.WeaponType.AK47)
     assertTrue(sent)
     assertTrue(manager.uiState.value.remoteSquadPeers.isEmpty())
     assertTrue(executedScripts.last().contains("SQUAD_JOIN_REQ"))
@@ -170,7 +170,7 @@ class VoiceChatManagerTest {
     // 3. If friend clicks YES -> inviter receives SQUAD_JOIN_ACK, adds friend & auto-connects voice
     manager.handleSquadMessage(
       "vh-200002",
-      """{"type":"SQUAD_JOIN_ACK","peerId":"vh-200002","name":"NEON STRIKER","heroIdx":"2","weapon":"SNIPER_RIFLE","ready":"true"}""",
+      """{"type":"SQUAD_JOIN_ACK","peerId":"vh-200002","name":"NEON STRIKER","heroIdx":"2","weapon":"HK_G3","ready":"true"}""",
     )
     assertEquals(1, manager.uiState.value.remoteSquadPeers.size)
     assertEquals("vh-200002", manager.uiState.value.connectedRemoteId)
@@ -187,7 +187,7 @@ class VoiceChatManagerTest {
     manager.handlePeerOpen("vh-200002")
     manager.handleSquadMessage(
       "vh-100001",
-      """{"type":"SQUAD_JOIN_REQ","peerId":"vh-100001","name":"VICE HERO","heroIdx":"0","weapon":"ASSAULT_RIFLE","ready":"true"}""",
+      """{"type":"SQUAD_JOIN_REQ","peerId":"vh-100001","name":"VICE HERO","heroIdx":"0","weapon":"AK47","ready":"true"}""",
     )
     assertEquals("vh-100001", manager.uiState.value.incomingInvite?.peerId)
 
@@ -207,9 +207,9 @@ class VoiceChatManagerTest {
     manager.setMicMuted(true)
     manager.handleSquadMessage(
       "vh-100001",
-      """{"type":"SQUAD_JOIN_REQ","peerId":"vh-100001","name":"VICE HERO","heroIdx":"0","weapon":"ASSAULT_RIFLE","ready":"true"}""",
+      """{"type":"SQUAD_JOIN_REQ","peerId":"vh-100001","name":"VICE HERO","heroIdx":"0","weapon":"AK47","ready":"true"}""",
     )
-    manager.acceptIncomingInvite("NEON STRIKER", 2, com.example.game.state.WeaponType.SMG_MICRO)
+    manager.acceptIncomingInvite("NEON STRIKER", 2, com.example.game.state.WeaponType.MP5)
     assertEquals(1, manager.uiState.value.remoteSquadPeers.size)
 
     // Grant mic permission and turn mic ON -> automatically connects WebRTC voice with lobby partner
@@ -297,9 +297,9 @@ class VoiceChatManagerTest {
     manager.handlePeerOpen("vh-100001")
     manager.handleSquadMessage(
       "vh-200002",
-      """{"type":"SQUAD_JOIN_REQ","peerId":"vh-200002","name":"ALLY","heroIdx":"1","weapon":"ASSAULT_RIFLE","ready":"true"}""",
+      """{"type":"SQUAD_JOIN_REQ","peerId":"vh-200002","name":"ALLY","heroIdx":"1","weapon":"AK47","ready":"true"}""",
     )
-    manager.acceptIncomingInvite("VICE HERO", 0, com.example.game.state.WeaponType.SMG_MICRO)
+    manager.acceptIncomingInvite("VICE HERO", 0, com.example.game.state.WeaponType.MP5)
     executedScripts.clear()
 
     // 1. Outgoing knocked state includes knk=true & hp=0
@@ -313,7 +313,7 @@ class VoiceChatManagerTest {
       isSprinting = false,
       isSitting = false,
       dropPhase = com.example.game.state.DropPhase.GROUND,
-      weapon = com.example.game.state.WeaponType.ASSAULT_RIFLE,
+      weapon = com.example.game.state.WeaponType.AK47,
       heroIndex = 0,
       isKnocked = true,
       hp = 0,
@@ -326,7 +326,7 @@ class VoiceChatManagerTest {
     // 2. Incoming knocked pose parses isKnocked=true and hp
     manager.handleSquadMessage(
       "vh-200002",
-      """{"type":"PLAYER_STATE","peerId":"vh-200002","x":"13.0","y":"0.0","z":"-4.5","yaw":"0.2","spd":"0.1","spr":"false","sit":"false","knk":"true","hp":"15","drop":"GROUND","wpn":"ASSAULT_RIFLE","hero":"1"}""",
+      """{"type":"PLAYER_STATE","peerId":"vh-200002","x":"13.0","y":"0.0","z":"-4.5","yaw":"0.2","spd":"0.1","spr":"false","sit":"false","knk":"true","hp":"15","drop":"GROUND","wpn":"AK47","hero":"1"}""",
     )
     assertEquals(1, receivedPoses.size)
     assertTrue(receivedPoses.last().isKnocked)

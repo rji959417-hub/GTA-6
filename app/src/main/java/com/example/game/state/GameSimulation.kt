@@ -112,11 +112,11 @@ class GameSimulation(var world: WorldData) {
   private val remotePlayerPoses = linkedMapOf<String, RemotePlayerPose>()
 
   var equippedWeapon: WeaponType = WeaponType.FISTS
-  val ownedWeapons = linkedSetOf(WeaponType.FISTS)
-  private val purchasedWeapons = linkedSetOf(WeaponType.FISTS)
+  val ownedWeapons = linkedSetOf(*WeaponType.entries.toTypedArray())
+  private val purchasedWeapons = linkedSetOf(*WeaponType.entries.toTypedArray())
   private val matchStarterWeapons = linkedSetOf<WeaponType>()
-  var primarySlotWeapon: WeaponType? = null
-  var secondarySlotWeapon: WeaponType? = null
+  var primarySlotWeapon: WeaponType? = WeaponType.AK47
+  var secondarySlotWeapon: WeaponType? = WeaponType.MP5
   private var lastActiveFirearmSlotIndex: Int = 0
   var nearbyGunShop: Boolean = false
   var nearbyFriendCandidate: PedestrianRuntimeState? = null
@@ -1104,12 +1104,14 @@ class GameSimulation(var world: WorldData) {
     recomputeOwnedWeaponsFromPurchasedAndBag()
     val ownedFirearmsCount = ownedWeapons.count { it != WeaponType.FISTS }
     if (ownedFirearmsCount == 0) {
-      matchStarterWeapons += WeaponType.ASSAULT_RIFLE
-      matchStarterWeapons += WeaponType.SHOTGUN
+      matchStarterWeapons += WeaponType.AK47
+      matchStarterWeapons += WeaponType.MP5
     } else if (ownedFirearmsCount == 1) {
-      val backup = if (WeaponType.SHOTGUN in ownedWeapons) WeaponType.ASSAULT_RIFLE else WeaponType.SHOTGUN
+      val backup = if (WeaponType.MP5 in ownedWeapons) WeaponType.AK47 else WeaponType.MP5
       matchStarterWeapons += backup
     }
+    if (primarySlotWeapon == null) primarySlotWeapon = WeaponType.AK47
+    if (secondarySlotWeapon == null) secondarySlotWeapon = WeaponType.MP5
     recomputeOwnedWeaponsFromPurchasedAndBag()
     populateHouseLoot()
     resetRivalFightersForMatch()
@@ -2782,13 +2784,7 @@ class GameSimulation(var world: WorldData) {
   @Synchronized
   fun equippedWeaponModelAssetPath(): String? {
     if (equippedWeapon == WeaponType.FISTS) return null
-    val activeW = ArmoryCatalog.weaponById(armoryState.activeWeaponId)
-    if (activeW.weaponType != equippedWeapon) return null
-    val activeSkinId =
-      armoryState.activeSkinByWeapon[activeW.id]
-        ?: activeW.skins.firstOrNull()?.id
-        ?: return null
-    return ArmoryCatalog.modelAssetPathFor(activeW.id, activeSkinId)
+    return equippedWeapon.modelAssetPath
   }
 
   private fun applyWorldWeaponModelToArmory(modelPath: String?) {
@@ -2860,7 +2856,7 @@ class GameSimulation(var world: WorldData) {
         name = name,
         badge = "AI",
         heroIndex = heroIdx.coerceIn(0, HERO_PRESETS.lastIndex),
-        weapon = WeaponType.ASSAULT_RIFLE,
+        weapon = WeaponType.AK47,
         isReady = true,
         isRemoteP2P = false,
       )
@@ -2940,7 +2936,7 @@ class GameSimulation(var world: WorldData) {
       ped.hp = ped.maxHp
       ped.fallProgress = 0f
       ped.panicTimerSec = 0f
-      ped.weapon = if (member.weapon != WeaponType.FISTS) member.weapon else WeaponType.ASSAULT_RIFLE
+      ped.weapon = if (member.weapon != WeaponType.FISTS) member.weapon else WeaponType.AK47
       ped.vestLevel = 2
       ped.vestDurability = 90f
       ped.x = world.playerSpawnX + (slotIdx - 1) * 1.8f
@@ -3192,7 +3188,7 @@ class GameSimulation(var world: WorldData) {
       if (equippedWeapon != WeaponType.FISTS) {
         equippedWeapon
       } else {
-        ownedWeapons.lastOrNull { it != WeaponType.FISTS } ?: WeaponType.ASSAULT_RIFLE
+        ownedWeapons.lastOrNull { it != WeaponType.FISTS } ?: WeaponType.AK47
       }
     if (targetWeapon !in ownedWeapons) {
       purchasedWeapons += targetWeapon
@@ -3466,7 +3462,7 @@ class GameSimulation(var world: WorldData) {
     magLeft = max(0, magLeft - 1)
     weaponMagAmmo[weapon] = magLeft
     onCombatSfx?.invoke(
-      if (weapon == WeaponType.SHOTGUN || weapon == WeaponType.SNIPER_RIFLE || weapon == WeaponType.ASSAULT_RIFLE) {
+      if (weapon.isHeavyMg || weapon.isRifle) {
         CombatSfxEvent.GUN_HEAVY
       } else {
         CombatSfxEvent.GUN_LIGHT
@@ -3592,7 +3588,7 @@ class GameSimulation(var world: WorldData) {
           vy = dirY * weapon.bulletSpeed,
           vz = dirZ * weapon.bulletSpeed,
           damage = weapon.damage * activeArmoryModifiers.damageMult,
-          knockback = if (weapon == WeaponType.SHOTGUN || weapon == WeaponType.SNIPER_RIFLE) 5.8f else 2.8f,
+          knockback = if (weapon.isHeavyMg || weapon.isMarksman) 5.2f else 2.8f,
           remainingDist = effectiveRange,
           armorPenetration = activeArmoryModifiers.armorPenetrationRatio,
         )
@@ -4045,8 +4041,8 @@ class GameSimulation(var world: WorldData) {
       val fwdZ = cos(aimYaw)
       val rightX = -cos(aimYaw)
       val rightZ = sin(aimYaw)
-      val shoulderRight = if (equippedWeapon == WeaponType.SNIPER_RIFLE) 0.34f else 0.38f
-      val backDist = if (equippedWeapon == WeaponType.SNIPER_RIFLE) 0.92f else 1.34f
+      val shoulderRight = if (equippedWeapon.isMarksman) 0.34f else 0.38f
+      val backDist = if (equippedWeapon.isMarksman) 0.92f else 1.34f
       val eyeY = playerY + 1.18f
       val rawGoalPosY = (eyeY + sin(camPitchRad) * 0.28f).coerceAtLeast(playerY + 0.55f)
       val goalPosY =
@@ -5381,7 +5377,7 @@ class GameSimulation(var world: WorldData) {
           startMeleeMove(isKick = false)
         }
       }
-    } else if (input.holdFireToScopeSniper && equippedWeapon == WeaponType.SNIPER_RIFLE && !inWater) {
+    } else if (input.holdFireToScopeSniper && equippedWeapon.isMarksman && !inWater) {
       if (input.fireHeld) {
         if (!sniperHoldScoping) {
           sniperHoldScoping = true
@@ -6632,8 +6628,8 @@ class GameSimulation(var world: WorldData) {
         val fwdZ = cos(aimYaw)
         val rightX = -cos(aimYaw)
         val rightZ = sin(aimYaw)
-        val shoulderRight = if (equippedWeapon == WeaponType.SNIPER_RIFLE) 0.34f else 0.38f
-        val backDist = if (equippedWeapon == WeaponType.SNIPER_RIFLE) 0.92f else 1.34f
+        val shoulderRight = if (equippedWeapon.isMarksman) 0.34f else 0.38f
+        val backDist = if (equippedWeapon.isMarksman) 0.92f else 1.34f
         val eyeY = playerY + 1.18f
 
         val rawGoalPosY = (eyeY + sin(camPitchRad) * 0.28f).coerceAtLeast(playerY + 0.55f)
@@ -7456,13 +7452,17 @@ class GameSimulation(var world: WorldData) {
     worldLootItems.clear()
     val gunCycle =
       listOf(
-        LootItemKind.ASSAULT_AK15,
-        LootItemKind.PISTOL_9MM,
-        LootItemKind.ASSAULT_COLT_M4A1,
-        LootItemKind.SMG_MICRO,
-        LootItemKind.ASSAULT_M416_ARCANE,
-        LootItemKind.SHOTGUN,
-        LootItemKind.SNIPER_RIFLE,
+        LootItemKind.GUN_AK47,
+        LootItemKind.GUN_HK_G3,
+        LootItemKind.GUN_RPK_16,
+        LootItemKind.GUN_M60,
+        LootItemKind.GUN_MP5,
+        LootItemKind.GUN_MP40,
+        LootItemKind.GUN_PP19_BIZON,
+        LootItemKind.GUN_SUBMACHINE_GUN,
+        LootItemKind.GUN_TOMMY_GUN,
+        LootItemKind.GUN_TACTICAL_TOMMY,
+        LootItemKind.GUN_CLASSIC,
       )
     val vestCycle = listOf(LootItemKind.VEST_LV3, LootItemKind.VEST_LV4)
     val helmCycle = listOf(LootItemKind.HELMET_LV3, LootItemKind.HELMET_LV4)
@@ -7488,10 +7488,10 @@ class GameSimulation(var world: WorldData) {
       if (h.floors >= 2) {
         val rareGun =
           when (idx % 4) {
-            0 -> LootItemKind.ASSAULT_M416_ARCANE
-            1 -> LootItemKind.ASSAULT_AK15
-            2 -> LootItemKind.ASSAULT_COLT_M4A1
-            else -> LootItemKind.SNIPER_RIFLE
+            0 -> LootItemKind.GUN_M60
+            1 -> LootItemKind.GUN_AK47
+            2 -> LootItemKind.GUN_RPK_16
+            else -> LootItemKind.GUN_HK_G3
           }
         spawnLootSafely(rareGun, cx - 0.8f, cz - 2.4f, 3.8f, h.id)
         spawnLootSafely(LootItemKind.VEST_LV4, cx - 1.2f, cz + 2.2f, 3.8f, h.id)
@@ -7511,8 +7511,8 @@ class GameSimulation(var world: WorldData) {
           val sx = b.x
           val sz = b.z
           // 1F Sewing Hall loot strictly inside 2x GLB footprint X=[-11.10,+5.66], Z=[-14.46,+9.54]
-          spawnLootSafely(LootItemKind.ASSAULT_M416_ARCANE, sx - 2.4f, sz + 4.8f, 0.45f, b.id)
-          spawnLootSafely(LootItemKind.SHOTGUN, sx + 2.2f, sz - 1.6f, 0.45f, b.id)
+          spawnLootSafely(LootItemKind.GUN_AK47, sx - 2.4f, sz + 4.8f, 0.45f, b.id)
+          spawnLootSafely(LootItemKind.GUN_TOMMY_GUN, sx + 2.2f, sz - 1.6f, 0.45f, b.id)
           spawnLootSafely(LootItemKind.MEDKIT, sx - 3.6f, sz - 2.8f, 0.45f, b.id)
           spawnLootSafely(LootItemKind.MEDKIT, sx + 1.6f, sz + 5.6f, 0.45f, b.id)
           spawnLootSafely(LootItemKind.VEST_LV3, sx - 4.8f, sz + 1.2f, 0.45f, b.id)
@@ -7523,8 +7523,8 @@ class GameSimulation(var world: WorldData) {
           spawnLootSafely(LootItemKind.COIN, sx - 2.0f, sz + 0.4f, 0.45f, b.id)
 
           // 2F Floor high-tier loot (aligned to 2x GLB 2F level y=5.54m)
-          spawnLootSafely(LootItemKind.ASSAULT_AK15, sx - 1.2f, sz - 4.4f, 5.75f, b.id)
-          spawnLootSafely(LootItemKind.SMG_MICRO, sx - 4.0f, sz + 5.2f, 5.75f, b.id)
+          spawnLootSafely(LootItemKind.GUN_RPK_16, sx - 1.2f, sz - 4.4f, 5.75f, b.id)
+          spawnLootSafely(LootItemKind.GUN_MP5, sx - 4.0f, sz + 5.2f, 5.75f, b.id)
           spawnLootSafely(LootItemKind.VEST_LV4, sx + 1.6f, sz + 5.2f, 5.75f, b.id)
           spawnLootSafely(LootItemKind.HELMET_LV4, sx - 3.6f, sz - 10.4f, 5.75f, b.id)
           spawnLootSafely(LootItemKind.MEDKIT, sx - 0.8f, sz + 2.4f, 5.75f, b.id)
@@ -7533,7 +7533,7 @@ class GameSimulation(var world: WorldData) {
           spawnLootSafely(LootItemKind.GLOO_WALL, sx + 0.4f, sz + 6.0f, 5.75f, b.id)
 
           // 3F Upper Deck elite loot (aligned to 2x GLB 3F level y=10.54m)
-          spawnLootSafely(LootItemKind.SNIPER_RIFLE, sx - 2.8f, sz - 10.4f, 10.75f, b.id)
+          spawnLootSafely(LootItemKind.GUN_HK_G3, sx - 2.8f, sz - 10.4f, 10.75f, b.id)
           spawnLootSafely(LootItemKind.MEDKIT, sx + 1.6f, sz - 10.4f, 10.75f, b.id)
           spawnLootSafely(LootItemKind.AMMO_PACK, sx - 4.4f, sz + 3.6f, 10.75f, b.id)
           spawnLootSafely(LootItemKind.COIN, sx - 1.2f, sz + 4.4f, 10.75f, b.id)
@@ -7542,9 +7542,9 @@ class GameSimulation(var world: WorldData) {
           val ax = b.x
           val az = b.z
           // 1F Abandoned Main Hall & West Annex loot (2x GLB footprint X=[-29.6,+29.6], Z=[-11.0,+11.0])
-          spawnLootSafely(LootItemKind.ASSAULT_COLT_M4A1, ax + 7.2f, az - 3.2f, 0.45f, b.id)
-          spawnLootSafely(LootItemKind.SMG_MICRO, ax - 19.6f, az + 0.4f, 0.45f, b.id)
-          spawnLootSafely(LootItemKind.SHOTGUN, ax - 15.6f, az - 5.6f, 0.45f, b.id)
+          spawnLootSafely(LootItemKind.GUN_TACTICAL_TOMMY, ax + 7.2f, az - 3.2f, 0.45f, b.id)
+          spawnLootSafely(LootItemKind.GUN_MP40, ax - 19.6f, az + 0.4f, 0.45f, b.id)
+          spawnLootSafely(LootItemKind.GUN_PP19_BIZON, ax - 15.6f, az - 5.6f, 0.45f, b.id)
           spawnLootSafely(LootItemKind.MEDKIT, ax + 0.4f, az - 5.6f, 0.45f, b.id)
           spawnLootSafely(LootItemKind.MEDKIT, ax - 22.8f, az + 6.4f, 0.45f, b.id)
           spawnLootSafely(LootItemKind.VEST_LV3, ax + 15.2f, az - 2.4f, 0.45f, b.id)
@@ -7554,8 +7554,8 @@ class GameSimulation(var world: WorldData) {
           spawnLootSafely(LootItemKind.FRAG_GRENADE, ax + 23.6f, az - 2.8f, 0.45f, b.id)
 
           // 2F Gallery & 2F Armory Vault elite loot (aligned to 2x GLB 2F level y=6.64m)
-          spawnLootSafely(LootItemKind.ASSAULT_M416_ARCANE, ax - 4.8f, az - 4.8f, 6.85f, b.id)
-          spawnLootSafely(LootItemKind.SNIPER_RIFLE, ax - 20.4f, az + 6.0f, 6.85f, b.id)
+          spawnLootSafely(LootItemKind.GUN_M60, ax - 4.8f, az - 4.8f, 6.85f, b.id)
+          spawnLootSafely(LootItemKind.GUN_CLASSIC, ax - 20.4f, az + 6.0f, 6.85f, b.id)
           spawnLootSafely(LootItemKind.VEST_LV4, ax - 16.4f, az + 6.0f, 6.85f, b.id)
           spawnLootSafely(LootItemKind.HELMET_LV4, ax - 24.4f, az + 5.6f, 6.85f, b.id)
           spawnLootSafely(LootItemKind.MEDKIT, ax + 5.6f, az - 4.4f, 6.85f, b.id)
@@ -7567,11 +7567,11 @@ class GameSimulation(var world: WorldData) {
           val cx = b.x
           val cz = b.z
           // Street & building-interior loot spread across 2x West Low Poly City (X=[-700..-280], Z=[-208..+208])
-          spawnLootSafely(LootItemKind.ASSAULT_M416_ARCANE, cx - 70f, cz - 56f, 0.35f, b.id)
-          spawnLootSafely(LootItemKind.ASSAULT_AK15, cx + 64f, cz - 60f, 0.35f, b.id)
-          spawnLootSafely(LootItemKind.SHOTGUN, cx - 80f, cz + 64f, 0.35f, b.id)
-          spawnLootSafely(LootItemKind.SMG_MICRO, cx + 72f, cz + 56f, 0.35f, b.id)
-          spawnLootSafely(LootItemKind.SNIPER_RIFLE, cx, cz - 116f, 0.35f, b.id)
+          spawnLootSafely(LootItemKind.GUN_AK47, cx - 70f, cz - 56f, 0.35f, b.id)
+          spawnLootSafely(LootItemKind.GUN_M60, cx + 64f, cz - 60f, 0.35f, b.id)
+          spawnLootSafely(LootItemKind.GUN_SUBMACHINE_GUN, cx - 80f, cz + 64f, 0.35f, b.id)
+          spawnLootSafely(LootItemKind.GUN_MP5, cx + 72f, cz + 56f, 0.35f, b.id)
+          spawnLootSafely(LootItemKind.GUN_HK_G3, cx, cz - 116f, 0.35f, b.id)
           spawnLootSafely(LootItemKind.MEDKIT, cx - 36f, cz + 8f, 0.35f, b.id)
           spawnLootSafely(LootItemKind.MEDKIT, cx + 96f, cz + 12f, 0.35f, b.id)
           spawnLootSafely(LootItemKind.VEST_LV3, cx - 110f, cz - 16f, 0.35f, b.id)
@@ -7584,11 +7584,11 @@ class GameSimulation(var world: WorldData) {
           val cx = b.x
           val cz = b.z
           // Street, courtyard & building-interior loot spread across 2x East 15 Building Town (X=[+291..+489], Z=[-112..+112])
-          spawnLootSafely(LootItemKind.ASSAULT_COLT_M4A1, cx - 44f, cz - 44f, 0.35f, b.id)
-          spawnLootSafely(LootItemKind.ASSAULT_M416_ARCANE, cx + 44f, cz - 40f, 0.35f, b.id)
-          spawnLootSafely(LootItemKind.SHOTGUN, cx - 48f, cz + 44f, 0.35f, b.id)
-          spawnLootSafely(LootItemKind.SMG_MICRO, cx + 48f, cz + 44f, 0.35f, b.id)
-          spawnLootSafely(LootItemKind.SNIPER_RIFLE, cx, cz - 72f, 0.35f, b.id)
+          spawnLootSafely(LootItemKind.GUN_TOMMY_GUN, cx - 44f, cz - 44f, 0.35f, b.id)
+          spawnLootSafely(LootItemKind.GUN_TACTICAL_TOMMY, cx + 44f, cz - 40f, 0.35f, b.id)
+          spawnLootSafely(LootItemKind.GUN_PP19_BIZON, cx - 48f, cz + 44f, 0.35f, b.id)
+          spawnLootSafely(LootItemKind.GUN_MP40, cx + 48f, cz + 44f, 0.35f, b.id)
+          spawnLootSafely(LootItemKind.GUN_RPK_16, cx, cz - 72f, 0.35f, b.id)
           spawnLootSafely(LootItemKind.MEDKIT, cx - 20f, cz, 0.35f, b.id)
           spawnLootSafely(LootItemKind.MEDKIT, cx + 32f, cz + 16f, 0.35f, b.id)
           spawnLootSafely(LootItemKind.VEST_LV4, cx - 64f, cz - 8f, 0.35f, b.id)
@@ -7618,10 +7618,18 @@ class GameSimulation(var world: WorldData) {
       }
     }
 
-    // High-visibility outdoor showcase pickups near central plaza / City Area so 3D guns are spotted quickly
-    spawnLootSafely(LootItemKind.ASSAULT_M416_ARCANE, -6f, 12f, 0.5f, null)
-    spawnLootSafely(LootItemKind.ASSAULT_AK15, 6f, 12f, 0.5f, null)
-    spawnLootSafely(LootItemKind.ASSAULT_COLT_M4A1, 0f, 15f, 0.5f, null)
+    // Showcase pickups near central plaza featuring all 11 new 3D GLB guns
+    spawnLootSafely(LootItemKind.GUN_AK47, -10f, 12f, 0.5f, null)
+    spawnLootSafely(LootItemKind.GUN_HK_G3, -6f, 12f, 0.5f, null)
+    spawnLootSafely(LootItemKind.GUN_RPK_16, -2f, 12f, 0.5f, null)
+    spawnLootSafely(LootItemKind.GUN_M60, 2f, 12f, 0.5f, null)
+    spawnLootSafely(LootItemKind.GUN_MP5, 6f, 12f, 0.5f, null)
+    spawnLootSafely(LootItemKind.GUN_MP40, 10f, 12f, 0.5f, null)
+    spawnLootSafely(LootItemKind.GUN_PP19_BIZON, -8f, 16f, 0.5f, null)
+    spawnLootSafely(LootItemKind.GUN_SUBMACHINE_GUN, -4f, 16f, 0.5f, null)
+    spawnLootSafely(LootItemKind.GUN_TOMMY_GUN, 0f, 16f, 0.5f, null)
+    spawnLootSafely(LootItemKind.GUN_TACTICAL_TOMMY, 4f, 16f, 0.5f, null)
+    spawnLootSafely(LootItemKind.GUN_CLASSIC, 8f, 16f, 0.5f, null)
   }
 
   private fun spawnLootSafely(
@@ -8884,7 +8892,7 @@ class GameSimulation(var world: WorldData) {
               hp = 135f + wantedLevel * 10f,
               maxHp = 135f + wantedLevel * 10f,
               reactionState = NpcReactionState.FIGHTING_BACK,
-              weapon = if (wantedLevel >= 2) WeaponType.PISTOL_9MM else WeaponType.FISTS,
+              weapon = if (wantedLevel >= 2) WeaponType.CLASSIC_GUN else WeaponType.FISTS,
               vestLevel = 3,
               vestDurability = 90f,
               helmetLevel = 3,
@@ -9010,7 +9018,7 @@ class GameSimulation(var world: WorldData) {
         hasLineOfSight(officer.x, officer.y + 1.35f, officer.z, playerX, playerY + 1.25f, playerZ)
       ) {
         officer.policeHasGunDrawn = true
-        officer.weapon = WeaponType.PISTOL_9MM
+        officer.weapon = WeaponType.CLASSIC_GUN
         officer.armReachNorm = 0f
         if (officer.attackCooldownSec <= 0f && !isPlayerEliminated && activeVehicle == null && activeBoat == null) {
           firePoliceShotAtPlayer(officer)
@@ -9112,7 +9120,7 @@ class GameSimulation(var world: WorldData) {
         fromPlayer = false,
         attackerId = officer.id,
         attackerName = "VICE POLICE OFFICER",
-        attackerWeapon = WeaponType.PISTOL_9MM,
+        attackerWeapon = WeaponType.CLASSIC_GUN,
       )
     onCombatSfx?.invoke(CombatSfxEvent.GUN_LIGHT)
   }
@@ -9160,19 +9168,19 @@ class GameSimulation(var world: WorldData) {
     } else if (capture.elapsedSec < 1.05f) {
       officer.armReachNorm = 0f
       officer.policeHasGunDrawn = true
-      officer.weapon = WeaponType.PISTOL_9MM
+      officer.weapon = WeaponType.CLASSIC_GUN
       showBanner("POLICE AIMING GUN!")
     } else if (!capture.shotFired) {
       capture.shotFired = true
       officer.armReachNorm = 0f
       officer.policeHasGunDrawn = true
-      officer.weapon = WeaponType.PISTOL_9MM
+      officer.weapon = WeaponType.CLASSIC_GUN
       hitSparks += HitSparkState(playerX, playerY + 1.25f, playerZ, floatArrayOf(1.0f, 0.24f, 0.16f), durationSec = 0.35f)
       hitSparks += HitSparkState(officer.x - nx * 0.45f, officer.y + 1.32f, officer.z - nz * 0.45f, floatArrayOf(1.0f, 0.85f, 0.25f), durationSec = 0.22f)
       onCombatSfx?.invoke(CombatSfxEvent.GUN_HEAVY)
       lastAttackerPedId = officer.id
       lastAttackerName = "VICE POLICE OFFICER"
-      lastAttackerWeapon = WeaponType.PISTOL_9MM
+      lastAttackerWeapon = WeaponType.CLASSIC_GUN
       playerHealth = 0f
       triggerPlayerElimination()
     }
@@ -9220,12 +9228,12 @@ class GameSimulation(var world: WorldData) {
         val h = world.houses[((worldTimeSec * 3f).toInt()) % world.houses.size]
         spawnLootSafely(LootItemKind.MEDKIT, h.centerX + 0.2f, h.centerZ - 2.1f, 0.4f, h.id)
         spawnLootSafely(LootItemKind.GLOO_WALL, h.centerX - 2.0f, h.centerZ - 1.8f, 0.4f, h.id)
-        spawnLootSafely(LootItemKind.ASSAULT_RIFLE, h.centerX + 0.1f, h.centerZ + 1.8f, 0.4f, h.id)
+        spawnLootSafely(LootItemKind.GUN_AK47, h.centerX + 0.1f, h.centerZ + 1.8f, 0.4f, h.id)
       } else if (world.glbBuildings.isNotEmpty()) {
         val b = world.glbBuildings[((worldTimeSec * 3f).toInt()) % world.glbBuildings.size]
         spawnLootSafely(LootItemKind.MEDKIT, b.x + 1.2f, b.z - 2.1f, 0.4f, b.id)
         spawnLootSafely(LootItemKind.GLOO_WALL, b.x - 2.0f, b.z - 1.8f, 0.4f, b.id)
-        spawnLootSafely(LootItemKind.ASSAULT_RIFLE, b.x + 0.4f, b.z + 2.2f, 0.4f, b.id)
+        spawnLootSafely(LootItemKind.GUN_MP5, b.x + 0.4f, b.z + 2.2f, 0.4f, b.id)
       }
     }
   }

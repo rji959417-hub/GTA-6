@@ -144,6 +144,17 @@ val syncPublicGlbAssets =
           "Running (1).fbx",
           "Jump (1).fbx",
           "Swimming.fbx",
+          "gun.glb",
+          "low-poly_hk_g3.glb",
+          "low-poly_rpk-16.glb",
+          "ak_47_assault_rifle.glb",
+          "m60_machine_gun.glb",
+          "pp-19_bizon.glb",
+          "mp5_submachine_gun.glb",
+          "tactical_tommy_gun.glb",
+          "submachine_gun.glb",
+          "tommy_gun.glb",
+          "mp_40_submachine_gun.glb",
         )
       },
     )

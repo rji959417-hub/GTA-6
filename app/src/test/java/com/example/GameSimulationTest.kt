@@ -310,9 +310,9 @@ class GameSimulationTest {
     assertTrue("Should detect nearby Gun Shop counter", sim.nearbyGunShop)
 
     val startCash = sim.playerCash
-    assertTrue("Should buy 9MM Pistol", sim.buyOrEquipWeapon(WeaponType.PISTOL_9MM))
-    assertEquals(WeaponType.PISTOL_9MM, sim.equippedWeapon)
-    assertEquals(startCash - WeaponType.PISTOL_9MM.price, sim.playerCash)
+    assertTrue("Should buy Classic Gun", sim.buyOrEquipWeapon(WeaponType.CLASSIC_GUN))
+    assertEquals(WeaponType.CLASSIC_GUN, sim.equippedWeapon)
+    assertEquals(startCash - WeaponType.CLASSIC_GUN.price, sim.playerCash)
 
     // Aim directly at an unarmed civilian on Farmtopia road and fire
     val target = sim.pedestrians.first { !it.isBraveDefender && !it.isRivalFighter }
@@ -354,7 +354,7 @@ class GameSimulationTest {
   fun realBulletsFlyOverTimeAndScopeEnablesLongRangeHeadshot() {
     val sim = GameSimulation(WorldBuilder.buildKeyBayside())
     sim.isPlaying = true
-    assertTrue("Should buy Longshot .50 Sniper", sim.buyOrEquipWeapon(WeaponType.SNIPER_RIFLE))
+    assertTrue("Should buy HK G3 marksman rifle", sim.buyOrEquipWeapon(WeaponType.HK_G3))
 
     // Place target 48 meters downrange along flat Farmtopia -> Zipway East-West highway (z ~ 18f)
     val target = sim.pedestrians.first { it.id == "ped_chubby_coral" }
@@ -756,9 +756,9 @@ class GameSimulationTest {
     // Gun Shop opens right from Lobby
     sim.openGunShop()
     assertTrue(sim.isGunShopOpen)
-    assertTrue(sim.buyOrEquipWeapon(WeaponType.PISTOL_9MM))
+    assertTrue(sim.buyOrEquipWeapon(WeaponType.CLASSIC_GUN))
     sim.closeGunShop()
-    assertEquals(WeaponType.PISTOL_9MM, sim.equippedWeapon)
+    assertEquals(WeaponType.CLASSIC_GUN, sim.equippedWeapon)
 
     // Start match from lobby at chosen drop zone -> squad companions active in world
     sim.startAirplaneDrop()
@@ -1201,7 +1201,7 @@ class GameSimulationTest {
     botA.z = 16f
     botA.y = 0f
     botA.gracePeriodSec = 0f
-    botA.weapon = WeaponType.ASSAULT_RIFLE
+    botA.weapon = WeaponType.AK47
     botA.hp = 100f
     botA.botGlooWalls = 0
     botA.botMedkits = 0
@@ -1210,7 +1210,7 @@ class GameSimulationTest {
     botB.z = 16f
     botB.y = 0f
     botB.gracePeriodSec = 0f
-    botB.weapon = WeaponType.PISTOL_9MM
+    botB.weapon = WeaponType.CLASSIC_GUN
     botB.hp = 35f
     botB.vestLevel = 0
     botB.vestDurability = 0f
@@ -2048,35 +2048,35 @@ class GameSimulationTest {
     sim.isPlaying = true
     sim.dropPhase = DropPhase.GROUND
 
-    // 1. Hold Fire to Scope (Sniper Rifles): holding fire scopes in, releasing fires & unscopes
-    assertTrue(sim.buyOrEquipWeapon(WeaponType.SNIPER_RIFLE))
+    // 1. Hold Fire to Scope (Marksman HK G3): holding fire scopes in, releasing fires & unscopes
+    assertTrue(sim.buyOrEquipWeapon(WeaponType.HK_G3))
     sim.input.holdFireToScopeSniper = true
     sim.input.fireHeld = true
     sim.step(0.03f)
-    assertTrue("Hold Fire should scope sniper in", sim.isScoped && sim.sniperHoldScoping)
-    assertEquals("Magazine should not spend shot while holding scope", 12, sim.currentMagAmmo(WeaponType.SNIPER_RIFLE))
+    assertTrue("Hold Fire should scope marksman rifle in", sim.isScoped && sim.sniperHoldScoping)
+    assertEquals("Magazine should not spend shot while holding scope", 25, sim.currentMagAmmo(WeaponType.HK_G3))
 
     sim.input.fireHeld = false
     sim.step(0.03f)
-    assertFalse("Releasing fire shoots and unscopes sniper", sim.isScoped || sim.sniperHoldScoping)
-    assertEquals("Releasing fire spends 1 sniper round", 11, sim.currentMagAmmo(WeaponType.SNIPER_RIFLE))
+    assertFalse("Releasing fire shoots and unscopes rifle", sim.isScoped || sim.sniperHoldScoping)
+    assertEquals("Releasing fire spends 1 HK G3 round", 24, sim.currentMagAmmo(WeaponType.HK_G3))
 
     // 2. Quick Reload Button + Reload Progress
     assertTrue("Manual reload should start on partial mag", sim.triggerManualReload())
     assertTrue(sim.isReloading)
-    repeat(35) { sim.step(0.05f) } // 1.75s -> mid/near finish of 1.8s reload
+    repeat(35) { sim.step(0.05f) }
     assertTrue("Reload progress should be advancing or finished", sim.snapshotHud(isMuted = false).reloadProgress >= 0f)
     repeat(10) { sim.step(0.05f) }
     assertFalse("Reload should finish", sim.isReloading)
-    assertEquals(12, sim.currentMagAmmo(WeaponType.SNIPER_RIFLE))
+    assertEquals(25, sim.currentMagAmmo(WeaponType.HK_G3))
 
     // 3. Auto Switch Gun when magazine empties
-    assertTrue(sim.buyOrEquipWeapon(WeaponType.PISTOL_9MM))
-    sim.weaponMagAmmo[WeaponType.PISTOL_9MM] = 1
+    assertTrue(sim.buyOrEquipWeapon(WeaponType.CLASSIC_GUN))
+    sim.weaponMagAmmo[WeaponType.CLASSIC_GUN] = 1
     sim.input.autoSwitchGun = true
     sim.input.fireQueued = true
     sim.step(0.03f)
-    assertEquals("Empty pistol clip should auto-switch to loaded Sniper", WeaponType.SNIPER_RIFLE, sim.equippedWeapon)
+    assertTrue("Empty clip should auto-switch to another loaded gun", sim.equippedWeapon != WeaponType.CLASSIC_GUN && sim.equippedWeapon != WeaponType.FISTS)
 
     // 4. Free Camera Eye Look rotates camera offset without rotating player body
     val bodyYawBefore = sim.playerYawRad
@@ -2153,7 +2153,7 @@ class GameSimulationTest {
     sim.dropPhase = DropPhase.GROUND
     sim.input.enemyOutlineEnabled = true
     sim.playerCash = 2000
-    assertTrue(sim.buyOrEquipWeapon(WeaponType.ASSAULT_RIFLE))
+    assertTrue(sim.buyOrEquipWeapon(WeaponType.AK47))
 
     val targetPed = sim.pedestrians.first { !it.isFriend }
     targetPed.helmetLevel = 0
@@ -2821,7 +2821,7 @@ class GameSimulationTest {
     // Scoped state must also ignore any phone-tilt deltas
     sim.input.inMatchGyroMode = "Scope On"
     sim.playerCash = 2000
-    assertTrue(sim.buyOrEquipWeapon(WeaponType.ASSAULT_RIFLE))
+    assertTrue(sim.buyOrEquipWeapon(WeaponType.AK47))
     assertTrue(sim.toggleScope())
     sim.step(0.016f)
     val scopedYaw = sim.camYawRad
@@ -3061,7 +3061,7 @@ class GameSimulationTest {
 
     // Equip a gun -> Fire button shoots ammo instead of punching
     sim.playerCash = 2000
-    assertTrue(sim.buyOrEquipWeapon(WeaponType.ASSAULT_RIFLE))
+    assertTrue(sim.buyOrEquipWeapon(WeaponType.AK47))
     sim.activeAttackMove = null
     val ammoBefore = sim.snapshotHud(false).magazineAmmo
     sim.input.fireQueued = true
@@ -3115,6 +3115,13 @@ class GameSimulationTest {
     sim.isPlaying = true
     sim.dropPhase = DropPhase.GROUND
     sim.teleportOnFootTo(-240f, 240f, 20f)
+    // Keep rivals alive and far away so match-victory bonus does not pollute the playtime coin assertion
+    sim.pedestrians.forEach { ped ->
+      ped.x = 240f
+      ped.z = -240f
+      ped.gracePeriodSec = 999f
+      ped.hp = 1000f
+    }
 
     // 59 seconds played -> not yet 1 minute, 0 playtime coins awarded
     repeat(1180) { sim.step(0.05f) }
@@ -3220,7 +3227,7 @@ class GameSimulationTest {
     sim.dropPhase = DropPhase.GROUND
     sim.teleportOnFootTo(0f, 0f, 0f)
     sim.playerCash = 5000
-    assertTrue(sim.buyOrEquipWeapon(WeaponType.ASSAULT_RIFLE))
+    assertTrue(sim.buyOrEquipWeapon(WeaponType.AK47))
 
     // Tilt steeply upward (negative camPitchRad looks skyward)
     sim.input.addOrbitDelta(0f, -280f)
@@ -3341,11 +3348,11 @@ class GameSimulationTest {
     input.scope2xSensMultiplier = 0.90f
     input.scope4xSensMultiplier = 0.65f
     input.sniperSensMultiplier = 0.45f
-    assertEquals(1.25f, input.effectiveSensitivityFor(false, WeaponType.ASSAULT_RIFLE, 0), 0.001f)
-    assertEquals(1.15f, input.effectiveSensitivityFor(true, WeaponType.PISTOL_9MM, 1), 0.001f)
-    assertEquals(0.90f, input.effectiveSensitivityFor(true, WeaponType.ASSAULT_RIFLE, 1), 0.001f)
-    assertEquals(0.65f, input.effectiveSensitivityFor(true, WeaponType.ASSAULT_RIFLE, 2), 0.001f)
-    assertEquals(0.45f, input.effectiveSensitivityFor(true, WeaponType.SNIPER_RIFLE, 2), 0.001f)
+    assertEquals(1.25f, input.effectiveSensitivityFor(false, WeaponType.AK47, 0), 0.001f)
+    assertEquals(1.15f, input.effectiveSensitivityFor(true, WeaponType.CLASSIC_GUN, 1), 0.001f)
+    assertEquals(0.90f, input.effectiveSensitivityFor(true, WeaponType.AK47, 1), 0.001f)
+    assertEquals(0.65f, input.effectiveSensitivityFor(true, WeaponType.AK47, 2), 0.001f)
+    assertEquals(0.45f, input.effectiveSensitivityFor(true, WeaponType.HK_G3, 2), 0.001f)
 
     // 3. Verify level fire hits torso, while Fire-button drag upward lifts aim to HEADSHOT
     val sim = GameSimulation(WorldBuilder.buildKeyBayside())
@@ -3353,7 +3360,7 @@ class GameSimulationTest {
     sim.dropPhase = DropPhase.GROUND
     sim.teleportOnFootTo(-42f, -10f, 0f)
     sim.playerCash = 5000
-    assertTrue(sim.buyOrEquipWeapon(WeaponType.ASSAULT_RIFLE))
+    assertTrue(sim.buyOrEquipWeapon(WeaponType.AK47))
 
     // Move non-target bots away so they cannot interfere with aim lock
     val target = sim.pedestrians.first { !it.isFriend && it.reactionState != NpcReactionState.KNOCKED_DOWN }
@@ -3401,8 +3408,8 @@ class GameSimulationTest {
     repeat(16) { sim.step(0.016f) }
     assertEquals("Upward drag on Fire button must trigger Drag Headshot", HitZone.HEAD, sim.lastHitZone)
     assertTrue(
-      "Headshot must apply critical damage multiplier (${sim.lastHitDamage} vs base ${WeaponType.ASSAULT_RIFLE.damage})",
-      sim.lastHitDamage > WeaponType.ASSAULT_RIFLE.damage.toInt(),
+      "Headshot must apply critical damage multiplier (${sim.lastHitDamage} vs base ${WeaponType.AK47.damage})",
+      sim.lastHitDamage > WeaponType.AK47.damage.toInt(),
     )
   }
 
@@ -3413,7 +3420,7 @@ class GameSimulationTest {
     sim.dropPhase = DropPhase.GROUND
     sim.teleportOnFootTo(0f, 0f, 0f)
     sim.playerCash = 2000
-    assertTrue(sim.buyOrEquipWeapon(WeaponType.ASSAULT_RIFLE))
+    assertTrue(sim.buyOrEquipWeapon(WeaponType.AK47))
 
     // Police dispatch is completely removed from the game
     sim.triggerPoliceDispatch(0f, 0f, "CRIME")
@@ -3459,7 +3466,7 @@ class GameSimulationTest {
 
     // Damage rival to trigger reactive tactical crouch/dodge movement
     rival.dodgeCooldownSec = 0f
-    sim.buyOrEquipWeapon(WeaponType.PISTOL_9MM)
+    sim.buyOrEquipWeapon(WeaponType.CLASSIC_GUN)
     sim.playerYawRad = kotlin.math.PI.toFloat() / 2f
     rival.x = sim.playerX + 8f
     rival.z = sim.playerZ
@@ -3504,7 +3511,7 @@ class GameSimulationTest {
         isSwimming = false,
         fallProgress = 0f,
         worldTimeSec = 1.0f,
-        equippedWeapon = WeaponType.ASSAULT_RIFLE,
+        equippedWeapon = WeaponType.AK47,
         aimNorm = 1.0f,
         muzzleFlash = 0f,
       )
@@ -3516,7 +3523,7 @@ class GameSimulationTest {
         isSwimming = false,
         fallProgress = 0f,
         worldTimeSec = 1.0f,
-        equippedWeapon = WeaponType.ASSAULT_RIFLE,
+        equippedWeapon = WeaponType.AK47,
         aimNorm = 1.0f,
         muzzleFlash = 1.0f,
       )
@@ -3535,7 +3542,7 @@ class GameSimulationTest {
     sim.dropPhase = DropPhase.GROUND
     sim.teleportOnFootTo(0f, 0f, 0f)
     sim.playerCash = 2000
-    assertTrue(sim.buyOrEquipWeapon(WeaponType.ASSAULT_RIFLE))
+    assertTrue(sim.buyOrEquipWeapon(WeaponType.AK47))
 
     val target = sim.pedestrians.first { !it.isFriend }
     target.x = 0f
@@ -3597,13 +3604,12 @@ class GameSimulationTest {
   @Test
   fun armoryCatalogAndCupidScarCombatModifiersWorkAndPersist() {
     assertEquals(8, com.example.game.state.ArmoryCategory.entries.size)
-    val scar = com.example.game.state.ArmoryCatalog.weaponById("scar")
-    val cupid = com.example.game.state.ArmoryCatalog.skinById("scar_cupid")
-    assertEquals("SCAR - CUPID", cupid.name)
-    assertEquals(1, cupid.deltas.damage)
-    assertEquals(2, cupid.deltas.rateOfFire)
-    assertEquals(-1, cupid.deltas.range)
-    assertTrue(cupid.hasHeartDecal)
+    assertEquals(11, com.example.game.state.ArmoryCatalog.weapons.size)
+    val ak = com.example.game.state.ArmoryCatalog.weaponById("ak47")
+    val akSkin = com.example.game.state.ArmoryCatalog.skinById("ak47_glb")
+    assertEquals("AK-47", ak.name)
+    assertEquals("AK-47", akSkin.name)
+    assertEquals("/ak_47_assault_rifle.glb", akSkin.modelAssetPath)
 
     val sim = GameSimulation(WorldBuilder.buildKeyBayside())
     sim.isPlaying = true
@@ -3611,26 +3617,22 @@ class GameSimulationTest {
     sim.teleportOnFootTo(0f, 0f, 0f)
     sim.playerCash = 3000
 
-    assertTrue(sim.selectArmoryWeaponAndSkin("scar", "scar_cupid"))
-    assertEquals(WeaponType.ASSAULT_RIFLE, sim.equippedWeapon)
-    assertEquals(GunSkin.HYPER_VICE, sim.equippedGunSkin)
-    assertTrue("SCAR-Cupid should boost damageMult > 1f", sim.activeArmoryModifiers.damageMult > 1.05f)
-    assertTrue("SCAR-Cupid should accelerate rate of fire (fireIntervalMult < 1f)", sim.activeArmoryModifiers.fireIntervalMult < 0.85f)
+    assertTrue(sim.selectArmoryWeaponAndSkin("ak47", "ak47_glb"))
+    assertEquals(WeaponType.AK47, sim.equippedWeapon)
+    assertEquals("/ak_47_assault_rifle.glb", sim.equippedWeaponModelAssetPath())
 
     // Gunsmith Extended Mag & Armor-Piercing FMJ visibly boost magazine capacity and armor penetration
-    val baseMag = sim.effectiveMagazineSize(WeaponType.ASSAULT_RIFLE)
+    val baseMag = sim.effectiveMagazineSize(WeaponType.AK47)
     assertTrue(sim.toggleGunsmithMod(com.example.game.state.GunsmithMod.EXTENDED_MAG))
     assertTrue(sim.toggleGunsmithMod(com.example.game.state.GunsmithMod.FMJ_ROUNDS))
-    val boostedMag = sim.effectiveMagazineSize(WeaponType.ASSAULT_RIFLE)
+    val boostedMag = sim.effectiveMagazineSize(WeaponType.AK47)
     assertTrue("Extended Mag should raise magazine capacity ($baseMag -> $boostedMag)", boostedMag > baseMag)
     assertTrue("FMJ rounds must grant positive armor penetration", sim.activeArmoryModifiers.armorPenetrationRatio > 0.1f)
 
-    // Verify locked skin purchase deducts coins & unlocks permanently
-    val cashBefore = sim.playerCash
-    val titanBuy = sim.selectArmoryWeaponAndSkin("scar", "scar_megalodon")
-    assertTrue(titanBuy)
-    assertEquals(cashBefore - 520, sim.playerCash)
-    assertTrue("scar_megalodon" in sim.armoryState.ownedSkinIds)
+    // Switch to another of the 11 GLB weapons
+    assertTrue(sim.selectArmoryWeaponAndSkin("hk_g3", "hk_g3_glb"))
+    assertEquals(WeaponType.HK_G3, sim.equippedWeapon)
+    assertEquals("/low-poly_hk_g3.glb", sim.equippedWeaponModelAssetPath())
 
     // Toggles for Lobby / Profile / Favorite
     assertTrue(sim.showGunInLobby)
@@ -3638,14 +3640,14 @@ class GameSimulationTest {
     assertFalse(sim.showGunInLobby)
     assertFalse(sim.toggleShowGunOnProfile())
     assertFalse(sim.snapshotHud(false).showGunOnProfile)
-    assertTrue(sim.toggleFavoriteArmorySkin("scar_megalodon"))
+    assertTrue(sim.toggleFavoriteArmorySkin("hk_g3_glb"))
 
     // Round-trip via applyArmoryState preserves mods, active skin, and flags
     val savedCopy = sim.armoryState
     val freshSim = GameSimulation(WorldBuilder.buildKeyBayside())
     freshSim.applyArmoryState(savedCopy)
-    assertEquals("scar", freshSim.armoryState.activeWeaponId)
-    assertEquals("scar_megalodon", freshSim.armoryState.activeSkinByWeapon["scar"])
+    assertEquals("hk_g3", freshSim.armoryState.activeWeaponId)
+    assertEquals("hk_g3_glb", freshSim.armoryState.activeSkinByWeapon["hk_g3"])
     assertFalse(freshSim.showGunInLobby)
     assertTrue(com.example.game.state.GunsmithMod.FMJ_ROUNDS in freshSim.armoryState.activeGunsmithMods)
   }
@@ -3729,7 +3731,7 @@ class GameSimulationTest {
         isSwimming = false,
         fallProgress = 0f,
         worldTimeSec = 1.0f,
-        equippedWeapon = WeaponType.ASSAULT_RIFLE,
+        equippedWeapon = WeaponType.AK47,
       )
     val gunSprintPoseB =
       com.example.game.gl.GlbGpuModel.buildHumanoidPose(
@@ -3739,7 +3741,7 @@ class GameSimulationTest {
         isSwimming = false,
         fallProgress = 0f,
         worldTimeSec = 1.3f,
-        equippedWeapon = WeaponType.ASSAULT_RIFLE,
+        equippedWeapon = WeaponType.AK47,
       )
     assertTrue(
       "Gun-running must keep trigger hand tucked on weapon while pumping with stride",
@@ -4203,6 +4205,8 @@ class GameSimulationTest {
       listOf(
         java.io.File("public/assets/aistudio/$name"),
         java.io.File("../public/assets/aistudio/$name"),
+        java.io.File(name),
+        java.io.File("../$name"),
       ).firstOrNull { it.isFile }
 
     // 1. Shifu GLB character model loads and switches cleanly in Lobby/Character modal
@@ -4234,12 +4238,15 @@ class GameSimulationTest {
     val nissanParsed = com.example.game.gl.GlbLoader.parseVehicleGlbBytes(nissanFile!!.readBytes(), targetLengthMeters = 4.68f)
     assertTrue("Nissan GT-R GT1 must produce car parts", nissanParsed.parts.isNotEmpty())
 
-    // 4. All 3 weapon GLBs parse cleanly with normalized orientation
-    for (gunName in listOf("low-poly_ak-15_k.glb", "low_poly_colt_m4a1.glb", "arcane_x_pubg_m416_gun_skin (4).glb")) {
-      val gunFile = resolveAsset(gunName)
-      assertNotNull("Expected weapon GLB $gunName on disk", gunFile)
-      val gunParsed = com.example.game.gl.GlbLoader.parseWeaponGlbBytes(gunFile!!.readBytes(), targetLengthMeters = 0.84f)
-      assertTrue("Weapon GLB $gunName must produce parts", gunParsed.parts.isNotEmpty())
+    // 4. All 11 new weapon GLBs parse cleanly with normalized orientation
+    val all11Guns = com.example.game.gl.WeaponGlbGpuModel.ALL_GUN_SPECS
+    assertEquals(11, all11Guns.size)
+    for (spec in all11Guns) {
+      val fileName = spec.assetPath.removePrefix("/")
+      val gunFile = resolveAsset(fileName)
+      assertNotNull("Expected weapon GLB $fileName on disk", gunFile)
+      val gunParsed = com.example.game.gl.GlbLoader.parseWeaponGlbBytes(gunFile!!.readBytes(), targetLengthMeters = spec.targetLengthMeters)
+      assertTrue("Weapon GLB $fileName must produce parts", gunParsed.parts.isNotEmpty())
     }
 
     // 5. Verify Simulation, Armory, Vault, and World Loot wiring
@@ -4251,19 +4258,20 @@ class GameSimulationTest {
     assertTrue(sim.triggerEmote(com.example.game.state.EmoteType.SALUTE))
     assertEquals(com.example.game.state.EmoteType.SALUTE, sim.snapshotHud(false).activeEmoteType)
 
-    // Armory has AK-15 K, Colt M4A1, and M416 Arcane owned by default
-    sim.selectArmoryWeaponAndSkin("m416", "m416_arcane")
-    assertEquals("/arcane_x_pubg_m416_gun_skin (4).glb", sim.snapshotHud(false).equippedWeaponModelAsset)
-    sim.selectArmoryWeaponAndSkin("ak15", "ak15_k")
-    assertEquals("/low-poly_ak-15_k.glb", sim.snapshotHud(false).equippedWeaponModelAsset)
-    sim.selectArmoryWeaponAndSkin("colt_m4a1", "colt_m4a1_tactical")
-    assertEquals("/low_poly_colt_m4a1.glb", sim.snapshotHud(false).equippedWeaponModelAsset)
+    // Armory has all 11 new GLB guns owned by default
+    assertEquals(11, com.example.game.state.ArmoryCatalog.weapons.size)
+    sim.selectArmoryWeaponAndSkin("ak47", "ak47_glb")
+    assertEquals("/ak_47_assault_rifle.glb", sim.snapshotHud(false).equippedWeaponModelAsset)
+    sim.selectArmoryWeaponAndSkin("hk_g3", "hk_g3_glb")
+    assertEquals("/low-poly_hk_g3.glb", sim.snapshotHud(false).equippedWeaponModelAsset)
+    sim.selectArmoryWeaponAndSkin("mp5", "mp5_glb")
+    assertEquals("/mp5_submachine_gun.glb", sim.snapshotHud(false).equippedWeaponModelAsset)
 
-    // Map pickups include all 3 custom 3D rifles
+    // Map pickups include all 11 new 3D guns
     val pickupKinds = sim.worldLootItems.map { it.kind }.toSet()
-    assertTrue(LootItemKind.ASSAULT_AK15 in pickupKinds)
-    assertTrue(LootItemKind.ASSAULT_COLT_M4A1 in pickupKinds)
-    assertTrue(LootItemKind.ASSAULT_M416_ARCANE in pickupKinds)
+    for (weapon in WeaponType.entries.filter { it != WeaponType.FISTS }) {
+      assertTrue("Map loot should contain ${weapon.displayName}", pickupKinds.any { it.weapon == weapon })
+    }
 
     // Nissan GT-R GT1 spawns on map & via spawnNissanGtrNearPlayer()
     assertNotNull(sim.vehicles.firstOrNull { it.id == "car_nissan_gtr" })
@@ -4461,35 +4469,35 @@ class GameSimulationTest {
     sim.dropPhase = DropPhase.GROUND
     sim.playerY = sim.computeGroundHeight(sim.playerX, sim.playerZ, 0f)
 
-    // Starting a match seeds Primary (Assault Rifle) + Secondary (Shotgun) + Fist (Slot 3)
+    // Starting a match seeds Primary (AK-47) + Secondary (MP5) + Fist (Slot 3)
     var hud = sim.snapshotHud(false)
-    assertEquals(WeaponType.ASSAULT_RIFLE, hud.primarySlotWeapon)
-    assertEquals(WeaponType.SHOTGUN, hud.secondarySlotWeapon)
+    assertEquals(WeaponType.AK47, hud.primarySlotWeapon)
+    assertEquals(WeaponType.MP5, hud.secondarySlotWeapon)
     assertEquals(30, hud.primarySlotAmmo)
     assertEquals(30, hud.primarySlotMaxAmmo)
-    assertEquals(6, hud.secondarySlotAmmo)
-    assertEquals(6, hud.secondarySlotMaxAmmo)
+    assertEquals(30, hud.secondarySlotAmmo)
+    assertEquals(30, hud.secondarySlotMaxAmmo)
     assertEquals(WeaponType.FISTS, hud.equippedWeapon)
     assertEquals(2, hud.activeWeaponSlotIndex)
 
     // Clicking Slot 1 equips Primary Gun
-    assertEquals(WeaponType.ASSAULT_RIFLE, sim.equipWeaponSlot(0))
+    assertEquals(WeaponType.AK47, sim.equipWeaponSlot(0))
     hud = sim.snapshotHud(false)
     assertEquals(0, hud.activeWeaponSlotIndex)
-    assertEquals(WeaponType.ASSAULT_RIFLE, hud.equippedWeapon)
+    assertEquals(WeaponType.AK47, hud.equippedWeapon)
 
     // Clicking Slot 2 switches to Secondary Gun and clears any active scope
     sim.isScoped = true
-    assertEquals(WeaponType.SHOTGUN, sim.equipWeaponSlot(1))
+    assertEquals(WeaponType.MP5, sim.equipWeaponSlot(1))
     hud = sim.snapshotHud(false)
     assertEquals(1, hud.activeWeaponSlotIndex)
-    assertEquals(WeaponType.SHOTGUN, hud.equippedWeapon)
+    assertEquals(WeaponType.MP5, hud.equippedWeapon)
     assertFalse("Switching weapon slot must unscope cleanly", hud.isScoped)
 
     // Clicking Swap button toggles cleanly back to Primary Gun and then Secondary Gun
-    assertEquals(WeaponType.ASSAULT_RIFLE, sim.swapPrimarySecondaryWeapons())
+    assertEquals(WeaponType.AK47, sim.swapPrimarySecondaryWeapons())
     assertEquals(0, sim.snapshotHud(false).activeWeaponSlotIndex)
-    assertEquals(WeaponType.SHOTGUN, sim.swapPrimarySecondaryWeapons())
+    assertEquals(WeaponType.MP5, sim.swapPrimarySecondaryWeapons())
     assertEquals(1, sim.snapshotHud(false).activeWeaponSlotIndex)
 
     // Clicking Fist (Slot 3) removes gun from character hand and highlights Fist
@@ -4501,19 +4509,19 @@ class GameSimulationTest {
     assertFalse("Equipping Fists must clear ADS scope", hud.isScoped)
 
     // Swap from Fists restores last active firearm slot (Secondary)
-    assertEquals(WeaponType.SHOTGUN, sim.swapPrimarySecondaryWeapons())
+    assertEquals(WeaponType.MP5, sim.swapPrimarySecondaryWeapons())
     assertEquals(1, sim.snapshotHud(false).activeWeaponSlotIndex)
 
     // Keyboard shortcuts 1 / 2 / 3 / Q work on desktop & emulator
     val kbd = com.example.game.state.KeyboardInputController()
     assertTrue(kbd.onKeyDown(sim, android.view.KeyEvent.KEYCODE_1, 0))
-    assertEquals(WeaponType.ASSAULT_RIFLE, sim.equippedWeapon)
+    assertEquals(WeaponType.AK47, sim.equippedWeapon)
     assertTrue(kbd.onKeyDown(sim, android.view.KeyEvent.KEYCODE_2, 0))
-    assertEquals(WeaponType.SHOTGUN, sim.equippedWeapon)
+    assertEquals(WeaponType.MP5, sim.equippedWeapon)
     assertTrue(kbd.onKeyDown(sim, android.view.KeyEvent.KEYCODE_3, 0))
     assertEquals(WeaponType.FISTS, sim.equippedWeapon)
     assertTrue(kbd.onKeyDown(sim, android.view.KeyEvent.KEYCODE_Q, 0))
-    assertEquals(WeaponType.SHOTGUN, sim.equippedWeapon)
+    assertEquals(WeaponType.MP5, sim.equippedWeapon)
   }
 
   @Test
@@ -4934,7 +4942,7 @@ class GameSimulationTest {
     sim.dropPhase = DropPhase.GROUND
     sim.teleportOnFootTo(-42f, -10f, 0f)
     sim.playerCash = 5000
-    assertTrue(sim.buyOrEquipWeapon(WeaponType.ASSAULT_RIFLE))
+    assertTrue(sim.buyOrEquipWeapon(WeaponType.AK47))
     sim.input.aimPrecisionMode = "Default"
 
     val target = sim.pedestrians.first { !it.isFriend && it.reactionState != NpcReactionState.KNOCKED_DOWN }

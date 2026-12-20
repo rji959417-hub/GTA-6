@@ -487,7 +487,7 @@ private fun FirearmWeaponSlotCard(
         contentAlignment = Alignment.Center,
         modifier = Modifier.fillMaxWidth().weight(1f).padding(horizontal = (2f * scale).dp),
       ) {
-        val displayType = weapon ?: if (slotNumber == 1) WeaponType.ASSAULT_RIFLE else WeaponType.SHOTGUN
+        val displayType = weapon ?: if (slotNumber == 1) WeaponType.AK47 else WeaponType.MP5
         val silhouetteAlpha = if (weapon != null) 0.96f else 0.25f
         Canvas(modifier = Modifier.fillMaxSize()) {
           drawWhiteWeaponSilhouette(
@@ -652,38 +652,103 @@ private fun FistWeaponSlotCard(
 
 private fun Float.mulScale(scale: Float): Dp = (this * scale).dp
 
-private fun DrawScope.drawWhiteWeaponSilhouette(weapon: WeaponType, tint: Color) {
+internal fun DrawScope.drawWhiteWeaponSilhouette(weapon: WeaponType, tint: Color) {
   val w = size.width
   val h = size.height
   if (w <= 4f || h <= 4f) return
   val cy = h * 0.45f
 
-  when (weapon) {
-    WeaponType.PISTOL_9MM -> {
-      // Crisp tactical pistol side profile
+  when {
+    weapon == WeaponType.CLASSIC_GUN -> {
+      // Balanced tactical carbine/sidearm profile for gun.glb
       val grip =
         Path().apply {
-          moveTo(w * 0.30f, cy + h * 0.03f)
-          lineTo(w * 0.44f, cy + h * 0.03f)
-          lineTo(w * 0.39f, cy + h * 0.42f)
-          lineTo(w * 0.24f, cy + h * 0.38f)
+          moveTo(w * 0.28f, cy + h * 0.03f)
+          lineTo(w * 0.42f, cy + h * 0.03f)
+          lineTo(w * 0.37f, cy + h * 0.42f)
+          lineTo(w * 0.22f, cy + h * 0.38f)
           close()
         }
       drawPath(grip, color = tint)
       drawRoundRect(
         color = tint,
-        topLeft = Offset(w * 0.27f, cy - h * 0.22f),
-        size = Size(w * 0.46f, h * 0.24f),
+        topLeft = Offset(w * 0.22f, cy - h * 0.22f),
+        size = Size(w * 0.56f, h * 0.24f),
         cornerRadius = CornerRadius(3f, 3f),
       )
-      drawRect(
-        color = tint,
-        topLeft = Offset(w * 0.44f, cy + h * 0.02f),
-        size = Size(w * 0.12f, h * 0.13f),
-      )
+      drawRect(color = tint, topLeft = Offset(w * 0.76f, cy - h * 0.14f), size = Size(w * 0.16f, h * 0.09f))
+      drawRect(color = tint, topLeft = Offset(w * 0.48f, cy + h * 0.02f), size = Size(w * 0.10f, h * 0.22f))
     }
-    WeaponType.SMG_MICRO -> {
-      // Compact tactical SMG with folding wire stock & long mag
+    weapon == WeaponType.TOMMY_GUN || weapon == WeaponType.TACTICAL_TOMMY -> {
+      // Iconic drum-magazine Tommy / Tactical Tommy silhouette
+      val stock =
+        Path().apply {
+          moveTo(w * 0.06f, cy - h * 0.08f)
+          lineTo(w * 0.26f, cy - h * 0.10f)
+          lineTo(w * 0.26f, cy + h * 0.08f)
+          lineTo(w * 0.08f, cy + h * 0.28f)
+          close()
+        }
+      drawPath(stock, color = tint)
+      drawRoundRect(
+        color = tint,
+        topLeft = Offset(w * 0.25f, cy - h * 0.16f),
+        size = Size(w * 0.46f, h * 0.20f),
+        cornerRadius = CornerRadius(3f, 3f),
+      )
+      drawRect(color = tint, topLeft = Offset(w * 0.70f, cy - h * 0.10f), size = Size(w * 0.22f, h * 0.08f))
+      if (weapon == WeaponType.TACTICAL_TOMMY) {
+        drawRect(color = tint, topLeft = Offset(w * 0.34f, cy - h * 0.26f), size = Size(w * 0.18f, h * 0.10f))
+      }
+      val grip =
+        Path().apply {
+          moveTo(w * 0.28f, cy + h * 0.04f)
+          lineTo(w * 0.35f, cy + h * 0.04f)
+          lineTo(w * 0.31f, cy + h * 0.36f)
+          lineTo(w * 0.24f, cy + h * 0.34f)
+          close()
+        }
+      drawPath(grip, color = tint)
+      // Drum magazine
+      drawCircle(color = tint, radius = h * 0.22f, center = Offset(w * 0.50f, cy + h * 0.20f))
+      // Front vertical grip
+      drawRect(color = tint, topLeft = Offset(w * 0.66f, cy + h * 0.04f), size = Size(w * 0.06f, h * 0.24f))
+    }
+    weapon == WeaponType.PP19_BIZON -> {
+      // Compact SMG with signature cylindrical helical under-barrel magazine
+      drawLine(
+        color = tint,
+        start = Offset(w * 0.10f, cy + h * 0.02f),
+        end = Offset(w * 0.28f, cy - h * 0.08f),
+        strokeWidth = h * 0.10f,
+        cap = StrokeCap.Round,
+      )
+      drawRoundRect(
+        color = tint,
+        topLeft = Offset(w * 0.26f, cy - h * 0.18f),
+        size = Size(w * 0.44f, h * 0.21f),
+        cornerRadius = CornerRadius(3f, 3f),
+      )
+      drawRect(color = tint, topLeft = Offset(w * 0.69f, cy - h * 0.11f), size = Size(w * 0.20f, h * 0.09f))
+      // Helical tube mag under handguard
+      drawRoundRect(
+        color = tint,
+        topLeft = Offset(w * 0.42f, cy + h * 0.04f),
+        size = Size(w * 0.34f, h * 0.16f),
+        cornerRadius = CornerRadius(8f, 8f),
+      )
+      val grip =
+        Path().apply {
+          moveTo(w * 0.30f, cy + h * 0.03f)
+          lineTo(w * 0.37f, cy + h * 0.03f)
+          lineTo(w * 0.33f, cy + h * 0.36f)
+          lineTo(w * 0.26f, cy + h * 0.34f)
+          close()
+        }
+      drawPath(grip, color = tint)
+    }
+    weapon.isSmg -> {
+      // Compact tactical SMG (MP5, MP 40, Submachine Gun)
       drawLine(
         color = tint,
         start = Offset(w * 0.12f, cy + h * 0.02f),
@@ -694,15 +759,13 @@ private fun DrawScope.drawWhiteWeaponSilhouette(weapon: WeaponType, tint: Color)
       drawRoundRect(
         color = tint,
         topLeft = Offset(w * 0.26f, cy - h * 0.20f),
-        size = Size(w * 0.40f, h * 0.25f),
+        size = Size(w * 0.42f, h * 0.24f),
         cornerRadius = CornerRadius(4f, 4f),
       )
-      drawRect(
-        color = tint,
-        topLeft = Offset(w * 0.65f, cy - h * 0.11f),
-        size = Size(w * 0.22f, h * 0.11f),
-      )
-      // Pistol grip
+      drawRect(color = tint, topLeft = Offset(w * 0.67f, cy - h * 0.11f), size = Size(w * 0.21f, h * 0.10f))
+      if (weapon == WeaponType.MP5) {
+        drawRect(color = tint, topLeft = Offset(w * 0.36f, cy - h * 0.28f), size = Size(w * 0.10f, h * 0.09f))
+      }
       val grip =
         Path().apply {
           moveTo(w * 0.32f, cy + h * 0.04f)
@@ -712,7 +775,6 @@ private fun DrawScope.drawWhiteWeaponSilhouette(weapon: WeaponType, tint: Color)
           close()
         }
       drawPath(grip, color = tint)
-      // Extended SMG stick mag
       val mag =
         Path().apply {
           moveTo(w * 0.48f, cy + h * 0.04f)
@@ -723,93 +785,87 @@ private fun DrawScope.drawWhiteWeaponSilhouette(weapon: WeaponType, tint: Color)
         }
       drawPath(mag, color = tint)
     }
-    WeaponType.SHOTGUN -> {
-      // Pump-action combat shotgun matching Slot 2 in reference image
+    weapon.isHeavyMg -> {
+      // Heavy LMG silhouette (RPK-16, M60) with large ammo box & bipod legs
       val stock =
         Path().apply {
-          moveTo(w * 0.72f, cy - h * 0.06f)
-          lineTo(w * 0.94f, cy - h * 0.02f)
-          lineTo(w * 0.92f, cy + h * 0.36f)
-          lineTo(w * 0.74f, cy + h * 0.18f)
-          close()
-        }
-      drawPath(stock, color = tint)
-      // Main receiver
-      drawRoundRect(
-        color = tint,
-        topLeft = Offset(w * 0.46f, cy - h * 0.14f),
-        size = Size(w * 0.29f, h * 0.22f),
-        cornerRadius = CornerRadius(3f, 3f),
-      )
-      // Long barrel + under-barrel tube + pump grip
-      drawRect(
-        color = tint,
-        topLeft = Offset(w * 0.06f, cy - h * 0.12f),
-        size = Size(w * 0.44f, h * 0.09f),
-      )
-      drawRect(
-        color = tint,
-        topLeft = Offset(w * 0.08f, cy - h * 0.01f),
-        size = Size(w * 0.40f, h * 0.11f),
-      )
-      // Rear sight bump
-      drawRect(
-        color = tint,
-        topLeft = Offset(w * 0.52f, cy - h * 0.22f),
-        size = Size(w * 0.12f, h * 0.09f),
-      )
-    }
-    WeaponType.SNIPER_RIFLE -> {
-      // Bolt-action longshot sniper with high optic
-      val stock =
-        Path().apply {
-          moveTo(w * 0.06f, cy - h * 0.08f)
-          lineTo(w * 0.28f, cy - h * 0.10f)
-          lineTo(w * 0.28f, cy + h * 0.12f)
-          lineTo(w * 0.08f, cy + h * 0.26f)
+          moveTo(w * 0.05f, cy - h * 0.10f)
+          lineTo(w * 0.25f, cy - h * 0.10f)
+          lineTo(w * 0.25f, cy + h * 0.08f)
+          lineTo(w * 0.07f, cy + h * 0.26f)
           close()
         }
       drawPath(stock, color = tint)
       drawRoundRect(
         color = tint,
-        topLeft = Offset(w * 0.26f, cy - h * 0.14f),
-        size = Size(w * 0.38f, h * 0.22f),
+        topLeft = Offset(w * 0.24f, cy - h * 0.18f),
+        size = Size(w * 0.48f, h * 0.25f),
         cornerRadius = CornerRadius(3f, 3f),
       )
-      // Long sniper barrel + muzzle brake
-      drawRect(
-        color = tint,
-        topLeft = Offset(w * 0.63f, cy - h * 0.09f),
-        size = Size(w * 0.30f, h * 0.08f),
-      )
-      drawRect(
-        color = tint,
-        topLeft = Offset(w * 0.90f, cy - h * 0.13f),
-        size = Size(w * 0.06f, h * 0.15f),
-      )
-      // Scope
+      drawRect(color = tint, topLeft = Offset(w * 0.70f, cy - h * 0.10f), size = Size(w * 0.25f, h * 0.08f))
+      drawRect(color = tint, topLeft = Offset(w * 0.90f, cy - h * 0.14f), size = Size(w * 0.05f, h * 0.15f))
+      // Heavy box / drum mag
       drawRoundRect(
         color = tint,
-        topLeft = Offset(w * 0.31f, cy - h * 0.36f),
-        size = Size(w * 0.28f, h * 0.14f),
+        topLeft = Offset(w * 0.44f, cy + h * 0.06f),
+        size = Size(w * 0.16f, h * 0.34f),
         cornerRadius = CornerRadius(4f, 4f),
       )
-      drawRect(color = tint, topLeft = Offset(w * 0.36f, cy - h * 0.23f), size = Size(w * 0.04f, h * 0.11f))
-      drawRect(color = tint, topLeft = Offset(w * 0.50f, cy - h * 0.23f), size = Size(w * 0.04f, h * 0.11f))
-      // Grip + mag
+      // Bipod under barrel
+      drawLine(
+        color = tint,
+        start = Offset(w * 0.78f, cy - h * 0.02f),
+        end = Offset(w * 0.88f, cy + h * 0.34f),
+        strokeWidth = h * 0.07f,
+        cap = StrokeCap.Round,
+      )
+      val grip =
+        Path().apply {
+          moveTo(w * 0.29f, cy + h * 0.07f)
+          lineTo(w * 0.36f, cy + h * 0.07f)
+          lineTo(w * 0.32f, cy + h * 0.36f)
+          lineTo(w * 0.25f, cy + h * 0.34f)
+          close()
+        }
+      drawPath(grip, color = tint)
+    }
+    weapon == WeaponType.HK_G3 -> {
+      // Battle rifle HK G3 with straight magazine & slim optic rail
+      val stock =
+        Path().apply {
+          moveTo(w * 0.06f, cy - h * 0.09f)
+          lineTo(w * 0.28f, cy - h * 0.10f)
+          lineTo(w * 0.28f, cy + h * 0.08f)
+          lineTo(w * 0.08f, cy + h * 0.24f)
+          close()
+        }
+      drawPath(stock, color = tint)
+      drawRoundRect(
+        color = tint,
+        topLeft = Offset(w * 0.26f, cy - h * 0.15f),
+        size = Size(w * 0.44f, h * 0.22f),
+        cornerRadius = CornerRadius(3f, 3f),
+      )
+      drawRect(color = tint, topLeft = Offset(w * 0.69f, cy - h * 0.08f), size = Size(w * 0.25f, h * 0.08f))
+      drawRoundRect(
+        color = tint,
+        topLeft = Offset(w * 0.33f, cy - h * 0.30f),
+        size = Size(w * 0.24f, h * 0.11f),
+        cornerRadius = CornerRadius(3f, 3f),
+      )
       val grip =
         Path().apply {
           moveTo(w * 0.30f, cy + h * 0.07f)
           lineTo(w * 0.36f, cy + h * 0.07f)
-          lineTo(w * 0.32f, cy + h * 0.34f)
-          lineTo(w * 0.25f, cy + h * 0.32f)
+          lineTo(w * 0.32f, cy + h * 0.35f)
+          lineTo(w * 0.25f, cy + h * 0.33f)
           close()
         }
       drawPath(grip, color = tint)
-      drawRect(color = tint, topLeft = Offset(w * 0.44f, cy + h * 0.07f), size = Size(w * 0.09f, h * 0.24f))
+      drawRect(color = tint, topLeft = Offset(w * 0.46f, cy + h * 0.07f), size = Size(w * 0.10f, h * 0.30f))
     }
-    WeaponType.ASSAULT_RIFLE, WeaponType.FISTS -> {
-      // Tactical M4 / AR silhouette matching Slot 1 in reference image
+    else -> {
+      // Classic AK-47 assault rifle silhouette (AK47 / FISTS fallback)
       val stock =
         Path().apply {
           moveTo(w * 0.06f, cy - h * 0.10f)
@@ -819,14 +875,12 @@ private fun DrawScope.drawWhiteWeaponSilhouette(weapon: WeaponType, tint: Color)
           close()
         }
       drawPath(stock, color = tint)
-      // Receiver + quad handguard
       drawRoundRect(
         color = tint,
         topLeft = Offset(w * 0.25f, cy - h * 0.16f),
         size = Size(w * 0.48f, h * 0.23f),
         cornerRadius = CornerRadius(3f, 3f),
       )
-      // Front sight triangle
       val fSight =
         Path().apply {
           moveTo(w * 0.68f, cy - h * 0.16f)
@@ -835,11 +889,8 @@ private fun DrawScope.drawWhiteWeaponSilhouette(weapon: WeaponType, tint: Color)
           close()
         }
       drawPath(fSight, color = tint)
-      // Rear sight / optic rail
       drawRect(color = tint, topLeft = Offset(w * 0.33f, cy - h * 0.25f), size = Size(w * 0.14f, h * 0.10f))
-      // Barrel & flash hider
       drawRect(color = tint, topLeft = Offset(w * 0.72f, cy - h * 0.08f), size = Size(w * 0.22f, h * 0.08f))
-      // Pistol grip
       val grip =
         Path().apply {
           moveTo(w * 0.30f, cy + h * 0.06f)
@@ -849,13 +900,12 @@ private fun DrawScope.drawWhiteWeaponSilhouette(weapon: WeaponType, tint: Color)
           close()
         }
       drawPath(grip, color = tint)
-      // Curved rifle magazine
       val mag =
         Path().apply {
           moveTo(w * 0.45f, cy + h * 0.06f)
           lineTo(w * 0.55f, cy + h * 0.06f)
-          lineTo(w * 0.60f, cy + h * 0.42f)
-          lineTo(w * 0.50f, cy + h * 0.44f)
+          lineTo(w * 0.62f, cy + h * 0.44f)
+          lineTo(w * 0.51f, cy + h * 0.46f)
           close()
         }
       drawPath(mag, color = tint)

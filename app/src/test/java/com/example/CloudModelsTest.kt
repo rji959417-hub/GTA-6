@@ -39,10 +39,10 @@ class CloudModelsTest {
     val account =
       UserAccount(
         equippedWeapon = "UNKNOWN_WEAPON_V9",
-        ownedWeapons = listOf("UNKNOWN_WEAPON_V9", WeaponType.SNIPER_RIFLE.name),
+        ownedWeapons = listOf("UNKNOWN_WEAPON_V9", WeaponType.HK_G3.name),
       )
     assertEquals(WeaponType.FISTS, account.safeWeapon())
-    assertEquals(setOf(WeaponType.FISTS, WeaponType.SNIPER_RIFLE), account.safeOwnedWeapons())
+    assertEquals(setOf(WeaponType.FISTS, WeaponType.HK_G3), account.safeOwnedWeapons())
 
     val room = SquadRoom(dropZone = "UNKNOWN_ZONE")
     assertEquals(LobbyDropZone.FULL_WORLD, room.safeDropZone())

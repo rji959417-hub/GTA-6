@@ -617,30 +617,34 @@ class ViceGlRenderer(
             if (!baseAssetsAttempted && surfaceGeneration.get() == myGen) {
               baseAssetsAttempted = true
 
-              // 2. Small weapons first (fast visual feedback in lobby/combat)
-              val weaponTargets =
-                listOf(
-                  WeaponGlbGpuModel.M416_ARCANE_GLB_ASSET,
-                  WeaponGlbGpuModel.AK15_GLB_ASSET,
-                  WeaponGlbGpuModel.COLT_M4A1_GLB_ASSET,
-                )
-              for (assetPath in weaponTargets) {
+              // 2. Preload equipped weapon GLB first, then all 11 new GLB guns sequentially
+              val equippedAsset = sim.equippedWeapon.modelAssetPath?.trimStart('/')
+              val weaponSpecs =
+                if (equippedAsset != null) {
+                  val eqKey = WeaponGlbGpuModel.normalizeKey(equippedAsset)
+                  val first = WeaponGlbGpuModel.ALL_GUN_SPECS.filter { WeaponGlbGpuModel.normalizeKey(it.assetPath) == eqKey }
+                  val rest = WeaponGlbGpuModel.ALL_GUN_SPECS.filter { WeaponGlbGpuModel.normalizeKey(it.assetPath) != eqKey }
+                  first + rest
+                } else {
+                  WeaponGlbGpuModel.ALL_GUN_SPECS
+                }
+              for (spec in weaponSpecs) {
                 if (!drainHeroRequests()) return@Thread
-                val key = WeaponGlbGpuModel.normalizeKey(assetPath)
+                val key = WeaponGlbGpuModel.normalizeKey(spec.assetPath)
                 if (!weaponGlbModels.containsKey(key) && !preloadedWeaponModels.containsKey(key)) {
                   try {
                     val loaded =
                       WeaponGlbGpuModel.preloadFromAssets(
                         context = ctx,
-                        assetPath = assetPath,
-                        targetLengthMeters = WeaponGlbGpuModel.TARGET_RIFLE_LENGTH_METERS,
+                        assetPath = spec.assetPath,
+                        targetLengthMeters = spec.targetLengthMeters,
                       )
                     if (loaded != null) {
                       if (surfaceGeneration.get() == myGen) preloadedWeaponModels[key] = loaded
                       else loaded.recycleBitmaps()
                     }
                   } catch (t: Throwable) {
-                    Log.e("ViceGL", "Weapon GLB preload failed for $assetPath", t)
+                    Log.e("ViceGL", "Weapon GLB preload failed for ${spec.assetPath}", t)
                   }
                   if (!waitForUploadQueueDrain(myGen)) return@Thread
                 }
@@ -4801,7 +4805,7 @@ class ViceGlRenderer(
           boxMesh.draw()
         }
         LootCategory.WEAPON -> {
-          val customPickup = resolveWeaponGlbModel(item.kind.modelAssetPath)
+          val customPickup = resolveWeaponGlbModel(item.kind.modelAssetPath ?: item.kind.weapon?.modelAssetPath)
           if (customPickup != null) {
             Matrix.scaleM(itemBase, 0, 1.18f, 1.18f, 1.18f)
             customPickup.drawLit(
@@ -4816,19 +4820,6 @@ class ViceGlRenderer(
               uUseBaseTex = worldShader.loc("uUseBaseTex"),
               uBaseTex = worldShader.loc("uBaseTex"),
             )
-          } else {
-            GLES20.glUniform1i(uMaterialType, MaterialSurface.SLATE.id)
-            GLES20.glUniform1f(uEmissive, 0.12f)
-            GLES20.glUniform1f(uMetallic, 0.80f)
-            GLES20.glUniform1f(uRoughness, 0.24f)
-            GLES20.glUniform3fv(uBaseColor, 1, gunDark, 0)
-            drawChildBox(itemBase, 0f, 0.04f, 0f, 0.12f, 0.14f, 0.56f, uModel)
-            boxMesh.draw()
-            GLES20.glUniform3fv(uBaseColor, 1, gunSteel, 0)
-            drawChildBox(itemBase, 0f, 0.06f, 0.36f, 0.055f, 0.055f, 0.30f, uModel)
-            boxMesh.draw()
-            drawChildBox(itemBase, 0f, -0.09f, 0.04f, 0.07f, 0.20f, 0.10f, uModel)
-            boxMesh.draw()
           }
         }
         LootCategory.VEST -> {
@@ -5079,9 +5070,10 @@ class ViceGlRenderer(
         recoilNorm = muzzleFlash,
       )
       Matrix.multiplyMM(botGunWorldMat, 0, botGlbMat, 0, botGunLocalMat, 0)
-      characterRenderer.drawWeaponModelAtMatrix(
+      drawEquippedWeapon3d(
         gunMat = botGunWorldMat,
         weapon = equippedWeapon,
+        modelAssetPath = equippedWeapon.modelAssetPath,
         muzzleFlash = muzzleFlash,
         gunSkin = GunSkin.STANDARD_STEEL,
         uModel = uModel,
@@ -5108,7 +5100,7 @@ class ViceGlRenderer(
     uMetallic: Int,
     uRoughness: Int,
   ) {
-    val customModel = resolveWeaponGlbModel(modelAssetPath)
+    val customModel = resolveWeaponGlbModel(modelAssetPath ?: weapon.modelAssetPath)
     if (customModel != null) {
       customModel.drawLit(
         modelMatrix = gunMat,
@@ -5135,20 +5127,7 @@ class ViceGlRenderer(
         sphereMesh.draw()
         GLES20.glUniform1f(uEmissive, 0f)
       }
-      return
     }
-    characterRenderer.drawWeaponModelAtMatrix(
-      gunMat = gunMat,
-      weapon = weapon,
-      muzzleFlash = muzzleFlash,
-      gunSkin = gunSkin,
-      uModel = uModel,
-      uBaseColor = uBaseColor,
-      uMaterialType = uMaterialType,
-      uEmissive = uEmissive,
-      uMetallic = uMetallic,
-      uRoughness = uRoughness,
-    )
   }
 
   private fun configureAdaptiveTierForHardware(glRenderer: String) {

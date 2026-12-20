@@ -466,13 +466,13 @@ class BattleRoyaleBotController(private val sim: GameSimulation) {
     var bestTarget: BotTarget? = null
     var bestScore = Float.MAX_VALUE
     val weaponDetectRange =
-      when (ped.weapon) {
-        WeaponType.SNIPER_RIFLE -> 44f
-        WeaponType.ASSAULT_RIFLE -> 35f
-        WeaponType.SMG_MICRO -> 30f
-        WeaponType.SHOTGUN -> 26f
-        WeaponType.PISTOL_9MM -> 28f
-        WeaponType.FISTS -> 22f
+      when {
+        ped.weapon.isMarksman -> 44f
+        ped.weapon.isHeavyMg -> 38f
+        ped.weapon.isRifle -> 35f
+        ped.weapon.isSmg -> 30f
+        ped.weapon == WeaponType.CLASSIC_GUN -> 30f
+        else -> 22f
       }
 
     // Candidate A: Player (when playing, grounded, on foot and alive)
@@ -639,7 +639,7 @@ class BattleRoyaleBotController(private val sim: GameSimulation) {
 
     val ty = targetY(threat)
     val hasGun = (ped.isRivalFighter || ped.isBrBot) && ped.weapon != WeaponType.FISTS
-    val maxGunRange = if (ped.weapon == WeaponType.SNIPER_RIFLE) 40f else 30f
+    val maxGunRange = if (ped.weapon.isMarksman) 40f else 32f
     val clearLos = hasGun && dist in 2.6f..maxGunRange && sim.hasLineOfSight(ped.x, ped.y + 1.35f, ped.z, threatPos.first, ty + 1.25f, threatPos.second)
 
     // Continue active melee swing animation & apply damage at strike apex
@@ -672,28 +672,28 @@ class BattleRoyaleBotController(private val sim: GameSimulation) {
       val targetSit =
         when {
           ped.crouchPeekTimerSec > 0f -> 0.58f
-          ped.weapon == WeaponType.SNIPER_RIFLE && dist > 14f -> 0.42f
+          ped.weapon.isMarksman && dist > 14f -> 0.42f
           else -> 0f
         }
       ped.sitProgress += (targetSit - ped.sitProgress) * (dt * 7.5f).coerceAtMost(1f)
 
       val idealMinDist =
-        when (ped.weapon) {
-          WeaponType.SNIPER_RIFLE -> 14.5f
-          WeaponType.ASSAULT_RIFLE -> 9.5f
-          WeaponType.SMG_MICRO -> 6.8f
-          WeaponType.SHOTGUN -> 3.6f
-          WeaponType.PISTOL_9MM -> 7.5f
-          WeaponType.FISTS -> 1.5f
+        when {
+          ped.weapon.isMarksman -> 14.0f
+          ped.weapon.isHeavyMg -> 10.5f
+          ped.weapon.isRifle -> 9.5f
+          ped.weapon.isSmg -> 6.8f
+          ped.weapon == WeaponType.CLASSIC_GUN -> 7.5f
+          else -> 1.5f
         }
       val idealMaxDist =
-        when (ped.weapon) {
-          WeaponType.SNIPER_RIFLE -> 30f
-          WeaponType.ASSAULT_RIFLE -> 20f
-          WeaponType.SMG_MICRO -> 15f
-          WeaponType.SHOTGUN -> 8.2f
-          WeaponType.PISTOL_9MM -> 16f
-          WeaponType.FISTS -> 2.0f
+        when {
+          ped.weapon.isMarksman -> 30f
+          ped.weapon.isHeavyMg -> 22f
+          ped.weapon.isRifle -> 20f
+          ped.weapon.isSmg -> 15f
+          ped.weapon == WeaponType.CLASSIC_GUN -> 16f
+          else -> 2.0f
         }
       val radialWeight =
         when {
@@ -706,7 +706,7 @@ class BattleRoyaleBotController(private val sim: GameSimulation) {
       val strafeZ = nx * ped.strafeDirSign
       val strafeSpeed =
         when {
-          ped.weapon == WeaponType.SHOTGUN && dist > 8f -> 5.6f
+          ped.weapon.isSmg && dist > 12f -> 5.0f
           ped.crouchPeekTimerSec > 0f -> 2.8f
           dist < 11f -> 3.85f
           else -> 2.95f
@@ -721,9 +721,10 @@ class BattleRoyaleBotController(private val sim: GameSimulation) {
       if (ped.attackCooldownSec <= 0f) {
         if (ped.burstShotsRemaining <= 0) {
           ped.burstShotsRemaining =
-            when (ped.weapon) {
-              WeaponType.ASSAULT_RIFLE, WeaponType.SMG_MICRO -> 3
-              WeaponType.PISTOL_9MM -> 2
+            when {
+              ped.weapon.isHeavyMg -> 4
+              ped.weapon.isRifle || ped.weapon.isSmg -> 3
+              ped.weapon == WeaponType.CLASSIC_GUN -> 2
               else -> 1
             }
         }
@@ -835,7 +836,7 @@ class BattleRoyaleBotController(private val sim: GameSimulation) {
         vz = (dz / dist) * speed,
         damage = dmg,
         knockback = 1.6f,
-        remainingDist = if (weapon == WeaponType.SNIPER_RIFLE) 46f else 34f,
+        remainingDist = if (weapon.isMarksman) 46f else 36f,
         fromEnemy = true,
         fromPlayer = false,
         attackerId = ped.id,
@@ -1327,11 +1328,12 @@ class BattleRoyaleBotController(private val sim: GameSimulation) {
   private fun weaponRank(w: WeaponType): Int =
     when (w) {
       WeaponType.FISTS -> 0
-      WeaponType.PISTOL_9MM -> 1
-      WeaponType.SMG_MICRO -> 2
-      WeaponType.SHOTGUN -> 3
-      WeaponType.SNIPER_RIFLE -> 4
-      WeaponType.ASSAULT_RIFLE -> 5
+      WeaponType.CLASSIC_GUN -> 1
+      WeaponType.SUBMACHINE_GUN, WeaponType.PP19_BIZON -> 2
+      WeaponType.MP5, WeaponType.MP40 -> 3
+      WeaponType.TOMMY_GUN, WeaponType.TACTICAL_TOMMY -> 4
+      WeaponType.AK47, WeaponType.HK_G3 -> 5
+      WeaponType.RPK_16, WeaponType.M60 -> 6
     }
 
   private fun armorDurabilityFor(level: Int, isHelmet: Boolean): Float =

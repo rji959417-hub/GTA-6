@@ -80,13 +80,27 @@ enum class WeaponType(
   val scopeFovDeg: Float,
   val magazineSize: Int = 0,
   val reloadDurationSec: Float = 1.35f,
+  val modelAssetPath: String? = null,
+  val categoryLabel: String = "GUN",
 ) {
-  FISTS("FISTS", "MELEE", 0, 30f, 2.35f, 0f, 0.34f, 0, 0f, false, 60f, 0, 0f),
-  PISTOL_9MM("9MM PISTOL", "PISTOL", 150, 46f, 38f, 72f, 0.28f, 1, 0.024f, false, 40f, 15, 1.15f),
-  SMG_MICRO("MICRO SMG", "SMG", 450, 26f, 34f, 68f, 0.10f, 1, 0.070f, false, 42f, 30, 1.35f),
-  SHOTGUN("COMBAT SHOTGUN", "SHOTGUN", 800, 28f, 24f, 62f, 0.65f, 5, 0.16f, true, 44f, 6, 1.65f),
-  SNIPER_RIFLE("LONGSHOT .50", "SNIPER", 950, 95f, 105f, 118f, 0.78f, 1, 0.004f, true, 20f, 12, 1.80f),
-  ASSAULT_RIFLE("V-47 RIFLE", "RIFLE", 1400, 56f, 58f, 88f, 0.14f, 1, 0.032f, true, 30f, 30, 1.50f),
+  FISTS("FISTS", "MELEE", 0, 30f, 2.35f, 0f, 0.34f, 0, 0f, false, 60f, 0, 0f, null, "MELEE"),
+  AK47("AK-47", "AK-47", 0, 58f, 66f, 92f, 0.135f, 1, 0.030f, true, 30f, 30, 1.55f, "/ak_47_assault_rifle.glb", "RIFLE"),
+  HK_G3("HK G3", "G3", 0, 64f, 74f, 96f, 0.165f, 1, 0.022f, true, 26f, 25, 1.65f, "/low-poly_hk_g3.glb", "RIFLE"),
+  RPK_16("RPK-16", "RPK-16", 0, 55f, 70f, 90f, 0.115f, 1, 0.036f, true, 32f, 60, 2.05f, "/low-poly_rpk-16.glb", "LMG"),
+  M60("M60", "M60", 0, 60f, 72f, 92f, 0.125f, 1, 0.038f, true, 34f, 80, 2.25f, "/m60_machine_gun.glb", "LMG"),
+  MP5("MP5", "MP5", 0, 34f, 42f, 76f, 0.088f, 1, 0.044f, true, 38f, 30, 1.30f, "/mp5_submachine_gun.glb", "SMG"),
+  MP40("MP 40", "MP 40", 0, 36f, 38f, 74f, 0.082f, 1, 0.048f, true, 40f, 32, 1.32f, "/mp_40_submachine_gun.glb", "SMG"),
+  PP19_BIZON("PP-19 BIZON", "BIZON", 0, 32f, 40f, 76f, 0.090f, 1, 0.046f, true, 38f, 53, 1.48f, "/pp-19_bizon.glb", "SMG"),
+  SUBMACHINE_GUN("SUBMACHINE GUN", "SMG", 0, 33f, 39f, 75f, 0.092f, 1, 0.050f, true, 40f, 32, 1.35f, "/submachine_gun.glb", "SMG"),
+  TOMMY_GUN("TOMMY GUN", "TOMMY", 0, 40f, 44f, 78f, 0.096f, 1, 0.042f, true, 36f, 50, 1.65f, "/tommy_gun.glb", "SMG"),
+  TACTICAL_TOMMY("TACTICAL TOMMY", "TAC TOMMY", 0, 42f, 46f, 80f, 0.092f, 1, 0.038f, true, 34f, 50, 1.60f, "/tactical_tommy_gun.glb", "SMG"),
+  CLASSIC_GUN("GUN", "GUN", 0, 48f, 55f, 86f, 0.145f, 1, 0.028f, true, 34f, 24, 1.40f, "/gun.glb", "GUN");
+
+  val isFirearm: Boolean get() = this != FISTS
+  val isRifle: Boolean get() = categoryLabel == "RIFLE"
+  val isHeavyMg: Boolean get() = categoryLabel == "LMG"
+  val isSmg: Boolean get() = categoryLabel == "SMG"
+  val isMarksman: Boolean get() = this == HK_G3
 }
 
 enum class CombatMoveType(
@@ -143,15 +157,18 @@ enum class LootItemKind(
   AMMO_PACK("AMMO BOX (+30)", "AMMO", LootCategory.AMMO),
   ATTACHMENT_OPTIC("2X SCOPE & GRIP", "ATTACH", LootCategory.ATTACHMENT),
   FRAG_GRENADE("FRAG GRENADE", "FRAG", LootCategory.GRENADE),
-  EVENT_TOKEN("FF INDIA TOKEN", "TOKEN", LootCategory.EVENT_ITEM, coinValue = 75),
-  PISTOL_9MM("9MM PISTOL", "PISTOL", LootCategory.WEAPON, weapon = WeaponType.PISTOL_9MM),
-  SMG_MICRO("MICRO SMG", "SMG", LootCategory.WEAPON, weapon = WeaponType.SMG_MICRO),
-  SHOTGUN("COMBAT SHOTGUN", "SHOTGUN", LootCategory.WEAPON, weapon = WeaponType.SHOTGUN),
-  SNIPER_RIFLE("LONGSHOT .50", "SNIPER", LootCategory.WEAPON, weapon = WeaponType.SNIPER_RIFLE),
-  ASSAULT_RIFLE("V-47 RIFLE", "RIFLE", LootCategory.WEAPON, weapon = WeaponType.ASSAULT_RIFLE),
-  ASSAULT_AK15("AK-15 K", "AK-15", LootCategory.WEAPON, weapon = WeaponType.ASSAULT_RIFLE, modelAssetPath = "/low-poly_ak-15_k.glb"),
-  ASSAULT_COLT_M4A1("COLT M4A1", "COLT M4", LootCategory.WEAPON, weapon = WeaponType.ASSAULT_RIFLE, modelAssetPath = "/low_poly_colt_m4a1.glb"),
-  ASSAULT_M416_ARCANE("M416 ARCANE", "ARCANE", LootCategory.WEAPON, weapon = WeaponType.ASSAULT_RIFLE, modelAssetPath = "/arcane_x_pubg_m416_gun_skin (4).glb"),
+  EVENT_TOKEN("NS ARENA TOKEN", "TOKEN", LootCategory.EVENT_ITEM, coinValue = 75),
+  GUN_AK47("AK-47", "AK-47", LootCategory.WEAPON, weapon = WeaponType.AK47, modelAssetPath = "/ak_47_assault_rifle.glb"),
+  GUN_HK_G3("HK G3", "G3", LootCategory.WEAPON, weapon = WeaponType.HK_G3, modelAssetPath = "/low-poly_hk_g3.glb"),
+  GUN_RPK_16("RPK-16", "RPK-16", LootCategory.WEAPON, weapon = WeaponType.RPK_16, modelAssetPath = "/low-poly_rpk-16.glb"),
+  GUN_M60("M60", "M60", LootCategory.WEAPON, weapon = WeaponType.M60, modelAssetPath = "/m60_machine_gun.glb"),
+  GUN_MP5("MP5", "MP5", LootCategory.WEAPON, weapon = WeaponType.MP5, modelAssetPath = "/mp5_submachine_gun.glb"),
+  GUN_MP40("MP 40", "MP 40", LootCategory.WEAPON, weapon = WeaponType.MP40, modelAssetPath = "/mp_40_submachine_gun.glb"),
+  GUN_PP19_BIZON("PP-19 BIZON", "BIZON", LootCategory.WEAPON, weapon = WeaponType.PP19_BIZON, modelAssetPath = "/pp-19_bizon.glb"),
+  GUN_SUBMACHINE_GUN("SUBMACHINE GUN", "SMG", LootCategory.WEAPON, weapon = WeaponType.SUBMACHINE_GUN, modelAssetPath = "/submachine_gun.glb"),
+  GUN_TOMMY_GUN("TOMMY GUN", "TOMMY", LootCategory.WEAPON, weapon = WeaponType.TOMMY_GUN, modelAssetPath = "/tommy_gun.glb"),
+  GUN_TACTICAL_TOMMY("TACTICAL TOMMY", "TAC TOMMY", LootCategory.WEAPON, weapon = WeaponType.TACTICAL_TOMMY, modelAssetPath = "/tactical_tommy_gun.glb"),
+  GUN_CLASSIC("GUN", "GUN", LootCategory.WEAPON, weapon = WeaponType.CLASSIC_GUN, modelAssetPath = "/gun.glb"),
   VEST_LV3("LV.3 KEVLAR VEST", "VEST LV3", LootCategory.VEST, armorLevel = 3, maxDurability = 100f),
   VEST_LV4("LV.4 TITAN VEST", "VEST LV4", LootCategory.VEST, armorLevel = 4, maxDurability = 150f),
   HELMET_LV3("LV.3 SPEC HELMET", "HELM LV3", LootCategory.HELMET, armorLevel = 3, maxDurability = 85f),
@@ -480,7 +497,7 @@ data class LobbySquadMember(
   val name: String,
   val badge: String,
   val heroIndex: Int,
-  val weapon: WeaponType = WeaponType.ASSAULT_RIFLE,
+  val weapon: WeaponType = WeaponType.AK47,
   val isReady: Boolean = true,
   val isRemoteP2P: Boolean = false,
 )
@@ -824,9 +841,9 @@ class InputState {
       if (!isScoped) {
         sensitivityMultiplier
       } else {
-        when (weapon) {
-          WeaponType.SNIPER_RIFLE -> sniperSensMultiplier
-          WeaponType.ASSAULT_RIFLE -> if (attachmentTier >= 2) scope4xSensMultiplier else scope2xSensMultiplier
+        when {
+          weapon.isMarksman -> sniperSensMultiplier
+          weapon.isRifle || weapon.isHeavyMg -> if (attachmentTier >= 2) scope4xSensMultiplier else scope2xSensMultiplier
           else -> redDotSensMultiplier
         }
       }

@@ -2568,7 +2568,7 @@ private fun TacticalScopeOverlay(
       val cx = size.width * 0.5f
       val cy = size.height * 0.5f
       val ringRadius = (size.minDimension * 0.36f).coerceAtLeast(80f)
-      val isSniper = weapon == WeaponType.SNIPER_RIFLE
+      val isSniper = weapon.isMarksman
 
       // Subtle optical lens vignette outside central scope ring
       drawRect(
@@ -2640,7 +2640,7 @@ private fun TacticalScopeOverlay(
     Text(
       text =
         if (showReloadRing) "RELOADING · $magazineAmmo/$magazineMax"
-        else if (weapon == WeaponType.SNIPER_RIFLE) "5X LONGSHOT OPTIC · DRAG TO AIM"
+        else if (weapon.isMarksman) "4X MARKSMAN OPTIC · DRAG TO AIM"
         else "ADS SCOPE · DRAG TO AIM",
       style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
       color = if (showReloadRing) GoldenHour else ElectricCyan,
@@ -2764,8 +2764,8 @@ private fun CenterCrosshairAndReloadOverlay(
       val dotRadius = if (crosshairOnHead) 2.8.dp.toPx() else if (crosshairOnTarget) 2.3.dp.toPx() else 1.8.dp.toPx()
 
       if (crosshairType == "New") {
-        when (weapon) {
-          WeaponType.PISTOL_9MM -> {
+        when {
+          weapon == WeaponType.CLASSIC_GUN -> {
             val gap = 4.dp.toPx()
             val arm = 9.dp.toPx()
             drawCircle(color = if (crosshairOnTarget) dotColor else GoldenHour, radius = dotRadius, center = Offset(cx, cy))
@@ -2774,8 +2774,8 @@ private fun CenterCrosshairAndReloadOverlay(
             drawLine(hair, Offset(cx, cy - arm), Offset(cx, cy - gap), strokeWidth = 1.4.dp.toPx())
             drawLine(hair, Offset(cx, cy + gap), Offset(cx, cy + arm), strokeWidth = 1.4.dp.toPx())
           }
-          WeaponType.SHOTGUN -> {
-            val r = 18.dp.toPx()
+          weapon.isHeavyMg -> {
+            val r = 16.dp.toPx()
             drawCircle(
               color = if (crosshairOnTarget) Color(0xFFFF3B30).copy(alpha = 0.90f) else Color(0xFFFF8833).copy(alpha = 0.85f),
               radius = r,
@@ -2784,7 +2784,7 @@ private fun CenterCrosshairAndReloadOverlay(
             )
             drawCircle(color = dotColor, radius = dotRadius.coerceAtLeast(2.0.dp.toPx()), center = Offset(cx, cy))
           }
-          WeaponType.SNIPER_RIFLE -> {
+          weapon.isMarksman -> {
             val r = 19.dp.toPx()
             val cyanCol = if (crosshairOnTarget) Color(0xFFFF3B30).copy(alpha = 0.90f) else ElectricCyan.copy(alpha = 0.85f)
             drawArc(cyanCol, -35f, 70f, false, Offset(cx - r, cy - r), Size(r * 2f, r * 2f), style = Stroke(2.dp.toPx()))

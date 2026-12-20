@@ -1077,99 +1077,23 @@ internal class CartoonCharacterRenderer(
     gunMat: FloatArray,
     weapon: WeaponType,
     muzzleFlash: Float,
-    gunSkin: GunSkin,
+    @Suppress("UNUSED_PARAMETER") gunSkin: GunSkin,
     uModel: Int,
     uBaseColor: Int,
     uMaterialType: Int,
     uEmissive: Int,
-    uMetallic: Int,
-    uRoughness: Int,
+    @Suppress("UNUSED_PARAMETER") uMetallic: Int,
+    @Suppress("UNUSED_PARAMETER") uRoughness: Int,
   ) {
+    // Old procedural cartoon gun meshes removed — all 11 weapons render solely via WeaponGlbGpuModel.
     if (weapon == WeaponType.FISTS) return
-    GLES20.glUniform1i(uMaterialType, MaterialSurface.SLATE.id)
-    GLES20.glUniform1f(uEmissive, gunSkin.emissive)
-    GLES20.glUniform1f(uMetallic, gunSkin.metallic)
-    GLES20.glUniform1f(uRoughness, gunSkin.roughness)
-
-    val barrelTipZ: Float
-    when (weapon) {
-      WeaponType.PISTOL_9MM -> {
-        GLES20.glUniform3fv(uBaseColor, 1, gunSkin.primaryColor, 0)
-        drawPart(gunMat, 0f, 0.05f, 0.14f, 0.06f, 0.07f, 0.29f, uModel, meshes.boxMesh)
-        GLES20.glUniform3fv(uBaseColor, 1, gunSkin.secondaryColor, 0)
-        // Tactical underbarrel fore-support rail so front support hand grips forward barrel cleanly
-        drawPart(gunMat, 0f, 0.00f, 0.21f, 0.045f, 0.045f, 0.11f, uModel, meshes.boxMesh)
-        GLES20.glUniform3fv(uBaseColor, 1, gunSkin.gripColor, 0)
-        drawPart(gunMat, 0f, -0.025f, 0.025f, 0.055f, 0.13f, 0.075f, uModel, meshes.boxMesh)
-        barrelTipZ = 0.29f
-      }
-      WeaponType.SMG_MICRO -> {
-        GLES20.glUniform3fv(uBaseColor, 1, gunSkin.primaryColor, 0)
-        drawPart(gunMat, 0f, 0.055f, 0.18f, 0.075f, 0.09f, 0.36f, uModel, meshes.boxMesh)
-        GLES20.glUniform3fv(uBaseColor, 1, gunSkin.gripColor, 0)
-        // Rear pistol grip + front vertical foregrip
-        drawPart(gunMat, 0f, -0.025f, 0.015f, 0.054f, 0.12f, 0.072f, uModel, meshes.boxMesh)
-        drawPart(gunMat, 0f, -0.015f, 0.24f, 0.048f, 0.11f, 0.065f, uModel, meshes.boxMesh)
-        GLES20.glUniform3fv(uBaseColor, 1, gunSkin.secondaryColor, 0)
-        drawPart(gunMat, 0f, 0.055f, 0.40f, 0.035f, 0.035f, 0.16f, uModel, meshes.boxMesh)
-        drawPart(gunMat, 0f, -0.05f, 0.17f, 0.042f, 0.16f, 0.055f, uModel, meshes.boxMesh)
-        barrelTipZ = 0.49f
-      }
-      WeaponType.SHOTGUN -> {
-        GLES20.glUniform3fv(uBaseColor, 1, gunSkin.gripColor, 0)
-        drawPart(gunMat, 0f, 0.025f, -0.10f, 0.075f, 0.105f, 0.24f, uModel, meshes.boxMesh)
-        // Rear pistol grip for trigger hand
-        drawPart(gunMat, 0f, -0.025f, 0.015f, 0.056f, 0.12f, 0.075f, uModel, meshes.boxMesh)
-        GLES20.glUniform3fv(uBaseColor, 1, gunSkin.primaryColor, 0)
-        drawPart(gunMat, 0f, 0.07f, 0.24f, 0.07f, 0.075f, 0.54f, uModel, meshes.boxMesh)
-        GLES20.glUniform3fv(uBaseColor, 1, gunSkin.secondaryColor, 0)
-        // Pump foregrip aligned under front support palm
-        drawPart(gunMat, 0f, 0.015f, 0.28f, 0.085f, 0.068f, 0.22f, uModel, meshes.boxMesh)
-        barrelTipZ = 0.54f
-      }
-      WeaponType.SNIPER_RIFLE -> {
-        GLES20.glUniform3fv(uBaseColor, 1, gunSkin.primaryColor, 0)
-        drawPart(gunMat, 0f, 0.035f, -0.14f, 0.068f, 0.105f, 0.26f, uModel, meshes.boxMesh)
-        drawPart(gunMat, 0f, 0.065f, 0.19f, 0.072f, 0.095f, 0.48f, uModel, meshes.boxMesh)
-        GLES20.glUniform3fv(uBaseColor, 1, gunSkin.gripColor, 0)
-        // Rear pistol grip + front handguard grip
-        drawPart(gunMat, 0f, -0.025f, 0.015f, 0.056f, 0.125f, 0.075f, uModel, meshes.boxMesh)
-        drawPart(gunMat, 0f, 0.015f, 0.27f, 0.065f, 0.06f, 0.18f, uModel, meshes.boxMesh)
-        GLES20.glUniform3fv(uBaseColor, 1, gunSkin.secondaryColor, 0)
-        drawPart(gunMat, 0f, 0.085f, 0.62f, 0.032f, 0.032f, 0.46f, uModel, meshes.boxMesh)
-        drawPart(gunMat, 0f, 0.085f, 0.84f, 0.046f, 0.046f, 0.08f, uModel, meshes.boxMesh)
-        drawPart(gunMat, 0f, -0.045f, 0.19f, 0.046f, 0.14f, 0.085f, uModel, meshes.boxMesh)
-        drawRotatedPart(gunMat, 0f, 0.150f, 0.20f, 90f, 0f, 0f, 0.052f, 0.28f, 0.052f, uModel, meshes.capsuleMesh)
-        GLES20.glUniform1i(uMaterialType, MaterialSurface.EMISSIVE.id)
-        GLES20.glUniform1f(uEmissive, 0.45f)
-        GLES20.glUniform3fv(uBaseColor, 1, scopeLensCyan, 0)
-        drawPart(gunMat, 0f, 0.150f, 0.34f, 0.042f, 0.042f, 0.018f, uModel, meshes.sphereMesh)
-        GLES20.glUniform1f(uEmissive, gunSkin.emissive)
-        barrelTipZ = 0.88f
-      }
-      WeaponType.ASSAULT_RIFLE -> {
-        GLES20.glUniform3fv(uBaseColor, 1, gunSkin.gripColor, 0)
-        drawPart(gunMat, 0f, 0.035f, -0.12f, 0.07f, 0.105f, 0.24f, uModel, meshes.boxMesh)
-        // Rear pistol grip + front angled/vertical foregrip
-        drawPart(gunMat, 0f, -0.025f, 0.015f, 0.056f, 0.125f, 0.075f, uModel, meshes.boxMesh)
-        drawPart(gunMat, 0f, -0.005f, 0.26f, 0.056f, 0.085f, 0.14f, uModel, meshes.boxMesh)
-        GLES20.glUniform3fv(uBaseColor, 1, gunSkin.primaryColor, 0)
-        drawPart(gunMat, 0f, 0.075f, 0.20f, 0.075f, 0.095f, 0.46f, uModel, meshes.boxMesh)
-        GLES20.glUniform3fv(uBaseColor, 1, gunSkin.secondaryColor, 0)
-        drawPart(gunMat, 0f, 0.085f, 0.52f, 0.035f, 0.035f, 0.26f, uModel, meshes.boxMesh)
-        drawPart(gunMat, 0f, -0.06f, 0.18f, 0.044f, 0.18f, 0.075f, uModel, meshes.boxMesh)
-        barrelTipZ = 0.66f
-      }
-      WeaponType.FISTS -> barrelTipZ = 0f
-    }
-    GLES20.glUniform1f(uEmissive, 0f)
-
-    if (muzzleFlash > 0.05f && barrelTipZ > 0f) {
+    if (muzzleFlash > 0.05f) {
+      val barrelTipZ = if (weapon.isHeavyMg) 0.56f else if (weapon.isRifle) 0.50f else 0.40f
       GLES20.glUniform1i(uMaterialType, MaterialSurface.EMISSIVE.id)
       GLES20.glUniform1f(uEmissive, 1.8f * muzzleFlash)
       GLES20.glUniform3fv(uBaseColor, 1, muzzleGlow, 0)
-      val flashS = (0.14f + muzzleFlash * 0.16f)
-      drawPart(gunMat, 0f, 0.08f, barrelTipZ + 0.08f, flashS, flashS, flashS * 1.7f, uModel, meshes.sphereMesh)
+      val flashS = (0.12f + muzzleFlash * 0.14f)
+      drawPart(gunMat, 0f, 0.04f, barrelTipZ, flashS, flashS, flashS * 1.6f, uModel, meshes.sphereMesh)
       GLES20.glUniform1f(uEmissive, 0f)
     }
   }

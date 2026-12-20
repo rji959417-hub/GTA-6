@@ -641,12 +641,12 @@ fun HudCustomizeOverlay(
           .then(dragMod(HudElementId.ACTION_PILLS)),
     ) {
       NeonWeaponSwitchHud(
-        primaryWeapon = com.example.game.state.WeaponType.ASSAULT_RIFLE,
+        primaryWeapon = com.example.game.state.WeaponType.AK47,
         primaryAmmo = 30,
         primaryMaxAmmo = 30,
-        secondaryWeapon = com.example.game.state.WeaponType.SHOTGUN,
-        secondaryAmmo = 6,
-        secondaryMaxAmmo = 6,
+        secondaryWeapon = com.example.game.state.WeaponType.MP5,
+        secondaryAmmo = 30,
+        secondaryMaxAmmo = 30,
         reserveAmmo = 120,
         activeSlotIndex = 0,
         isReloading = false,

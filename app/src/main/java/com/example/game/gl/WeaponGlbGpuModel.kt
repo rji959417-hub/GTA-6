@@ -119,10 +119,44 @@ class WeaponGlbGpuModel private constructor(
 
   companion object {
     private const val TAG = "WeaponGlbGpu"
-    const val AK15_GLB_ASSET = "low-poly_ak-15_k.glb"
-    const val COLT_M4A1_GLB_ASSET = "low_poly_colt_m4a1.glb"
-    const val M416_ARCANE_GLB_ASSET = "arcane_x_pubg_m416_gun_skin (4).glb"
-    const val TARGET_RIFLE_LENGTH_METERS = 0.84f
+    const val AK47_GLB_ASSET = "ak_47_assault_rifle.glb"
+    const val HK_G3_GLB_ASSET = "low-poly_hk_g3.glb"
+    const val RPK_16_GLB_ASSET = "low-poly_rpk-16.glb"
+    const val M60_GLB_ASSET = "m60_machine_gun.glb"
+    const val MP5_GLB_ASSET = "mp5_submachine_gun.glb"
+    const val MP40_GLB_ASSET = "mp_40_submachine_gun.glb"
+    const val PP19_BIZON_GLB_ASSET = "pp-19_bizon.glb"
+    const val SUBMACHINE_GUN_GLB_ASSET = "submachine_gun.glb"
+    const val TOMMY_GUN_GLB_ASSET = "tommy_gun.glb"
+    const val TACTICAL_TOMMY_GLB_ASSET = "tactical_tommy_gun.glb"
+    const val CLASSIC_GUN_GLB_ASSET = "gun.glb"
+    const val TARGET_RIFLE_LENGTH_METERS = 0.86f
+
+    data class GunGlbSpec(
+      val assetPath: String,
+      val targetLengthMeters: Float,
+    )
+
+    val ALL_GUN_SPECS: List<GunGlbSpec> =
+      listOf(
+        GunGlbSpec(AK47_GLB_ASSET, 0.86f),
+        GunGlbSpec(HK_G3_GLB_ASSET, 0.88f),
+        GunGlbSpec(RPK_16_GLB_ASSET, 0.90f),
+        GunGlbSpec(M60_GLB_ASSET, 0.94f),
+        GunGlbSpec(MP5_GLB_ASSET, 0.74f),
+        GunGlbSpec(MP40_GLB_ASSET, 0.72f),
+        GunGlbSpec(PP19_BIZON_GLB_ASSET, 0.76f),
+        GunGlbSpec(SUBMACHINE_GUN_GLB_ASSET, 0.72f),
+        GunGlbSpec(TOMMY_GUN_GLB_ASSET, 0.80f),
+        GunGlbSpec(TACTICAL_TOMMY_GLB_ASSET, 0.82f),
+        GunGlbSpec(CLASSIC_GUN_GLB_ASSET, 0.78f),
+      )
+
+    fun targetLengthFor(assetPath: String?): Float {
+      val key = normalizeKey(assetPath)
+      return ALL_GUN_SPECS.firstOrNull { normalizeKey(it.assetPath) == key }?.targetLengthMeters
+        ?: TARGET_RIFLE_LENGTH_METERS
+    }
 
     fun normalizeKey(assetPath: String?): String =
       assetPath?.trimStart('/')?.lowercase()?.trim().orEmpty()
