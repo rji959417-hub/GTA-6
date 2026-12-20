@@ -243,7 +243,7 @@ fun GunShopModal(
                   .padding(horizontal = 7.dp, vertical = 2.dp),
             )
 
-            // Gun vector art box
+            // Real 3D GLB gun preview matching the map model & colors
             Box(
               modifier =
                 Modifier.fillMaxWidth()
@@ -251,12 +251,16 @@ fun GunShopModal(
                   .clip(RoundedCornerShape(10.dp))
                   .background(ViceVoid.copy(alpha = 0.65f))
                   .border(0.8.dp, accentColor.copy(alpha = 0.22f), RoundedCornerShape(10.dp))
-                  .padding(horizontal = 6.dp, vertical = 4.dp),
+                  .padding(horizontal = 4.dp, vertical = 2.dp),
               contentAlignment = Alignment.Center,
             ) {
-              Canvas(modifier = Modifier.fillMaxSize()) {
-                drawGunCardSilhouette(weapon = weapon, primary = Color(skinDef.primaryHex), accent = accentColor)
-              }
+              RealWeaponGlbImage(
+                assetPath = skinDef.modelAssetPath ?: weapon.modelAssetPath,
+                contentDescription = weapon.displayName,
+                showStudioGlow = true,
+                glowColor = accentColor,
+                modifier = Modifier.fillMaxSize(),
+              )
             }
 
             // Full gun name
@@ -331,28 +335,4 @@ fun GunShopModal(
   }
 }
 
-private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawGunCardSilhouette(
-  weapon: WeaponType,
-  primary: Color,
-  accent: Color,
-) {
-  val tint = Color.White.copy(alpha = 0.94f)
-  // Soft glow backing behind weapon silhouette
-  drawCircle(
-    brush =
-      Brush.radialGradient(
-        colors = listOf(accent.copy(alpha = 0.24f), Color.Transparent),
-        center = androidx.compose.ui.geometry.Offset(size.width * 0.5f, size.height * 0.5f),
-        radius = size.minDimension * 0.72f,
-      ),
-    radius = size.minDimension * 0.72f,
-  )
-  // Subtle primary tint bar under receiver
-  drawRoundRect(
-    color = primary.copy(alpha = 0.35f),
-    topLeft = androidx.compose.ui.geometry.Offset(size.width * 0.14f, size.height * 0.68f),
-    size = androidx.compose.ui.geometry.Size(size.width * 0.72f, size.height * 0.06f),
-    cornerRadius = androidx.compose.ui.geometry.CornerRadius(3f, 3f),
-  )
-  drawWhiteWeaponSilhouette(weapon = weapon, tint = tint)
-}
+

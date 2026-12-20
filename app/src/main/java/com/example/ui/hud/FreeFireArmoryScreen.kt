@@ -57,6 +57,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -69,12 +70,14 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.game.gl.WeaponGlbThumbnailRenderer
 import com.example.game.state.ArmoryCatalog
 import com.example.game.state.ArmoryCategory
 import com.example.game.state.ArmorySkinDef
@@ -83,6 +86,7 @@ import com.example.game.state.ArmoryWeaponDef
 import com.example.game.state.GunsmithMod
 import com.example.game.state.HudSnapshot
 import com.example.ui.theme.TacticalCondensedFontFamily
+import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 private val ArmoryBgTop = Color(0xFF0A0D14)
@@ -109,8 +113,9 @@ fun FreeFireArmoryScreen(
   onClose: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
+  val context = LocalContext.current
   val initialWeapon = remember(hud.armoryState.activeWeaponId) { ArmoryCatalog.weaponById(hud.armoryState.activeWeaponId) }
-  var selectedCategory by remember { mutableStateOf(initialWeapon.category) }
+  var selectedCategory by remember { mutableStateOf(ArmoryCategory.GALLERY) }
   var selectedWeaponId by remember { mutableStateOf(initialWeapon.id) }
   var previewSkinId by remember {
     mutableStateOf(
@@ -120,7 +125,28 @@ fun FreeFireArmoryScreen(
   var showGunsmithDialog by remember { mutableStateOf(false) }
   var showDetailsDialog by remember { mutableStateOf(false) }
   var zoomedShowcase by remember { mutableStateOf(false) }
-  var dragOffsetX by remember { mutableFloatStateOf(0f) }
+  var showcaseYawDeg by remember { mutableFloatStateOf(0f) }
+  var showcasePitchDeg by remember { mutableFloatStateOf(4f) }
+
+  // Warm up all 11 real 3D GLB weapon thumbnails in parallel on background threads
+  LaunchedEffect(Unit) {
+    ArmoryCatalog.weapons.forEach { w ->
+      val asset = w.skins.firstOrNull()?.modelAssetPath ?: w.weaponType.modelAssetPath
+      if (!asset.isNullOrBlank()) {
+        launch {
+          WeaponGlbThumbnailRenderer.renderWeaponBitmap(
+            context = context,
+            assetPath = asset,
+            widthPx = 280,
+            heightPx = 120,
+            yawDeg = 0f,
+            pitchDeg = 4f,
+            supersample = 1,
+          )
+        }
+      }
+    }
+  }
 
   val categoryWeapons = remember(selectedCategory) { ArmoryCatalog.weaponsForCategory(selectedCategory) }
   val selectedWeapon =
@@ -207,12 +233,15 @@ fun FreeFireArmoryScreen(
                 previewSkinId = hud.armoryState.activeSkinByWeapon[firstW.id] ?: firstW.skins.first().id
               }
             }
-            dragOffsetX = 0f
+            dragReset@ run {
+              showcaseYawDeg = 0f
+              showcasePitchDeg = 4f
+            }
           },
         )
 
         if (selectedCategory == ArmoryCategory.GALLERY) {
-          // GALLERY MODE: Showcase all unlocked/favorite skins in a clean grid
+          // GALLERY MODE: Showcase all 11 real 3D GLB weapons with exact map colors & textures
           ArmoryGalleryPane(
             hud = hud,
             compact = compact,
@@ -220,6 +249,8 @@ fun FreeFireArmoryScreen(
               selectedWeaponId = weapon.id
               previewSkinId = skin.id
               selectedCategory = weapon.category
+              showcaseYawDeg = 0f
+              showcasePitchDeg = 4f
               onSelectWeaponAndSkin(weapon.id, skin.id)
             },
             modifier = Modifier.weight(1f).fillMaxHeight(),
@@ -235,7 +266,8 @@ fun FreeFireArmoryScreen(
             onSelectWeapon = { weapon ->
               selectedWeaponId = weapon.id
               previewSkinId = hud.armoryState.activeSkinByWeapon[weapon.id] ?: weapon.skins.first().id
-              dragOffsetX = 0f
+              showcaseYawDeg = 0f
+              showcasePitchDeg = 4f
             },
           )
 
@@ -354,29 +386,30 @@ fun FreeFireArmoryScreen(
                 }
               }
 
-              // Center Draggable & Zoomable Gun Showcase Canvas
+              // Center Interactive 360° Real 3D GLB Gun Showcase
               Box(
                 modifier =
                   Modifier.align(Alignment.Center)
-                    .fillMaxWidth(0.76f)
-                    .fillMaxHeight(if (compact) 0.64f else 0.68f)
+                    .fillMaxWidth(0.78f)
+                    .fillMaxHeight(if (compact) 0.66f else 0.70f)
                     .pointerInput(selectedWeapon.id, selectedSkin.id) {
-                      detectDragGestures(
-                        onDragEnd = { dragOffsetX = 0f },
-                        onDragCancel = { dragOffsetX = 0f },
-                      ) { _, dragAmount ->
-                        dragOffsetX = (dragOffsetX + dragAmount.x).coerceIn(-120f, 120f)
+                      detectDragGestures { _, dragAmount ->
+                        showcaseYawDeg = (showcaseYawDeg + dragAmount.x * 0.65f) % 360f
+                        showcasePitchDeg = (showcasePitchDeg + dragAmount.y * 0.25f).coerceIn(-24f, 24f)
                       }
                     },
                 contentAlignment = Alignment.Center,
               ) {
-                ArmoryGunIllustration(
-                  shape = selectedWeapon.shape,
-                  skin = selectedSkin,
-                  showAura = true,
-                  tiltDeg = -4f,
-                  zoomFactor = if (zoomedShowcase) 1.24f else 1.0f,
-                  pivotDragX = dragOffsetX,
+                RealWeaponGlbImage(
+                  assetPath = selectedSkin.modelAssetPath ?: selectedWeapon.weaponType.modelAssetPath,
+                  contentDescription = "${selectedSkin.name} 3D model preview",
+                  yawDeg = showcaseYawDeg,
+                  pitchDeg = showcasePitchDeg,
+                  tiltDeg = -2f,
+                  zoomFactor = if (zoomedShowcase) 1.26f else 1.0f,
+                  heroQuality = true,
+                  showStudioGlow = true,
+                  glowColor = Color(selectedSkin.auraHex),
                   modifier = Modifier.fillMaxSize(),
                 )
               }
@@ -423,7 +456,8 @@ fun FreeFireArmoryScreen(
               onOpenGunsmith = { showGunsmithDialog = true },
               onSelectSkin = { skin ->
                 previewSkinId = skin.id
-                dragOffsetX = 0f
+                showcaseYawDeg = 0f
+                showcasePitchDeg = 4f
                 val owned = skin.id in hud.armoryState.ownedSkinIds || skin.defaultOwned || skin.priceCoins <= 0
                 if (owned) {
                   onSelectWeaponAndSkin(selectedWeapon.id, skin.id)
@@ -624,7 +658,8 @@ private fun ArmoryCategoryRail(
   compact: Boolean,
   onSelectCategory: (ArmoryCategory) -> Unit,
 ) {
-  val weaponCategories = ArmoryCategory.entries.filter { it != ArmoryCategory.GALLERY }
+  val weaponCategories =
+    ArmoryCategory.entries.filter { it != ArmoryCategory.GALLERY && ArmoryCatalog.weaponsForCategory(it).isNotEmpty() }
   Column(
     modifier = Modifier.width(if (compact) 76.dp else 94.dp).fillMaxHeight().padding(vertical = 4.dp),
     verticalArrangement = Arrangement.SpaceBetween,
@@ -635,6 +670,7 @@ private fun ArmoryCategoryRail(
     ) {
       items(weaponCategories) { cat ->
         val selected = cat == selectedCategory
+        val displayLabel = if (cat == ArmoryCategory.PISTOL) "TACTICAL\nGUN" else cat.label
         Box(
           contentAlignment = Alignment.Center,
           modifier =
@@ -651,7 +687,7 @@ private fun ArmoryCategoryRail(
               .padding(horizontal = 4.dp),
         ) {
           Text(
-            text = cat.label,
+            text = displayLabel,
             fontFamily = TacticalCondensedFontFamily,
             fontWeight = FontWeight.Black,
             fontSize = if (compact) 9.sp else 10.5.sp,
@@ -663,7 +699,7 @@ private fun ArmoryCategoryRail(
       }
     }
 
-    // Bottom Highlighted GALLERY tab (matching screenshot's gold-highlighted bottom tab)
+    // Bottom Highlighted ALL (11) Gallery tab showing all real 3D GLB guns
     val isGallery = selectedCategory == ArmoryCategory.GALLERY
     Row(
       verticalAlignment = Alignment.CenterVertically,
@@ -671,7 +707,7 @@ private fun ArmoryCategoryRail(
       modifier =
         Modifier.fillMaxWidth()
           .padding(top = 4.dp)
-          .height(if (compact) 34.dp else 40.dp)
+          .height(if (compact) 38.dp else 44.dp)
           .clip(RoundedCornerShape(4.dp))
           .background(
             Brush.horizontalGradient(
@@ -685,7 +721,7 @@ private fun ArmoryCategoryRail(
       Icon(Icons.Filled.GpsFixed, contentDescription = null, tint = Color.White, modifier = Modifier.size(13.dp))
       Spacer(modifier = Modifier.width(3.dp))
       Text(
-        text = "GALLERY",
+        text = "ALL ${ArmoryCatalog.weapons.size}",
         fontFamily = TacticalCondensedFontFamily,
         fontWeight = FontWeight.Black,
         fontSize = if (compact) 9.5.sp else 11.sp,
@@ -739,12 +775,13 @@ private fun ArmoryWeaponColumn(
           maxLines = 1,
           modifier = Modifier.align(Alignment.TopStart),
         )
-        ArmoryGunIllustration(
-          shape = weapon.shape,
-          skin = displaySkin,
-          showAura = false,
-          tiltDeg = -10f,
-          modifier = Modifier.align(Alignment.Center).fillMaxWidth(0.88f).height(if (compact) 30.dp else 36.dp),
+        RealWeaponGlbImage(
+          assetPath = displaySkin.modelAssetPath ?: weapon.weaponType.modelAssetPath,
+          contentDescription = weapon.name,
+          tiltDeg = -4f,
+          showStudioGlow = true,
+          glowColor = if (selected) ArmoryGoldBright else Color(displaySkin.auraHex),
+          modifier = Modifier.align(Alignment.Center).fillMaxWidth(0.92f).height(if (compact) 32.dp else 40.dp),
         )
         Text(
           text = "$ownedCount",
@@ -1032,11 +1069,12 @@ private fun ArmoryBottomSkinStrip(
             .clickable { onOpenGunsmith() }
             .padding(4.dp),
       ) {
-        ArmoryGunIllustration(
-          shape = weapon.shape,
-          skin = currentPreviewSkin,
-          showAura = false,
-          modifier = Modifier.align(Alignment.Center).fillMaxWidth(0.85f).height(if (compact) 32.dp else 38.dp),
+        RealWeaponGlbImage(
+          assetPath = currentPreviewSkin.modelAssetPath ?: weapon.weaponType.modelAssetPath,
+          contentDescription = "Gunsmith ${weapon.name}",
+          showStudioGlow = true,
+          glowColor = ArmoryCyan,
+          modifier = Modifier.align(Alignment.Center).fillMaxWidth(0.90f).height(if (compact) 34.dp else 42.dp),
         )
         Row(
           modifier = Modifier.align(Alignment.BottomCenter),
@@ -1076,11 +1114,12 @@ private fun ArmoryBottomSkinStrip(
             .clickable { onSelectSkin(skin) }
             .padding(4.dp),
       ) {
-        ArmoryGunIllustration(
-          shape = weapon.shape,
-          skin = skin,
-          showAura = false,
-          modifier = Modifier.align(Alignment.Center).fillMaxWidth(0.90f).height(if (compact) 34.dp else 42.dp),
+        RealWeaponGlbImage(
+          assetPath = skin.modelAssetPath ?: weapon.weaponType.modelAssetPath,
+          contentDescription = skin.name,
+          showStudioGlow = true,
+          glowColor = if (isSelected) ArmoryGoldBright else Color(skin.auraHex),
+          modifier = Modifier.align(Alignment.Center).fillMaxWidth(0.92f).height(if (compact) 38.dp else 46.dp),
         )
         if (!isOwned) {
           Row(
@@ -1208,11 +1247,12 @@ private fun ArmoryGalleryPane(
               color = if (equipped) ArmoryGoldBright else if (owned) ArmoryGreenStat else ArmoryCyan,
             )
           }
-          ArmoryGunIllustration(
-            shape = weapon.shape,
-            skin = skin,
-            showAura = equipped,
-            modifier = Modifier.fillMaxWidth().height(if (compact) 46.dp else 56.dp),
+          RealWeaponGlbImage(
+            assetPath = skin.modelAssetPath ?: weapon.weaponType.modelAssetPath,
+            contentDescription = skin.name,
+            showStudioGlow = true,
+            glowColor = if (equipped) ArmoryGoldBright else Color(0xFF9FB2CC),
+            modifier = Modifier.fillMaxWidth().height(if (compact) 62.dp else 78.dp),
           )
         }
       }

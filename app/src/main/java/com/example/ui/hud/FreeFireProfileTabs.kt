@@ -293,11 +293,12 @@ internal fun ProfileSecondaryTabPanel(
             )
           }
           if (hud.showGunOnProfile) {
-            ArmoryGunIllustration(
-              shape = activeWeaponDef.shape,
-              skin = activeSkinDef,
-              showAura = true,
-              modifier = Modifier.width(104.dp).height(42.dp),
+            RealWeaponGlbImage(
+              assetPath = activeSkinDef.modelAssetPath ?: activeWeaponDef.weaponType.modelAssetPath,
+              contentDescription = activeSkinDef.name,
+              showStudioGlow = true,
+              glowColor = Color(activeSkinDef.auraHex),
+              modifier = Modifier.width(116.dp).height(48.dp),
             )
           }
         }

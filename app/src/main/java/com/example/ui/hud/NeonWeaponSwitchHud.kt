@@ -482,19 +482,19 @@ private fun FirearmWeaponSlotCard(
         }
       }
 
-      // Middle: Pure white gun vector silhouette
+      // Middle: Real 3D GLB weapon preview matching the map model
       Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier.fillMaxWidth().weight(1f).padding(horizontal = (2f * scale).dp),
       ) {
         val displayType = weapon ?: if (slotNumber == 1) WeaponType.AK47 else WeaponType.MP5
-        val silhouetteAlpha = if (weapon != null) 0.96f else 0.25f
-        Canvas(modifier = Modifier.fillMaxSize()) {
-          drawWhiteWeaponSilhouette(
-            weapon = displayType,
-            tint = Color.White.copy(alpha = silhouetteAlpha),
-          )
-        }
+        val previewAlpha = if (weapon != null) 0.98f else 0.30f
+        RealWeaponGlbImage(
+          assetPath = displayType.modelAssetPath,
+          contentDescription = displayType.displayName,
+          alpha = previewAlpha,
+          modifier = Modifier.fillMaxSize(),
+        )
       }
 
       // Bottom: Horizontal Ammo Bar
