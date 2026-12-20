@@ -48,15 +48,14 @@ import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Visibility
-import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.ZoomIn
-import androidx.compose.material.icons.filled.ZoomOut
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -80,11 +79,13 @@ import androidx.compose.ui.unit.sp
 import com.example.game.gl.WeaponGlbThumbnailRenderer
 import com.example.game.state.ArmoryCatalog
 import com.example.game.state.ArmoryCategory
+import com.example.game.state.ArmoryPreviewMode
 import com.example.game.state.ArmorySkinDef
 import com.example.game.state.ArmoryStatDeltas
 import com.example.game.state.ArmoryWeaponDef
 import com.example.game.state.GunsmithMod
 import com.example.game.state.HudSnapshot
+import com.example.game.state.WeaponType
 import com.example.ui.theme.TacticalCondensedFontFamily
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
@@ -107,8 +108,9 @@ fun FreeFireArmoryScreen(
   onSelectWeaponAndSkin: (weaponId: String, skinId: String) -> Unit,
   onToggleGunsmithMod: (GunsmithMod) -> Unit,
   onToggleFavoriteSkin: (skinId: String) -> Unit,
-  onToggleShowInLobby: () -> Unit,
-  onToggleShowOnProfile: () -> Unit,
+  onToggleLobbyWeapon: (weaponId: String, skinId: String) -> Unit,
+  onArmoryPreviewChanged: (mode: ArmoryPreviewMode, weapon: WeaponType?) -> Unit,
+  onArmoryCharacterDragYaw: (deltaRad: Float) -> Unit,
   onShareLoadout: (String) -> Unit,
   onClose: () -> Unit,
   modifier: Modifier = Modifier,
@@ -124,9 +126,15 @@ fun FreeFireArmoryScreen(
   }
   var showGunsmithDialog by remember { mutableStateOf(false) }
   var showDetailsDialog by remember { mutableStateOf(false) }
-  var zoomedShowcase by remember { mutableStateOf(false) }
+  var previewMode by remember { mutableStateOf(ArmoryPreviewMode.GUN_ONLY) }
   var showcaseYawDeg by remember { mutableFloatStateOf(0f) }
   var showcasePitchDeg by remember { mutableFloatStateOf(4f) }
+
+  DisposableEffect(Unit) {
+    onDispose {
+      onArmoryPreviewChanged(ArmoryPreviewMode.GUN_ONLY, null)
+    }
+  }
 
   // Warm up all 11 real 3D GLB weapon thumbnails in parallel on background threads
   LaunchedEffect(Unit) {
@@ -170,6 +178,18 @@ fun FreeFireArmoryScreen(
   val isEquippedWeaponAndSkin =
     hud.armoryState.activeWeaponId == selectedWeapon.id &&
       (hud.armoryState.activeSkinByWeapon[selectedWeapon.id] ?: selectedWeapon.skins.first().id) == selectedSkin.id
+  val isSelectedGunHeldInLobby = hud.showGunInLobby && isEquippedWeaponAndSkin
+  val effectivePreviewMode =
+    if (!hud.isPlaying && selectedCategory != ArmoryCategory.GALLERY) {
+      previewMode
+    } else {
+      ArmoryPreviewMode.GUN_ONLY
+    }
+  val isCharacterPreviewActive = effectivePreviewMode != ArmoryPreviewMode.GUN_ONLY
+
+  LaunchedEffect(effectivePreviewMode, selectedWeapon.weaponType) {
+    onArmoryPreviewChanged(effectivePreviewMode, selectedWeapon.weaponType)
+  }
 
   var combinedDeltas = selectedSkin.deltas
   for (m in hud.armoryState.activeGunsmithMods) {
@@ -183,27 +203,64 @@ fun FreeFireArmoryScreen(
     modifier =
       modifier
         .fillMaxSize()
-        .background(Brush.verticalGradient(listOf(ArmoryBgTop, ArmoryBgMid, ArmoryBgFloor)))
+        .then(
+          if (isCharacterPreviewActive) {
+            Modifier
+          } else {
+            Modifier.background(Brush.verticalGradient(listOf(ArmoryBgTop, ArmoryBgMid, ArmoryBgFloor)))
+          }
+        )
         .windowInsetsPadding(WindowInsets.safeDrawing),
   ) {
     val compact = maxHeight <= 490.dp || maxWidth <= 860.dp
 
-    // Ambient studio spotlight glow behind stage
-    Canvas(modifier = Modifier.fillMaxSize()) {
-      drawRect(
-        brush =
-          Brush.radialGradient(
-            colors = listOf(Color(selectedSkin.auraHex).copy(alpha = 0.22f), Color.Transparent),
-            center = Offset(size.width * 0.62f, size.height * 0.45f),
-            radius = size.width * 0.44f,
-          ),
-      )
-      drawLine(
-        color = Color(0x28FFFFFF),
-        start = Offset(size.width * 0.30f, size.height * 0.72f),
-        end = Offset(size.width * 0.94f, size.height * 0.72f),
-        strokeWidth = 2f,
-      )
+    if (isCharacterPreviewActive) {
+      // Subtle translucent edge scrims keep left menus, header & bottom skins legible over the live 3D character
+      Canvas(modifier = Modifier.fillMaxSize()) {
+        drawRect(
+          brush =
+            Brush.horizontalGradient(
+              colorStops =
+                arrayOf(
+                  0.00f to Color(0xCC0A0D14),
+                  0.28f to Color(0x720A0D14),
+                  0.52f to Color.Transparent,
+                  0.88f to Color.Transparent,
+                  1.00f to Color(0x4D0A0D14),
+                ),
+            ),
+        )
+        drawRect(
+          brush =
+            Brush.verticalGradient(
+              colorStops =
+                arrayOf(
+                  0.00f to Color(0xA80A0D14),
+                  0.15f to Color.Transparent,
+                  0.78f to Color.Transparent,
+                  1.00f to Color(0xCC0A0D14),
+                ),
+            ),
+        )
+      }
+    } else {
+      // Ambient studio spotlight glow behind gun-only stage
+      Canvas(modifier = Modifier.fillMaxSize()) {
+        drawRect(
+          brush =
+            Brush.radialGradient(
+              colors = listOf(Color(selectedSkin.auraHex).copy(alpha = 0.22f), Color.Transparent),
+              center = Offset(size.width * 0.62f, size.height * 0.45f),
+              radius = size.width * 0.44f,
+            ),
+        )
+        drawLine(
+          color = Color(0x28FFFFFF),
+          start = Offset(size.width * 0.30f, size.height * 0.72f),
+          end = Offset(size.width * 0.94f, size.height * 0.72f),
+          strokeWidth = 2f,
+        )
+      }
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
@@ -386,32 +443,38 @@ fun FreeFireArmoryScreen(
                 }
               }
 
-              // Center Interactive 360° Real 3D GLB Gun Showcase
+              // Center Interactive Stage: either live 3D Character drag-to-rotate or 360° GLB Gun Showcase
               Box(
                 modifier =
                   Modifier.align(Alignment.Center)
                     .fillMaxWidth(0.78f)
                     .fillMaxHeight(if (compact) 0.66f else 0.70f)
-                    .pointerInput(selectedWeapon.id, selectedSkin.id) {
+                    .pointerInput(selectedWeapon.id, selectedSkin.id, isCharacterPreviewActive) {
                       detectDragGestures { _, dragAmount ->
-                        showcaseYawDeg = (showcaseYawDeg + dragAmount.x * 0.65f) % 360f
-                        showcasePitchDeg = (showcasePitchDeg + dragAmount.y * 0.25f).coerceIn(-24f, 24f)
+                        if (isCharacterPreviewActive) {
+                          onArmoryCharacterDragYaw(dragAmount.x * 0.011f)
+                        } else {
+                          showcaseYawDeg = (showcaseYawDeg + dragAmount.x * 0.65f) % 360f
+                          showcasePitchDeg = (showcasePitchDeg + dragAmount.y * 0.25f).coerceIn(-24f, 24f)
+                        }
                       }
                     },
                 contentAlignment = Alignment.Center,
               ) {
-                RealWeaponGlbImage(
-                  assetPath = selectedSkin.modelAssetPath ?: selectedWeapon.weaponType.modelAssetPath,
-                  contentDescription = "${selectedSkin.name} 3D model preview",
-                  yawDeg = showcaseYawDeg,
-                  pitchDeg = showcasePitchDeg,
-                  tiltDeg = -2f,
-                  zoomFactor = if (zoomedShowcase) 1.26f else 1.0f,
-                  heroQuality = true,
-                  showStudioGlow = true,
-                  glowColor = Color(selectedSkin.auraHex),
-                  modifier = Modifier.fillMaxSize(),
-                )
+                if (!isCharacterPreviewActive) {
+                  RealWeaponGlbImage(
+                    assetPath = selectedSkin.modelAssetPath ?: selectedWeapon.weaponType.modelAssetPath,
+                    contentDescription = "${selectedSkin.name} 3D model preview",
+                    yawDeg = showcaseYawDeg,
+                    pitchDeg = showcasePitchDeg,
+                    tiltDeg = -2f,
+                    zoomFactor = 1.0f,
+                    heroQuality = true,
+                    showStudioGlow = true,
+                    glowColor = Color(selectedSkin.auraHex),
+                    modifier = Modifier.fillMaxSize(),
+                  )
+                }
               }
 
               // Bottom-left 8 Stat Bars (exact 2x4 grid)
@@ -422,17 +485,32 @@ fun FreeFireArmoryScreen(
                 modifier = Modifier.align(Alignment.BottomStart).padding(bottom = 4.dp),
               )
 
-              // Bottom-right Control Cluster (Profile, Show in Lobby, Zoom, Favorite, EQUIPPED)
+              // Bottom-right Control Cluster (Full Character, Half-Body Zoom, Toggle Lobby Gun, Favorite, EQUIPPED)
               ArmoryStageRightControls(
                 hud = hud,
                 selectedSkin = selectedSkin,
                 isOwned = isPreviewSkinOwned,
                 isEquipped = isEquippedWeaponAndSkin,
-                zoomed = zoomedShowcase,
+                previewMode = effectivePreviewMode,
+                isSelectedGunHeldInLobby = isSelectedGunHeldInLobby,
                 compact = compact,
-                onToggleProfile = onToggleShowOnProfile,
-                onToggleLobby = onToggleShowInLobby,
-                onToggleZoom = { zoomedShowcase = !zoomedShowcase },
+                onToggleCharacterFull = {
+                  previewMode =
+                    if (previewMode == ArmoryPreviewMode.CHARACTER_FULL) {
+                      ArmoryPreviewMode.GUN_ONLY
+                    } else {
+                      ArmoryPreviewMode.CHARACTER_FULL
+                    }
+                },
+                onToggleCharacterZoomHalf = {
+                  previewMode =
+                    if (previewMode == ArmoryPreviewMode.CHARACTER_ZOOM_HALF) {
+                      ArmoryPreviewMode.GUN_ONLY
+                    } else {
+                      ArmoryPreviewMode.CHARACTER_ZOOM_HALF
+                    }
+                },
+                onToggleLobbyGun = { onToggleLobbyWeapon(selectedWeapon.id, selectedSkin.id) },
                 onToggleFavorite = { onToggleFavoriteSkin(selectedSkin.id) },
                 onPrimaryAction = { onSelectWeaponAndSkin(selectedWeapon.id, selectedSkin.id) },
                 modifier = Modifier.align(Alignment.BottomEnd).padding(bottom = 4.dp),
@@ -914,72 +992,103 @@ private fun ArmoryStageRightControls(
   selectedSkin: ArmorySkinDef,
   isOwned: Boolean,
   isEquipped: Boolean,
-  zoomed: Boolean,
+  previewMode: ArmoryPreviewMode,
+  isSelectedGunHeldInLobby: Boolean,
   compact: Boolean,
-  onToggleProfile: () -> Unit,
-  onToggleLobby: () -> Unit,
-  onToggleZoom: () -> Unit,
+  onToggleCharacterFull: () -> Unit,
+  onToggleCharacterZoomHalf: () -> Unit,
+  onToggleLobbyGun: () -> Unit,
   onToggleFavorite: () -> Unit,
   onPrimaryAction: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
   val isFavorite = selectedSkin.id in hud.armoryState.favoriteSkinIds
+  val fullActive = previewMode == ArmoryPreviewMode.CHARACTER_FULL
+  val zoomHalfActive = previewMode == ArmoryPreviewMode.CHARACTER_ZOOM_HALF
+  val circleSize = if (compact) 34.dp else 40.dp
+  val iconSize = if (compact) 17.dp else 20.dp
+
   Column(
     modifier = modifier,
     horizontalAlignment = Alignment.End,
-    verticalArrangement = Arrangement.spacedBy(if (compact) 5.dp else 7.dp),
+    verticalArrangement = Arrangement.spacedBy(if (compact) 2.dp else 4.dp),
   ) {
-    // Icon Trio: Show on Profile | Show in Lobby | Zoom
-    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+    // Icon Trio: Full 3D Character w/ Gun | Half-Body Close-Up Zoom | Toggle Gun in Lobby Hand
+    Row(horizontalArrangement = Arrangement.spacedBy(0.dp), verticalAlignment = Alignment.CenterVertically) {
       Box(
         contentAlignment = Alignment.Center,
         modifier =
-          Modifier.size(if (compact) 34.dp else 40.dp)
-            .clip(CircleShape)
-            .background(if (hud.showGunOnProfile) Color(0xCC262F42) else Color(0x9912161F))
-            .border(1.dp, if (hud.showGunOnProfile) ArmoryGoldBright else ArmoryBorderSoft, CircleShape)
-            .clickable { onToggleProfile() },
+          Modifier.size(48.dp)
+            .testTag("armory_character_full_button")
+            .clickable { onToggleCharacterFull() },
       ) {
-        Icon(
-          Icons.Filled.Person,
-          contentDescription = "Show on profile",
-          tint = if (hud.showGunOnProfile) Color.White else Color(0xFF7D8699),
-          modifier = Modifier.size(if (compact) 17.dp else 20.dp),
-        )
+        Box(
+          contentAlignment = Alignment.Center,
+          modifier =
+            Modifier.size(circleSize)
+              .clip(CircleShape)
+              .background(if (fullActive) Color(0xD9332A14) else Color(0x9912161F))
+              .border(if (fullActive) 1.6.dp else 1.dp, if (fullActive) ArmoryGoldBright else ArmoryBorderSoft, CircleShape),
+        ) {
+          Icon(
+            Icons.Filled.Person,
+            contentDescription = if (fullActive) "Hide full character preview" else "Show full character holding gun",
+            tint = if (fullActive) ArmoryGoldBright else Color(0xFFB6C0D4),
+            modifier = Modifier.size(iconSize),
+          )
+        }
       }
 
       Box(
         contentAlignment = Alignment.Center,
         modifier =
-          Modifier.size(if (compact) 34.dp else 40.dp)
-            .clip(CircleShape)
-            .background(if (hud.showGunInLobby) Color(0xCC262F42) else Color(0x9912161F))
-            .border(1.dp, if (hud.showGunInLobby) ArmoryCyan else ArmoryBorderSoft, CircleShape)
-            .clickable { onToggleLobby() },
+          Modifier.size(48.dp)
+            .testTag("armory_character_zoom_button")
+            .clickable { onToggleCharacterZoomHalf() },
       ) {
-        Icon(
-          if (hud.showGunInLobby) Icons.Filled.Visibility else Icons.Filled.VisibilityOff,
-          contentDescription = "Show in lobby",
-          tint = if (hud.showGunInLobby) Color.White else Color(0xFF7D8699),
-          modifier = Modifier.size(if (compact) 17.dp else 20.dp),
-        )
+        Box(
+          contentAlignment = Alignment.Center,
+          modifier =
+            Modifier.size(circleSize)
+              .clip(CircleShape)
+              .background(if (zoomHalfActive) Color(0xD9122F3D) else Color(0x9912161F))
+              .border(if (zoomHalfActive) 1.6.dp else 1.dp, if (zoomHalfActive) ArmoryCyan else ArmoryBorderSoft, CircleShape),
+        ) {
+          Icon(
+            Icons.Filled.Visibility,
+            contentDescription = if (zoomHalfActive) "Exit character zoom" else "Zoom character half body",
+            tint = if (zoomHalfActive) ArmoryCyan else Color(0xFFB6C0D4),
+            modifier = Modifier.size(iconSize),
+          )
+        }
       }
 
       Box(
         contentAlignment = Alignment.Center,
         modifier =
-          Modifier.size(if (compact) 34.dp else 40.dp)
-            .clip(CircleShape)
-            .background(if (zoomed) Color(0xCC2B374D) else Color(0x9912161F))
-            .border(1.dp, if (zoomed) ArmoryGoldBright else ArmoryBorderSoft, CircleShape)
-            .clickable { onToggleZoom() },
+          Modifier.size(48.dp)
+            .testTag("armory_lobby_gun_toggle_button")
+            .clickable { onToggleLobbyGun() },
       ) {
-        Icon(
-          if (zoomed) Icons.Filled.ZoomOut else Icons.Filled.ZoomIn,
-          contentDescription = "Zoom weapon preview",
-          tint = Color.White,
-          modifier = Modifier.size(if (compact) 17.dp else 20.dp),
-        )
+        Box(
+          contentAlignment = Alignment.Center,
+          modifier =
+            Modifier.size(circleSize)
+              .clip(CircleShape)
+              .background(if (isSelectedGunHeldInLobby) Color(0xD913353D) else Color(0x9912161F))
+              .border(
+                if (isSelectedGunHeldInLobby) 1.6.dp else 1.dp,
+                if (isSelectedGunHeldInLobby) ArmoryGoldBright else ArmoryBorderSoft,
+                CircleShape,
+              ),
+        ) {
+          Icon(
+            Icons.Filled.ZoomIn,
+            contentDescription = if (isSelectedGunHeldInLobby) "Remove gun from lobby hand" else "Hold gun in lobby",
+            tint = if (isSelectedGunHeldInLobby) ArmoryGoldBright else Color(0xFF9AA5BA),
+            modifier = Modifier.size(iconSize),
+          )
+        }
       }
     }
 

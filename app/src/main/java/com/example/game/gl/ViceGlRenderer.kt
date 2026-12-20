@@ -11,6 +11,7 @@ import com.example.R
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.FloatBuffer
+import com.example.game.state.ArmoryPreviewMode
 import com.example.game.state.BoatRuntimeState
 import com.example.game.state.ClothStyle
 import com.example.game.state.CombatMoveType
@@ -2586,11 +2587,18 @@ class ViceGlRenderer(
             sim.activeVehicle == null &&
             sim.dropPhase == DropPhase.GROUND &&
             !sim.isPlayerEliminated
+        val armoryCharacterActive = sim.isGunShopOpen && sim.armoryPreviewMode != ArmoryPreviewMode.GUN_ONLY
+        val effectiveWeapon =
+          if (armoryCharacterActive) {
+            sim.armoryPreviewWeapon ?: sim.equippedWeapon
+          } else {
+            sim.equippedWeapon
+          }
         val showWeaponIn3d =
           !holdingGloo3d &&
             !sim.isSwimming &&
-            sim.equippedWeapon != WeaponType.FISTS &&
-            (sim.isPlaying || sim.showGunInLobby)
+            effectiveWeapon != WeaponType.FISTS &&
+            (sim.isPlaying || sim.showGunInLobby || armoryCharacterActive)
         if (holdingGloo3d) {
           Matrix.setIdentityM(glbGunLocalMat, 0)
           Matrix.translateM(
@@ -2625,15 +2633,15 @@ class ViceGlRenderer(
             outLocalMatrix = glbGunLocalMat,
             rightHandPos = glbHero.rightHandLocalPos,
             leftHandPos = glbHero.leftHandLocalPos,
-            weapon = sim.equippedWeapon,
+            weapon = effectiveWeapon,
             aimNorm = sim.aimNorm,
             recoilNorm = sim.muzzleFlashNorm,
           )
           Matrix.multiplyMM(glbGunWorldMat, 0, glbPlayerMat, 0, glbGunLocalMat, 0)
           drawEquippedWeapon3d(
             gunMat = glbGunWorldMat,
-            weapon = sim.equippedWeapon,
-            modelAssetPath = sim.equippedWeaponModelAssetPath(),
+            weapon = effectiveWeapon,
+            modelAssetPath = effectiveWeapon.modelAssetPath ?: sim.equippedWeaponModelAssetPath(),
             muzzleFlash = sim.muzzleFlashNorm,
             gunSkin = sim.equippedGunSkin,
             uModel = uModel,
@@ -2667,7 +2675,14 @@ class ViceGlRenderer(
           sitProgress = sim.sitProgress,
           attackMove = sim.activeAttackMove,
           attackProgress = sim.attackProgress,
-          equippedWeapon = if (sim.isPlaying || sim.showGunInLobby) sim.equippedWeapon else WeaponType.FISTS,
+          equippedWeapon =
+            if (sim.isGunShopOpen && sim.armoryPreviewMode != ArmoryPreviewMode.GUN_ONLY) {
+              sim.armoryPreviewWeapon ?: sim.equippedWeapon
+            } else if (sim.isPlaying || sim.showGunInLobby) {
+              sim.equippedWeapon
+            } else {
+              WeaponType.FISTS
+            },
           aimNorm = sim.aimNorm,
           muzzleFlash = sim.muzzleFlashNorm,
           isSkydiving = sim.dropPhase == DropPhase.FREEFALL,
@@ -3678,7 +3693,8 @@ class ViceGlRenderer(
     GLES20.glUniform1f(uEmissive, 0f)
 
     // 3. Soft translucent contact shadows grounding the hero & squadmates on the circular turntable
-    val lobbySquad = sim.lobbySquadSnapshot()
+    val armoryCharacterActive = sim.isGunShopOpen && sim.armoryPreviewMode != ArmoryPreviewMode.GUN_ONLY
+    val lobbySquad = if (armoryCharacterActive) emptyList() else sim.lobbySquadSnapshot()
     val lobbyOffsets = arrayOf(-1.18f to -0.55f, 1.18f to -0.55f, 1.98f to -0.92f)
     val lobbyYaws = floatArrayOf(0.32f, -0.26f, -0.38f)
 
@@ -3771,6 +3787,13 @@ class ViceGlRenderer(
     }
 
     // 5. Playable Hero standing dead-center on the circular grated turntable
+    val heroWeapon =
+      if (armoryCharacterActive) {
+        sim.armoryPreviewWeapon ?: sim.equippedWeapon
+      } else {
+        sim.equippedWeapon
+      }
+    val heroShowsGun = (armoryCharacterActive || sim.showGunInLobby) && heroWeapon != WeaponType.FISTS
     val heroAppearance = currentPlayerAppearance()
     val glbHero = heroGlbModel
     if (glbHero != null) {
@@ -3807,20 +3830,20 @@ class ViceGlRenderer(
           uBaseTex = uBaseTex,
         )
       }
-      if (sim.showGunInLobby && sim.equippedWeapon != WeaponType.FISTS) {
+      if (heroShowsGun) {
         GlbGpuModel.computeDualHandGunSocket(
           outLocalMatrix = glbGunLocalMat,
           rightHandPos = glbHero.rightHandLocalPos,
           leftHandPos = glbHero.leftHandLocalPos,
-          weapon = sim.equippedWeapon,
+          weapon = heroWeapon,
           aimNorm = sim.aimNorm,
           recoilNorm = sim.muzzleFlashNorm,
         )
         Matrix.multiplyMM(glbGunWorldMat, 0, glbPlayerMat, 0, glbGunLocalMat, 0)
         drawEquippedWeapon3d(
           gunMat = glbGunWorldMat,
-          weapon = sim.equippedWeapon,
-          modelAssetPath = sim.equippedWeaponModelAssetPath(),
+          weapon = heroWeapon,
+          modelAssetPath = heroWeapon.modelAssetPath ?: sim.equippedWeaponModelAssetPath(),
           muzzleFlash = sim.muzzleFlashNorm,
           gunSkin = sim.equippedGunSkin,
           uModel = uModel,
@@ -3851,7 +3874,7 @@ class ViceGlRenderer(
         uEmissive = uEmissive,
         uMetallic = uMetallic,
         uRoughness = uRoughness,
-        equippedWeapon = if (sim.showGunInLobby) sim.equippedWeapon else WeaponType.FISTS,
+        equippedWeapon = if (heroShowsGun) heroWeapon else WeaponType.FISTS,
         aimNorm = sim.aimNorm,
         muzzleFlash = sim.muzzleFlashNorm,
         vestLevel = sim.playerVestLevel,
@@ -4921,7 +4944,14 @@ class ViceGlRenderer(
       proneProgress = sim.proneProgress,
       attackMove = sim.activeAttackMove,
       attackProgress = sim.attackProgress,
-      equippedWeapon = if (sim.isPlaying || sim.showGunInLobby) sim.equippedWeapon else WeaponType.FISTS,
+      equippedWeapon =
+        if (sim.isGunShopOpen && sim.armoryPreviewMode != ArmoryPreviewMode.GUN_ONLY) {
+          sim.armoryPreviewWeapon ?: sim.equippedWeapon
+        } else if (sim.isPlaying || sim.showGunInLobby) {
+          sim.equippedWeapon
+        } else {
+          WeaponType.FISTS
+        },
       aimNorm = sim.aimNorm,
       aimPitchDeg = Math.toDegrees(sim.playerAimPitchRad.toDouble()).toFloat(),
       muzzleFlash = sim.muzzleFlashNorm,

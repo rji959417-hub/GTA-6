@@ -2045,15 +2045,17 @@ fun ViceHorizonScreen(
           sim.toggleFavoriteArmorySkin(skinId)
           onHudForceRefresh()
         },
-        onToggleShowInLobby = {
-          haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-          sim.toggleShowGunInLobby()
+        onToggleLobbyWeapon = { weaponId, skinId ->
+          haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+          sim.toggleLobbyGunForWeapon(weaponId, skinId)
           onHudForceRefresh()
+          onSyncLobbyState()
         },
-        onToggleShowOnProfile = {
-          haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-          sim.toggleShowGunOnProfile()
-          onHudForceRefresh()
+        onArmoryPreviewChanged = { mode, weapon ->
+          sim.setArmoryPreview(mode, weapon)
+        },
+        onArmoryCharacterDragYaw = { deltaRad ->
+          sim.addArmoryPreviewYaw(deltaRad)
         },
         onShareLoadout = { summary ->
           haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)

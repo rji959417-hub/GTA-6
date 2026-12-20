@@ -3669,6 +3669,54 @@ class GameSimulationTest {
   }
 
   @Test
+  fun armoryShowcaseThreeIconsControlCharacterZoomAndLobbyHold() {
+    val sim = GameSimulation(WorldBuilder.buildKeyBayside())
+    sim.isPlaying = false
+    sim.openGunShop()
+
+    // 1. Human icon -> full 3D character standing in Armory holding selected gun
+    sim.setArmoryPreview(com.example.game.state.ArmoryPreviewMode.CHARACTER_FULL, WeaponType.AK47)
+    sim.addArmoryPreviewYaw(0.45f)
+    repeat(30) { sim.step(0.03f) }
+    assertEquals(com.example.game.state.ArmoryPreviewMode.CHARACTER_FULL, sim.armoryPreviewMode)
+    assertEquals(WeaponType.AK47, sim.armoryPreviewWeapon)
+    val fullCamZ = sim.camPos.z
+    val fullCamFov = sim.camFovDeg
+    assertTrue("Full character yaw should rotate on drag", kotlin.math.abs(sim.playerYawRad - 0.45f) < 0.05f)
+
+    // 2. Eye icon -> zoomed half-body close-up closer to the screen with tighter FOV
+    sim.setArmoryPreview(com.example.game.state.ArmoryPreviewMode.CHARACTER_ZOOM_HALF, WeaponType.AK47)
+    repeat(40) { sim.step(0.03f) }
+    assertEquals(com.example.game.state.ArmoryPreviewMode.CHARACTER_ZOOM_HALF, sim.armoryPreviewMode)
+    assertTrue("Zoom half-body camera must move closer ($fullCamZ -> ${sim.camPos.z})", sim.camPos.z < fullCamZ - 0.6f)
+    assertTrue("Zoom half-body camera must tighten FOV ($fullCamFov -> ${sim.camFovDeg})", sim.camFovDeg < fullCamFov - 4f)
+    assertTrue("Zoom half-body camera must look higher at upper torso", sim.camLookAt.y > sim.playerY + 0.8f)
+
+    // 3. Search/magnifier icon -> 1st tap holds selected gun in lobby, 2nd tap removes it from lobby hand
+    assertTrue(sim.toggleLobbyGunForWeapon("ak47", "ak47_glb"))
+    assertTrue(sim.showGunInLobby)
+    assertEquals(WeaponType.AK47, sim.equippedWeapon)
+
+    assertFalse(sim.toggleLobbyGunForWeapon("ak47", "ak47_glb"))
+    assertFalse(sim.showGunInLobby)
+
+    // Selecting a different gun and tapping magnifier equips & shows it immediately
+    assertTrue(sim.toggleLobbyGunForWeapon("hk_g3", "hk_g3_glb"))
+    assertTrue(sim.showGunInLobby)
+    assertEquals(WeaponType.HK_G3, sim.equippedWeapon)
+
+    // Tapping magnifier again on the same gun removes it from hand in lobby
+    assertFalse(sim.toggleLobbyGunForWeapon("hk_g3", "hk_g3_glb"))
+    assertFalse(sim.showGunInLobby)
+
+    // Closing Armory resets showcase mode and preview yaw cleanly
+    sim.closeGunShop()
+    assertEquals(com.example.game.state.ArmoryPreviewMode.GUN_ONLY, sim.armoryPreviewMode)
+    assertEquals(null, sim.armoryPreviewWeapon)
+    assertEquals(0f, sim.armoryPreviewYawOffsetRad, 0.0001f)
+  }
+
+  @Test
   fun runningPreventsWallMoonwalkingMatchesWalkVsSprintSpeedAndKeepsFeetGrounded() {
     val sim = GameSimulation(WorldBuilder.buildIndiaMap())
     sim.isPlaying = true

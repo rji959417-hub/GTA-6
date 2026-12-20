@@ -217,6 +217,9 @@ class GameSimulation(var world: WorldData) {
     private set
   val showGunInLobby: Boolean
     get() = armoryState.showGunInLobby
+  @Volatile var armoryPreviewMode: ArmoryPreviewMode = ArmoryPreviewMode.GUN_ONLY
+  @Volatile var armoryPreviewWeapon: WeaponType? = null
+  @Volatile var armoryPreviewYawOffsetRad: Float = 0f
 
   private var lastHitBanner: String? = null
   private var hitBannerTimerSec: Float = 0f
@@ -672,7 +675,13 @@ class GameSimulation(var world: WorldData) {
       playerX = lobbyStageX
       playerZ = lobbyStageZ
       playerY = lobbyGroundY
-      playerYawRad = lobbyHeroYawRad
+      val armoryCharacterActive = isGunShopOpen && armoryPreviewMode != ArmoryPreviewMode.GUN_ONLY
+      playerYawRad =
+        if (armoryCharacterActive) {
+          normalizeAngleRad(lobbyHeroYawRad + armoryPreviewYawOffsetRad)
+        } else {
+          lobbyHeroYawRad
+        }
       playerSpeedNorm = 0f
       isSwimming = false
       val targetSit = if (isSitting) 1f else 0f
@@ -698,17 +707,59 @@ class GameSimulation(var world: WorldData) {
         input.consumeOrbitDelta()
       }
 
-      val camDist = if (isProfileScreenOpen) 2.15f else 2.20f
-      val camShiftX = if (isProfileScreenOpen) 0.28f else 0f
-      val dynSwayX = if (input.lobbyStyleDynamic && !isProfileScreenOpen) sin(worldTimeSec * 0.72f) * 0.12f else 0f
-      val dynSwayY = if (input.lobbyStyleDynamic && !isProfileScreenOpen) cos(worldTimeSec * 1.05f) * 0.04f else 0f
-      val dynZoom = if (input.lobbyStyleDynamic && !isProfileScreenOpen) sin(worldTimeSec * 0.58f) * 0.09f else 0f
-      val camX = lobbyStageX + camShiftX + dynSwayX
-      val camY = lobbyGroundY + 0.85f + dynSwayY
-      val camZ = lobbyStageZ + camDist + dynZoom
-      camPos = Vec3(camX, camY, camZ)
-      camLookAt = Vec3(lobbyStageX + camShiftX + dynSwayX * 0.25f, lobbyGroundY + 0.51f, lobbyStageZ - 1.2f)
-      camFovDeg = 52f
+      val targetCamDist: Float
+      val targetCamShiftX: Float
+      val targetCamY: Float
+      val targetLookY: Float
+      val targetFov: Float
+      when {
+        armoryCharacterActive && armoryPreviewMode == ArmoryPreviewMode.CHARACTER_ZOOM_HALF -> {
+          // Close-up half-body zoom near the screen framing head, upper torso & weapon in hand
+          targetCamDist = 1.18f
+          targetCamShiftX = -0.24f
+          targetCamY = lobbyGroundY + 0.98f
+          targetLookY = lobbyGroundY + 0.94f
+          targetFov = 44f
+        }
+        armoryCharacterActive -> {
+          // Full character standing head-to-toe in the Armory gun showcase stage holding selected gun
+          targetCamDist = 2.28f
+          targetCamShiftX = -0.40f
+          targetCamY = lobbyGroundY + 0.80f
+          targetLookY = lobbyGroundY + 0.57f
+          targetFov = 52f
+        }
+        isProfileScreenOpen -> {
+          targetCamDist = 2.15f
+          targetCamShiftX = 0.28f
+          targetCamY = lobbyGroundY + 0.85f
+          targetLookY = lobbyGroundY + 0.51f
+          targetFov = 52f
+        }
+        else -> {
+          targetCamDist = 2.20f
+          targetCamShiftX = 0f
+          targetCamY = lobbyGroundY + 0.85f
+          targetLookY = lobbyGroundY + 0.51f
+          targetFov = 52f
+        }
+      }
+      val dynamicAllowed = input.lobbyStyleDynamic && !isProfileScreenOpen && !armoryCharacterActive
+      val dynSwayX = if (dynamicAllowed) sin(worldTimeSec * 0.72f) * 0.12f else 0f
+      val dynSwayY = if (dynamicAllowed) cos(worldTimeSec * 1.05f) * 0.04f else 0f
+      val dynZoom = if (dynamicAllowed) sin(worldTimeSec * 0.58f) * 0.09f else 0f
+      val desiredPos = Vec3(lobbyStageX + targetCamShiftX + dynSwayX, targetCamY + dynSwayY, lobbyStageZ + targetCamDist + dynZoom)
+      val desiredLook = Vec3(lobbyStageX + targetCamShiftX + dynSwayX * 0.25f, targetLookY, lobbyStageZ - 1.2f)
+      if (hypot(camPos.x - desiredPos.x, camPos.z - desiredPos.z) < 6f) {
+        val camBlend = (dt * 10f).coerceAtMost(1f)
+        camPos = Vec3.lerp(camPos, desiredPos, camBlend)
+        camLookAt = Vec3.lerp(camLookAt, desiredLook, camBlend)
+        camFovDeg += (targetFov - camFovDeg) * camBlend
+      } else {
+        camPos = desiredPos
+        camLookAt = desiredLook
+        camFovDeg = targetFov
+      }
       return
     }
 
@@ -1009,6 +1060,9 @@ class GameSimulation(var world: WorldData) {
     isPlaying = true
     isPaused = false
     isGunShopOpen = false
+    armoryPreviewMode = ArmoryPreviewMode.GUN_ONLY
+    armoryPreviewWeapon = null
+    armoryPreviewYawOffsetRad = 0f
     isStyleShopOpen = false
     isBagOpen = false
     isPlayerKnockedDown = false
@@ -2011,6 +2065,9 @@ class GameSimulation(var world: WorldData) {
   @Synchronized
   fun closeGunShop() {
     isGunShopOpen = false
+    armoryPreviewMode = ArmoryPreviewMode.GUN_ONLY
+    armoryPreviewWeapon = null
+    armoryPreviewYawOffsetRad = 0f
   }
 
   @Synchronized
@@ -2393,6 +2450,9 @@ class GameSimulation(var world: WorldData) {
     isPlaying = false
     isPaused = false
     isGunShopOpen = false
+    armoryPreviewMode = ArmoryPreviewMode.GUN_ONLY
+    armoryPreviewWeapon = null
+    armoryPreviewYawOffsetRad = 0f
     isStyleShopOpen = false
     isBagOpen = false
     isPlayerKnockedDown = false
@@ -2791,6 +2851,69 @@ class GameSimulation(var world: WorldData) {
     showBanner(if (next) "LOBBY WEAPON DISPLAY: ON" else "LOBBY WEAPON DISPLAY: OFF")
     onEconomyChanged?.invoke()
     return next
+  }
+
+  @Synchronized
+  fun setArmoryPreview(mode: ArmoryPreviewMode, weapon: WeaponType?) {
+    if (armoryPreviewMode != mode && mode == ArmoryPreviewMode.GUN_ONLY) {
+      armoryPreviewYawOffsetRad = 0f
+    }
+    armoryPreviewMode = mode
+    armoryPreviewWeapon = if (mode == ArmoryPreviewMode.GUN_ONLY) null else weapon
+  }
+
+  @Synchronized
+  fun addArmoryPreviewYaw(deltaRad: Float) {
+    if (armoryPreviewMode == ArmoryPreviewMode.GUN_ONLY) return
+    armoryPreviewYawOffsetRad = normalizeAngleRad(armoryPreviewYawOffsetRad + deltaRad)
+  }
+
+  @Synchronized
+  fun toggleLobbyGunForWeapon(weaponId: String, skinId: String): Boolean {
+    val weaponDef = ArmoryCatalog.weaponById(weaponId)
+    val skinDef = weaponDef.skins.firstOrNull { it.id == skinId } ?: ArmoryCatalog.skinById(skinId)
+    val currentSkinId = armoryState.activeSkinByWeapon[weaponDef.id] ?: weaponDef.skins.first().id
+    val isSameHeldGun =
+      armoryState.showGunInLobby &&
+        armoryState.activeWeaponId == weaponDef.id &&
+        currentSkinId == skinDef.id &&
+        equippedWeapon == weaponDef.weaponType
+
+    if (isSameHeldGun) {
+      armoryState = armoryState.copy(showGunInLobby = false)
+      showBanner("LOBBY GUN: HIDDEN")
+      onCombatSfx?.invoke(CombatSfxEvent.FRIEND)
+      onEconomyChanged?.invoke()
+      return false
+    }
+
+    val alreadyOwned = skinDef.id in armoryState.ownedSkinIds || skinDef.defaultOwned || skinDef.priceCoins <= 0
+    if (!alreadyOwned) {
+      showBanner("UNLOCK ${skinDef.name} FIRST")
+      return armoryState.showGunInLobby
+    }
+
+    val nextSkinMap = armoryState.activeSkinByWeapon.toMutableMap()
+    nextSkinMap[weaponDef.id] = skinDef.id
+    armoryState =
+      armoryState.copy(
+        activeWeaponId = weaponDef.id,
+        activeSkinByWeapon = nextSkinMap,
+        ownedSkinIds = armoryState.ownedSkinIds + skinDef.id,
+        showGunInLobby = true,
+      )
+    activeArmoryModifiers = ArmoryCatalog.computeModifiers(skinDef, armoryState.activeGunsmithMods)
+    purchasedWeapons += weaponDef.weaponType
+    ownedWeapons += weaponDef.weaponType
+    equippedWeapon = weaponDef.weaponType
+    syncWeaponSlots(weaponDef.weaponType)
+    ownedGunSkins += skinDef.gunSkin3D
+    equippedGunSkin = skinDef.gunSkin3D
+    weaponMagAmmo[weaponDef.weaponType] = effectiveMagazineSize(weaponDef.weaponType)
+    onCombatSfx?.invoke(CombatSfxEvent.CASH)
+    showBanner("LOBBY GUN: ${weaponDef.name.uppercase()}")
+    onEconomyChanged?.invoke()
+    return true
   }
 
   @Synchronized

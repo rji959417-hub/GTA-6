@@ -13,6 +13,12 @@ enum class ArmoryCategory(val label: String) {
   GALLERY("GALLERY"),
 }
 
+enum class ArmoryPreviewMode {
+  GUN_ONLY,
+  CHARACTER_FULL,
+  CHARACTER_ZOOM_HALF,
+}
+
 enum class GunSilhouetteShape {
   SCAR_MODULAR,
   AK_CLASSIC,
