@@ -1521,21 +1521,30 @@ class GlbGpuModel private constructor(
       yy /= yLen
       yz /= yLen
 
+      val spec = com.example.game.state.WeaponSpecConfig.byWeaponType(weapon)
       val compactBodyScale = TARGET_HERO_HEIGHT_METERS / 1.76f
       val gunScale =
         compactBodyScale *
-          when {
-            weapon == WeaponType.FISTS -> 1.0f
-            weapon.isHeavyMg -> 0.96f
-            weapon.isRifle -> 0.93f
-            weapon.isSmg -> 0.92f
-            weapon == WeaponType.CLASSIC_GUN -> 0.94f
-            else -> 0.93f
+          when (spec.holdStyle) {
+            com.example.game.state.WeaponHoldStyle.MELEE -> 1.0f
+            com.example.game.state.WeaponHoldStyle.LMG -> 0.96f
+            com.example.game.state.WeaponHoldStyle.RIFLE -> 0.94f
+            com.example.game.state.WeaponHoldStyle.SMG -> 0.92f
           }
 
-      // Anchor gun-local rear pistol grip (0, rearGripY, rearGripZ) directly inside rightHandPos palm center
-      val rearGripZ = if (weapon == WeaponType.CLASSIC_GUN) 0.020f else 0.014f
-      val rearGripY = -0.018f
+      // Anchor gun-local rear pistol grip (origin from WeaponModelSpec) inside rightHandPos palm center,
+      // biasing foregrip height/reach gently per weapon's leftGrip specs and holdStyle.
+      val modelSpec = spec.model
+      val rearGripZ =
+        when (spec.holdStyle) {
+          com.example.game.state.WeaponHoldStyle.LMG -> 0.010f
+          com.example.game.state.WeaponHoldStyle.SMG -> 0.016f
+          else -> 0.012f
+        }
+      val gripVerticalBias =
+        if (modelSpec != null) ((modelSpec.leftGripHeightFrac - modelSpec.gripHeightFrac) * 0.045f).coerceIn(-0.024f, 0.024f)
+        else 0f
+      val rearGripY = -0.016f + gripVerticalBias
       val ax = rx - fx * rearGripZ * gunScale - yx * rearGripY * gunScale
       val ay = ry - fy * rearGripZ * gunScale - yy * rearGripY * gunScale
       val az = rz - fz * rearGripZ * gunScale - yz * rearGripY * gunScale

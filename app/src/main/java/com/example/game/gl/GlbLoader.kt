@@ -1381,6 +1381,7 @@ object GlbLoader {
   fun parseWeaponGlbBytes(
     glbBytes: ByteArray,
     targetLengthMeters: Float = 0.84f,
+    modelSpec: com.example.game.state.WeaponModelSpec? = null,
   ): ParsedWeaponGlbModel {
     require(glbBytes.size >= 20) { "Weapon GLB file too small (${glbBytes.size} bytes)" }
     val bb = ByteBuffer.wrap(glbBytes).order(ByteOrder.LITTLE_ENDIAN)
@@ -1467,6 +1468,14 @@ object GlbLoader {
     val dfsOrder = dfsOrderList.toIntArray()
 
     fun isDetachedShowcaseProp(label: String): Boolean {
+      if (label.isEmpty()) return false
+      if (modelSpec != null) {
+        if (label in modelSpec.hideNodes) return true
+        val lc = label.lowercase()
+        for (sub in modelSpec.hideNameContains) {
+          if (sub.isNotEmpty() && lc.contains(sub.lowercase())) return true
+        }
+      }
       val lc = label.lowercase()
       return lc.contains("epmty mag") ||
         lc.contains("empty mag") ||
@@ -1474,10 +1483,18 @@ object GlbLoader {
         lc.contains("76239")
     }
 
+    val hiddenByNode = BooleanArray(nodeCount)
+    for (nodeIdx in dfsOrder) {
+      val parentHidden = parentIdx[nodeIdx] in 0 until nodeCount && hiddenByNode[parentIdx[nodeIdx]]
+      if (parentHidden || isDetachedShowcaseProp(nodeNames[nodeIdx])) {
+        hiddenByNode[nodeIdx] = true
+      }
+    }
+
     val collected = ArrayList<RawPrimitiveGeometry>()
     if (nodesArr != null && nodeCount > 0) {
       for (nodeIdx in dfsOrder) {
-        if (isDetachedShowcaseProp(nodeNames[nodeIdx])) continue
+        if (hiddenByNode[nodeIdx]) continue
         val nodeObj = nodesArr.objAt(nodeIdx) ?: continue
         val meshIdx = nodeObj.int("mesh", -1)
         if (meshIdx !in meshesArr.items.indices) continue
@@ -1552,9 +1569,67 @@ object GlbLoader {
     val rawSpanY = max(rawMaxY - rawMinY, 0.001f)
     val rawSpanZ = max(rawMaxZ - rawMinZ, 0.001f)
 
-    // Align longest horizontal axis onto +Z (muzzle forward) and sights onto +Y
+    fun parseAxisVector(axis: String): FloatArray =
+      when (axis.trim().lowercase()) {
+        "+x", "x" -> floatArrayOf(1f, 0f, 0f)
+        "-x" -> floatArrayOf(-1f, 0f, 0f)
+        "+y", "y" -> floatArrayOf(0f, 1f, 0f)
+        "-y" -> floatArrayOf(0f, -1f, 0f)
+        "+z", "z" -> floatArrayOf(0f, 0f, 1f)
+        "-z" -> floatArrayOf(0f, 0f, -1f)
+        else -> floatArrayOf(0f, 0f, 1f)
+      }
+
+    // Align muzzle axis onto +Z (forward) and up axis onto +Y
     val preRotMat = FloatArray(16).apply { setIdentity4(this) }
-    if (rawSpanX > rawSpanZ * 1.15f) {
+    if (modelSpec != null) {
+      val muzzleVec = parseAxisVector(modelSpec.muzzleAxis)
+      var upVec = parseAxisVector(modelSpec.upAxis)
+      // Cross: right = up x muzzle (ensures +Y x +Z = +X right-handed basis)
+      var rightX = upVec[1] * muzzleVec[2] - upVec[2] * muzzleVec[1]
+      var rightY = upVec[2] * muzzleVec[0] - upVec[0] * muzzleVec[2]
+      var rightZ = upVec[0] * muzzleVec[1] - upVec[1] * muzzleVec[0]
+      var rightLen = sqrt(rightX * rightX + rightY * rightY + rightZ * rightZ)
+      if (rightLen < 1e-4f) {
+        upVec = floatArrayOf(0f, 1f, 0f)
+        rightX = upVec[1] * muzzleVec[2] - upVec[2] * muzzleVec[1]
+        rightY = upVec[2] * muzzleVec[0] - upVec[0] * muzzleVec[2]
+        rightZ = upVec[0] * muzzleVec[1] - upVec[1] * muzzleVec[0]
+        rightLen = sqrt(rightX * rightX + rightY * rightY + rightZ * rightZ).coerceAtLeast(1e-4f)
+      }
+      rightX /= rightLen; rightY /= rightLen; rightZ /= rightLen
+      // Re-orthogonalize up = muzzle x right
+      val uX = muzzleVec[1] * rightZ - muzzleVec[2] * rightY
+      val uY = muzzleVec[2] * rightX - muzzleVec[0] * rightZ
+      val uZ = muzzleVec[0] * rightY - muzzleVec[1] * rightX
+
+      val alignMat = FloatArray(16).apply { setIdentity4(this) }
+      // Row 0 = right, Row 1 = up, Row 2 = muzzle (OpenGL column-major indexing)
+      alignMat[0] = rightX; alignMat[4] = rightY; alignMat[8] = rightZ
+      alignMat[1] = uX; alignMat[5] = uY; alignMat[9] = uZ
+      alignMat[2] = muzzleVec[0]; alignMat[6] = muzzleVec[1]; alignMat[10] = muzzleVec[2]
+
+      var curMat = alignMat
+      if (modelSpec.extraRotationDegX != 0f) {
+        val rxMat = FloatArray(16).apply { setRotateX(this, modelSpec.extraRotationDegX) }
+        val next = FloatArray(16)
+        mulMat4(next, rxMat, curMat)
+        curMat = next
+      }
+      if (modelSpec.extraRotationDegY != 0f) {
+        val ryMat = FloatArray(16).apply { setRotateY(this, modelSpec.extraRotationDegY) }
+        val next = FloatArray(16)
+        mulMat4(next, ryMat, curMat)
+        curMat = next
+      }
+      if (modelSpec.extraRotationDegZ != 0f) {
+        val rzMat = FloatArray(16).apply { setRotateZ(this, modelSpec.extraRotationDegZ) }
+        val next = FloatArray(16)
+        mulMat4(next, rzMat, curMat)
+        curMat = next
+      }
+      System.arraycopy(curMat, 0, preRotMat, 0, 16)
+    } else if (rawSpanX > rawSpanZ * 1.15f) {
       // Compare vertical profile thickness at left (-X) vs right (+X) 18% ends: thinner end is barrel
       var lMinY = Float.POSITIVE_INFINITY; var lMaxY = Float.NEGATIVE_INFINITY
       var rMinY = Float.POSITIVE_INFINITY; var rMaxY = Float.NEGATIVE_INFINITY
@@ -1630,12 +1705,15 @@ object GlbLoader {
       }
     }
 
+    val effectiveLengthM = modelSpec?.lengthM ?: targetLengthMeters
+    val gripHeightFrac = modelSpec?.gripHeightFrac ?: 0.62f
+    val gripFracFromStock = modelSpec?.gripFracFromStock ?: 0.34f
     val rotSpanZ = max(rotMaxZ - rotMinZ, 0.001f)
-    val scale = targetLengthMeters / rotSpanZ
+    val scale = effectiveLengthM / rotSpanZ
     val cx = (rotMinX + rotMaxX) * 0.5f
-    // Place grip/receiver slightly below +0 and rear stock slightly behind origin (so barrel reaches forward +Z)
-    val cy = rotMinY + (rotMaxY - rotMinY) * 0.62f
-    val cz = rotMinZ + rotSpanZ * 0.34f
+    // Place grip/receiver origin at exact JSON grip ratios so barrel reaches forward (+Z)
+    val cy = rotMinY + (rotMaxY - rotMinY) * gripHeightFrac
+    val cz = rotMinZ + rotSpanZ * gripFracFromStock
 
     var nMinX = Float.POSITIVE_INFINITY
     var nMaxX = Float.NEGATIVE_INFINITY

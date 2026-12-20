@@ -379,7 +379,7 @@ class GameSimulation(var world: WorldData) {
   }
 
   fun currentSpeedBonusMultiplier(): Float {
-    var bonus = 1f
+    var bonus = equippedWeapon.moveSpeedMult
     if (skillKellyEnabled) bonus += 0.06f
     if (skillAlokEnabled || skillAlokActiveSec > 0f) bonus += 0.15f
     if (skillJosephEnabled) bonus += 0.15f
@@ -1607,7 +1607,15 @@ class GameSimulation(var world: WorldData) {
         val hx = b.prevX + segDx * frac
         val hy = b.prevY + (b.y - b.prevY) * frac
         val hz = b.prevZ + segDz * frac
-        hitGlooWall.hp = max(0f, hitGlooWall.hp - b.damage)
+        val traveled = hypot(hypot(hx - b.startX, hz - b.startZ), hy - b.startY)
+        val glooDmg =
+          if (b.attackerWeapon.isFirearm) {
+            WeaponGlobalBalance.computeRealDamage(b.damage, traveled, b.maxRange) *
+              (if (b.isFromBot) WeaponGlobalBalance.BOT_DAMAGE_MULT else 1f)
+          } else {
+            b.damage
+          }
+        hitGlooWall.hp = max(0f, hitGlooWall.hp - glooDmg)
         hitSparks += HitSparkState(hx, hy, hz, floatArrayOf(0.24f, 0.90f, 1.0f), durationSec = 0.22f)
         if (hitGlooWall.hp <= 0f) {
           glooWalls.remove(hitGlooWall)
@@ -1657,12 +1665,21 @@ class GameSimulation(var world: WorldData) {
 
         if (hitPlayer && !isPlayerEliminated) {
           val zone = if (playerHitY - playerY >= 1.12f) HitZone.HEAD else HitZone.TORSO
+          val traveled = hypot(hypot(playerX - b.startX, playerZ - b.startZ), playerHitY - b.startY)
+          val hitDamage =
+            if (b.attackerWeapon.isFirearm) {
+              WeaponGlobalBalance.computeRealDamage(b.damage, traveled, b.maxRange) *
+                (if (b.isFromBot) WeaponGlobalBalance.BOT_DAMAGE_MULT else 1f)
+            } else {
+              b.damage
+            }
           applyIncomingDamageToPlayer(
-            rawDamage = b.damage,
+            rawDamage = hitDamage,
             hitZone = zone,
             attackerId = b.attackerId,
             attackerName = b.attackerName,
             attackerWeapon = b.attackerWeapon,
+            armorPenetration = b.armorPenetration,
           )
           hitSparks += HitSparkState(playerX, playerHitY, playerZ, floatArrayOf(1.0f, 0.25f, 0.20f))
           onCombatSfx?.invoke(CombatSfxEvent.HIT)
@@ -1677,10 +1694,18 @@ class GameSimulation(var world: WorldData) {
               localHitY >= 0.50f -> HitZone.TORSO
               else -> HitZone.LEGS
             }
+          val traveled = hypot(hypot(bestBot.x - b.startX, bestBot.z - b.startZ), bestBotHitY - b.startY)
+          val baseHitDmg =
+            if (b.attackerWeapon.isFirearm) {
+              WeaponGlobalBalance.computeRealDamage(b.damage, traveled, b.maxRange) *
+                (if (b.isFromBot) WeaponGlobalBalance.BOT_DAMAGE_MULT else 1f)
+            } else {
+              b.damage
+            }
           val attackerPed = b.attackerId?.let { id -> pedestrians.firstOrNull { it.id == id } }
           applyDamageToPedestrian(
             ped = bestBot,
-            damage = b.damage * (if (zone == HitZone.HEAD) 1.65f else 1.0f),
+            damage = baseHitDmg * (if (zone == HitZone.HEAD) 1.65f else 1.0f),
             knockbackSpeed = b.knockback,
             dirX = rdx,
             dirZ = rdz,
@@ -1688,6 +1713,7 @@ class GameSimulation(var world: WorldData) {
             fromGunfire = true,
             fromPlayer = false,
             attackerBot = attackerPed,
+            armorPenetration = b.armorPenetration,
           )
           onCombatSfx?.invoke(CombatSfxEvent.HIT)
           iter.remove()
@@ -1760,12 +1786,19 @@ class GameSimulation(var world: WorldData) {
                 localHitY >= 0.50f -> HitZone.TORSO
                 else -> HitZone.LEGS
               }
+            val traveled = hypot(hypot(bestPed.x - b.startX, bestPed.z - b.startZ), bestHitY - b.startY)
+            val baseHitDmg =
+              if (b.attackerWeapon.isFirearm) {
+                WeaponGlobalBalance.computeRealDamage(b.damage, traveled, b.maxRange)
+              } else {
+                b.damage
+              }
             val zoneDamage =
               when (zone) {
-                HitZone.HEAD -> b.damage * 2.35f
-                HitZone.TORSO -> b.damage
-                HitZone.LEGS -> b.damage * 0.72f
-                HitZone.NONE -> b.damage
+                HitZone.HEAD -> baseHitDmg * 2.35f
+                HitZone.TORSO -> baseHitDmg
+                HitZone.LEGS -> baseHitDmg * 0.72f
+                HitZone.NONE -> baseHitDmg
               }
             applyDamageToPedestrian(
               ped = bestPed,
@@ -1789,7 +1822,14 @@ class GameSimulation(var world: WorldData) {
                 bestHitY - bestEjected.y >= 0.50f -> HitZone.TORSO
                 else -> HitZone.LEGS
               }
-            val zoneDamage = if (zone == HitZone.HEAD) b.damage * 2.2f else b.damage
+            val traveled = hypot(hypot(bestEjected.x - b.startX, bestEjected.z - b.startZ), bestHitY - b.startY)
+            val baseHitDmg =
+              if (b.attackerWeapon.isFirearm) {
+                WeaponGlobalBalance.computeRealDamage(b.damage, traveled, b.maxRange)
+              } else {
+                b.damage
+              }
+            val zoneDamage = if (zone == HitZone.HEAD) baseHitDmg * 2.2f else baseHitDmg
             applyDamageToEjectedNpc(bestEjected, zoneDamage, b.knockback, rdx, rdz, zone)
             onCombatSfx?.invoke(if (zone == HitZone.HEAD) CombatSfxEvent.HEADSHOT else CombatSfxEvent.HIT)
             iter.remove()
@@ -3510,8 +3550,8 @@ class GameSimulation(var world: WorldData) {
     val muzzleY = playerY + (if (isScoped) 1.36f else 1.14f)
     val muzzleZ = playerZ + fwdZ * 0.65f + rightZ * 0.24f
 
-    // Muzzle flash spark
-    hitSparks += HitSparkState(muzzleX, muzzleY, muzzleZ, floatArrayOf(1.0f, 0.85f, 0.30f), durationSec = 0.09f)
+    // Muzzle flash spark colored to weapon's exact muzzleFlashColor
+    hitSparks += HitSparkState(muzzleX, muzzleY, muzzleZ, hexToRgbFloat(weapon.muzzleFlashColorHex), durationSec = 0.09f)
 
     // Exact 3D vector from gun muzzle straight through the 3D world point under the crosshair
     val rawDx = targetX - muzzleX
@@ -3590,8 +3630,24 @@ class GameSimulation(var world: WorldData) {
           damage = weapon.damage * activeArmoryModifiers.damageMult,
           knockback = if (weapon.isHeavyMg || weapon.isMarksman) 5.2f else 2.8f,
           remainingDist = effectiveRange,
-          armorPenetration = activeArmoryModifiers.armorPenetrationRatio,
+          attackerWeapon = weapon,
+          armorPenetration = (weapon.armorPen + activeArmoryModifiers.armorPenetrationRatio).coerceIn(0f, 0.75f),
+          startX = muzzleX,
+          startY = muzzleY,
+          startZ = muzzleZ,
+          maxRange = effectiveRange,
+          tracerColorHex = weapon.tracerColorHex,
+          tracerWidthM = weapon.tracerWidthM,
+          isFromBot = false,
         )
+    }
+
+    // Apply per-shot upward recoil kick from weapons.json
+    if (weapon.recoilKickDeg > 0f) {
+      val kickRad = Math.toRadians(weapon.recoilKickDeg.toDouble()).toFloat()
+      val minP = if (isScoped) -1.08f else -0.65f
+      val maxP = if (isScoped) 0.14f else 1.08f
+      camPitchRad = (camPitchRad - kickRad).coerceIn(minP, maxP)
     }
 
     alertNearbyPeople(playerX, playerZ, radius = 38f, isGunfire = true)
@@ -4696,8 +4752,8 @@ class GameSimulation(var world: WorldData) {
           val bdy = (targetEnemy.y + 1.15f) - muzzleY
           val bdz = targetEnemy.z - muzzleZ
           val bDist = hypot(hypot(bdx, bdz), bdy).coerceAtLeast(1e-4f)
-          val speed = min(56f, friend.weapon.bulletSpeed * 0.74f)
-          hitSparks += HitSparkState(muzzleX, muzzleY, muzzleZ, floatArrayOf(1.0f, 0.68f, 0.25f), durationSec = 0.08f)
+          val speed = friend.weapon.bulletSpeed.coerceAtLeast(180f)
+          hitSparks += HitSparkState(muzzleX, muzzleY, muzzleZ, hexToRgbFloat(friend.weapon.muzzleFlashColorHex), durationSec = 0.08f)
           bulletProjectiles +=
             BulletProjectileState(
               x = muzzleX,
@@ -4709,14 +4765,22 @@ class GameSimulation(var world: WorldData) {
               vx = (bdx / bDist) * speed,
               vy = (bdy / bDist) * speed,
               vz = (bdz / bDist) * speed,
-              damage = (friend.weapon.damage * 0.30f).coerceIn(8f, 18f),
+              damage = friend.weapon.damage,
               knockback = 1.5f,
-              remainingDist = 30f,
+              remainingDist = max(30f, friend.weapon.range * 0.65f),
               fromEnemy = true,
               fromPlayer = false,
               attackerId = friend.id,
               attackerName = friendDisplayName(friend),
               attackerWeapon = friend.weapon,
+              armorPenetration = friend.weapon.armorPen,
+              startX = muzzleX,
+              startY = muzzleY,
+              startZ = muzzleZ,
+              maxRange = friend.weapon.range,
+              tracerColorHex = friend.weapon.tracerColorHex,
+              tracerWidthM = friend.weapon.tracerWidthM,
+              isFromBot = true,
             )
           friend.attackCooldownSec = max(0.50f, friend.weapon.fireIntervalSec * 2.2f)
           onCombatSfx?.invoke(CombatSfxEvent.GUN_LIGHT)
@@ -8047,6 +8111,7 @@ class GameSimulation(var world: WorldData) {
     attackerId: String? = null,
     attackerName: String? = null,
     attackerWeapon: WeaponType = WeaponType.FISTS,
+    armorPenetration: Float = 0f,
   ) {
     if (isPlayerEliminated) return
     if (attackerName != null) {
@@ -8056,8 +8121,9 @@ class GameSimulation(var world: WorldData) {
       lastAttackerTimerSec = 12f
     }
     var finalDmg = rawDamage
+    val penMitigation = (1f - armorPenetration.coerceIn(0f, 0.75f))
     if (hitZone == HitZone.HEAD && playerHelmetLevel >= 3 && playerHelmetDurability > 0f) {
-      val absorb = if (playerHelmetLevel >= 4) 0.55f else 0.40f
+      val absorb = (if (playerHelmetLevel >= 4) 0.55f else 0.40f) * penMitigation
       finalDmg = rawDamage * (1f - absorb)
       playerHelmetDurability = max(0f, playerHelmetDurability - rawDamage * 0.55f)
       if (playerHelmetDurability <= 0f) {
@@ -8065,7 +8131,7 @@ class GameSimulation(var world: WorldData) {
         showBanner("HELMET DESTROYED!")
       }
     } else if (playerVestLevel >= 3 && playerVestDurability > 0f) {
-      val absorb = if (playerVestLevel >= 4) 0.58f else 0.42f
+      val absorb = (if (playerVestLevel >= 4) 0.58f else 0.42f) * penMitigation
       finalDmg = rawDamage * (1f - absorb)
       playerVestDurability = max(0f, playerVestDurability - rawDamage * 0.60f)
       if (playerVestDurability <= 0f) {

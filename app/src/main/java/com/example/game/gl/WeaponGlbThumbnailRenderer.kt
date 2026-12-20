@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.util.Log
+import com.example.game.state.WeaponSpecConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -177,8 +178,9 @@ object WeaponGlbThumbnailRenderer {
       }
 
       return try {
-        val targetLen = WeaponGlbGpuModel.targetLengthFor(assetPath)
-        val parsed = GlbLoader.parseWeaponGlbBytes(bytes, targetLengthMeters = targetLen)
+        val modelSpec = WeaponSpecConfig.byAssetPath(assetPath)
+        val targetLen = modelSpec?.lengthM ?: WeaponGlbGpuModel.targetLengthFor(assetPath)
+        val parsed = GlbLoader.parseWeaponGlbBytes(bytes, targetLengthMeters = targetLen, modelSpec = modelSpec)
         val usedBaseColorIndices =
           parsed.parts.mapNotNull { it.material.baseColorImageIndex.takeIf { idx -> idx in parsed.images.indices } }.toSet()
         val textures =

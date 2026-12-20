@@ -139,8 +139,10 @@ class ViceGlRenderer(
   private val glooRibTintColor = floatArrayOf(0.84f, 0.98f, 1.0f)
   private val glooPreviewColorA = floatArrayOf(0.24f, 0.94f, 1.0f)
   private val glooPreviewColorB = floatArrayOf(0.76f, 0.99f, 1.0f)
-  private val muzzleFlashCoreColor = floatArrayOf(1.0f, 0.96f, 0.76f)
+  private val muzzleFlashCoreColor = floatArrayOf(1.0f, 0.96f, 0.84f)
   private val muzzleFlashOuterColor = floatArrayOf(1.0f, 0.62f, 0.16f)
+  private val dynamicTracerColor = floatArrayOf(1.0f, 0.88f, 0.29f)
+  private val dynamicFlashColor = floatArrayOf(1.0f, 0.62f, 0.16f)
   private val lootGoldColor = floatArrayOf(1.0f, 0.80f, 0.18f)
   private val lootCyanColor = floatArrayOf(0.18f, 0.90f, 0.98f)
   private val lootMintColor = floatArrayOf(0.22f, 0.94f, 0.62f)
@@ -2852,11 +2854,12 @@ class ViceGlRenderer(
         sphereMesh.draw()
 
         if (vfxEnabled) {
-          // Crisp aerodynamic glowing tracer wake behind the bullet
+          // Crisp aerodynamic glowing tracer wake behind the bullet using weapons.json color & width
           val dx = b.x - b.prevX
           val dy = b.y - b.prevY
           val dz = b.z - b.prevZ
-          val segLen = hypot(hypot(dx, dz), dy).coerceIn(0.75f, 2.15f)
+          val segLen = hypot(hypot(dx, dz), dy).coerceIn(0.85f, 4.2f)
+          val widthM = b.tracerWidthM.coerceIn(0.024f, 0.085f)
           val dirX = b.vx / speed
           val dirY = b.vy / speed
           val dirZ = b.vz / speed
@@ -2870,14 +2873,17 @@ class ViceGlRenderer(
           )
           Matrix.rotateM(modelMat, 0, yawDeg, 0f, 1f, 0f)
           Matrix.rotateM(modelMat, 0, pitchDeg, 1f, 0f, 0f)
-          Matrix.scaleM(modelMat, 0, 0.032f, 0.032f, segLen)
-          val trailColor = if (b.fromEnemy) enemyTrailColor else hotTrailColor
+          Matrix.scaleM(modelMat, 0, widthM, widthM, segLen)
+          val tHex = b.tracerColorHex
+          dynamicTracerColor[0] = ((tHex shr 16) and 0xFFL).toFloat() / 255f
+          dynamicTracerColor[1] = ((tHex shr 8) and 0xFFL).toFloat() / 255f
+          dynamicTracerColor[2] = (tHex and 0xFFL).toFloat() / 255f
           GLES20.glUniformMatrix4fv(uModel, 1, false, modelMat, 0)
           GLES20.glUniform1i(uMaterialType, MaterialSurface.EMISSIVE.id)
           GLES20.glUniform1f(uMetallic, 0f)
           GLES20.glUniform1f(uRoughness, 0.18f)
-          GLES20.glUniform1f(uEmissive, 2.15f)
-          GLES20.glUniform3fv(uBaseColor, 1, trailColor, 0)
+          GLES20.glUniform1f(uEmissive, 2.25f)
+          GLES20.glUniform3fv(uBaseColor, 1, dynamicTracerColor, 0)
           boxMesh.draw()
         }
       }
@@ -5115,15 +5121,39 @@ class ViceGlRenderer(
         uBaseTex = worldShader.loc("uBaseTex"),
       )
       if (muzzleFlash > 0.05f) {
+        val flashScale = weapon.muzzleFlashScale.coerceIn(0.6f, 1.8f)
+        val fHex = weapon.muzzleFlashColorHex
+        dynamicFlashColor[0] = ((fHex shr 16) and 0xFFL).toFloat() / 255f
+        dynamicFlashColor[1] = ((fHex shr 8) and 0xFFL).toFloat() / 255f
+        dynamicFlashColor[2] = (fHex and 0xFFL).toFloat() / 255f
+        val muzzleZ = (customModel.stats.normalizedBounds.maxZ + 0.02f).coerceIn(0.24f, 0.85f)
         GLES20.glUniform1i(uMaterialType, MaterialSurface.EMISSIVE.id)
-        // Outer amber star flare + inner hot white-gold muzzle flash core
-        GLES20.glUniform1f(uEmissive, 1.85f * muzzleFlash)
-        GLES20.glUniform3fv(uBaseColor, 1, muzzleFlashOuterColor, 0)
-        drawChildBox(gunMat, 0f, 0.04f, 0.46f, 0.12f * muzzleFlash, 0.12f * muzzleFlash, 0.22f * muzzleFlash, uModel)
+        // Outer weapon-colored flare + inner hot white core
+        GLES20.glUniform1f(uEmissive, 1.95f * muzzleFlash)
+        GLES20.glUniform3fv(uBaseColor, 1, dynamicFlashColor, 0)
+        drawChildBox(
+          gunMat,
+          0f,
+          0.035f,
+          muzzleZ,
+          0.11f * muzzleFlash * flashScale,
+          0.11f * muzzleFlash * flashScale,
+          0.20f * muzzleFlash * flashScale,
+          uModel,
+        )
         sphereMesh.draw()
-        GLES20.glUniform1f(uEmissive, 2.35f * muzzleFlash)
+        GLES20.glUniform1f(uEmissive, 2.40f * muzzleFlash)
         GLES20.glUniform3fv(uBaseColor, 1, muzzleFlashCoreColor, 0)
-        drawChildBox(gunMat, 0f, 0.04f, 0.43f, 0.065f * muzzleFlash, 0.065f * muzzleFlash, 0.12f * muzzleFlash, uModel)
+        drawChildBox(
+          gunMat,
+          0f,
+          0.035f,
+          muzzleZ - 0.02f,
+          0.058f * muzzleFlash * flashScale,
+          0.058f * muzzleFlash * flashScale,
+          0.11f * muzzleFlash * flashScale,
+          uModel,
+        )
         sphereMesh.draw()
         GLES20.glUniform1f(uEmissive, 0f)
       }

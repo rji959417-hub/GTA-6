@@ -217,6 +217,8 @@ class BattleRoyaleBotController(private val sim: GameSimulation) {
     ped.threatMemorySec = 0f
     ped.lastKnownThreatX = ped.spawnX
     ped.lastKnownThreatZ = ped.spawnZ
+    ped.botReactionTimerSec = 0f
+    ped.botSawPlayerPrevFrame = false
     val sp = sim.world.pedestrianSpawns.firstOrNull { it.id == ped.id }
     if (sp != null) {
       ped.weapon = sp.rivalWeapon
@@ -315,7 +317,7 @@ class BattleRoyaleBotController(private val sim: GameSimulation) {
       threatDist > 4.2f &&
       ped.botGlooWalls > 0 &&
       ped.glooWallCooldownSec <= 0f &&
-      (ped.hp < 58f || (ped.hitReactTimerSec > 0.25f && ped.hp < 92f))
+      (ped.hp < 116f || (ped.hitReactTimerSec > 0.25f && ped.hp < 184f))
     ) {
       val spawned = sim.spawnGlooWallForBot(ped, threatPos.first, threatPos.second)
       if (spawned) {
@@ -332,8 +334,8 @@ class BattleRoyaleBotController(private val sim: GameSimulation) {
       }
     }
 
-    // 3. Medkit Healing when wounded (< 65 HP) and carrying a Medkit
-    if (ped.hp < 65f && ped.botMedkits > 0) {
+    // 3. Medkit Healing when wounded (< 130 HP out of 200) and carrying a Medkit
+    if (ped.hp < 130f && ped.botMedkits > 0) {
       stepBotHealingAndCover(ped, threatPos, threatDist, dt)
       return
     } else {
@@ -422,7 +424,7 @@ class BattleRoyaleBotController(private val sim: GameSimulation) {
     }
 
     // 8B. Armed bots proactively investigate nearby gunfire hotspots instead of wandering idly
-    if (ped.weapon != WeaponType.FISTS && ped.hp >= 65f) {
+    if (ped.weapon != WeaponType.FISTS && ped.hp >= 130f) {
       val nearbyShot =
         sim.gunshotAlertMarkers
           .filter { CollisionSolver.distXZ(ped.x, ped.z, it.x, it.z) in 8f..46f }
@@ -491,7 +493,7 @@ class BattleRoyaleBotController(private val sim: GameSimulation) {
       if (d <= maxDetect && abs(ped.y - sim.playerY) < 9.5f) {
         val los = sim.hasLineOfSight(ped.x, ped.y + 1.35f, ped.z, sim.playerX, sim.playerY + 1.25f, sim.playerZ)
         if (los || ped.isHostileTarget || ped.reactionState == NpcReactionState.FIGHTING_BACK) {
-          val hpBias = if (sim.playerHealth < 90f) 0.78f else 1.0f
+          val hpBias = if (sim.playerHealth < 120f) 0.78f else 1.0f
           val score = d * (if (los) 0.80f else 1.25f) * hpBias
           bestScore = score
           bestTarget = BotTarget.PlayerTarget
@@ -511,7 +513,7 @@ class BattleRoyaleBotController(private val sim: GameSimulation) {
         if (d > weaponDetectRange || abs(ped.y - other.y) > 7.5f) continue
         val los = sim.hasLineOfSight(ped.x, ped.y + 1.35f, ped.z, other.x, other.y + 1.25f, other.z)
         if (!los && ped.targetEnemyBotId != other.id) continue
-        val hpBias = if (other.hp < 45f) 0.75f else 1.0f
+        val hpBias = if (other.hp < 90f) 0.75f else 1.0f
         val score = d * (if (los) 0.90f else 1.35f) * hpBias
         if (score < bestScore) {
           bestScore = score
@@ -522,16 +524,22 @@ class BattleRoyaleBotController(private val sim: GameSimulation) {
 
     when (bestTarget) {
       is BotTarget.PlayerTarget -> {
+        if (!ped.botSawPlayerPrevFrame) {
+          ped.botSawPlayerPrevFrame = true
+          ped.botReactionTimerSec = WeaponGlobalBalance.BOT_REACTION_SEC
+        }
         ped.targetPlayer = true
         ped.targetEnemyBotId = null
         ped.panicTimerSec = 18f
       }
       is BotTarget.RivalBotTarget -> {
+        ped.botSawPlayerPrevFrame = false
         ped.targetPlayer = false
         ped.targetEnemyBotId = bestTarget.bot.id
         ped.panicTimerSec = 18f
       }
       null -> {
+        ped.botSawPlayerPrevFrame = false
         ped.targetPlayer = false
         ped.targetEnemyBotId = null
       }
@@ -585,7 +593,7 @@ class BattleRoyaleBotController(private val sim: GameSimulation) {
       ped.healTimerSec = 0f
       ped.botMedkits = max(0, ped.botMedkits - 1)
       ped.botBagCount = max(0, ped.botBagCount - 1)
-      ped.hp = min(ped.maxHp, ped.hp + 65f)
+      ped.hp = min(ped.maxHp, ped.hp + 65f * WeaponGlobalBalance.HEAL_MULT)
       sim.hitSparks += HitSparkState(ped.x, ped.y + 1.25f, ped.z, floatArrayOf(0.22f, 0.94f, 0.62f), durationSec = 0.35f)
       ped.botMode = if (threatPos != null) BotTacticalMode.TAKING_COVER else BotTacticalMode.ROAMING
     }
@@ -613,7 +621,11 @@ class BattleRoyaleBotController(private val sim: GameSimulation) {
       val hasGun = ped.weapon != WeaponType.FISTS
       val ty = targetY(threat)
       val los = sim.hasLineOfSight(ped.x, ped.y + 1.35f, ped.z, threatPos.first, ty + 1.25f, threatPos.second)
-      if (hasGun && los && ped.attackCooldownSec <= 0f) {
+      if (threat is BotTarget.PlayerTarget && los && ped.botReactionTimerSec > 0f) {
+        ped.botReactionTimerSec = max(0f, ped.botReactionTimerSec - dt)
+      }
+      val reactionReady = threat !is BotTarget.PlayerTarget || ped.botReactionTimerSec <= 0f
+      if (hasGun && los && reactionReady && ped.attackCooldownSec <= 0f) {
         ped.sitProgress = max(0.12f, ped.sitProgress - 4.5f * dt)
         fireBotGunAtTarget(ped, threatPos.first, ty, threatPos.second, threat)
         ped.attackCooldownSec = max(0.32f, ped.weapon.fireIntervalSec * 1.8f)
@@ -718,7 +730,11 @@ class BattleRoyaleBotController(private val sim: GameSimulation) {
       ped.z = resolved.second
       ped.walkCycle += dt * (strafeSpeed * 2.25f)
 
-      if (ped.attackCooldownSec <= 0f) {
+      if (threat is BotTarget.PlayerTarget && ped.botReactionTimerSec > 0f) {
+        ped.botReactionTimerSec = max(0f, ped.botReactionTimerSec - dt)
+      }
+      val reactionReady = threat !is BotTarget.PlayerTarget || ped.botReactionTimerSec <= 0f
+      if (reactionReady && ped.attackCooldownSec <= 0f) {
         if (ped.burstShotsRemaining <= 0) {
           ped.burstShotsRemaining =
             when {
@@ -806,7 +822,7 @@ class BattleRoyaleBotController(private val sim: GameSimulation) {
     val muzzleY = ped.y + (if (ped.sitProgress > 0.3f) 0.92f else 1.24f)
     val muzzleZ = ped.z + cos(ped.yawRad) * 0.65f
     val rawDist = hypot(tx - muzzleX, tz - muzzleZ).coerceAtLeast(0.5f)
-    val speed = min(62f, weapon.bulletSpeed * 0.78f)
+    val speed = weapon.bulletSpeed.coerceAtLeast(180f)
     val travelSec = (rawDist / speed).coerceIn(0f, 0.45f)
     var leadX = tx
     var leadZ = tz
@@ -815,14 +831,16 @@ class BattleRoyaleBotController(private val sim: GameSimulation) {
       leadX += sin(sim.playerYawRad) * pSpeed * travelSec * 0.42f
       leadZ += cos(sim.playerYawRad) * pSpeed * travelSec * 0.42f
     }
-    val jitter = sin(sim.worldTimeSec * 29f + ped.id.hashCode()) * 0.24f
-    val dx = (leadX + jitter) - muzzleX
+    val spreadAngle = weapon.spreadRad * WeaponGlobalBalance.BOT_SPREAD_MULT
+    val spreadRadius = rawDist * sin(spreadAngle).coerceAtLeast(0f) * 0.5f
+    val jitterX = sin(sim.worldTimeSec * 29f + ped.id.hashCode()) * spreadRadius
+    val jitterZ = cos(sim.worldTimeSec * 37f + ped.id.hashCode() * 1.7f) * spreadRadius
+    val dx = (leadX + jitterX) - muzzleX
     val dy = (ty + 1.18f) - muzzleY
-    val dz = (leadZ - jitter) - muzzleZ
+    val dz = (leadZ + jitterZ) - muzzleZ
     val dist = hypot(hypot(dx, dz), dy).coerceAtLeast(1e-4f)
-    val dmg = (weapon.damage * 0.32f).coerceIn(8f, 20f)
 
-    sim.hitSparks += HitSparkState(muzzleX, muzzleY, muzzleZ, floatArrayOf(1.0f, 0.62f, 0.20f), durationSec = 0.08f)
+    sim.hitSparks += HitSparkState(muzzleX, muzzleY, muzzleZ, hexToRgbFloat(weapon.muzzleFlashColorHex), durationSec = 0.08f)
     sim.bulletProjectiles +=
       BulletProjectileState(
         x = muzzleX,
@@ -834,14 +852,22 @@ class BattleRoyaleBotController(private val sim: GameSimulation) {
         vx = (dx / dist) * speed,
         vy = (dy / dist) * speed,
         vz = (dz / dist) * speed,
-        damage = dmg,
+        damage = weapon.damage,
         knockback = 1.6f,
-        remainingDist = if (weapon.isMarksman) 46f else 36f,
+        remainingDist = max(46f, weapon.range * 0.65f),
         fromEnemy = true,
         fromPlayer = false,
         attackerId = ped.id,
         attackerName = sim.rivalDisplayName(ped),
         attackerWeapon = weapon,
+        armorPenetration = weapon.armorPen,
+        startX = muzzleX,
+        startY = muzzleY,
+        startZ = muzzleZ,
+        maxRange = weapon.range,
+        tracerColorHex = weapon.tracerColorHex,
+        tracerWidthM = weapon.tracerWidthM,
+        isFromBot = true,
       )
     sim.onCombatSfx?.invoke(CombatSfxEvent.GUN_LIGHT)
     sim.recordGunshotAlert(ped.x, ped.z)

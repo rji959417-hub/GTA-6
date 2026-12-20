@@ -7,6 +7,7 @@ import android.opengl.GLES20
 import android.opengl.GLUtils
 import android.opengl.Matrix
 import android.util.Log
+import com.example.game.state.WeaponSpecConfig
 import com.example.game.world.MaterialSurface
 import java.io.File
 import java.nio.ByteBuffer
@@ -139,17 +140,17 @@ class WeaponGlbGpuModel private constructor(
 
     val ALL_GUN_SPECS: List<GunGlbSpec> =
       listOf(
-        GunGlbSpec(AK47_GLB_ASSET, 0.86f),
-        GunGlbSpec(HK_G3_GLB_ASSET, 0.88f),
-        GunGlbSpec(RPK_16_GLB_ASSET, 0.90f),
-        GunGlbSpec(M60_GLB_ASSET, 0.94f),
-        GunGlbSpec(MP5_GLB_ASSET, 0.74f),
-        GunGlbSpec(MP40_GLB_ASSET, 0.72f),
-        GunGlbSpec(PP19_BIZON_GLB_ASSET, 0.76f),
-        GunGlbSpec(SUBMACHINE_GUN_GLB_ASSET, 0.72f),
-        GunGlbSpec(TOMMY_GUN_GLB_ASSET, 0.80f),
-        GunGlbSpec(TACTICAL_TOMMY_GLB_ASSET, 0.82f),
-        GunGlbSpec(CLASSIC_GUN_GLB_ASSET, 0.78f),
+        GunGlbSpec(AK47_GLB_ASSET, WeaponSpecConfig.byAssetPath(AK47_GLB_ASSET)?.lengthM ?: 0.95f),
+        GunGlbSpec(HK_G3_GLB_ASSET, WeaponSpecConfig.byAssetPath(HK_G3_GLB_ASSET)?.lengthM ?: 1.02f),
+        GunGlbSpec(RPK_16_GLB_ASSET, WeaponSpecConfig.byAssetPath(RPK_16_GLB_ASSET)?.lengthM ?: 0.95f),
+        GunGlbSpec(M60_GLB_ASSET, WeaponSpecConfig.byAssetPath(M60_GLB_ASSET)?.lengthM ?: 1.10f),
+        GunGlbSpec(MP5_GLB_ASSET, WeaponSpecConfig.byAssetPath(MP5_GLB_ASSET)?.lengthM ?: 0.68f),
+        GunGlbSpec(MP40_GLB_ASSET, WeaponSpecConfig.byAssetPath(MP40_GLB_ASSET)?.lengthM ?: 0.63f),
+        GunGlbSpec(PP19_BIZON_GLB_ASSET, WeaponSpecConfig.byAssetPath(PP19_BIZON_GLB_ASSET)?.lengthM ?: 0.70f),
+        GunGlbSpec(SUBMACHINE_GUN_GLB_ASSET, WeaponSpecConfig.byAssetPath(SUBMACHINE_GUN_GLB_ASSET)?.lengthM ?: 0.32f),
+        GunGlbSpec(TOMMY_GUN_GLB_ASSET, WeaponSpecConfig.byAssetPath(TOMMY_GUN_GLB_ASSET)?.lengthM ?: 0.85f),
+        GunGlbSpec(TACTICAL_TOMMY_GLB_ASSET, WeaponSpecConfig.byAssetPath(TACTICAL_TOMMY_GLB_ASSET)?.lengthM ?: 0.85f),
+        GunGlbSpec(CLASSIC_GUN_GLB_ASSET, WeaponSpecConfig.byAssetPath(CLASSIC_GUN_GLB_ASSET)?.lengthM ?: 0.85f),
       )
 
     fun targetLengthFor(assetPath: String?): Float {
@@ -211,7 +212,13 @@ class WeaponGlbGpuModel private constructor(
       }
 
       return try {
-        val parsed = GlbLoader.parseWeaponGlbBytes(bytes, targetLengthMeters = targetLengthMeters)
+        val modelSpec = WeaponSpecConfig.byAssetPath(assetPath)
+        val parsed =
+          GlbLoader.parseWeaponGlbBytes(
+            bytes,
+            targetLengthMeters = modelSpec?.lengthM ?: targetLengthMeters,
+            modelSpec = modelSpec,
+          )
         val texMaxDim = if (isEmulatorEnvironment()) 256 else 512
         val decodedBitmaps =
           parsed.images.map { img ->
