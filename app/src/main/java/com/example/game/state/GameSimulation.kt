@@ -5533,7 +5533,7 @@ class GameSimulation(var world: WorldData) {
     val inWater = playerY < 1.0f && CollisionSolver.isInDeepWater(playerX, playerZ)
     isSwimming = inWater
 
-    if (inWater || mag > 0.14f || input.jumpQueued || input.climbQueued || input.punchQueued || input.kickQueued) {
+    if (inWater || input.jumpQueued || input.climbQueued || input.punchQueued || input.kickQueued || input.autoSprint || input.sprintHeld || hasMapSteerDir) {
       isSitting = false
       activeEmoteType = EmoteType.NONE
       activeEmoteTimerSec = 0f
@@ -5543,7 +5543,6 @@ class GameSimulation(var world: WorldData) {
       isProne = false
     }
     if (input.fireHeld || input.fireQueued) {
-      isSitting = false
       activeEmoteType = EmoteType.NONE
       activeEmoteTimerSec = 0f
     }
@@ -5670,7 +5669,7 @@ class GameSimulation(var world: WorldData) {
     val targetSpeed =
       when {
         isPlayerKnockedDown -> 1.45f
-        isSitting || sitProgress > 0.4f -> 0f
+        isSitting || sitProgress > 0.4f -> 3.4f
         isCrawlingProne -> 1.65f
         isStaggered -> 1.1f
         inWater -> if (sprinting) 5.2f else 3.4f
@@ -5717,8 +5716,9 @@ class GameSimulation(var world: WorldData) {
 
     val targetSpeedNorm =
       when {
-        mag <= 0.08f || isSitting -> 0f
+        mag <= 0.08f -> 0f
         isCrawlingProne -> 0.28f * mag
+        isSitting -> 0.48f * mag
         sprinting -> 1f
         else -> 0.58f * mag
       }
@@ -5726,7 +5726,7 @@ class GameSimulation(var world: WorldData) {
       (playerSpeedNorm + (targetSpeedNorm - playerSpeedNorm) * (1f - exp(-(if (targetSpeedNorm >= playerSpeedNorm) 14f else 10f) * dt)))
         .let { if (targetSpeedNorm == 0f && it < 0.015f) 0f else it }
 
-    if (mag > 0.08f && !isSitting) {
+    if (mag > 0.08f) {
       val dirX: Float
       val dirZ: Float
       if (hasMapSteerDir) {
@@ -5836,13 +5836,14 @@ class GameSimulation(var world: WorldData) {
 
     if (inWater && mag > 0.08f) {
       playerWalkCycle += dt * (4.2f + playerSpeedNorm * 3.8f)
-    } else if (isGrounded && !isSitting && !isRolling && stepMoved > 0.0005f) {
+    } else if (isGrounded && !isRolling && stepMoved > 0.0005f) {
       val sprintBlend =
         if (sprinting) ((playerSpeedNorm - 0.58f) / 0.42f).coerceIn(0f, 1f)
         else 0f
       val strideCycleMeters =
         when {
           isCrawlingProne -> 0.95f
+          isSitting -> 1.15f
           isScoped -> 1.44f
           // At 4.2 m/s sprint speed, 2.20m per full L+R cycle = fluid ~1.91 cycles/s athletic Free Fire cadence
           else -> 1.45f + sprintBlend * 0.75f

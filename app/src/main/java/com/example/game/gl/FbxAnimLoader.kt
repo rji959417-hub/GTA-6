@@ -66,6 +66,10 @@ enum class FbxPoseMode {
   SALUTE,
   JUMP,
   SWIM,
+  CROUCH_IDLE,
+  CROUCH_RUN,
+  CROUCH_TO_PRONE,
+  PRONE_TO_CROUCH,
 }
 
 /**
@@ -219,6 +223,28 @@ data class FbxAnimationClip(
         // Steady athletic hip drop keeps bent-knee running shoes planted cleanly on Y=0 with zero vertical bounce/shake.
         hipsDeltaY = -0.034f
         hipsRollOffsetDeg = -clampedTurn * 5f
+      }
+      FbxPoseMode.CROUCH_IDLE -> {
+        // Anchor crouched stance squarely on Y=0 while preserving subtle Mixamo breathing/weight shift.
+        hipsDeltaY = -0.24f + rawDeltaY.coerceIn(-0.04f, 0.04f)
+        hipsRollOffsetDeg = 0f
+      }
+      FbxPoseMode.CROUCH_RUN -> {
+        // Keep bent-knee crouched runner grounded with light turn banking.
+        hipsDeltaY = -0.26f + rawDeltaY.coerceIn(-0.05f, 0.05f)
+        hipsRollOffsetDeg = -clampedTurn * 6f
+      }
+      FbxPoseMode.CROUCH_TO_PRONE -> {
+        // Starts at crouch height (-0.24m) and tracks downward FBX hip drop onto belly cleanly.
+        hipsDeltaY = (-0.24f + rawDeltaY.coerceIn(-0.56f, 0.08f)).coerceIn(-0.72f, -0.14f)
+        hipsRollOffsetDeg = 0f
+      }
+      FbxPoseMode.PRONE_TO_CROUCH -> {
+        // Anchors end of clip (crouch) to -0.24m so rising from prone lands seamlessly in CROUCH_IDLE / CROUCH_RUN.
+        val endHipsY = sampleHipsY(dur)
+        val deltaFromCrouch = (hipsY - endHipsY).coerceIn(-0.56f, 0.08f)
+        hipsDeltaY = (-0.24f + deltaFromCrouch).coerceIn(-0.72f, -0.14f)
+        hipsRollOffsetDeg = 0f
       }
       else -> {
         hipsDeltaY = 0f
@@ -620,6 +646,14 @@ data class FbxAnimationClip(
         lAnklePitch = (24f + lFoot[0] * 0.6f).coerceIn(-18f, 45f)
         rAnklePitch = (24f + rFoot[0] * 0.6f).coerceIn(-18f, 45f)
         thighAdductOut = -4f
+      }
+      FbxPoseMode.CROUCH_IDLE,
+      FbxPoseMode.CROUCH_RUN,
+      FbxPoseMode.CROUCH_TO_PRONE,
+      FbxPoseMode.PRONE_TO_CROUCH -> {
+        // Full 3D skeletal retargeting is driven by sampleDirectSkeleton() via activeDirectSample.
+        val crouchBounce = if (mode == FbxPoseMode.CROUCH_TO_PRONE || mode == FbxPoseMode.PRONE_TO_CROUCH) -0.42f else -0.24f
+        return GlbCharacterPose(pelvisBounceY = crouchBounce)
       }
     }
 

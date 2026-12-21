@@ -5315,6 +5315,7 @@ class ViceGlRenderer(
       isSprinting = isSprinting,
       isGrounded = sim.isGrounded && !sim.isSwimming && sim.dropPhase == DropPhase.GROUND,
       hasFbxDirectRun = glbHero.hasRunningFbxClip || glbHero.hasIdleFbxClip || glbHero.hasRifleIdleFbxClip,
+      hasFbxDirectStance = glbHero.isDirectCrouchOrProneFbxActive,
     )
   }
 
@@ -5403,6 +5404,7 @@ class ViceGlRenderer(
       isSprinting = isSprinting,
       isGrounded = !isSwimming && !isSkydiving && !isParachuting,
       hasFbxDirectRun = entry.model.hasRunningFbxClip || entry.model.hasIdleFbxClip || entry.model.hasRifleIdleFbxClip,
+      hasFbxDirectStance = entry.model.isDirectCrouchOrProneFbxActive,
     )
 
     entry.model.drawLitWithAppearance(

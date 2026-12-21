@@ -245,10 +245,15 @@ class GameSimulationTest {
     repeat(15) { sim.step(0.03f) }
     assertTrue("Sit posture progress should reach 1.0", sim.sitProgress > 0.9f)
 
-    // Moving automatically stands the character smoothly back up
+    // Moving with joystick keeps crouch active for Crouched Run.fbx animation
     sim.input.moveY = -1f
     repeat(15) { sim.step(0.03f) }
-    assertFalse("Moving stands character back up", sim.isSitting)
+    assertTrue("Moving while crouched keeps crouch active for Crouched Run", sim.isSitting)
+    assertTrue("Player speed rises during crouched run", sim.playerSpeedNorm > 0.1f)
+    // Jumping stands the character smoothly back up
+    sim.input.jumpQueued = true
+    repeat(15) { sim.step(0.03f) }
+    assertFalse("Jumping stands character back up", sim.isSitting)
     assertTrue("Sit progress eases back toward 0", sim.sitProgress < 0.2f)
   }
 

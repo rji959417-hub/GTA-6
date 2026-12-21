@@ -776,6 +776,125 @@ class FbxAnimLoaderTest {
   }
 
   @Test
+  fun crouchAndProneFbxClipsParseAndRetargetCleanly() {
+    val rootDir = listOf(java.io.File("."), java.io.File("..")).firstOrNull {
+      java.io.File(it, "Crouch Idle.fbx").isFile &&
+        java.io.File(it, "Crouched Run.fbx").isFile &&
+        java.io.File(it, "Crouch To Prone.fbx").isFile &&
+        java.io.File(it, "Prone To Crouch Transition.fbx").isFile
+    } ?: return
+
+    val crouchIdle = FbxAnimLoader.parseFbxBytes(java.io.File(rootDir, "Crouch Idle.fbx").readBytes(), fallbackName = "Crouch Idle.fbx")
+    val crouchRun = FbxAnimLoader.parseFbxBytes(java.io.File(rootDir, "Crouched Run.fbx").readBytes(), fallbackName = "Crouched Run.fbx")
+    val crouchToProne = FbxAnimLoader.parseFbxBytes(java.io.File(rootDir, "Crouch To Prone.fbx").readBytes(), fallbackName = "Crouch To Prone.fbx")
+    val proneToCrouch = FbxAnimLoader.parseFbxBytes(java.io.File(rootDir, "Prone To Crouch Transition.fbx").readBytes(), fallbackName = "Prone To Crouch Transition.fbx")
+
+    val clips = listOf(
+      "Crouch Idle.fbx" to (crouchIdle to FbxPoseMode.CROUCH_IDLE),
+      "Crouched Run.fbx" to (crouchRun to FbxPoseMode.CROUCH_RUN),
+      "Crouch To Prone.fbx" to (crouchToProne to FbxPoseMode.CROUCH_TO_PRONE),
+      "Prone To Crouch Transition.fbx" to (proneToCrouch to FbxPoseMode.PRONE_TO_CROUCH),
+    )
+
+    for ((name, pair) in clips) {
+      val (clip, mode) = pair
+      assertTrue("$name duration must be > 0.3s (got ${clip.durationSec})", clip.durationSec > 0.3f)
+      assertTrue("$name must contain >= 50 Mixamo bones (got ${clip.orderedBones.size})", clip.orderedBones.size >= 50)
+      assertTrue("$name must have curve tracks", clip.hasCurveTracks())
+      val s0 = clip.sampleDirectSkeleton(0f, mode = mode, loop = false, turnBankNorm = 0f, preserveWeaponArms = false)
+      val sMid = clip.sampleDirectSkeleton(clip.durationSec * 0.5f, mode = mode, loop = false, turnBankNorm = 0f, preserveWeaponArms = false)
+      val sEnd = clip.sampleDirectSkeleton(clip.durationSec, mode = mode, loop = false, turnBankNorm = 0f, preserveWeaponArms = false)
+      println("FBX_CHECK $name dur=${clip.durationSec}s bones=${clip.orderedBones.size} hipsDeltaY=[${s0.hipsDeltaY}, ${sMid.hipsDeltaY}, ${sEnd.hipsDeltaY}]")
+      assertTrue("$name hipsDeltaY must stay finite", s0.hipsDeltaY.isFinite() && sMid.hipsDeltaY.isFinite() && sEnd.hipsDeltaY.isFinite())
+    }
+
+    val mixer = CharacterAnimationMixer(
+      mapOf(
+        FbxAnimKey.CROUCH_IDLE to crouchIdle,
+        FbxAnimKey.CROUCH_RUN to crouchRun,
+        FbxAnimKey.CROUCH_TO_PRONE to crouchToProne,
+        FbxAnimKey.PRONE_TO_CROUCH to proneToCrouch,
+      ),
+    )
+    val basePose = com.example.game.gl.GlbGpuModel.buildHumanoidPose(
+      walkCycle = 0f,
+      speedNorm = 0f,
+      isSprinting = false,
+      isSwimming = false,
+      fallProgress = 0f,
+      worldTimeSec = 0f,
+    )
+
+    // Crouch idle
+    repeat(10) {
+      mixer.updateAndEvaluatePose(
+        dtSec = 0.03f,
+        basePose = basePose,
+        speedNorm = 0f,
+        isMovingOnFoot = false,
+        isShooting = false,
+        hasSpecialOverride = false,
+        equippedWeapon = WeaponType.FISTS,
+        aimNorm = 0f,
+        isCrouching = true,
+      )
+    }
+    assertEquals(FbxAnimKey.CROUCH_IDLE, mixer.currentKey)
+    assertTrue(mixer.isDirectCrouchOrProneActive)
+
+    // Crouch run
+    repeat(10) {
+      mixer.updateAndEvaluatePose(
+        dtSec = 0.03f,
+        basePose = basePose,
+        speedNorm = 0.5f,
+        isMovingOnFoot = true,
+        isShooting = false,
+        hasSpecialOverride = false,
+        equippedWeapon = WeaponType.FISTS,
+        aimNorm = 0f,
+        isCrouching = true,
+      )
+    }
+    assertEquals(FbxAnimKey.CROUCH_RUN, mixer.currentKey)
+    assertTrue(mixer.isDirectCrouchOrProneActive)
+
+    // Crouch to prone
+    repeat(10) {
+      mixer.updateAndEvaluatePose(
+        dtSec = 0.03f,
+        basePose = basePose,
+        speedNorm = 0f,
+        isMovingOnFoot = false,
+        isShooting = false,
+        hasSpecialOverride = false,
+        equippedWeapon = WeaponType.FISTS,
+        aimNorm = 0f,
+        isCrouching = true,
+        isProne = true,
+      )
+    }
+    assertEquals(FbxAnimKey.CROUCH_TO_PRONE, mixer.currentKey)
+    assertTrue(mixer.isDirectCrouchOrProneActive)
+
+    // Prone to crouch transition
+    mixer.updateAndEvaluatePose(
+      dtSec = 0.03f,
+      basePose = basePose,
+      speedNorm = 0f,
+      isMovingOnFoot = false,
+      isShooting = false,
+      hasSpecialOverride = false,
+      equippedWeapon = WeaponType.FISTS,
+      aimNorm = 0f,
+      isCrouching = true,
+      isProne = false,
+    )
+    assertEquals(FbxAnimKey.PRONE_TO_CROUCH, mixer.currentKey)
+    assertTrue(mixer.isDirectCrouchOrProneActive)
+  }
+
+  @Test
   fun swimmingAndJumpFbxRetargetFaithfullyOntoExistingCharacter() {
     assertEquals("Jump (1).fbx", FbxAnimKey.JUMP.primaryFileName)
     assertTrue("Old Jump-1.fbx must be removed from fallbacks", FbxAnimKey.JUMP.fallbackFileNames.none { it.contains("Jump-1", ignoreCase = true) })
