@@ -210,6 +210,15 @@ class ViceGlRenderer(
   private var cachedTreeHeights = FloatArray(0)
   private var cachedStreetLightHeights = FloatArray(0)
   private val grassNormalBuf = FloatArray(3)
+  private var grassCacheMapId: GameMapId? = null
+  private val grassPatchElevCache =
+    object : LinkedHashMap<Long, Float>(512, 0.75f, true) {
+      override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Long, Float>?): Boolean = size > 512
+    }
+  private val grassChunkElevCache =
+    object : LinkedHashMap<Long, Float>(768, 0.75f, true) {
+      override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Long, Float>?): Boolean = size > 768
+    }
   private val glbPlayerMat = FloatArray(16)
   private val armoryHeroMat = FloatArray(16)
   private val armoryProjMat = FloatArray(16)
@@ -1648,12 +1657,14 @@ class ViceGlRenderer(
       GLES20.glUniformMatrix4fv(uLightMvp, 1, false, mvpMat, 0)
       boulderMesh.draw()
     }
+    val houseShadowDistSq = if (adaptiveLodScale < 0.85f || isEmulator) 62f * 62f else 78f * 78f
     for (b in sim.world.glbBuildings) {
       // Skip shadow-map re-draw for massive city-scale GLB packs to keep FPS silky smooth
       if (b.targetMaxHorizontalMeters > 65f) continue
       val bdx = b.x - focusX
       val bdz = b.z - focusZ
-      if (bdx * bdx + bdz * bdz > 110f * 110f) continue
+      val maxShadowSq = if (b.id.startsWith("glb_house_")) houseShadowDistSq else 110f * 110f
+      if (bdx * bdx + bdz * bdz > maxShadowSq) continue
       val buildingModel = resolveBuildingGlbModel(b.assetPath) ?: continue
       Matrix.setIdentityM(modelMat, 0)
       Matrix.translateM(modelMat, 0, b.x, b.y, b.z)
@@ -1814,11 +1825,17 @@ class ViceGlRenderer(
     val bCamZ = sim.camPos.z
     val uUseBaseTexCached = worldShader.loc("uUseBaseTex")
     val uBaseTexCached = worldShader.loc("uBaseTex")
+    val inAirView = sim.camPos.y > 70f
     for (b in sim.world.glbBuildings) {
       val dx = b.x - bCamX
       val dz = b.z - bCamZ
       val dSq = dx * dx + dz * dz
-      val maxDrawDist = kotlin.math.max(235f, b.targetMaxHorizontalMeters + 340f)
+      val maxDrawDist =
+        if (b.id.startsWith("glb_house_")) {
+          if (inAirView) 295f else 195f * lodScale
+        } else {
+          kotlin.math.max(235f, b.targetMaxHorizontalMeters + 320f)
+        }
       if (dSq > maxDrawDist * maxDrawDist) continue
       val nearBypassRadius = kotlin.math.max(46f, b.targetMaxHorizontalMeters * 0.80f)
       if (dSq > nearBypassRadius * nearBypassRadius) {
@@ -5550,7 +5567,7 @@ class ViceGlRenderer(
         AdaptivePerformanceTier.MEDIUM -> 0.94f
         AdaptivePerformanceTier.LOW -> 0.80f
       }
-    shadowUpdateIntervalFrames = if (tier == AdaptivePerformanceTier.LOW) 2 else 1
+    shadowUpdateIntervalFrames = if (tier == AdaptivePerformanceTier.LOW || isEmulator) 2 else 1
     currentDynamicResScale = if (tier == AdaptivePerformanceTier.LOW) 0.86f else 1.0f
     // Let ViceGlSurfaceView apply the initial scale only after scene init finishes (and skip on emulators)
   }
@@ -5573,10 +5590,10 @@ class ViceGlRenderer(
         AdaptivePerformanceTier.LOW -> 0.84f
       }
 
-    if (emaFrameMs > 20.5f) {
-      // Sustained < 49 FPS: adaptively step down LOD, shadow cadence, and dynamic resolution scale
+    if (emaFrameMs > 18.0f) {
+      // Sustained < 55 FPS: adaptively step down LOD, shadow cadence, and dynamic resolution scale
       stableFastFrames = 0
-      shadowUpdateIntervalFrames = if (emaFrameMs > 24.5f) 3 else 2
+      shadowUpdateIntervalFrames = if (emaFrameMs > 23.0f) 3 else 2
       adaptiveLodScale = (adaptiveLodScale - 0.08f).coerceAtLeast(0.62f)
       if (canResizeSurface) {
         val nextRes = (currentDynamicResScale - 0.08f).coerceAtLeast(ViceGlSurfaceView.MIN_DYNAMIC_RES_SCALE)
@@ -5685,14 +5702,21 @@ class ViceGlRenderer(
     val fwdX = lookDx / lookLen
     val fwdZ = lookDz / lookLen
     val isIndia = sim.activeMapId == GameMapId.INDIA
+    if (grassCacheMapId != sim.activeMapId) {
+      grassCacheMapId = sim.activeMapId
+      grassPatchElevCache.clear()
+      grassChunkElevCache.clear()
+    }
 
-    // Pass 1: Lush grass + reed patches from grass.glb (intact original geometry & textures, frame-budgeted)
+    // Pass 1: Lush grass + reed patches from grass.glb (cached per-cell so zero repeated heightfield scans!)
     if (grassPatchModel != null && grassPatchModel.variantCount > 0) {
-      val cellStep = 6.8f
-      val cxMin = kotlin.math.floor((camX - maxDist) / cellStep).toInt()
-      val cxMax = kotlin.math.ceil((camX + maxDist) / cellStep).toInt()
-      val czMin = kotlin.math.floor((camZ - maxDist) / cellStep).toInt()
-      val czMax = kotlin.math.ceil((camZ + maxDist) / cellStep).toInt()
+      val cellStep = 7.4f
+      val patchDist = (maxDist * 0.82f).coerceAtLeast(16f)
+      val patchDistSq = patchDist * patchDist
+      val cxMin = kotlin.math.floor((camX - patchDist) / cellStep).toInt()
+      val cxMax = kotlin.math.ceil((camX + patchDist) / cellStep).toInt()
+      val czMin = kotlin.math.floor((camZ - patchDist) / cellStep).toInt()
+      val czMax = kotlin.math.ceil((camZ + patchDist) / cellStep).toInt()
 
       grassPatchModel.beginBatch(
         uMaterialType = uMaterialType,
@@ -5704,12 +5728,12 @@ class ViceGlRenderer(
       GLES20.glUniform1f(uWind, -0.32f)
 
       var patchDrawn = 0
-      val maxPatches = ((if (sim.input.graphicsQualityLevel == 0) 24 else 44) * adaptiveLodScale).toInt().coerceAtLeast(14)
+      val maxPatches = ((if (sim.input.graphicsQualityLevel == 0) 14 else 24) * adaptiveLodScale).toInt().coerceAtLeast(8)
       patchLoop@ for (ix in cxMin..cxMax) {
         for (iz in czMin..czMax) {
           if (patchDrawn >= maxPatches) break@patchLoop
           val h1 = cellHash(ix, iz, 19)
-          if (h1 < 0.28f) continue
+          if (h1 < 0.34f) continue
           val h2 = cellHash(ix, iz, 41)
           val h3 = cellHash(ix, iz, 83)
           val gx = (ix + 0.14f + h2 * 0.72f) * cellStep
@@ -5718,19 +5742,34 @@ class ViceGlRenderer(
           val dx = gx - camX
           val dz = gz - camZ
           val dSq = dx * dx + dz * dz
-          if (dSq > maxDistSq || dSq < 0.25f) continue
+          if (dSq > patchDistSq || dSq < 0.25f) continue
           val dist = kotlin.math.sqrt(dSq)
-          if (dist > 7.5f && (dx * fwdX + dz * fwdZ) / dist < 0.22f) continue
+          if (dist > 7.5f && (dx * fwdX + dz * fwdZ) / dist < 0.24f) continue
 
-          if (gx < -300f || gx > 300f || gz < -300f || gz > 300f) continue
-          if (TerrainHeightfield.signedCoastDistance(gx, gz) > -2.4f) continue
-          val elev = TerrainHeightfield.elevationAt(gx, gz)
-          if (elev < 0.30f) continue
-          if (isIndia && gz < -165f && elev > 5.8f) continue
-          if (TerrainHeightfield.distanceToFlatInfrastructure(gx, gz) < 1.8f) continue
-
-          TerrainHeightfield.normalAt(gx, gz, grassNormalBuf)
-          if (grassNormalBuf[1] < 0.70f) continue
+          val cellKey = (ix.toLong() shl 32) xor (iz.toLong() and 0xFFFFFFFFL)
+          val cachedElev = grassPatchElevCache[cellKey]
+          val elev =
+            if (cachedElev != null) {
+              cachedElev
+            } else {
+              val computed =
+                if (gx < -300f || gx > 300f || gz < -300f || gz > 300f) {
+                  Float.NaN
+                } else if (TerrainHeightfield.signedCoastDistance(gx, gz) > -2.4f) {
+                  Float.NaN
+                } else {
+                  val e = TerrainHeightfield.elevationAt(gx, gz)
+                  if (e < 0.30f || (isIndia && gz < -165f && e > 5.8f) || TerrainHeightfield.distanceToFlatInfrastructure(gx, gz) < 1.8f) {
+                    Float.NaN
+                  } else {
+                    TerrainHeightfield.normalAt(gx, gz, grassNormalBuf)
+                    if (grassNormalBuf[1] < 0.70f) Float.NaN else e
+                  }
+                }
+              grassPatchElevCache[cellKey] = computed
+              computed
+            }
+          if (elev.isNaN()) continue
 
           val yaw = h2 * 360f
           val s = 0.85f + h3 * 0.40f
@@ -5753,11 +5792,11 @@ class ViceGlRenderer(
       GLES20.glUniform1f(uWind, 0f)
     }
 
-    // Pass 2: Dense 3D grass chunk variants from simple_grass_chunks-1.glb across the entire Nextera surface (grass + soil)
+    // Pass 2: Cached 3D grass chunk variants from simple_grass_chunks-1.glb (smooth density over real textured ground!)
     if (grassChunksModel != null && grassChunksModel.variantCount > 0) {
       val isNextera = !isIndia
-      val cellStep = if (isNextera) 3.4f else 4.2f
-      val chunkDist = ((if (isNextera) maxDist * 1.15f else maxDist * 0.90f)).coerceAtLeast(if (isNextera) 22f else 16f)
+      val cellStep = if (isNextera) 4.4f else 4.6f
+      val chunkDist = (maxDist * 0.78f).coerceAtLeast(16f)
       val chunkDistSq = chunkDist * chunkDist
       val cxMin = kotlin.math.floor((camX - chunkDist) / cellStep).toInt()
       val cxMax = kotlin.math.ceil((camX + chunkDist) / cellStep).toInt()
@@ -5765,7 +5804,7 @@ class ViceGlRenderer(
       val czMax = kotlin.math.ceil((camZ + chunkDist) / cellStep).toInt()
       val variantCount = grassChunksModel.variantCount
       val boundLimit = if (isNextera) 545f else 300f
-      val skipThresh = if (isNextera) 0.06f else 0.22f
+      val skipThresh = if (isNextera) 0.22f else 0.28f
       val minElev = if (isNextera) 0.02f else 0.30f
       val infraPad = if (isNextera) 1.0f else 1.5f
 
@@ -5780,11 +5819,11 @@ class ViceGlRenderer(
 
       var chunksDrawn = 0
       val baseMax = if (isNextera) {
-        if (sim.input.graphicsQualityLevel == 0) 92 else 156
+        if (sim.input.graphicsQualityLevel == 0) 34 else 58
       } else {
-        if (sim.input.graphicsQualityLevel == 0) 45 else 80
+        if (sim.input.graphicsQualityLevel == 0) 26 else 44
       }
-      val maxChunks = (baseMax * adaptiveLodScale).toInt().coerceAtLeast(if (isNextera) 48 else 24)
+      val maxChunks = (baseMax * adaptiveLodScale).toInt().coerceAtLeast(20)
       chunkLoop@ for (ix in cxMin..cxMax) {
         for (iz in czMin..czMax) {
           if (chunksDrawn >= maxChunks) break@chunkLoop
@@ -5801,21 +5840,36 @@ class ViceGlRenderer(
           val dSq = dx * dx + dz * dz
           if (dSq > chunkDistSq || dSq < 0.25f) continue
           val dist = kotlin.math.sqrt(dSq)
-          if (dist > 7.5f && (dx * fwdX + dz * fwdZ) / dist < 0.18f) continue
+          if (dist > 7.5f && (dx * fwdX + dz * fwdZ) / dist < 0.22f) continue
 
-          if (gx < -boundLimit || gx > boundLimit || gz < -boundLimit || gz > boundLimit) continue
-          if (TerrainHeightfield.signedCoastDistance(gx, gz) > -1.8f) continue
-          val elev = TerrainHeightfield.elevationAt(gx, gz)
-          if (elev < minElev) continue
-          if (isIndia && gz < -165f && elev > 5.8f) continue
-          if (TerrainHeightfield.distanceToFlatInfrastructure(gx, gz) < infraPad) continue
-
-          TerrainHeightfield.normalAt(gx, gz, grassNormalBuf)
-          if (grassNormalBuf[1] < 0.68f) continue
+          val cellKey = (ix.toLong() shl 32) xor (iz.toLong() and 0xFFFFFFFFL)
+          val cachedElev = grassChunkElevCache[cellKey]
+          val elev =
+            if (cachedElev != null) {
+              cachedElev
+            } else {
+              val computed =
+                if (gx < -boundLimit || gx > boundLimit || gz < -boundLimit || gz > boundLimit) {
+                  Float.NaN
+                } else if (TerrainHeightfield.signedCoastDistance(gx, gz) > -1.8f) {
+                  Float.NaN
+                } else {
+                  val e = TerrainHeightfield.elevationAt(gx, gz)
+                  if (e < minElev || (isIndia && gz < -165f && e > 5.8f) || TerrainHeightfield.distanceToFlatInfrastructure(gx, gz) < infraPad) {
+                    Float.NaN
+                  } else {
+                    TerrainHeightfield.normalAt(gx, gz, grassNormalBuf)
+                    if (grassNormalBuf[1] < 0.68f) Float.NaN else e
+                  }
+                }
+              grassChunkElevCache[cellKey] = computed
+              computed
+            }
+          if (elev.isNaN()) continue
 
           val variantIdx = ((h4 * variantCount).toInt()).coerceIn(0, variantCount - 1)
           val yaw = h2 * 360f
-          val s = if (isNextera) 1.05f + h3 * 0.78f else 0.90f + h3 * 0.55f
+          val s = if (isNextera) 1.05f + h3 * 0.72f else 0.90f + h3 * 0.55f
           Matrix.setIdentityM(modelMat, 0)
           Matrix.translateM(modelMat, 0, gx, elev - 0.04f, gz)
           Matrix.rotateM(modelMat, 0, yaw, 0f, 1f, 0f)
