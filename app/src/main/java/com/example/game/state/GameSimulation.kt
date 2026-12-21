@@ -487,6 +487,13 @@ class GameSimulation(var world: WorldData) {
   }
 
   @Synchronized
+  fun clearMapAutoSprintTarget() {
+    mapAutoSprintTarget = null
+    input.autoSprint = false
+    showBanner("WAYPOINT CLEARED")
+  }
+
+  @Synchronized
   fun resetRunProgress() {
     distanceRunMeters = 0
     distanceRunAccum = 0f
@@ -8521,6 +8528,9 @@ class GameSimulation(var world: WorldData) {
       planeX = planeX,
       planeZ = planeZ,
       planeYawRad = planeYawRad,
+      planeActiveInSky = planeActiveInSky,
+      matchElapsedSec = matchElapsedSec.toInt().coerceAtLeast(0),
+      safeZoneStage = safeZoneStage,
       playerHealth = playerHealth.toInt(),
       playerMaxHealth = PLAYER_MAX_HP.toInt(),
       playerCash = playerCash,

@@ -163,6 +163,7 @@ fun ViceHorizonScreen(
   var isHudCustomizeOpen by remember { mutableStateOf(false) }
   var isProfileOpen by remember { mutableStateOf(false) }
   var isScoreboardOpen by remember { mutableStateOf(false) }
+  var isTacticalMapOpen by remember { mutableStateOf(false) }
   val voiceState by voiceManager.uiState.collectAsStateWithLifecycle()
   val voiceBridgeActivated by voiceManager.bridgeActivated.collectAsStateWithLifecycle()
   val aiState by aiAssistant.state.collectAsStateWithLifecycle()
@@ -186,6 +187,12 @@ fun ViceHorizonScreen(
       isProfileOpen = false
     }
     sim.isProfileScreenOpen = isProfileOpen && !hud.isPlaying && !hud.isGunShopOpen && !hud.isStyleShopOpen
+  }
+
+  LaunchedEffect(hud.isPlaying, hud.isPlayerEliminated, hud.isMatchWon, hud.isPaused, hud.isBagOpen, hud.isGunShopOpen) {
+    if (!hud.isPlaying || hud.isPlayerEliminated || hud.isMatchWon || hud.isPaused || hud.isBagOpen || hud.isGunShopOpen) {
+      isTacticalMapOpen = false
+    }
   }
 
   LaunchedEffect(settingsData) {
@@ -394,9 +401,11 @@ fun ViceHorizonScreen(
     }
   }
 
-  if (hud.isPlaying || hud.isGunShopOpen || hud.isStyleShopOpen || hud.isBagOpen || aiState.isOpen || isSettingsOpen || isHudCustomizeOpen || isProfileOpen) {
+  if (hud.isPlaying || hud.isGunShopOpen || hud.isStyleShopOpen || hud.isBagOpen || aiState.isOpen || isSettingsOpen || isHudCustomizeOpen || isProfileOpen || isTacticalMapOpen) {
     BackHandler {
-      if (isHudCustomizeOpen) {
+      if (isTacticalMapOpen) {
+        isTacticalMapOpen = false
+      } else if (isHudCustomizeOpen) {
         isHudCustomizeOpen = false
       } else if (isSettingsOpen) {
         isSettingsOpen = false
@@ -454,6 +463,7 @@ fun ViceHorizonScreen(
         !aiState.isOpen &&
         !isSettingsOpen &&
         !isHudCustomizeOpen &&
+        !isTacticalMapOpen &&
         !hud.isMatchWon &&
         (!hud.isPlayerEliminated || hud.isSpectatingKiller)
     if (canOrbitCamera) {
@@ -777,6 +787,7 @@ fun ViceHorizonScreen(
             !hud.isDriving &&
             !isSettingsOpen &&
             !isHudCustomizeOpen &&
+            !isTacticalMapOpen &&
             (hud.dropPhase == DropPhase.GROUND || hud.dropPhase == DropPhase.FREEFALL || hud.dropPhase == DropPhase.PARACHUTE)
         if (showFloatingJoystickZone) {
           LeftScreenFloatingJoystickZone(
@@ -806,7 +817,8 @@ fun ViceHorizonScreen(
           houses = sim.world.houses,
           glbBuildings = sim.world.glbBuildings,
           onTapMap = {
-            sim.isPaused = true
+            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            isTacticalMapOpen = true
             onHudForceRefresh()
           },
           radarSize = radarSize,
@@ -1442,7 +1454,7 @@ fun ViceHorizonScreen(
         }
 
         // Bottom Controls: Airborne Plane/Parachute Drop vs On Foot vs Driving Car / Boat
-        if (!hud.isPaused && !hud.isGunShopOpen && !hud.isBagOpen && !hud.isCarjacking && !isSettingsOpen && !isHudCustomizeOpen) {
+        if (!hud.isPaused && !hud.isGunShopOpen && !hud.isBagOpen && !hud.isCarjacking && !isSettingsOpen && !isHudCustomizeOpen && !isTacticalMapOpen) {
           when {
             hud.dropPhase != DropPhase.GROUND -> {
               if (hud.dropPhase == DropPhase.FREEFALL || hud.dropPhase == DropPhase.PARACHUTE) {
@@ -2193,6 +2205,41 @@ fun ViceHorizonScreen(
         },
         onClose = {
           sim.closeBag()
+          onHudForceRefresh()
+        },
+      )
+    }
+
+    // 5B. Full-Screen Free Fire-Style Tactical Map Overlay (opened from Minimap tap; no Missions panel)
+    AnimatedVisibility(
+      visible = hud.isPlaying && !hud.isPlayerEliminated && isTacticalMapOpen && !hud.isPaused && !hud.isGunShopOpen && !hud.isBagOpen,
+      enter = fadeIn(),
+      exit = fadeOut(),
+    ) {
+      FreeFireTacticalMapOverlay(
+        hud = hud,
+        houses = sim.world.houses,
+        glbBuildings = sim.world.glbBuildings,
+        onClose = {
+          isTacticalMapOpen = false
+          onHudForceRefresh()
+        },
+        onTapWorld = { wx, wz ->
+          haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+          sim.setMapAutoSprintDestination(wx, wz)
+          onHudForceRefresh()
+        },
+        onClearPin = {
+          haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+          sim.clearMapAutoSprintTarget()
+          onHudForceRefresh()
+        },
+        onRouteAction = {
+          haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+          if (hud.mapAutoSprintTarget == null) {
+            sim.setMapAutoSprintDestination(hud.safeZoneCenterX, hud.safeZoneCenterZ)
+          }
+          isTacticalMapOpen = false
           onHudForceRefresh()
         },
       )
