@@ -77,6 +77,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.painter.Painter
@@ -89,6 +90,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -763,6 +765,34 @@ fun ViceHorizonScreen(
         val voiceScale = hudConfig.effectiveScale(HudElementId.VOICE_HUD)
         val topUtilScale = hudConfig.effectiveScale(HudElementId.TOP_UTILITIES)
         val actionPillScale = hudConfig.effectiveScale(HudElementId.ACTION_PILLS)
+        val killFeedScale = hudConfig.effectiveScale(HudElementId.KILL_FEED)
+        val floatingJoystickState = rememberFloatingJoystickState()
+
+        // Full-left-side floating joystick capture layer (placed first so all left buttons win touches above it)
+        val showFloatingJoystickZone =
+          !hud.isPaused &&
+            !hud.isGunShopOpen &&
+            !hud.isBagOpen &&
+            !hud.isCarjacking &&
+            !hud.isDriving &&
+            !isSettingsOpen &&
+            !isHudCustomizeOpen &&
+            (hud.dropPhase == DropPhase.GROUND || hud.dropPhase == DropPhase.FREEFALL || hud.dropPhase == DropPhase.PARACHUTE)
+        if (showFloatingJoystickZone) {
+          LeftScreenFloatingJoystickZone(
+            state = floatingJoystickState,
+            joystickSize = joystickSize,
+            isDynamicWheel = settingsData.leftWheelSetting == "Dynamic",
+            runMode = settingsData.runMode,
+            onMove = { mx, my ->
+              sim.input.moveX = mx
+              sim.input.moveY = my
+            },
+            onDragSprintChange = { sprinting -> sim.input.sprintHeld = sprinting },
+            onTouchDown = { if (sim.cancelAutoSprint()) onHudForceRefresh() },
+            modifier = Modifier.align(Alignment.BottomStart),
+          )
+        }
 
         // Top-Left Independent Anchors: Minimap, Voice Strip, Emote, Quick Chat, Pet, Camera
         val showLootFinder =
@@ -1241,14 +1271,13 @@ fun ViceHorizonScreen(
           }
         }
 
-        // Top-Center: Elimination Notifications, In-Match Tips Banner, Scoreboard & Voice Squad Card
+        // Top-Center: Elimination Crest, Scoreboard & Voice Squad Card
         Column(
           horizontalAlignment = Alignment.CenterHorizontally,
           verticalArrangement = Arrangement.spacedBy(5.dp),
           modifier =
             Modifier.align(Alignment.TopCenter)
-              .padding(top = if (maxWidth < 900.dp) 82.dp else 4.dp)
-              .hudElementOffset(HudElementId.KILL_FEED, hudConfig, containerWidthPx, containerHeightPx),
+              .padding(top = if (maxWidth < 900.dp) 82.dp else 4.dp),
         ) {
           if (hud.killCrestTimerSec > 0f && hud.npcDefeatedCount > 0) {
             KillCrestEliminationBanner(
@@ -1258,40 +1287,6 @@ fun ViceHorizonScreen(
               remainingSec = hud.killCrestTimerSec,
               durationSec = hud.killCrestDurationSec,
             )
-          }
-
-          val killFeed = hud.lastKillFeedText
-          if (killFeed != null && hud.lastKillFeedTimerSec > 0f) {
-            KillFeedNotificationBanner(
-              text = killFeed,
-              isHeadshot = hud.lastKillWasHeadshot,
-              style = settingsData.eliminationNotifications,
-            )
-          }
-
-          if (hud.lastHitBanner != null) {
-            val isClassicTip = settingsData.inMatchTips == "Classic"
-            Box(
-              modifier =
-                Modifier.clip(RoundedCornerShape(if (isClassicTip) 50 else 4))
-                  .background(ViceSurface.copy(alpha = if (isClassicTip) 0.88f else 0.65f))
-                  .border(
-                    width = if (isClassicTip) 1.2.dp else 0.dp,
-                    color = if (isClassicTip) GoldenHour.copy(alpha = 0.78f) else Color.Transparent,
-                    shape = RoundedCornerShape(if (isClassicTip) 50 else 4),
-                  )
-                  .padding(horizontal = if (isClassicTip) 14.dp else 9.dp, vertical = if (isClassicTip) 5.dp else 2.dp)
-                  .testTag("combat_hit_banner")
-            ) {
-              Text(
-                text = hud.lastHitBanner,
-                style = MaterialTheme.typography.labelSmall.copy(
-                  fontSize = if (isClassicTip) 11.sp else 9.sp,
-                  fontWeight = FontWeight.Bold,
-                ),
-                color = GoldenHour,
-              )
-            }
           }
 
           if (isScoreboardOpen && settingsData.scoreboardAccessType != "Off") {
@@ -1394,6 +1389,58 @@ fun ViceHorizonScreen(
           }
         }
 
+        // Bottom-Center near character feet: white compact map alerts & kill feed (customizable via HUD editor)
+        val hasFeedText = (hud.lastKillFeedText != null && hud.lastKillFeedTimerSec > 0f) || hud.lastHitBanner != null
+        if (hasFeedText) {
+          val feedBottomPad = if (promptText != null) 78.dp else 44.dp
+          Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy((2f * killFeedScale).coerceIn(1f, 6f).dp),
+            modifier =
+              Modifier.align(Alignment.BottomCenter)
+                .padding(bottom = feedBottomPad)
+                .hudElementOffset(HudElementId.KILL_FEED, hudConfig, containerWidthPx, containerHeightPx),
+          ) {
+            val killFeed = hud.lastKillFeedText
+            if (killFeed != null && hud.lastKillFeedTimerSec > 0f) {
+              KillFeedNotificationBanner(
+                text = killFeed,
+                isHeadshot = hud.lastKillWasHeadshot,
+                style = settingsData.eliminationNotifications,
+                scale = killFeedScale,
+              )
+            }
+            if (hud.lastHitBanner != null) {
+              val bannerFontSp = (8.2f * killFeedScale).coerceIn(5.5f, 16f).sp
+              Box(
+                modifier =
+                  Modifier.clip(RoundedCornerShape(4.dp))
+                    .background(Color.Black.copy(alpha = 0.16f))
+                    .padding(horizontal = (6f * killFeedScale).dp, vertical = (1.5f * killFeedScale).dp)
+                    .testTag("combat_hit_banner")
+              ) {
+                Text(
+                  text = hud.lastHitBanner,
+                  style =
+                    TextStyle(
+                      fontSize = bannerFontSp,
+                      fontWeight = FontWeight.Medium,
+                      color = Color.White,
+                      shadow =
+                        Shadow(
+                          color = Color.Black.copy(alpha = 0.90f),
+                          offset = Offset(0f, 1f),
+                          blurRadius = 3f,
+                        ),
+                    ),
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis,
+                )
+              }
+            }
+          }
+        }
+
         // Bottom Controls: Airborne Plane/Parachute Drop vs On Foot vs Driving Car / Boat
         if (!hud.isPaused && !hud.isGunShopOpen && !hud.isBagOpen && !hud.isCarjacking && !isSettingsOpen && !isHudCustomizeOpen) {
           when {
@@ -1409,6 +1456,9 @@ fun ViceHorizonScreen(
                       .padding(bottom = 6.dp)
                       .hudElementOffset(HudElementId.JOYSTICK, hudConfig, containerWidthPx, containerHeightPx),
                   size = joystickSize,
+                  isDynamicWheel = settingsData.leftWheelSetting == "Dynamic",
+                  runMode = settingsData.runMode,
+                  floatingState = floatingJoystickState,
                   onTouchDown = { if (sim.cancelAutoSprint()) onHudForceRefresh() },
                 )
               }
@@ -1850,6 +1900,7 @@ fun ViceHorizonScreen(
               isSprintingActive = !hud.isPlayerKnockedDown && (hud.isAutoSprinting || hud.isSprinting),
               onDragSprintChange = { sprinting -> sim.input.sprintHeld = sprinting },
               onTouchDown = { if (sim.cancelAutoSprint()) onHudForceRefresh() },
+              floatingState = floatingJoystickState,
             )
             if (!hud.isPlayerKnockedDown) {
               OnFootActionPad(

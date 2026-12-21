@@ -66,50 +66,45 @@ internal fun KillFeedNotificationBanner(
   text: String,
   isHeadshot: Boolean,
   style: String,
+  scale: Float = 1f,
 ) {
-  val isClassic = style == "Classic"
+  val safeScale = scale.coerceIn(0.6f, 2.0f)
+  val fontSizeSp = (8.2f * safeScale).coerceIn(5.5f, 16f).sp
   Row(
     verticalAlignment = Alignment.CenterVertically,
-    horizontalArrangement = Arrangement.spacedBy(5.dp),
+    horizontalArrangement = Arrangement.spacedBy((3.5f * safeScale).dp),
     modifier =
-      Modifier.clip(RoundedCornerShape(if (isClassic) 4.dp else 2.dp))
-        .background(
-          if (isClassic) {
-            if (isHeadshot) Color(0xDF7A1822) else Color(0xDF19202D)
-          } else {
-            Color(0x9912161E)
-          }
-        )
-        .border(
-          width = if (isClassic) 1.dp else 0.5.dp,
-          color =
-            if (isClassic) {
-              if (isHeadshot) SettingsGoldAmber else ElectricCyan.copy(alpha = 0.7f)
-            } else {
-              Color.White.copy(alpha = 0.25f)
-            },
-          shape = RoundedCornerShape(if (isClassic) 4.dp else 2.dp),
-        )
+      Modifier.clip(RoundedCornerShape(4.dp))
+        .background(Color.Black.copy(alpha = if (style == "Classic") 0.24f else 0.14f))
         .padding(
-          horizontal = if (isClassic) 12.dp else 8.dp,
-          vertical = if (isClassic) 4.dp else 2.dp,
+          horizontal = (6f * safeScale).dp,
+          vertical = (1.5f * safeScale).dp,
         )
         .testTag("kill_feed_notification"),
   ) {
-    if (isClassic) {
+    if (style == "Classic") {
       Icon(
         imageVector = Icons.Filled.MilitaryTech,
         contentDescription = "Elimination",
-        tint = if (isHeadshot) SettingsGoldAmber else SunsetCoral,
-        modifier = Modifier.size(13.dp),
+        tint = Color.White.copy(alpha = if (isHeadshot) 1f else 0.88f),
+        modifier = Modifier.size((10f * safeScale).coerceIn(7f, 18f).dp),
       )
     }
     Text(
       text = text,
-      fontFamily = TacticalCondensedFontFamily,
-      fontWeight = if (isClassic) FontWeight.ExtraBold else FontWeight.SemiBold,
-      fontSize = if (isClassic) 10.5.sp else 9.sp,
-      color = TextPrimary,
+      style =
+        TextStyle(
+          fontFamily = TacticalCondensedFontFamily,
+          fontWeight = FontWeight.SemiBold,
+          fontSize = fontSizeSp,
+          color = Color.White,
+          shadow =
+            Shadow(
+              color = Color.Black.copy(alpha = 0.90f),
+              offset = Offset(0f, 1f),
+              blurRadius = 3f,
+            ),
+        ),
       maxLines = 1,
       overflow = TextOverflow.Ellipsis,
     )

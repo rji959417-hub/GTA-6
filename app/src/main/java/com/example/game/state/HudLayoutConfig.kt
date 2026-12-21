@@ -42,7 +42,7 @@ enum class HudElementId(
   FREE_LOOK("Free Look Eye", "EYE", "CAMERA", "free look"),
   SMART_MSG("Smart Message", "SMART", "SOCIAL", "smart message"),
   SKILL_BAR("Skill Cooldowns", "SKILLS", "TOP HUD", "skill"),
-  KILL_FEED("Elimination Feed", "FEED", "TOP HUD", "kill feed"),
+  KILL_FEED("Feed & Map Alerts", "FEED", "BOTTOM HUD", "kill feed & alerts"),
   PRESET_SLOT("Preset Switch", "PRESET", "COMBAT", "preset"),
 }
 

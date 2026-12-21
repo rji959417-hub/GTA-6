@@ -532,20 +532,21 @@ fun HudCustomizeOverlay(
       tag = "hud_preview_kill_feed",
       modifier =
         Modifier.align(Alignment.BottomCenter)
-          .offset(y = -(108.dp))
+          .offset(y = -(42.dp))
           .then(dragMod(HudElementId.KILL_FEED)),
     ) {
       Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Text(
-          text = "PlayerA Eliminated PlayerB",
-          fontSize = (8.5f * feedS).sp,
-          color = Color(0xFFFF8A65),
+          text = "RIVAL ST [M60] × RIVAL ER",
+          fontSize = (7.2f * feedS).coerceIn(5.5f, 15f).sp,
+          color = Color.White,
           fontWeight = FontWeight.SemiBold,
         )
         Text(
-          text = "PlayerA Eliminated PlayerB",
-          fontSize = (8.5f * feedS).sp,
-          color = Color.White.copy(alpha = 0.85f),
+          text = "SAFE ZONE SHRUNK · RADIUS 740m",
+          fontSize = (7.2f * feedS).coerceIn(5.5f, 15f).sp,
+          color = Color.White.copy(alpha = 0.92f),
+          fontWeight = FontWeight.Medium,
         )
       }
     }

@@ -10,6 +10,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -65,6 +67,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
@@ -102,6 +106,176 @@ const val FIRE_DRAG_MAX_RADIUS: Float = 1.4f
 /** Multiplier applied to the camera look sensitivity while dragging from the fire button. */
 const val FIRE_DRAG_SENS_MULT: Float = 1.0f
 
+/** Fraction of screen width on the left side that activates the floating joystick. */
+const val JOYSTICK_LEFT_ZONE_FRACTION: Float = 0.48f
+
+/** Fraction of screen height reserved at the top so radar/voice buttons stay unobstructed. */
+const val JOYSTICK_TOP_EXCLUSION_FRACTION: Float = 0.24f
+
+/** Max joystick knob travel as a fraction of the joystick diameter. */
+const val JOYSTICK_DRAG_MAX_RADIUS: Float = 0.36f
+
+class FloatingJoystickState {
+  var activePointerId: PointerId? by mutableStateOf(null)
+  var ownerToken: Int by mutableStateOf(0) // 0 = idle, 1 = left zone, 2 = home circle
+  var isActive: Boolean by mutableStateOf(false)
+  var dragSprintTriggered: Boolean by mutableStateOf(false)
+  var originShiftX: Float by mutableFloatStateOf(0f)
+  var originShiftY: Float by mutableFloatStateOf(0f)
+  var knobOffsetX: Float by mutableFloatStateOf(0f)
+  var knobOffsetY: Float by mutableFloatStateOf(0f)
+  var homeCenterInContainer: Offset = Offset.Zero
+  var hasHomeCenter: Boolean = false
+  val snapShiftX = Animatable(0f)
+  val snapShiftY = Animatable(0f)
+  var snapBackJob: Job? = null
+
+  fun cancelSnapBack() {
+    snapBackJob?.cancel()
+    snapBackJob = null
+  }
+
+  fun releaseAndSnapHome(
+    scope: kotlinx.coroutines.CoroutineScope,
+    onMove: (Float, Float) -> Unit,
+    onDragSprintChange: (Boolean) -> Unit,
+  ) {
+    val fromX = originShiftX
+    val fromY = originShiftY
+    activePointerId = null
+    ownerToken = 0
+    isActive = false
+    originShiftX = 0f
+    originShiftY = 0f
+    knobOffsetX = 0f
+    knobOffsetY = 0f
+    if (dragSprintTriggered) {
+      dragSprintTriggered = false
+      onDragSprintChange(false)
+    }
+    onMove(0f, 0f)
+    snapBackJob?.cancel()
+    snapBackJob =
+      scope.launch(start = CoroutineStart.UNDISPATCHED) {
+        snapShiftX.snapTo(fromX)
+        snapShiftY.snapTo(fromY)
+        launch { snapShiftX.animateTo(0f, tween(durationMillis = 90, easing = LinearOutSlowInEasing)) }
+        launch { snapShiftY.animateTo(0f, tween(durationMillis = 90, easing = LinearOutSlowInEasing)) }
+      }
+  }
+}
+
+@Composable
+fun rememberFloatingJoystickState(): FloatingJoystickState = remember { FloatingJoystickState() }
+
+@Composable
+fun LeftScreenFloatingJoystickZone(
+  state: FloatingJoystickState,
+  joystickSize: Dp,
+  isDynamicWheel: Boolean,
+  runMode: String,
+  onMove: (Float, Float) -> Unit,
+  onDragSprintChange: (Boolean) -> Unit,
+  onTouchDown: () -> Unit,
+  modifier: Modifier = Modifier,
+) {
+  val scope = rememberCoroutineScope()
+  val density = androidx.compose.ui.platform.LocalDensity.current
+  val maxRadiusPx = remember(joystickSize, density) { with(density) { joystickSize.toPx() } * JOYSTICK_DRAG_MAX_RADIUS }
+  var zoneTopLeftInContainer by remember { mutableStateOf(Offset.Zero) }
+  val latestOnMove by rememberUpdatedState(onMove)
+  val latestOnDragSprintChange by rememberUpdatedState(onDragSprintChange)
+  val latestOnTouchDown by rememberUpdatedState(onTouchDown)
+  val latestMaxRadiusPx by rememberUpdatedState(maxRadiusPx)
+  val latestDynamic by rememberUpdatedState(isDynamicWheel)
+  val latestRunMode by rememberUpdatedState(runMode)
+
+  Box(
+    modifier =
+      modifier
+        .fillMaxWidth(JOYSTICK_LEFT_ZONE_FRACTION)
+        .fillMaxHeight(1f - JOYSTICK_TOP_EXCLUSION_FRACTION)
+        .onGloballyPositioned { coords -> zoneTopLeftInContainer = coords.positionInParent() }
+        .testTag("floating_joystick_zone")
+        .pointerInput(state) {
+          var myPointerId: PointerId? = null
+          var pressPos = Offset.Zero
+          try {
+            awaitPointerEventScope {
+              while (true) {
+                val event = awaitPointerEvent()
+                if (myPointerId == null) {
+                  if (state.ownerToken != 0) continue
+                  val down =
+                    event.changes.firstOrNull { change ->
+                      change.changedToDown() && !change.isConsumed
+                    } ?: continue
+                  myPointerId = down.id
+                  pressPos = down.position
+                  state.cancelSnapBack()
+                  state.activePointerId = down.id
+                  state.ownerToken = 1
+                  state.isActive = true
+                  state.knobOffsetX = 0f
+                  state.knobOffsetY = 0f
+                  if (latestDynamic && state.hasHomeCenter) {
+                    val tapInContainer = zoneTopLeftInContainer + down.position
+                    val shift = tapInContainer - state.homeCenterInContainer
+                    state.originShiftX = shift.x
+                    state.originShiftY = shift.y
+                  } else {
+                    state.originShiftX = 0f
+                    state.originShiftY = 0f
+                  }
+                  down.consume()
+                  latestOnTouchDown()
+                  latestOnMove(0f, 0f)
+                } else {
+                  val change = event.changes.firstOrNull { it.id == myPointerId }
+                  if (change == null || !change.pressed) {
+                    myPointerId = null
+                    if (state.ownerToken == 1) {
+                      state.releaseAndSnapHome(scope, latestOnMove, latestOnDragSprintChange)
+                    }
+                  } else {
+                    val dx = change.position.x - pressPos.x
+                    val dy = change.position.y - pressPos.y
+                    val dist = hypot(dx, dy)
+                    val maxR = latestMaxRadiusPx.coerceAtLeast(1f)
+                    val clampedDist = dist.coerceAtMost(maxR)
+                    val nx = if (dist > 1e-3f) (dx / dist) * (clampedDist / maxR) else 0f
+                    val ny = if (dist > 1e-3f) (dy / dist) * (clampedDist / maxR) else 0f
+                    state.knobOffsetX = nx * maxR
+                    state.knobOffsetY = ny * maxR
+                    latestOnMove(nx, ny)
+                    val rm = latestRunMode
+                    if (rm == "Drag" || rm == "Mixed") {
+                      val shouldSprint = ny < -0.56f && kotlin.math.abs(nx) < 0.72f
+                      if (shouldSprint != state.dragSprintTriggered) {
+                        state.dragSprintTriggered = shouldSprint
+                        latestOnDragSprintChange(shouldSprint)
+                      }
+                    } else if (state.dragSprintTriggered) {
+                      state.dragSprintTriggered = false
+                      latestOnDragSprintChange(false)
+                    }
+                    change.consume()
+                  }
+                }
+              }
+            }
+          } finally {
+            if (myPointerId != null || state.ownerToken == 1) {
+              myPointerId = null
+              if (state.ownerToken == 1) {
+                state.releaseAndSnapHome(scope, latestOnMove, latestOnDragSprintChange)
+              }
+            }
+          }
+        },
+  )
+}
+
 internal fun Modifier.hudElementOffset(
   id: HudElementId,
   hudConfig: HudLayoutConfig,
@@ -132,136 +306,191 @@ fun VirtualJoystick(
   isSprintingActive: Boolean = false,
   onDragSprintChange: (Boolean) -> Unit = {},
   onTouchDown: () -> Unit = {},
+  floatingState: FloatingJoystickState? = null,
 ) {
-  var originOffset by remember { mutableStateOf(Offset.Zero) }
-  var knobOffset by remember { mutableStateOf(Offset.Zero) }
-  var isActive by remember { mutableStateOf(false) }
-  var dragSprintTriggered by remember { mutableStateOf(false) }
+  val state = floatingState ?: rememberFloatingJoystickState()
+  val scope = rememberCoroutineScope()
   val latestOnMove by rememberUpdatedState(onMove)
   val latestOnDragSprintChange by rememberUpdatedState(onDragSprintChange)
   val latestOnTouchDown by rememberUpdatedState(onTouchDown)
+  val latestDynamic by rememberUpdatedState(isDynamicWheel)
+  val latestRunMode by rememberUpdatedState(runMode)
 
+  val isActive = state.isActive
+  val dragSprintTriggered = state.dragSprintTriggered
+  val visualShiftX = if (isActive) state.originShiftX else state.snapShiftX.value
+  val visualShiftY = if (isActive) state.originShiftY else state.snapShiftY.value
+  val showGhostRing = isActive && hypot(state.originShiftX, state.originShiftY) > 6f
+  val stickScale by
+    animateFloatAsState(
+      targetValue = if (isActive) 1.05f else 1.0f,
+      animationSpec = tween(durationMillis = 90, easing = LinearOutSlowInEasing),
+      label = "joystick_scale",
+    )
+
+  // Unmoving home anchor: owns fallback pointer capture & testTag while moving visual uses graphicsLayer
   Box(
     modifier =
       modifier
         .size(size)
-        .clip(CircleShape)
-        .background(ViceSurface.copy(alpha = if (isActive) 0.85f else 0.60f))
-        .border(
-          width = 1.5.dp,
-          color =
-            when {
-              dragSprintTriggered || isSprintingActive -> GoldenHour
-              isActive -> ElectricCyan
-              else -> Color.White.copy(alpha = 0.25f)
-            },
-          shape = CircleShape,
-        )
+        .onGloballyPositioned { coords ->
+          val pos = coords.positionInParent()
+          state.homeCenterInContainer = Offset(
+            x = pos.x + coords.size.width * 0.5f,
+            y = pos.y + coords.size.height * 0.5f,
+          )
+          state.hasHomeCenter = true
+        }
         .testTag("movement_joystick")
-        .pointerInput(isDynamicWheel, runMode) {
-          val maxRadius = this.size.width * 0.36f
+        .pointerInput(state) {
+          var myPointerId: PointerId? = null
+          var origin = Offset.Zero
+          val maxRadius = this.size.width * JOYSTICK_DRAG_MAX_RADIUS
           val center = Offset(this.size.width * 0.5f, this.size.height * 0.5f)
-          awaitEachGesture {
-            val down = awaitFirstDown(requireUnconsumed = false)
-            down.consume()
-            isActive = true
-            latestOnTouchDown()
+          try {
+            awaitPointerEventScope {
+              while (true) {
+                val event = awaitPointerEvent()
+                if (myPointerId == null) {
+                  if (state.ownerToken != 0) continue
+                  val down =
+                    event.changes.firstOrNull { change ->
+                      change.changedToDown() && !change.isConsumed
+                    } ?: continue
+                  myPointerId = down.id
+                  state.cancelSnapBack()
+                  state.activePointerId = down.id
+                  state.ownerToken = 2
+                  state.isActive = true
+                  down.consume()
+                  latestOnTouchDown()
 
-            val origin =
-              if (isDynamicWheel) {
-                val maxOriginShift = this.size.width * 0.20f
-                val dx0 = down.position.x - center.x
-                val dy0 = down.position.y - center.y
-                val d0 = hypot(dx0, dy0)
-                if (d0 > maxOriginShift && d0 > 1e-3f) {
-                  Offset(center.x + dx0 / d0 * maxOriginShift, center.y + dy0 / d0 * maxOriginShift)
+                  origin =
+                    if (latestDynamic) {
+                      down.position
+                    } else {
+                      center
+                    }
+                  val shift = origin - center
+                  state.originShiftX = shift.x
+                  state.originShiftY = shift.y
+                  state.knobOffsetX = 0f
+                  state.knobOffsetY = 0f
+                  latestOnMove(0f, 0f)
                 } else {
-                  down.position
+                  val change = event.changes.firstOrNull { it.id == myPointerId }
+                  if (change == null || !change.pressed) {
+                    myPointerId = null
+                    if (state.ownerToken == 2) {
+                      state.releaseAndSnapHome(scope, latestOnMove, latestOnDragSprintChange)
+                    }
+                  } else {
+                    val dx = change.position.x - origin.x
+                    val dy = change.position.y - origin.y
+                    val dist = hypot(dx, dy)
+                    val clampedDist = dist.coerceAtMost(maxRadius)
+                    val nx = if (dist > 1e-3f) (dx / dist) * (clampedDist / maxRadius) else 0f
+                    val ny = if (dist > 1e-3f) (dy / dist) * (clampedDist / maxRadius) else 0f
+                    state.knobOffsetX = nx * maxRadius
+                    state.knobOffsetY = ny * maxRadius
+                    latestOnMove(nx, ny)
+                    val rm = latestRunMode
+                    if (rm == "Drag" || rm == "Mixed") {
+                      val shouldSprint = ny < -0.56f && kotlin.math.abs(nx) < 0.72f
+                      if (shouldSprint != state.dragSprintTriggered) {
+                        state.dragSprintTriggered = shouldSprint
+                        latestOnDragSprintChange(shouldSprint)
+                      }
+                    } else if (state.dragSprintTriggered) {
+                      state.dragSprintTriggered = false
+                      latestOnDragSprintChange(false)
+                    }
+                    change.consume()
+                  }
                 }
-              } else {
-                center
-              }
-            originOffset = origin - center
-
-            fun updateStick(pos: Offset) {
-              val dx = pos.x - origin.x
-              val dy = pos.y - origin.y
-              val dist = hypot(dx, dy)
-              val clampedDist = dist.coerceAtMost(maxRadius)
-              val nx = if (dist > 1e-3f) (dx / dist) * (clampedDist / maxRadius) else 0f
-              val ny = if (dist > 1e-3f) (dy / dist) * (clampedDist / maxRadius) else 0f
-              knobOffset = Offset(nx * maxRadius, ny * maxRadius)
-              latestOnMove(nx, ny)
-              if (runMode == "Drag" || runMode == "Mixed") {
-                val shouldSprint = ny < -0.56f && kotlin.math.abs(nx) < 0.72f
-                if (shouldSprint != dragSprintTriggered) {
-                  dragSprintTriggered = shouldSprint
-                  latestOnDragSprintChange(shouldSprint)
-                }
-              } else if (dragSprintTriggered) {
-                dragSprintTriggered = false
-                latestOnDragSprintChange(false)
               }
             }
-
-            updateStick(down.position)
-
-            while (true) {
-              val event = awaitPointerEvent()
-              val change = event.changes.firstOrNull { it.id == down.id }
-              if (change == null || !change.pressed) {
-                break
+          } finally {
+            if (myPointerId != null || state.ownerToken == 2) {
+              myPointerId = null
+              if (state.ownerToken == 2) {
+                state.releaseAndSnapHome(scope, latestOnMove, latestOnDragSprintChange)
               }
-              change.consume()
-              updateStick(change.position)
             }
-
-            isActive = false
-            originOffset = Offset.Zero
-            knobOffset = Offset.Zero
-            if (dragSprintTriggered) {
-              dragSprintTriggered = false
-              latestOnDragSprintChange(false)
-            }
-            latestOnMove(0f, 0f)
           }
         },
     contentAlignment = Alignment.Center,
   ) {
-    Canvas(modifier = Modifier.matchParentSize()) {
-      val c = Offset(this.size.width * 0.5f, this.size.height * 0.5f) + originOffset
-      val dim = this.size.minDimension
-      drawCircle(
-        color = Color.White.copy(alpha = 0.08f),
-        radius = dim * 0.28f,
-        center = c,
+    // 1. Subtle faded ghost ring at home position when floating joystick moves elsewhere on the left screen
+    if (showGhostRing) {
+      Box(
+        modifier =
+          Modifier.size(size)
+            .clip(CircleShape)
+            .background(Color.White.copy(alpha = 0.05f))
+            .border(width = 1.4.dp, color = Color.White.copy(alpha = 0.34f), shape = CircleShape),
       )
-      if ((runMode == "Drag" || runMode == "Mixed") && isActive) {
+    }
+
+    // 2. Real moving joystick ring & knob translated via GPU layer
+    Box(
+      contentAlignment = Alignment.Center,
+      modifier =
+        Modifier.size(size)
+          .graphicsLayer {
+            translationX = visualShiftX
+            translationY = visualShiftY
+            scaleX = stickScale
+            scaleY = stickScale
+          }
+          .clip(CircleShape)
+          .background(ViceSurface.copy(alpha = if (isActive) 0.85f else 0.56f))
+          .border(
+            width = 1.5.dp,
+            color =
+              when {
+                dragSprintTriggered || isSprintingActive -> GoldenHour
+                isActive -> ElectricCyan
+                else -> Color.White.copy(alpha = 0.25f)
+              },
+            shape = CircleShape,
+          ),
+    ) {
+      Canvas(modifier = Modifier.matchParentSize()) {
+        val c = Offset(this.size.width * 0.5f, this.size.height * 0.5f)
+        val dim = this.size.minDimension
         drawCircle(
-          color = if (dragSprintTriggered) GoldenHour else Color.White.copy(alpha = 0.48f),
-          radius = dim * if (dragSprintTriggered) 0.092f else 0.072f,
-          center = Offset(c.x, (c.y - dim * 0.36f).coerceAtLeast(dim * 0.10f)),
+          color = Color.White.copy(alpha = 0.08f),
+          radius = dim * 0.28f,
+          center = c,
+        )
+        if ((runMode == "Drag" || runMode == "Mixed") && isActive) {
+          drawCircle(
+            color = if (dragSprintTriggered) GoldenHour else Color.White.copy(alpha = 0.48f),
+            radius = dim * if (dragSprintTriggered) 0.092f else 0.072f,
+            center = Offset(c.x, (c.y - dim * 0.36f).coerceAtLeast(dim * 0.10f)),
+          )
+        }
+        val knobCenter = c + Offset(state.knobOffsetX, state.knobOffsetY)
+        val knobRadius = (dim * 0.172f).coerceIn(10f, 70f)
+        drawCircle(
+          brush =
+            Brush.radialGradient(
+              colors =
+                if (dragSprintTriggered || isSprintingActive) listOf(GoldenHour, Color(0xFFB57C00))
+                else listOf(ElectricCyan, Color(0xFF158A9E)),
+              center = knobCenter,
+              radius = (dim * 0.24f).coerceAtLeast(12f),
+            ),
+          radius = knobRadius,
+          center = knobCenter,
+        )
+        drawCircle(
+          color = Color.White.copy(alpha = 0.7f),
+          radius = (dim * 0.062f).coerceIn(4f, 26f),
+          center = knobCenter,
         )
       }
-      val knobCenter = c + knobOffset
-      val knobRadius = (dim * 0.172f).coerceIn(10f, 70f)
-      drawCircle(
-        brush =
-          Brush.radialGradient(
-            colors =
-              if (dragSprintTriggered || isSprintingActive) listOf(GoldenHour, Color(0xFFB57C00))
-              else listOf(ElectricCyan, Color(0xFF158A9E)),
-            center = knobCenter,
-            radius = (dim * 0.24f).coerceAtLeast(12f),
-          ),
-        radius = knobRadius,
-        center = knobCenter,
-      )
-      drawCircle(
-        color = Color.White.copy(alpha = 0.7f),
-        radius = (dim * 0.062f).coerceIn(4f, 26f),
-        center = knobCenter,
-      )
     }
   }
 }
