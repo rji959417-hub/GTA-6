@@ -19,6 +19,7 @@ import kotlin.math.min
 class GrassGlbGpuModel private constructor(
   private val variants: List<GpuGrassVariant>,
   private val textureIds: IntArray,
+  val groundTextureId: Int = 0,
 ) {
   private class GpuGrassPart(
     val mesh: Mesh,
@@ -127,6 +128,7 @@ class GrassGlbGpuModel private constructor(
     private const val TAG = "GrassGlbGpu"
     const val GRASS_PATCH_GLB_ASSET = "grass.glb"
     const val SIMPLE_GRASS_CHUNKS_GLB_ASSET = "simple_grass_chunks.glb"
+    const val SIMPLE_GRASS_CHUNKS_ALT_GLB_ASSET = "simple_grass_chunks-1.glb"
 
     fun normalizeKey(assetPath: String?): String =
       assetPath?.trimStart('/')?.lowercase()?.trim().orEmpty()
@@ -139,14 +141,23 @@ class GrassGlbGpuModel private constructor(
     ): PreloadedGrassGlbData? {
       if (context == null) return null
       val cleanName = normalizeKey(assetPath)
+      val nameVariants =
+        if (cleanName == SIMPLE_GRASS_CHUNKS_GLB_ASSET) {
+          listOf(cleanName, SIMPLE_GRASS_CHUNKS_ALT_GLB_ASSET)
+        } else {
+          listOf(cleanName)
+        }
       val candidates =
-        listOf(
-          cleanName,
-          "assets/aistudio/$cleanName",
-          "public/$cleanName",
-          "public/assets/aistudio/$cleanName",
-          "assets/$cleanName",
-        ).distinct()
+        nameVariants
+          .flatMap { n ->
+            listOf(
+              n,
+              "assets/aistudio/$n",
+              "public/$n",
+              "public/assets/aistudio/$n",
+              "assets/$n",
+            )
+          }.distinct()
 
       var bytes: ByteArray? = null
       var sourceLabel = cleanName
@@ -187,13 +198,15 @@ class GrassGlbGpuModel private constructor(
             targetMaxHorizontalMeters = targetMaxHorizontalMeters,
           )
         val texMaxDim = if (isEmulatorEnvironment()) 256 else 512
+        val groundIdx = bundle.groundTextureImageIndex
         val decodedBitmaps =
           bundle.images.mapIndexed { idx, img ->
             if (idx !in bundle.usedImageIndices || img.rawRgbaPixels != null) {
               null
             } else {
               val encoded = img.encodedBytes ?: return@mapIndexed null
-              decodeSampledPowerOfTwoBitmap(encoded, maxDim = texMaxDim, preferArgb8888 = true, tag = TAG)
+              val targetDim = if (idx == groundIdx) 512 else texMaxDim
+              decodeSampledPowerOfTwoBitmap(encoded, maxDim = targetDim, preferArgb8888 = true, tag = TAG)
             }
           }
         PreloadedGrassGlbData(
@@ -227,11 +240,12 @@ class GrassGlbGpuModel private constructor(
               }
             GpuGrassVariant(variant.name, gpuParts)
           }
+        val groundTexId = texIds.getOrElse(bundle.groundTextureImageIndex) { 0 }
         Log.i(
           TAG,
-          "Uploaded grass GLB ${preloaded.sourceLabel}: variants=${gpuVariants.size}, ${bundle.totalTriangles} tris, textures=${bundle.usedImageIndices.size}",
+          "Uploaded grass GLB ${preloaded.sourceLabel}: variants=${gpuVariants.size}, ${bundle.totalTriangles} tris, textures=${bundle.usedImageIndices.size}, groundTex=$groundTexId",
         )
-        GrassGlbGpuModel(gpuVariants, texIds)
+        GrassGlbGpuModel(gpuVariants, texIds, groundTexId)
       } catch (t: Throwable) {
         preloaded.recycleBitmaps()
         Log.e(TAG, "Failed to upload preloaded grass GLB ${preloaded.sourceLabel}", t)

@@ -610,23 +610,67 @@ void main() {
 
   float fragAlpha = uAlpha;
   if (uUseBaseTex > 0.5) {
-    vec4 texel = texture2D(uBaseTex, vUv);
-    if (uUseBaseTex > 1.5) {
-      float texLum = dot(texel.rgb, vec3(0.299, 0.587, 0.114));
-      float detail = clamp(texLum * 1.15 + 0.30, 0.28, 1.32);
-      vec3 recolored = clamp(uBaseColor * detail, 0.0, 1.0);
-      albedoSrgb = mix(texel.rgb * uBaseColor, recolored, 0.84);
+    if (uMaterialType == 14) {
+      // Real photographic seamless ground texture from simple_grass_chunks-1.glb (ground_close_04)
+      // Covers every green grass flat & brown mitti/soil area with zero cartoon noise blobs.
+      vec2 gUvNear = vWorldPos.xz * 0.145;
+      vec2 gUvMacro = vec2(vWorldPos.x * 0.036 - vWorldPos.z * 0.021, vWorldPos.x * 0.021 + vWorldPos.z * 0.036);
+      vec2 gUvMicro = vec2(vWorldPos.x * 0.36 + vWorldPos.z * 0.14, -vWorldPos.x * 0.14 + vWorldPos.z * 0.36);
+      vec3 texNear = texture2D(uBaseTex, gUvNear).rgb;
+      vec3 texMacro = texture2D(uBaseTex, gUvMacro).rgb;
+      float camDist = length(uCamPos - vWorldPos);
+      float microWeight = (1.0 - smoothstep(18.0, 95.0, camDist)) * 0.28;
+      vec3 texBlend = mix(texNear, texMacro, 0.36);
+      if (microWeight > 0.01) {
+        texBlend = mix(texBlend, texture2D(uBaseTex, gUvMicro).rgb, microWeight);
+      }
+      // Lift neutral 0.42-mean ground photo into natural sunlit grass/soil brightness while keeping full grain
+      vec3 realPhoto = clamp(texBlend * 1.48, vec3(0.06), vec3(0.98));
+      float photoLum = dot(realPhoto, vec3(0.299, 0.587, 0.114));
+
+      float alt = vWorldPos.y;
+      float slope = clamp(rawN.y, 0.0, 1.0);
+      float macroPatch = noise2(vWorldPos.xz * 0.035 + vec2(3.1, -1.7));
+      // Blend photo detail cleanly between natural olive meadow (matching 3D grass chunks) & warm earthy soil
+      vec3 grassTone = realPhoto * vec3(0.76, 0.90, 0.52);
+      vec3 soilTone = realPhoto * vec3(1.06, 0.92, 0.72);
+      float soilMix = clamp(smoothstep(0.42, 0.76, macroPatch) * 0.58 + smoothstep(0.94, 0.72, slope) * 0.55, 0.0, 1.0);
+      if (vWorldPos.x > 110.0 && vWorldPos.z > -120.0 && vWorldPos.z < 88.0) {
+        soilMix = clamp(soilMix + 0.32, 0.0, 1.0);
+      }
+      vec3 surfaceCol = mix(grassTone, soilTone, soilMix);
+
+      // Keep crisp rock ridges on steep cliffs & damp sandy edges along water
+      float rockMask = clamp(smoothstep(0.80, 0.48, slope) + smoothstep(10.5, 22.0, alt) * 0.55, 0.0, 1.0);
+      surfaceCol = mix(surfaceCol, realPhoto * vec3(0.96, 0.93, 0.86), rockMask * 0.72);
+      float dryFactor = smoothstep(-0.28, 0.24, alt);
+      surfaceCol = mix(realPhoto * vec3(0.74, 0.72, 0.62), surfaceCol, dryFactor);
+
+      albedoSrgb = clamp(surfaceCol, vec3(0.04), vec3(1.0));
+      roughness = clamp(mix(0.42, mix(0.84, 0.94, 1.0 - photoLum * 0.5), dryFactor), 0.28, 0.96);
+      metallic = mix(0.02, 0.0, dryFactor);
+      // Perturb normal directly from real photographic ground grain
+      vec2 grad = vec2(dot(texNear, vec3(0.33)) - dot(texMacro, vec3(0.33)));
+      N = normalize(rawN + vec3(grad.x * 0.36, 0.0, (photoLum - 0.55) * 0.32));
     } else {
-      albedoSrgb = texel.rgb * uBaseColor;
-    }
-    fragAlpha *= texel.a;
-    float alphaCutoff = (uMaterialType == 15) ? 0.50 : ((uMaterialType == 7) ? 0.34 : 0.08);
-    if (fragAlpha < alphaCutoff) {
-      discard;
-    }
-    if (uMaterialType == 7 || uMaterialType == 15) {
-      if (!gl_FrontFacing) N = -N;
-      N = normalize(mix(N, vec3(0.0, 1.0, 0.0), 0.38));
+      vec4 texel = texture2D(uBaseTex, vUv);
+      if (uUseBaseTex > 1.5) {
+        float texLum = dot(texel.rgb, vec3(0.299, 0.587, 0.114));
+        float detail = clamp(texLum * 1.15 + 0.30, 0.28, 1.32);
+        vec3 recolored = clamp(uBaseColor * detail, 0.0, 1.0);
+        albedoSrgb = mix(texel.rgb * uBaseColor, recolored, 0.84);
+      } else {
+        albedoSrgb = texel.rgb * uBaseColor;
+      }
+      fragAlpha *= texel.a;
+      float alphaCutoff = (uMaterialType == 15) ? 0.50 : ((uMaterialType == 7) ? 0.34 : 0.08);
+      if (fragAlpha < alphaCutoff) {
+        discard;
+      }
+      if (uMaterialType == 7 || uMaterialType == 15) {
+        if (!gl_FrontFacing) N = -N;
+        N = normalize(mix(N, vec3(0.0, 1.0, 0.0), 0.38));
+      }
     }
   }
 
@@ -1034,14 +1078,21 @@ void main() {
 
   float fragAlpha = uAlpha;
   if (uUseBaseTex > 0.5) {
-    vec4 texel = texture2D(uBaseTex, vUv);
-    albedo = (uUseBaseTex > 1.5) ? mix(texel.rgb * uBaseColor, uBaseColor, 0.55) : (texel.rgb * uBaseColor);
-    fragAlpha *= texel.a;
-    float alphaCutoff = (uMaterialType == 15) ? 0.50 : ((uMaterialType == 7) ? 0.34 : 0.08);
-    if (fragAlpha < alphaCutoff) discard;
-    if (uMaterialType == 7 || uMaterialType == 15) {
-      if (!gl_FrontFacing) N = -N;
-      N = normalize(mix(N, vec3(0.0, 1.0, 0.0), 0.38));
+    if (uMaterialType == 14) {
+      vec3 texA = texture2D(uBaseTex, vWorldPos.xz * 0.145).rgb;
+      vec3 texB = texture2D(uBaseTex, vec2(vWorldPos.x * 0.036 - vWorldPos.z * 0.021, vWorldPos.x * 0.021 + vWorldPos.z * 0.036)).rgb;
+      vec3 realPhoto = clamp(mix(texA, texB, 0.36) * 1.48, vec3(0.06), vec3(0.98));
+      albedo = mix(realPhoto * vec3(1.04, 0.91, 0.72), realPhoto * vec3(0.76, 0.90, 0.52), clamp((vWorldPos.y - 0.10) * 1.2, 0.0, 1.0));
+    } else {
+      vec4 texel = texture2D(uBaseTex, vUv);
+      albedo = (uUseBaseTex > 1.5) ? mix(texel.rgb * uBaseColor, uBaseColor, 0.55) : (texel.rgb * uBaseColor);
+      fragAlpha *= texel.a;
+      float alphaCutoff = (uMaterialType == 15) ? 0.50 : ((uMaterialType == 7) ? 0.34 : 0.08);
+      if (fragAlpha < alphaCutoff) discard;
+      if (uMaterialType == 7 || uMaterialType == 15) {
+        if (!gl_FrontFacing) N = -N;
+        N = normalize(mix(N, vec3(0.0, 1.0, 0.0), 0.38));
+      }
     }
   }
 

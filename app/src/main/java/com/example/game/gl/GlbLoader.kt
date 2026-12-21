@@ -283,6 +283,7 @@ data class ParsedGrassGlbBundle(
   val variants: List<ParsedGrassGlbVariant>,
   val images: List<GlbImageData>,
   val usedImageIndices: Set<Int>,
+  val groundTextureImageIndex: Int = -1,
 ) {
   val totalTriangles: Int
     get() = variants.sumOf { it.totalTriangles }
@@ -2750,16 +2751,39 @@ object GlbLoader {
       variants += buildVariant("grass_patch", allPrims, targetHorizMeters = targetMaxHorizontalMeters, targetHeightMeters = null)
     }
 
+    // Extract the opaque seamless photographic ground texture (ground_close_04) for terrain replacement
+    val groundTexIdx =
+      if (isChunkPack) {
+        meshEntries
+          .firstOrNull { entry ->
+            val lower = entry.name.lowercase()
+            lower.contains("ground_close") || lower.contains("ground_plane")
+          }
+          ?.prims
+          ?.firstOrNull { it.material.baseColorImageIndex in images.indices }
+          ?.material
+          ?.baseColorImageIndex
+          ?: -1
+      } else {
+        -1
+      }
+
     val usedImageIndices =
-      variants
-        .flatMap { v -> v.parts }
-        .mapNotNull { part -> part.material.baseColorImageIndex.takeIf { it in images.indices } }
-        .toSet()
+      buildSet {
+        variants
+          .flatMap { v -> v.parts }
+          .mapNotNull { part -> part.material.baseColorImageIndex.takeIf { it in images.indices } }
+          .forEach { add(it) }
+        if (groundTexIdx in images.indices) {
+          add(groundTexIdx)
+        }
+      }
 
     return ParsedGrassGlbBundle(
       variants = variants,
       images = images,
       usedImageIndices = usedImageIndices,
+      groundTextureImageIndex = groundTexIdx,
     )
   }
 

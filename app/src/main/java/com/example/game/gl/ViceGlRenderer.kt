@@ -849,8 +849,8 @@ class ViceGlRenderer(
             // 7. Grass foliage packs (one at a time, loaded last after core world is live)
             val grassTargets =
               listOf(
+                Triple(GrassGlbGpuModel.SIMPLE_GRASS_CHUNKS_GLB_ASSET, true, 0.78f),
                 Triple(GrassGlbGpuModel.GRASS_PATCH_GLB_ASSET, false, 3.1f),
-                Triple(GrassGlbGpuModel.SIMPLE_GRASS_CHUNKS_GLB_ASSET, true, 0.72f),
               )
             for ((assetPath, isChunkPack, maxHorizMeters) in grassTargets) {
               if (!drainHeroRequests()) return@Thread
@@ -1720,6 +1720,25 @@ class ViceGlRenderer(
     GLES20.glUniform1f(uWind, 0f)
 
     // 0. Continuous 3D Undulating Terrain Heightfield Chunks (6-plane frustum culled)
+    // On Nextera, replace the cartoon grass/soil surface with the real ground_close_04 photo texture
+    // extracted directly from simple_grass_chunks-1.glb / simple_grass_chunks.glb.
+    val nexteraGrassChunks =
+      if (sim.activeMapId == GameMapId.NEXTERA) {
+        grassGlbModels[GrassGlbGpuModel.normalizeKey(GrassGlbGpuModel.SIMPLE_GRASS_CHUNKS_GLB_ASSET)]
+      } else {
+        null
+      }
+    val terrainTexId = nexteraGrassChunks?.groundTextureId ?: 0
+    val uUseBaseTexTerrain = worldShader.loc("uUseBaseTex")
+    val uBaseTexTerrain = worldShader.loc("uBaseTex")
+    if (terrainTexId != 0 && uUseBaseTexTerrain >= 0 && uBaseTexTerrain >= 0) {
+      GLES20.glActiveTexture(GLES20.GL_TEXTURE1)
+      GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, terrainTexId)
+      GLES20.glUniform1i(uBaseTexTerrain, 1)
+      GLES20.glUniform1f(uUseBaseTexTerrain, 1f)
+    } else if (uUseBaseTexTerrain >= 0) {
+      GLES20.glUniform1f(uUseBaseTexTerrain, 0f)
+    }
     Matrix.setIdentityM(modelMat, 0)
     GLES20.glUniformMatrix4fv(uModel, 1, false, modelMat, 0)
     GLES20.glUniform3fv(uBaseColor, 1, terrainBaseColor, 0)
@@ -1735,6 +1754,10 @@ class ViceGlRenderer(
       chunk.mesh.draw()
     }
     GLES20.glDisable(GLES20.GL_POLYGON_OFFSET_FILL)
+    if (terrainTexId != 0 && uUseBaseTexTerrain >= 0) {
+      GLES20.glUniform1f(uUseBaseTexTerrain, 0f)
+      GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
+    }
 
     val lodScale = adaptiveLodScale
     val smallPropMaxDistSq = (210f * lodScale) * (210f * lodScale)
@@ -5730,16 +5753,21 @@ class ViceGlRenderer(
       GLES20.glUniform1f(uWind, 0f)
     }
 
-    // Pass 2: Individual 3D grass chunk variants from simple_grass_chunks.glb (intact original geometry & textures, frame-budgeted)
+    // Pass 2: Dense 3D grass chunk variants from simple_grass_chunks-1.glb across the entire Nextera surface (grass + soil)
     if (grassChunksModel != null && grassChunksModel.variantCount > 0) {
-      val cellStep = 4.2f
-      val chunkDist = (maxDist * 0.90f).coerceAtLeast(16f)
+      val isNextera = !isIndia
+      val cellStep = if (isNextera) 3.4f else 4.2f
+      val chunkDist = ((if (isNextera) maxDist * 1.15f else maxDist * 0.90f)).coerceAtLeast(if (isNextera) 22f else 16f)
       val chunkDistSq = chunkDist * chunkDist
       val cxMin = kotlin.math.floor((camX - chunkDist) / cellStep).toInt()
       val cxMax = kotlin.math.ceil((camX + chunkDist) / cellStep).toInt()
       val czMin = kotlin.math.floor((camZ - chunkDist) / cellStep).toInt()
       val czMax = kotlin.math.ceil((camZ + chunkDist) / cellStep).toInt()
       val variantCount = grassChunksModel.variantCount
+      val boundLimit = if (isNextera) 545f else 300f
+      val skipThresh = if (isNextera) 0.06f else 0.22f
+      val minElev = if (isNextera) 0.02f else 0.30f
+      val infraPad = if (isNextera) 1.0f else 1.5f
 
       grassChunksModel.beginBatch(
         uMaterialType = uMaterialType,
@@ -5751,12 +5779,17 @@ class ViceGlRenderer(
       GLES20.glUniform1f(uWind, -0.38f)
 
       var chunksDrawn = 0
-      val maxChunks = ((if (sim.input.graphicsQualityLevel == 0) 45 else 80) * adaptiveLodScale).toInt().coerceAtLeast(24)
+      val baseMax = if (isNextera) {
+        if (sim.input.graphicsQualityLevel == 0) 92 else 156
+      } else {
+        if (sim.input.graphicsQualityLevel == 0) 45 else 80
+      }
+      val maxChunks = (baseMax * adaptiveLodScale).toInt().coerceAtLeast(if (isNextera) 48 else 24)
       chunkLoop@ for (ix in cxMin..cxMax) {
         for (iz in czMin..czMax) {
           if (chunksDrawn >= maxChunks) break@chunkLoop
           val h1 = cellHash(ix, iz, 13)
-          if (h1 < 0.22f) continue
+          if (h1 < skipThresh) continue
           val h2 = cellHash(ix, iz, 37)
           val h3 = cellHash(ix, iz, 73)
           val h4 = cellHash(ix, iz, 107)
@@ -5768,21 +5801,21 @@ class ViceGlRenderer(
           val dSq = dx * dx + dz * dz
           if (dSq > chunkDistSq || dSq < 0.25f) continue
           val dist = kotlin.math.sqrt(dSq)
-          if (dist > 7.0f && (dx * fwdX + dz * fwdZ) / dist < 0.22f) continue
+          if (dist > 7.5f && (dx * fwdX + dz * fwdZ) / dist < 0.18f) continue
 
-          if (gx < -300f || gx > 300f || gz < -300f || gz > 300f) continue
-          if (TerrainHeightfield.signedCoastDistance(gx, gz) > -2.2f) continue
+          if (gx < -boundLimit || gx > boundLimit || gz < -boundLimit || gz > boundLimit) continue
+          if (TerrainHeightfield.signedCoastDistance(gx, gz) > -1.8f) continue
           val elev = TerrainHeightfield.elevationAt(gx, gz)
-          if (elev < 0.30f) continue
+          if (elev < minElev) continue
           if (isIndia && gz < -165f && elev > 5.8f) continue
-          if (TerrainHeightfield.distanceToFlatInfrastructure(gx, gz) < 1.5f) continue
+          if (TerrainHeightfield.distanceToFlatInfrastructure(gx, gz) < infraPad) continue
 
           TerrainHeightfield.normalAt(gx, gz, grassNormalBuf)
-          if (grassNormalBuf[1] < 0.70f) continue
+          if (grassNormalBuf[1] < 0.68f) continue
 
           val variantIdx = ((h4 * variantCount).toInt()).coerceIn(0, variantCount - 1)
           val yaw = h2 * 360f
-          val s = 0.90f + h3 * 0.55f
+          val s = if (isNextera) 1.05f + h3 * 0.78f else 0.90f + h3 * 0.55f
           Matrix.setIdentityM(modelMat, 0)
           Matrix.translateM(modelMat, 0, gx, elev - 0.04f, gz)
           Matrix.rotateM(modelMat, 0, yaw, 0f, 1f, 0f)
