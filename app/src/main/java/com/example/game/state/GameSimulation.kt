@@ -25,6 +25,7 @@ import kotlin.math.min
 import kotlin.math.sin
 import kotlin.math.sqrt
 import kotlin.math.tan
+import kotlin.random.Random
 
 // Free Fire third-person in-game camera tuning constants (H = character height = 1.34 m).
 // Edit these constants to tune camera distance, height, look-at point, and vertical FOV.
@@ -318,10 +319,12 @@ class GameSimulation(var world: WorldData) {
   var dropPhase: DropPhase = DropPhase.GROUND
   var planeTimerSec: Float = 0f
   var planeX: Float = -52f
-  var planeY: Float = 138f
+  var planeY: Float = 255f
   var planeZ: Float = -20f
   var planeYawRad: Float = 1.42f
   var planeActiveInSky: Boolean = false
+  private var lastPlaneYawRad: Float? = null
+  private val planeCruiseSpeed: Float = 14.5f
   private var horizVelX: Float = 0f
   private var horizVelZ: Float = 0f
 
@@ -828,9 +831,11 @@ class GameSimulation(var world: WorldData) {
       }
 
       if (planeActiveInSky) {
-        val planeSpeed = 14.5f
-        planeX += sin(planeYawRad) * planeSpeed * dt
-        planeZ += cos(planeYawRad) * planeSpeed * dt
+        planeX += sin(planeYawRad) * planeCruiseSpeed * dt
+        planeZ += cos(planeYawRad) * planeCruiseSpeed * dt
+        if (hypot(planeX, planeZ) > 540f) {
+          planeActiveInSky = false
+        }
       }
 
       stepCombatEffects(dt)
@@ -968,10 +973,9 @@ class GameSimulation(var world: WorldData) {
     }
 
     if (planeActiveInSky) {
-      val planeSpeed = 14.5f
-      planeX += sin(planeYawRad) * planeSpeed * dt
-      planeZ += cos(planeYawRad) * planeSpeed * dt
-      if (dropPhase != DropPhase.AIRPLANE && planeX > 440f) {
+      planeX += sin(planeYawRad) * planeCruiseSpeed * dt
+      planeZ += cos(planeYawRad) * planeCruiseSpeed * dt
+      if (dropPhase != DropPhase.AIRPLANE && hypot(planeX, planeZ) > 540f) {
         planeActiveInSky = false
       }
     }
@@ -1173,18 +1177,37 @@ class GameSimulation(var world: WorldData) {
     resetPoliceSystem()
     dropPhase = DropPhase.AIRPLANE
     planeTimerSec = 16.0f
-    planeX =
-      when (activeMapId) {
-        GameMapId.INDIA -> indiaDropZone.spawnPlaneX
-        GameMapId.NEXTERA -> lobbyDropZone.spawnPlaneX
+    val twoPi = (PI * 2.0).toFloat()
+    val prevYaw = lastPlaneYawRad
+    val nextYaw =
+      if (prevYaw == null) {
+        Random.nextFloat() * twoPi
+      } else {
+        // Rotate by at least ~60 deg (1.05 rad) so consecutive matches always fly a noticeably different path
+        val delta = 1.05f + Random.nextFloat() * (twoPi - 2.10f)
+        normalizeAngleRad(prevYaw + delta)
       }
-    planeY = 138f
-    planeZ =
+    val (anchorX, anchorZ) =
       when (activeMapId) {
-        GameMapId.INDIA -> indiaDropZone.spawnPlaneZ
-        GameMapId.NEXTERA -> lobbyDropZone.spawnPlaneZ
+        GameMapId.INDIA ->
+          if (indiaDropZone == IndiaDropZone.INDIA_FULL) {
+            0f to 0f
+          } else {
+            (indiaDropZone.spawnPlaneX * 0.35f) to (indiaDropZone.spawnPlaneZ * 0.35f)
+          }
+        GameMapId.NEXTERA ->
+          if (lobbyDropZone == LobbyDropZone.FULL_WORLD) {
+            0f to 0f
+          } else {
+            (lobbyDropZone.spawnPlaneX * 0.35f) to (lobbyDropZone.spawnPlaneZ * 0.35f)
+          }
       }
-    planeYawRad = 1.48f
+    val spawnDist = 128f
+    planeYawRad = nextYaw
+    lastPlaneYawRad = nextYaw
+    planeX = anchorX - sin(nextYaw) * spawnDist
+    planeY = 255f
+    planeZ = anchorZ - cos(nextYaw) * spawnDist
     planeActiveInSky = true
     activateLobbyAiSquadmatesInWorld()
     playerX = planeX
@@ -1198,7 +1221,7 @@ class GameSimulation(var world: WorldData) {
     airPeakY = playerY
     airStartY = playerY
     camYawRad = normalizeAngleRad(planeYawRad + PI.toFloat())
-    camPitchRad = 0.28f
+    camPitchRad = 0.52f
     distanceRunMeters = 0
     distanceRunAccum = 0f
     safeZoneCenterX = 0f
@@ -1315,8 +1338,8 @@ class GameSimulation(var world: WorldData) {
       horizVelZ += (cruiseZ - horizVelZ) * cruiseBlend
     }
 
-    // Controlled horizontal glide descent (-12.5 m/s) for long map reach vs fast head-first dive (-38 m/s)
-    val targetFallVelY = if (isSkydiveDiving) -38.0f else -12.5f
+    // Controlled horizontal glide descent (-16 m/s) for long map reach vs fast head-first dive (-44 m/s) from 255m
+    val targetFallVelY = if (isSkydiveDiving) -44.0f else -16.0f
     val fallRate = if (isSkydiveDiving) 4.4f else 3.2f
     playerVelY += (targetFallVelY - playerVelY) * (dt * fallRate).coerceAtMost(1f)
     playerX += horizVelX * dt
@@ -6705,16 +6728,16 @@ class GameSimulation(var world: WorldData) {
         camFovDeg += (64f - camFovDeg) * (dt * 8f).coerceAtMost(1f)
       }
       dropPhase == DropPhase.AIRPLANE -> {
-        val dist = 28.5f
+        val dist = 32.0f
         val targetLook = Vec3(planeX + sin(planeYawRad) * 3.5f, planeY + 0.4f, planeZ + cos(planeYawRad) * 3.5f)
-        val pitch = camPitchRad.coerceIn(0.10f, 1.05f)
+        val pitch = camPitchRad.coerceIn(0.10f, 1.28f)
         val camX = planeX + sin(camYawRad) * cos(pitch) * dist
         val camZ = planeZ + cos(camYawRad) * cos(pitch) * dist
-        val camY = planeY + sin(pitch) * dist + 3.2f
+        val camY = planeY + sin(pitch) * dist + 3.8f
         val smooth = (dt * 10f).coerceAtMost(1f)
         camPos = Vec3.lerp(camPos, Vec3(camX, camY, camZ), smooth)
         camLookAt = Vec3.lerp(camLookAt, targetLook, smooth)
-        val planeFov = (cameraMode.baseFovDeg + 14f).coerceIn(72f, 88f)
+        val planeFov = (cameraMode.baseFovDeg + 18f).coerceIn(76f, 92f)
         camFovDeg += (planeFov - camFovDeg) * (dt * 8f).coerceAtMost(1f)
       }
       dropPhase == DropPhase.FREEFALL || dropPhase == DropPhase.PARACHUTE -> {

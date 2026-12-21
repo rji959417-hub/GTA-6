@@ -564,11 +564,13 @@ class GameSimulationTest {
     assertTrue(sim.planeActiveInSky)
     assertTrue(sim.playerY > 120f)
 
-    // Fly in airplane for 4 seconds -> countdown decreases, plane advances East across map
+    // Fly in airplane for 4 seconds -> countdown decreases, plane advances along its heading across map
     val startPlaneX = sim.planeX
+    val startPlaneZ = sim.planeZ
     repeat(80) { sim.step(0.05f) } // 4.0s
     assertEquals(DropPhase.AIRPLANE, sim.dropPhase)
-    assertTrue("Plane should fly eastward", sim.planeX > startPlaneX + 40f)
+    val planeDist = kotlin.math.hypot(sim.planeX - startPlaneX, sim.planeZ - startPlaneZ)
+    assertTrue("Plane should advance across the map along its heading (dist=$planeDist)", planeDist > 40f)
     assertTrue("Countdown should tick down", sim.snapshotHud(isMuted = false).planeCountdownSec in 11..13)
 
     // Wait remaining >12s without tapping JUMP -> automatic ejection at 0s!
@@ -582,7 +584,7 @@ class GameSimulationTest {
     // Steer gently and glide until landing safely on ground or ocean
     sim.input.moveX = 0.25f
     sim.input.moveY = -0.6f
-    repeat(320) {
+    repeat(800) {
       if (sim.dropPhase != DropPhase.GROUND) sim.step(0.05f)
     }
     assertEquals("Parachute should touch down and return to GROUND phase", DropPhase.GROUND, sim.dropPhase)
@@ -768,8 +770,13 @@ class GameSimulationTest {
     sim.startAirplaneDrop()
     assertTrue(sim.isPlaying)
     assertEquals(DropPhase.AIRPLANE, sim.dropPhase)
-    assertEquals(nextZone.spawnPlaneX, sim.planeX, 0.1f)
+    val firstYaw = sim.planeYawRad
+    assertTrue("Airplane should fly at high altitude (>= 240m)", sim.planeY >= 240f)
     assertEquals(3, sim.pedestrians.count { it.isFriend })
+    // Starting another match should pick a noticeably different flight direction
+    sim.startAirplaneDrop()
+    val yawDelta = kotlin.math.abs(com.example.game.math.normalizeAngleRad(sim.planeYawRad - firstYaw))
+    assertTrue("Consecutive match airplane headings must differ (delta=$yawDelta)", yawDelta >= 1.0f)
 
     // Return cleanly back to lobby
     sim.returnToLobby()
@@ -1955,8 +1962,9 @@ class GameSimulationTest {
     assertEquals(IndiaDropZone.INDIA_NORTH.title, hudBeforeDrop.mapDropTitle)
     sim.startAirplaneDrop()
     assertTrue(sim.isPlaying)
-    assertEquals(IndiaDropZone.INDIA_NORTH.spawnPlaneX, sim.planeX, 0.1f)
-    assertEquals(IndiaDropZone.INDIA_NORTH.spawnPlaneZ, sim.planeZ, 0.1f)
+    assertEquals(DropPhase.AIRPLANE, sim.dropPhase)
+    assertTrue("India map airplane should fly at high altitude (>= 240m)", sim.planeY >= 240f)
+    assertTrue("India map airplane should spawn over/near the island", kotlin.math.hypot(sim.planeX, sim.planeZ) < 260f)
 
     // Solid collision check against Taj Mahal monument walls
     val tajWall = indiaWorld.aabbColliders.first { it.tag.contains("Taj Mahal") }
@@ -3904,11 +3912,12 @@ class GameSimulationTest {
       )
 
       sim.startAirplaneDrop()
-      assertTrue("Airplane altitude must be high (>= 130m)", sim.planeY >= 130f)
+      assertTrue("Airplane altitude must be very high (>= 240m)", sim.planeY >= 240f)
       val startX = sim.planeX
+      val startZ = sim.planeZ
       sim.step(1.0f)
-      val planeTravelPerSec = sim.planeX - startX
-      assertTrue("Airplane speed must be slow (< 17f m/s, got $planeTravelPerSec)", planeTravelPerSec < 17f)
+      val planeTravelPerSec = kotlin.math.hypot(sim.planeX - startX, sim.planeZ - startZ)
+      assertTrue("Airplane speed must be positive and slow (< 17f m/s, got $planeTravelPerSec)", planeTravelPerSec > 0.1f && planeTravelPerSec < 17f)
       val hud = sim.snapshotHud(isMuted = false)
       assertEquals("HUD must report 20 total match players", 20, hud.totalMatchPlayers)
       assertEquals("HUD must report 19 alive bots at start (ALIVE 20)", 19, hud.aliveBotsCount)

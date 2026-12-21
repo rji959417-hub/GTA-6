@@ -301,7 +301,7 @@ class ViceGlRenderer(
   private var waterLogDepthActive = false
   private val isEmulator = isEmulatorEnvironment()
   private val shadowSize = 1024
-  private val toneMappingExposure = 1.0f
+  private val toneMappingExposure = 0.82f
   private val nearPlane = 0.45f
   private val farPlane = 1500f
   private val logDepthBufFC = (2.0 / kotlin.math.log2((farPlane + 1f).toDouble())).toFloat()
@@ -1550,9 +1550,9 @@ class ViceGlRenderer(
       }
       TimeOfDayPreset.DAYLIGHT -> {
         setVec3(sunDir, -0.34f, 0.86f, -0.36f)
-        setVec3(sunColor, 1.00f, 0.97f, 0.91f)
-        setVec3(skyZenith, 0.12f, 0.49f, 0.89f)
-        setVec3(skyHorizon, 0.76f, 0.90f, 0.99f)
+        setVec3(sunColor, 0.90f, 0.87f, 0.81f)
+        setVec3(skyZenith, 0.10f, 0.42f, 0.78f)
+        setVec3(skyHorizon, 0.64f, 0.77f, 0.88f)
         nightFactor = 0.0f
       }
       TimeOfDayPreset.NEON_NIGHT -> {

@@ -220,7 +220,7 @@ void main() {
     }
   }
 
-  vec3 mapped = acesFilmicToneMap(sky * 1.0);
+  vec3 mapped = acesFilmicToneMap(sky * 0.86);
   gl_FragColor = vec4(toSrgb(mapped), 1.0);
 }
 """
@@ -763,7 +763,7 @@ void main() {
 
   // Clear Panoramic Coastal Horizon Aerial Perspective
   float distCam = length(uCamPos - vWorldPos);
-  float fogD = distCam * 0.00175;
+  float fogD = distCam * 0.00115;
   float fog = 1.0 - exp(-(fogD * fogD));
   float viewSunCos = max(dot(-V, L), 0.0);
   vec3 fogColorLin = mix(skyHLin * 0.95, skyZLin * 0.80, 0.18) + sunLin * pow(viewSunCos, 6.0) * 0.14 * (1.0 - uNightFactor * 0.6);
@@ -917,12 +917,12 @@ void main() {
   colorLin += vec3(0.62, 0.86, 1.0) * clamp(rip * 0.55, 0.0, 0.65);
 
   float distCam = length(uCamPos - vWorldPos);
-  float fogD = distCam * 0.00185;
+  float fogD = distCam * 0.00125;
   float fog = 1.0 - exp(-(fogD * fogD));
   vec3 fogColorLin = mix(skyHLin * 0.88, skyZLin * 0.78, 0.24);
   colorLin = mix(colorLin, fogColorLin, clamp(fog, 0.0, 0.82));
 
-  vec3 mapped = acesFilmicToneMap(colorLin * 1.0);
+  vec3 mapped = acesFilmicToneMap(colorLin * 0.84);
   gl_FragColor = vec4(toSrgb(mapped), uIsOcean > 0.5 ? 0.93 : 0.84);
 }
 """
@@ -1256,7 +1256,7 @@ void main() {
   vec3 colorLin = ambientDiffuse + directLight;
 
   float distCam = length(uCamPos - vWorldPos);
-  float fogD = distCam * 0.00175;
+  float fogD = distCam * 0.00115;
   float fog = 1.0 - exp(-(fogD * fogD));
   float viewSunCos = max(dot(-V, L), 0.0);
   vec3 fogColorLin = mix(skyHLin * 0.95, skyZLin * 0.80, 0.18) + sunLin * pow(viewSunCos, 6.0) * 0.14 * (1.0 - uNightFactor * 0.6);
