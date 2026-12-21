@@ -849,8 +849,8 @@ private fun TacticalBrPanel(
   onTapTacticalMapAutoSprint: (Float, Float) -> Unit,
 ) {
   val defaultPanX = if (hud.activeMapId == GameMapId.NEXTERA) 0f else -100f
-  val panBoundX = if (hud.activeMapId == GameMapId.NEXTERA) 360f else 520f
-  val panBoundZ = if (hud.activeMapId == GameMapId.NEXTERA) 360f else 240f
+  val panBoundX = if (hud.activeMapId == GameMapId.NEXTERA) 480f else 520f
+  val panBoundZ = if (hud.activeMapId == GameMapId.NEXTERA) 480f else 240f
   var mapZoom by remember(hud.activeMapId) { mutableFloatStateOf(1.0f) }
   var panX by remember(hud.activeMapId) { mutableFloatStateOf(defaultPanX) }
   var panZ by remember(hud.activeMapId) { mutableFloatStateOf(0f) }

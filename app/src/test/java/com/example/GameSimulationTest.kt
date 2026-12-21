@@ -43,7 +43,7 @@ class GameSimulationTest {
   fun worldHasThreeHousesTreesCarsBoatsAndNpcs() {
     val world = WorldBuilder.buildKeyBayside()
     assertEquals(0, world.houses.size) // Old procedural non-file houses removed from Nextera
-    assertEquals(25, world.glbBuildings.count { it.id.startsWith("glb_house_") }) // 25 real file-based GLB houses spread across 4-sided Nextera
+    assertEquals(57, world.glbBuildings.count { it.id.startsWith("glb_house_") }) // 57 real file-based GLB houses spread across expanded 4-sided Nextera
     assertTrue("Sewing Factory must remain intact", world.glbBuildings.any { it.id == "factory_sewing" })
     assertTrue("Abandoned Factory must remain intact", world.glbBuildings.any { it.id == "factory_abandoned" })
     assertTrue("Expected mixed conifer, acacia & palm forests across Nextera", world.trees.size >= 55)
@@ -1045,9 +1045,9 @@ class GameSimulationTest {
   fun expandedWorldCoversAllFourDirectionsWithWaterfallsMarketAndRailway() {
     val world = WorldBuilder.buildKeyBayside()
 
-    // Core baseline spawns preserved (old procedural houses removed; 25 GLB file houses + 2 factories active)
+    // Core baseline spawns preserved (old procedural houses removed; 57 GLB file houses + 2 factories active)
     assertEquals(0, world.houses.size)
-    assertEquals(25, world.glbBuildings.count { it.id.startsWith("glb_house_") })
+    assertEquals(57, world.glbBuildings.count { it.id.startsWith("glb_house_") })
     assertEquals(11, world.vehicleSpawns.size)
     assertTrue("Zero AI traffic cars on Nextera", world.vehicleSpawns.none { it.isAiTraffic })
     assertEquals(3, world.boatSpawns.size)
@@ -1473,7 +1473,7 @@ class GameSimulationTest {
   fun terrainHeightfieldCreatesUndulatingHillsAndSyncsPhysicsAndCars() {
     val world = WorldBuilder.buildKeyBayside()
     assertEquals(0, world.houses.size)
-    assertEquals(27, world.glbBuildings.size)
+    assertEquals(59, world.glbBuildings.size)
     assertTrue("Expected Free Fire gabled roofs", world.gabledRoofs.isNotEmpty())
     assertTrue("Expected angular rocky boulders", world.boulders.size >= 10)
     assertTrue("Expected spinning wind turbines", world.windTurbines.size >= 3)
@@ -4151,7 +4151,7 @@ class GameSimulationTest {
       // Existing counts & zero-police rules strictly preserved
       if (mapId == GameMapId.NEXTERA) {
         assertEquals(0, world.houses.size)
-        assertEquals(27, world.glbBuildings.size)
+        assertEquals(59, world.glbBuildings.size)
       } else {
         assertEquals(10, world.houses.size)
       }
@@ -4471,7 +4471,7 @@ class GameSimulationTest {
       assertEquals(mapId, sim.activeMapId)
       if (mapId == GameMapId.NEXTERA) {
         assertEquals(0, sim.world.houses.size)
-        assertEquals(25, sim.world.glbBuildings.count { it.id.startsWith("glb_house_") })
+        assertEquals(57, sim.world.glbBuildings.count { it.id.startsWith("glb_house_") })
       } else {
         assertEquals(10, sim.world.houses.size)
       }
@@ -4913,11 +4913,11 @@ class GameSimulationTest {
     assertNotNull("Nextera must preserve Abandoned Factory", sim.world.glbBuildings.firstOrNull { it.id == "factory_abandoned" })
 
     val glbHouses = sim.world.glbBuildings.filter { it.id.startsWith("glb_house_") }
-    assertEquals("Nextera must place all 25 scattered file-based GLB houses", 25, glbHouses.size)
+    assertEquals("Nextera must place all 57 scattered file-based GLB houses", 57, glbHouses.size)
     val pack15Houses = glbHouses.filter { it.assetPath.startsWith(com.example.game.gl.BuildingGlbGpuModel.PACK15_HOUSE_PREFIX) }
     val cityV2Houses = glbHouses.filter { it.assetPath.startsWith(com.example.game.gl.BuildingGlbGpuModel.CITYV2_HOUSE_PREFIX) }
-    assertEquals("Nextera must scatter all 15 houses from pack_-_low_poly_-_15_building.glb", 15, pack15Houses.size)
-    assertEquals("Nextera must scatter all 10 house blocks from low_poly_city_v2.glb", 10, cityV2Houses.size)
+    assertEquals("Nextera must include all 15 unique houses from pack_-_low_poly_-_15_building.glb", 15, pack15Houses.map { it.assetPath }.distinct().size)
+    assertEquals("Nextera must include all 10 unique house blocks from low_poly_city_v2.glb", 10, cityV2Houses.map { it.assetPath }.distinct().size)
 
     // Verify balanced 4-sided distribution (Center, North, South, West, East, and all 4 Corners)
     assertTrue("Expected GLB houses in Center", glbHouses.count { kotlin.math.abs(it.x) < 160f && kotlin.math.abs(it.z) < 160f } >= 4)

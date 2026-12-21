@@ -44,10 +44,10 @@ object ForestScatterBuilder {
     val seed: Long
     when (mapId) {
       GameMapId.NEXTERA -> {
-        minX = -375f
-        maxX = 375f
-        minZ = -375f
-        maxZ = 375f
+        minX = -500f
+        maxX = 500f
+        minZ = -500f
+        maxZ = 500f
         seed = 0x4E53_464F_5245_5354L
       }
       GameMapId.INDIA -> {

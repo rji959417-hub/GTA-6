@@ -72,10 +72,10 @@ internal data class PanoramaMapViewport(
   fun toWorld(px: Float, py: Float): Pair<Float, Float> {
     val safePpm = ppm.coerceAtLeast(0.05f)
     val wx =
-      if (isNextera) (panX + (px - widthPx * 0.5f) / safePpm).coerceIn(-435f, 435f)
+      if (isNextera) (panX + (px - widthPx * 0.5f) / safePpm).coerceIn(-555f, 555f)
       else (panX + (px - widthPx * 0.5f) / safePpm).coerceIn(-710f, 510f)
     val wz =
-      if (isNextera) (panZ + (py - heightPx * 0.5f) / safePpm).coerceIn(-435f, 435f)
+      if (isNextera) (panZ + (py - heightPx * 0.5f) / safePpm).coerceIn(-555f, 555f)
       else (panZ + (py - heightPx * 0.5f) / safePpm).coerceIn(-280f, 280f)
     return wx to wz
   }
@@ -101,7 +101,7 @@ internal fun PanoramaTacticalMapBox(
   val textMeasurer = rememberTextMeasurer()
   val mapId = hud.activeMapId
   val isNextera = mapId == GameMapId.NEXTERA
-  val worldSpan = if (isNextera) 940f else 1260f
+  val worldSpan = if (isNextera) 1180f else 1260f
 
   Box(
     modifier =
@@ -236,7 +236,7 @@ internal fun DrawScope.drawPanoramaPreviewArtwork(
       zoom = 1.0f,
       panX = if (isNextera) 0f else -100f,
       panZ = 0f,
-      worldSpan = if (isNextera) 940f else 1260f,
+      worldSpan = if (isNextera) 1180f else 1260f,
       isNextera = isNextera,
     )
   drawPanoramaMapScene(
@@ -577,41 +577,25 @@ private fun DrawScope.drawIndiaHighResLandmass(vp: PanoramaMapViewport) {
 }
 
 private fun DrawScope.drawNexteraHighResLandmass(vp: PanoramaMapViewport) {
-  // Expanded 4-sided coastal reef halo (North, South, East, West + 4 corners)
+  // Expanded 4-sided coastal reef halo around continuous 1080x1080m Nextera island
   drawRect(
     color = Color(0xFF155E75).copy(alpha = 0.85f),
-    topLeft = vp.toPx(-422f, -422f),
-    size = Size(844f * vp.ppm, 844f * vp.ppm),
+    topLeft = vp.toPx(-560f, -560f),
+    size = Size(1120f * vp.ppm, 1120f * vp.ppm),
   )
-  val reefs =
-    listOf(
-      Triple(-18f, -184f, 84f), Triple(-218f, 6f, 46f), Triple(-172f, -86f, 70f),
-      Triple(-24f, 22f, 128f), Triple(-158f, 166f, 74f), Triple(-6f, 168f, 92f),
-      Triple(146f, 134f, 76f), Triple(164f, -14f, 86f), Triple(126f, -146f, 66f),
-    )
-  for ((lx, lz, lr) in reefs) {
-    drawCircle(Color(0xFF155E75).copy(alpha = 0.85f), radius = lr * vp.ppm, center = vp.toPx(lx, lz))
-  }
+  // Solid continuous expanded green plain landmass (no empty water gap ring)
+  drawRect(
+    color = Color(0xFF284D35),
+    topLeft = vp.toPx(-540f, -540f),
+    size = Size(1080f * vp.ppm, 1080f * vp.ppm),
+  )
+  // Subtle sandy plain tint under East Rust Town sector
+  drawCircle(Color(0xFF6B5D44).copy(alpha = 0.35f), radius = 78f * vp.ppm, center = vp.toPx(164f, -14f))
 
-  // Expanded 4-Sided Nextera Outer Landmass (North, South, East, West + 4 Corners)
-  drawRect(Color(0xFF284D35), topLeft = vp.toPx(-296f, -408f), size = Size(592f * vp.ppm, 176f * vp.ppm))
-  drawRect(Color(0xFF284D35), topLeft = vp.toPx(-304f, 224f), size = Size(608f * vp.ppm, 184f * vp.ppm))
-  drawRect(Color(0xFF284D35), topLeft = vp.toPx(-408f, -356f), size = Size(180f * vp.ppm, 348f * vp.ppm))
-  drawRect(Color(0xFF284D35), topLeft = vp.toPx(-408f, 98f), size = Size(188f * vp.ppm, 280f * vp.ppm))
-  drawRect(Color(0xFF284D35), topLeft = vp.toPx(220f, -356f), size = Size(188f * vp.ppm, 712f * vp.ppm))
-  for ((cx, cz) in listOf(Pair(-314f, -312f), Pair(314f, -312f), Pair(-314f, 314f), Pair(314f, 314f))) {
-    drawCircle(Color(0xFF284D35), radius = 94f * vp.ppm, center = vp.toPx(cx, cz))
-  }
+  // Compact Turbine Cove & Marina Pier Boat Slip
+  drawCircle(Color(0xFF1985A1), radius = 32f * vp.ppm, center = vp.toPx(-162f, 6f))
+  drawCircle(Color(0xFF1985A1), radius = 18f * vp.ppm, center = vp.toPx(-198f, 100f))
 
-  val lobes =
-    listOf(
-      Triple(-18f, -184f, 70f), Triple(-218f, 6f, 36f), Triple(-172f, -86f, 56f),
-      Triple(-24f, 22f, 112f), Triple(-158f, 166f, 60f), Triple(-6f, 168f, 80f),
-      Triple(146f, 134f, 64f), Triple(164f, -14f, 74f), Triple(126f, -146f, 54f),
-    )
-  for ((lx, lz, lr) in lobes) {
-    drawCircle(Color(0xFF284D35), radius = lr * vp.ppm, center = vp.toPx(lx, lz))
-  }
   // Curved Intellect Moat Turquoise Channel
   drawArc(
     color = Color(0xFF1985A1),

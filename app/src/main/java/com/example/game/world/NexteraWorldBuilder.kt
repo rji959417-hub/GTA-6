@@ -154,9 +154,9 @@ object NexteraWorldBuilder {
       interactiveDoors = interactiveDoors,
     )
 
-    // 4d. 25 INDIVIDUAL FILE-BASED GLB HOUSES SPREAD ACROSS EXPANDED 4-SIDED NEXTERA
-    // Extracted directly from `pack_-_low_poly_-_15_building.glb` (15 houses) & `low_poly_city_v2.glb` (10 city house blocks)
-    // Placed in 1-2 house compounds across Center (bich me), all 4 Sides (side me), and all 4 Edges/Corners (kinaro per).
+    // 4d. 57 INDIVIDUAL FILE-BASED GLB HOUSES SPREAD ACROSS EXPANDED 4-SIDED NEXTERA
+    // Uses all 15 houses from `pack_-_low_poly_-_15_building.glb` & all 10 city house blocks from `low_poly_city_v2.glb`
+    // Placed across Center, filled inner gap ring, all 4 expanded flat plains, inner corners & far outer corners.
     // Both Factories above (Sewing Factory & Abandoned Factory) remain 100% intact.
     data class ScatteredGlbHousePlacement(
       val id: String,
@@ -200,11 +200,55 @@ object NexteraWorldBuilder {
         ScatteredGlbHousePlacement("glb_house_east_s_a", "East Edge City House A", "cityv2_house_1", 282f, 98f, 90f, 36f),
         ScatteredGlbHousePlacement("glb_house_east_s_b", "East Edge City House B", "cityv2_house_9", 342f, 154f, 180f, 32f),
 
-        // --- ALL 4 OUTER CORNERS / KINARO PER (1 standalone house per corner) ---
+        // --- 4 INNER CORNERS ---
         ScatteredGlbHousePlacement("glb_house_corner_nw", "Northwest Corner House", "cityv2_house_3", -312f, -304f, 35f, 38f),
         ScatteredGlbHousePlacement("glb_house_corner_ne", "Northeast Corner House", "cityv2_house_2", 296f, -302f, -35f, 38f),
         ScatteredGlbHousePlacement("glb_house_corner_sw", "Southwest Corner House", "cityv2_house_0", -294f, 318f, 145f, 38f),
         ScatteredGlbHousePlacement("glb_house_corner_se", "Southeast Corner House", "cityv2_house_7", 298f, 306f, -145f, 34f),
+
+        // --- 8 FILLED INNER WATER-GAP RING HOUSES (replacing the former empty ocean channel) ---
+        ScatteredGlbHousePlacement("glb_house_gap_n1", "North Channel Villa A", "pack15_house_0", -148f, -238f, 15f, 28f),
+        ScatteredGlbHousePlacement("glb_house_gap_n2", "North Channel Villa B", "pack15_house_6", 68f, -242f, -10f, 28f),
+        ScatteredGlbHousePlacement("glb_house_gap_s1", "South Channel Villa A", "pack15_house_1", -112f, 246f, 180f, 28f),
+        ScatteredGlbHousePlacement("glb_house_gap_s2", "South Channel City Block", "cityv2_house_3", 92f, 248f, 90f, 32f),
+        ScatteredGlbHousePlacement("glb_house_gap_w1", "West Channel House A", "pack15_house_10", -246f, -68f, 90f, 26f),
+        ScatteredGlbHousePlacement("glb_house_gap_w2", "West Channel House B", "pack15_house_12", -246f, 118f, -90f, 26f),
+        ScatteredGlbHousePlacement("glb_house_gap_e1", "East Channel House A", "pack15_house_5", 242f, -44f, -90f, 26f),
+        ScatteredGlbHousePlacement("glb_house_gap_e2", "East Channel House B", "pack15_house_9", 242f, 66f, 90f, 26f),
+
+        // --- 6 OUTER NORTH PLAIN HOUSES ---
+        ScatteredGlbHousePlacement("glb_house_outer_n1", "Outer North Block A", "cityv2_house_0", -256f, -392f, 0f, 36f),
+        ScatteredGlbHousePlacement("glb_house_outer_n2", "Outer North Villa B", "pack15_house_7", -152f, -474f, 180f, 28f),
+        ScatteredGlbHousePlacement("glb_house_outer_n3", "Outer North House C", "pack15_house_14", -48f, -392f, 90f, 26f),
+        ScatteredGlbHousePlacement("glb_house_outer_n4", "Outer North Block D", "cityv2_house_4", 56f, -476f, 0f, 36f),
+        ScatteredGlbHousePlacement("glb_house_outer_n5", "Outer North Villa E", "pack15_house_3", 172f, -394f, -90f, 30f),
+        ScatteredGlbHousePlacement("glb_house_outer_n6", "Outer North House F", "pack15_house_11", 268f, -472f, 180f, 28f),
+
+        // --- 6 OUTER SOUTH PLAIN HOUSES ---
+        ScatteredGlbHousePlacement("glb_house_outer_s1", "Outer South Villa A", "pack15_house_8", -252f, 472f, 0f, 28f),
+        ScatteredGlbHousePlacement("glb_house_outer_s2", "Outer South Block B", "cityv2_house_1", -138f, 392f, 180f, 36f),
+        ScatteredGlbHousePlacement("glb_house_outer_s3", "Outer South Villa C", "pack15_house_2", -38f, 474f, 0f, 30f),
+        ScatteredGlbHousePlacement("glb_house_outer_s4", "Outer South House D", "pack15_house_13", 72f, 394f, 90f, 26f),
+        ScatteredGlbHousePlacement("glb_house_outer_s5", "Outer South Block E", "cityv2_house_5", 176f, 474f, 180f, 36f),
+        ScatteredGlbHousePlacement("glb_house_outer_s6", "Outer South House F", "pack15_house_4", 272f, 392f, -90f, 28f),
+
+        // --- 4 OUTER WEST PLAIN HOUSES ---
+        ScatteredGlbHousePlacement("glb_house_outer_w1", "Outer West House A", "pack15_house_14", -388f, -204f, 90f, 28f),
+        ScatteredGlbHousePlacement("glb_house_outer_w2", "Outer West Block B", "cityv2_house_6", -476f, -68f, 0f, 36f),
+        ScatteredGlbHousePlacement("glb_house_outer_w3", "Outer West Villa C", "pack15_house_0", -388f, 52f, -90f, 30f),
+        ScatteredGlbHousePlacement("glb_house_outer_w4", "Outer West Block D", "cityv2_house_8", -476f, 224f, 180f, 36f),
+
+        // --- 4 OUTER EAST PLAIN HOUSES ---
+        ScatteredGlbHousePlacement("glb_house_outer_e1", "Outer East Block A", "cityv2_house_2", 474f, -212f, 90f, 36f),
+        ScatteredGlbHousePlacement("glb_house_outer_e2", "Outer East Villa B", "pack15_house_3", 388f, -64f, 180f, 30f),
+        ScatteredGlbHousePlacement("glb_house_outer_e3", "Outer East Block C", "cityv2_house_7", 476f, 76f, -90f, 36f),
+        ScatteredGlbHousePlacement("glb_house_outer_e4", "Outer East Villa D", "pack15_house_6", 388f, 218f, 0f, 30f),
+
+        // --- 4 FAR OUTER CORNER COMPOUNDS ---
+        ScatteredGlbHousePlacement("glb_house_far_nw", "Far NW Corner Block", "cityv2_house_9", -472f, -388f, 45f, 38f),
+        ScatteredGlbHousePlacement("glb_house_far_ne", "Far NE Corner Villa", "pack15_house_1", 472f, -386f, -45f, 32f),
+        ScatteredGlbHousePlacement("glb_house_far_sw", "Far SW Corner Villa", "pack15_house_9", -470f, 388f, 135f, 32f),
+        ScatteredGlbHousePlacement("glb_house_far_se", "Far SE Corner Block", "cityv2_house_0", 472f, 392f, -135f, 38f),
       )
 
     for (hp in scatteredGlbHouses) {
@@ -462,14 +506,14 @@ object NexteraWorldBuilder {
           id = "boat_offshore_patrol",
           displayName = "South Horizon Yacht",
           x = 0f,
-          z = 262f,
+          z = 572f,
           yawRad = 1.57f,
           hullColor = floatArrayOf(0.96f, 0.96f, 0.98f),
           accentColor = floatArrayOf(0.18f, 0.84f, 0.96f),
           maxSpeed = 24f,
           isAiCruise = true,
-          routeRadiusX = 145f,
-          routeRadiusZ = 24f,
+          routeRadiusX = 160f,
+          routeRadiusZ = 22f,
           routePhase = 0f,
           routeCenterX = 0f,
         ),

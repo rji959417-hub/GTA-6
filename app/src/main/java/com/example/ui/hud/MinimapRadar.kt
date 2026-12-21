@@ -327,39 +327,28 @@ fun MinimapRadar(
               drawCircle(color = GoldenHour, radius = 2.0f, center = p)
             }
           } else {
-            // Expanded 4-sided coastal reef halo around Nextera
+            // Continuous expanded 4-sided coastal reef halo around Nextera (~1120m x 1120m)
             drawRect(
               color = shallowReef,
-              topLeft = toRadar(-424f, -424f),
-              size = Size(848f * scale, 848f * scale),
+              topLeft = toRadar(-560f, -560f),
+              size = Size(1120f * scale, 1120f * scale),
             )
-            // Expanded 4-sided Nextera outer landmasses (North, South, East, West + 4 corners)
-            drawRect(color = oliveLand, topLeft = toRadar(-296f, -408f), size = Size(592f * scale, 176f * scale))
-            drawRect(color = oliveLand, topLeft = toRadar(-304f, 224f), size = Size(608f * scale, 184f * scale))
-            drawRect(color = oliveLand, topLeft = toRadar(-408f, -356f), size = Size(180f * scale, 348f * scale))
-            drawRect(color = oliveLand, topLeft = toRadar(-408f, 98f), size = Size(188f * scale, 280f * scale))
-            drawRect(color = oliveLand, topLeft = toRadar(220f, -356f), size = Size(188f * scale, 712f * scale))
-            for ((cx, cz) in listOf(Pair(-314f, -312f), Pair(314f, -312f), Pair(-314f, 314f), Pair(314f, 314f))) {
-              drawCircle(color = oliveLand, radius = 94f * scale, center = toRadar(cx, cz))
-            }
-            // Dry Nextera core landmasses
-            drawCircle(color = oliveLand, radius = 71f * scale, center = toRadar(-18f, -184f))
-            drawCircle(color = oliveLand, radius = 37f * scale, center = toRadar(-218f, 6f))
-            drawCircle(color = oliveLand, radius = 58f * scale, center = toRadar(-172f, -86f))
-            drawRect(color = oliveLand, topLeft = toRadar(-148f, -96f), size = Size(248f * scale, 236f * scale))
-            drawCircle(color = oliveLand, radius = 63f * scale, center = toRadar(-158f, 166f))
-            drawCircle(color = oliveLand, radius = 84f * scale, center = toRadar(-6f, 168f))
-            drawCircle(color = oliveLand, radius = 68f * scale, center = toRadar(146f, 134f))
-            drawCircle(color = desertSand, radius = 80f * scale, center = toRadar(164f, -14f))
-            drawCircle(color = oliveLand, radius = 58f * scale, center = toRadar(126f, -146f))
+            // Continuous flat-plain green island covering all 4 sides & corners (no water gap ring)
+            drawRect(
+              color = oliveLand,
+              topLeft = toRadar(-540f, -540f),
+              size = Size(1080f * scale, 1080f * scale),
+            )
+            drawCircle(color = desertSand, radius = 78f * scale, center = toRadar(164f, -14f))
 
-            // Carve Turbine Cove & Intellect Center South Curved Moat
-            drawCircle(color = moatTurquoise, radius = 40f * scale, center = toRadar(-162f, 6f))
+            // Carve only compact Turbine Cove, Marina Pier boat slip & tight Intellect Center Moat
+            drawCircle(color = moatTurquoise, radius = 32f * scale, center = toRadar(-162f, 6f))
+            drawCircle(color = moatTurquoise, radius = 18f * scale, center = toRadar(-198f, 100f))
             drawCircle(
               color = moatTurquoise,
               radius = 84f * scale,
               center = toRadar(-18f, -182f),
-              style = Stroke(width = 24f * scale),
+              style = Stroke(width = 21f * scale),
             )
             // Re-fill North Intellect Island core clean over moat ring
             drawCircle(color = oliveLand, radius = 69f * scale, center = toRadar(-18f, -184f))

@@ -108,6 +108,20 @@ object TerrainHeightfield {
       RoadSeg(118f, -148f, 168f, -314f, 4.5f),   // Twin Bridge -> NE Ridge Connector
       RoadSeg(24f, 204f, -22f, 322f, 4.5f),      // Deca Square -> South Outer Highway
       RoadSeg(-18f, -236f, 18f, -326f, 4.5f),    // Intellect North -> Far North Highway
+      // 67..79: Second Outer Plain Ring (±432m) & Cardinal Connecting Spurs (All 4 Sides)
+      RoadSeg(-432f, -432f, 0f, -432f, 4.8f),    // Outer North-West Highway
+      RoadSeg(0f, -432f, 432f, -432f, 4.8f),     // Outer North-East Highway
+      RoadSeg(432f, -432f, 432f, 0f, 4.8f),      // Outer East-North Highway
+      RoadSeg(432f, 0f, 432f, 432f, 4.8f),       // Outer East-South Highway
+      RoadSeg(432f, 432f, 0f, 432f, 4.8f),       // Outer South-East Highway
+      RoadSeg(0f, 432f, -432f, 432f, 4.8f),      // Outer South-West Highway
+      RoadSeg(-432f, 432f, -432f, 0f, 4.8f),     // Outer West-South Highway
+      RoadSeg(-432f, 0f, -432f, -432f, 4.8f),    // Outer West-North Highway
+      RoadSeg(18f, -326f, 0f, -432f, 4.6f),      // North Radial Connector
+      RoadSeg(-22f, 322f, 0f, 432f, 4.6f),       // South Radial Connector
+      RoadSeg(296f, 24f, 432f, 0f, 4.6f),        // East Radial Connector
+      RoadSeg(-268f, -124f, -432f, -124f, 4.6f), // West North Radial Connector
+      RoadSeg(-258f, 168f, -432f, 168f, 4.6f),   // West South Radial Connector
     )
 
   val indiaRoadSegments: List<RoadSeg> =
@@ -275,52 +289,25 @@ object TerrainHeightfield {
   private fun signedCoastDistanceNextera(x: Float, z: Float): Float {
     val warp = (valueNoise(x * 0.036f + 2.3f, z * 0.036f - 1.7f) - 0.5f) * 11.5f
 
-    val dMuseum = sdEllipse(x, z, -172f, -86f, 62f, 56f)
-    val dCenter = sdRoundBox(x, z, -24f, 22f, 126f, 118f, 34f)
-    val dGrav = sdEllipse(x, z, -158f, 166f, 68f, 58f)
-    val dSouth = sdEllipse(x, z, -6f, 168f, 108f, 60f)
-    val dMud = sdEllipse(x, z, 146f, 134f, 68f, 70f)
-    val dEast = sdEllipse(x, z, 164f, -14f, 74f, 122f)
-    val dTwin = sdEllipse(x, z, 126f, -146f, 64f, 56f)
+    // Continuous expanded 4-sided plain island (~1080m x 1080m), filling all surrounding ocean gaps
+    var mainland = sdRoundBox(x, z, 0f, 0f, 540f, 540f, 64f)
 
-    var mainland =
-      min(
-        min(min(dMuseum, dCenter), min(dGrav, dSouth)),
-        min(min(dMud, dEast), dTwin),
-      )
-
-    val dTurbineCove = sdEllipse(x, z, -162f, 6f, 34f, 44f)
+    // Keep only compact scenic landmark water right under the Turbine Red Bridge & Marina Pier dock
+    val dTurbineCove = sdEllipse(x, z, -162f, 6f, 26f, 38f)
     mainland = max(mainland, -dTurbineCove)
 
+    val dMarinaSlip = sdEllipse(x, z, -198f, 100f, 22f, 14f)
+    mainland = max(mainland, -dMarinaSlip)
+
+    // Keep tight curved Intellect Center moat right beneath the 3 moat bridges
     val rIntellect = hypot(x + 18f, z + 182f)
-    val inSouthMoatArc = z > -186f && x in -116f..78f
+    val inSouthMoatArc = z > -186f && x in -112f..74f
     if (inSouthMoatArc) {
-      val dMoat = abs(rIntellect - 84f) - 12.5f
+      val dMoat = abs(rIntellect - 84f) - 10.5f
       mainland = max(mainland, -dMoat)
     }
 
-    val dIntellectIsland = sdEllipse(x, z, -18f, -184f, 74f, 66f)
-    val dTurbineIsland = sdEllipse(x, z, -218f, 6f, 33f, 44f)
-    val dPierApproach = sdBox(x, z, -198f, 62f, 8f, 10f)
-
-    // Expanded 4-Sided Nextera Outer Landmass (North, South, East, West + 4 Corners, ~820m x 820m)
-    val dNorthExpand = sdRoundBox(x, z, 0f, -322f, 296f, 88f, 44f)
-    val dSouthExpand = sdRoundBox(x, z, 0f, 316f, 304f, 92f, 44f)
-    val dWestNorthExpand = sdRoundBox(x, z, -318f, -182f, 90f, 174f, 42f)
-    val dWestSouthExpand = sdRoundBox(x, z, -314f, 238f, 94f, 140f, 42f)
-    val dEastExpand = sdRoundBox(x, z, 314f, 0f, 94f, 356f, 46f)
-    val dCornerNW = sdEllipse(x, z, -314f, -312f, 96f, 96f)
-    val dCornerNE = sdEllipse(x, z, 314f, -312f, 96f, 96f)
-    val dCornerSW = sdEllipse(x, z, -314f, 314f, 96f, 96f)
-    val dCornerSE = sdEllipse(x, z, 314f, 314f, 96f, 96f)
-    val dFourSideExpand =
-      min(
-        min(min(dNorthExpand, dSouthExpand), min(dWestNorthExpand, dWestSouthExpand)),
-        min(dEastExpand, min(min(dCornerNW, dCornerNE), min(dCornerSW, dCornerSE))),
-      )
-
-    val landDist = min(min(mainland, min(dIntellectIsland, dTurbineIsland)), min(dPierApproach, dFourSideExpand))
-    return landDist + warp
+    return mainland + warp
   }
 
   private fun signedCoastDistanceIndia(x: Float, z: Float): Float {
@@ -390,8 +377,8 @@ object TerrainHeightfield {
     return landDist + warp
   }
 
-  // Flat foundation pads for the 25 individual file-based GLB houses spread across expanded Nextera
-  // (Center, North, South, East, West sides & all 4 corners in 1-2 house compounds)
+  // Flat foundation pads for all 57 individual file-based GLB houses spread across expanded Nextera
+  // (Center, filled inner gap ring, all 4 expanded plains, inner corners & far outer corners)
   val nexteraGlbHousePads =
     arrayOf(
       // Center (bich me)
@@ -420,11 +407,49 @@ object TerrainHeightfield {
       floatArrayOf(328f, -44f, 16f, 16f),
       floatArrayOf(282f, 98f, 21f, 21f),
       floatArrayOf(342f, 154f, 19f, 19f),
-      // 4 Outer Corners (kinaro per)
+      // 4 Inner Corners
       floatArrayOf(-312f, -304f, 22f, 22f),
       floatArrayOf(296f, -302f, 22f, 22f),
       floatArrayOf(-294f, 318f, 22f, 22f),
       floatArrayOf(298f, 306f, 20f, 20f),
+      // 8 Filled Inner Water-Gap Ring Pads
+      floatArrayOf(-148f, -238f, 17f, 17f),
+      floatArrayOf(68f, -242f, 17f, 17f),
+      floatArrayOf(-112f, 246f, 17f, 17f),
+      floatArrayOf(92f, 248f, 19f, 19f),
+      floatArrayOf(-246f, -68f, 16f, 16f),
+      floatArrayOf(-246f, 118f, 16f, 16f),
+      floatArrayOf(242f, -44f, 16f, 16f),
+      floatArrayOf(242f, 66f, 16f, 16f),
+      // 6 Outer North Plain Pads
+      floatArrayOf(-256f, -392f, 21f, 21f),
+      floatArrayOf(-152f, -474f, 17f, 17f),
+      floatArrayOf(-48f, -392f, 16f, 16f),
+      floatArrayOf(56f, -476f, 21f, 21f),
+      floatArrayOf(172f, -394f, 18f, 18f),
+      floatArrayOf(268f, -472f, 17f, 17f),
+      // 6 Outer South Plain Pads
+      floatArrayOf(-252f, 472f, 17f, 17f),
+      floatArrayOf(-138f, 392f, 21f, 21f),
+      floatArrayOf(-38f, 474f, 18f, 18f),
+      floatArrayOf(72f, 394f, 16f, 16f),
+      floatArrayOf(176f, 474f, 21f, 21f),
+      floatArrayOf(272f, 392f, 17f, 17f),
+      // 4 Outer West Plain Pads
+      floatArrayOf(-388f, -204f, 17f, 17f),
+      floatArrayOf(-476f, -68f, 21f, 21f),
+      floatArrayOf(-388f, 52f, 18f, 18f),
+      floatArrayOf(-476f, 224f, 21f, 21f),
+      // 4 Outer East Plain Pads
+      floatArrayOf(474f, -212f, 21f, 21f),
+      floatArrayOf(388f, -64f, 18f, 18f),
+      floatArrayOf(476f, 76f, 21f, 21f),
+      floatArrayOf(388f, 218f, 18f, 18f),
+      // 4 Far Outer Corner Pads
+      floatArrayOf(-472f, -388f, 22f, 22f),
+      floatArrayOf(472f, -386f, 19f, 19f),
+      floatArrayOf(-470f, 388f, 19f, 19f),
+      floatArrayOf(472f, 392f, 22f, 22f),
     )
 
   private val indiaLandmarkPads =
@@ -542,12 +567,12 @@ object TerrainHeightfield {
 
   private fun elevationAtNextera(x: Float, z: Float): Float {
     val coast = signedCoastDistanceNextera(x, z)
+    val outerDist = max(abs(x), abs(z))
     if (coast > 8.5f) {
-      val outerDist = max(abs(x), abs(z))
-      if (outerDist <= 460f) {
+      if (outerDist <= 560f) {
         return -1.18f
       }
-      val ringMask = smoothstep(465f, 540f, outerDist) * (1f - smoothstep(875f, 935f, outerDist) * 0.45f)
+      val ringMask = smoothstep(565f, 660f, outerDist) * (1f - smoothstep(1060f, 1140f, outerDist) * 0.45f)
       val archNoise = fbm(x * 0.0068f + 1.9f, z * 0.0068f - 4.3f)
       val islandBand = smoothstep(0.38f, 0.72f, archNoise)
       val ridge = ridged(x * 0.015f - 3.1f, z * 0.015f + 2.7f)
@@ -563,7 +588,11 @@ object TerrainHeightfield {
     val macroHills = (fbm(x * 0.018f + 3.7f, z * 0.018f - 1.9f) - 0.32f) * 7.8f
     val ridgeDetail = ridged(x * 0.042f - 2.1f, z * 0.042f + 4.4f) * 3.2f
     val microUneven = (valueNoise(x * 0.14f, z * 0.14f) - 0.5f) * 0.62f
-    var hillHeight = max(0f, macroHills + ridgeDetail + microUneven) * smoothstep(-1.5f, -12.0f, coast)
+    val coreHill = max(0f, macroHills + ridgeDetail + microUneven)
+    // Smooth flat plain surface across all 4 newly expanded sides (beyond ~205..255m)
+    val outerPlainBlend = smoothstep(205f, 255f, outerDist)
+    val outerFlatHill = max(0f, (fbm(x * 0.012f + 1.1f, z * 0.012f - 2.3f) - 0.35f) * 1.15f)
+    var hillHeight = (coreHill * (1f - outerPlainBlend) + outerFlatHill * outerPlainBlend) * smoothstep(-1.5f, -12.0f, coast)
 
     hillHeight += gaussianPeak(x, z, -18f, -226f, 36f, 13.5f)
     hillHeight += gaussianPeak(x, z, -56f, -196f, 24f, 6.2f)
