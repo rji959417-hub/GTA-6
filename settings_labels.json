@@ -1,0 +1,149 @@
+{
+  "_notes": "Old label -> new label for the NS Arena Settings screens. Internal setting keys and saved values must NOT change, only the visible text. Items marked CHECK need your confirmation.",
+  "categories": {
+    "In-Match": "Gameplay",
+    "Display": "Visuals",
+    "Sound": "Audio",
+    "Recording": "Capture",
+    "Notification": "Alerts",
+    "Account & Basic": "Profile & Privacy"
+  },
+  "gameplay_tabs": {
+    "HUD": "Layout",
+    "Controls": "Controls",
+    "Information": "Combat Info",
+    "Sensitivity": "Aim Speed",
+    "Auto Pickup": "Auto Loot",
+    "Vibration": "Haptics"
+  },
+  "layout": {
+    "HUD 1/2/3/4": "Layout 1/2/3/4",
+    "Custom": "Edit Layout",
+    "More HUD": "More Layouts"
+  },
+  "visuals": {
+    "Graphics": "Quality",
+    "Smooth / Standard / Ultra / Max": "Lite / Balanced / High / Ultra",
+    "Collection Special Effects": "Cosmetic Effects",
+    "High FPS": "Frame Rate",
+    "Normal / Enhanced / High": "30 / 45 / 60",
+    "Minimap": "Mini Radar",
+    "North Up / Rotating": "Fixed North / Follow Player",
+    "Visual Effects": "Particle Effects",
+    "Special Display Settings": "Screen Options",
+    "Notch Screen": "Safe Area (notch)",
+    "Lobby Style": "Lobby Mode",
+    "Classic / Dynamic": "Static / Animated",
+    "Display your own lobby": "Show my operator in lobby",
+    "Display team leader's lobby": "Show squad leader's lobby"
+  },
+  "audio": {
+    "Play my emote's sounds only": "Only my emote sounds",
+    "Voice Chat": "Voice Comms",
+    "Push to Talk": "Push to Talk",
+    "Voice": "Mic Volume",
+    "Active in Device Background": "Keep voice on in background",
+    "Block players with low Behavior Rating by default": "Auto-mute low-rated players",
+    "Quick Messages": "Quick Comms"
+  },
+  "capture": {
+    "Replay": "Match Replay",
+    "Highlight Moments": "Auto Clips",
+    "Record Voice Audio": "Record Voice"
+  },
+  "alerts": {
+    "Friend Recommendation via Friends System": "Friend suggestions",
+    "Chat Bubble": "Chat bubbles",
+    "Recommend Friends After Matches": "Suggest friends after match",
+    "Recommend Teams After Matches": "Suggest squads after match",
+    "Out-Of-Match Vibration": "Lobby vibration",
+    "Team-up Recommendation": "Squad suggestions",
+    "Team Invitations": "Squad Invites",
+    "Team Join Requests": "Join Requests",
+    "Push Notification": "Push Alerts",
+    "Diamond Membership": "Elite Pass reminders",
+    "Offline Friend Notification": "Friend online alerts",
+    "Veteran Return Notification to Friends": "Comeback alerts"
+  },
+  "controls": {
+    "Hold Fire to Scope (Sniper Rifles)": "Scope while holding fire (snipers)",
+    "Drag Headshot (Fire Drag Up)": "Fire-drag aim up",
+    "Assistance": "Quick Actions",
+    "Quick Weapon Switch Button": "Quick Swap button",
+    "Quick Reload Button": "Quick Reload button",
+    "Reload Progress on Crosshair": "Reload ring on crosshair",
+    "Free Camera Button": "Free Look button",
+    "Left Wheel Setting": "Joystick Type",
+    "Dynamic / Mixed": "Floating / Fixed",
+    "Run Mode": "Sprint Mode",
+    "Tap / Drag / Mixed": "Tap / Drag / Hybrid",
+    "Vehicle Controls": "Vehicle Steering",
+    "Two-handed / One-handed": "Dual-thumb / Single-thumb",
+    "Customize": "Edit"
+  },
+  "combat_info": {
+    "Smart Message Suggestions": "Smart quick comms",
+    "Teammate Nickname": "Squad name tags",
+    "Enemy Outline": "Enemy highlight",
+    "Display SP number first": "Show score number first (CHECK: confirm what this option does in your game)",
+    "Scoreboard": "Scoreboard",
+    "Access Type": "Open with",
+    "Off / Tap / Hold": "Off / Tap / Hold"
+  },
+  "aim_speed": {
+    "General": "Base Aim",
+    "Red Dot": "Reflex Sight",
+    "2x Scope": "2x Scope",
+    "4x Scope": "4x Scope",
+    "Sniper Scope": "Sniper Scope",
+    "Free Look": "Free Look",
+    "Reset": "Reset"
+  },
+  "auto_loot": {
+    "Classic Modes / Team Clash Modes": "Battle Royale / Team Duel",
+    "Weapons": "Guns",
+    "Ammo": "Ammo",
+    "Armor and Backpacks": "Armor & Packs",
+    "Attachments": "Attachments",
+    "Auto Pickup Speed": "Loot Speed",
+    "Default / Fast": "Normal / Fast"
+  },
+  "haptics": {
+    "Vibration": "Haptics",
+    "Gunshot Haptics": "Gunfire",
+    "Damage Impact": "Hit Feedback",
+    "Vehicle & Drift": "Vehicles"
+  },
+  "profile": {
+    "Protection of Minors": "Age & Safety",
+    "Age range": "Age group",
+    "Language": "Language",
+    "Tools": "Tools",
+    "Settings Sync": "Cloud Settings",
+    "Upload / Download": "Save / Restore",
+    "Auto-Upload Setting": "Auto-save settings",
+    "Visibility": "Privacy",
+    "Allow Friends to Spectate": "Let friends spectate",
+    "Allow Others to View Role": "Profile visibility",
+    "Private / Public": "Private / Public",
+    "Allow other players to follow you in-match": "Let others join your match",
+    "Don't Allow / Friends Only / All Players": "Nobody / Friends / Everyone",
+    "Network Setting": "Network",
+    "Optimization": "Network Boost",
+    "Report Network Issues": "Report connection problem",
+    "Login History": "Login History",
+    "Recovery email": "Recovery email",
+    "Bind": "Link",
+    "Customer Service": "Help & Support",
+    "Connect with Play Games": "Keep exactly as Google requires (Google Play Games branding)"
+  },
+  "keep_as_is": [
+    "Settings",
+    "Push to Talk",
+    "Terms of Service",
+    "Privacy Policy",
+    "Delete Account",
+    "Language names",
+    "Crosshair preview caption"
+  ]
+}
