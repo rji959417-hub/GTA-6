@@ -21,13 +21,16 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ExitToApp
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -37,12 +40,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -52,7 +58,6 @@ import com.example.game.state.HudSnapshot
 import com.example.game.state.TimeOfDayPreset
 import com.example.game.state.WeatherMode
 import com.example.game.voice.VoiceChatUiState
-import com.example.ui.theme.TacticalCondensedFontFamily
 import kotlinx.coroutines.delay
 
 @Composable
@@ -102,13 +107,47 @@ fun FreeFireSettingsOverlay(
     modifier =
       Modifier.fillMaxSize()
         .background(
-          Brush.horizontalGradient(
-            0.0f to Color(0xF01C1314),
-            0.35f to Color(0xEC131620),
-            0.75f to Color(0xEA171820),
-            1.0f to Color(0xF0201614),
+          Brush.linearGradient(
+            0.0f to CyberBackdropTop,
+            0.48f to CyberBackdropMid,
+            1.0f to CyberBackdropBot,
           )
         )
+        .drawBehind {
+          // Subtle cyber radial glows + faint grid overlay
+          drawCircle(
+            brush =
+              Brush.radialGradient(
+                colors = listOf(CyberCyan.copy(alpha = 0.08f), Color.Transparent),
+                center = Offset(size.width * 0.14f, size.height * 0.18f),
+                radius = size.maxDimension * 0.42f,
+              ),
+            radius = size.maxDimension * 0.42f,
+            center = Offset(size.width * 0.14f, size.height * 0.18f),
+          )
+          drawCircle(
+            brush =
+              Brush.radialGradient(
+                colors = listOf(CyberMagenta.copy(alpha = 0.07f), Color.Transparent),
+                center = Offset(size.width * 0.88f, size.height * 0.85f),
+                radius = size.maxDimension * 0.36f,
+              ),
+            radius = size.maxDimension * 0.36f,
+            center = Offset(size.width * 0.88f, size.height * 0.85f),
+          )
+          val step = 42.dp.toPx()
+          val gridCol = CyberCyan.copy(alpha = 0.032f)
+          var x = 0f
+          while (x < size.width) {
+            drawLine(gridCol, Offset(x, 0f), Offset(x, size.height), strokeWidth = 1f)
+            x += step
+          }
+          var y = 0f
+          while (y < size.height) {
+            drawLine(gridCol, Offset(0f, y), Offset(size.width, y), strokeWidth = 1f)
+            y += step
+          }
+        }
         .clickable(
           interactionSource = remember { MutableInteractionSource() },
           indication = null,
@@ -120,55 +159,105 @@ fun FreeFireSettingsOverlay(
         .testTag("freefire_settings_overlay"),
   ) {
     BoxWithConstraints(
-      modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 6.dp)
+      modifier = Modifier.fillMaxSize().padding(horizontal = 10.dp, vertical = 6.dp)
     ) {
       val compact = maxHeight <= 500.dp || maxWidth <= 950.dp
-      val sidebarWidth = if (compact) 136.dp else 168.dp
+      val railWidth = if (compact) 78.dp else 90.dp
 
       Column(modifier = Modifier.fillMaxSize()) {
         // -----------------------------------------------------------
-        // TOP HEADER: SETTINGS + Diagonal Gold-Bordered Close 'X'
+        // TOP HEADER: Cyber accent title + Close button
         // -----------------------------------------------------------
         Row(
           verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.End,
-          modifier = Modifier.fillMaxWidth().height(if (compact) 28.dp else 34.dp),
+          horizontalArrangement = Arrangement.SpaceBetween,
+          modifier = Modifier.fillMaxWidth().height(if (compact) 30.dp else 36.dp),
         ) {
-          Text(
-            text = "SETTINGS",
-            fontFamily = TacticalCondensedFontFamily,
-            fontWeight = FontWeight.Bold,
-            fontSize = if (compact) 12.5.sp else 14.sp,
-            letterSpacing = 0.8.sp,
-            color = Color(0xFFF3F6FA),
-          )
-          Spacer(modifier = Modifier.width(12.dp))
-          SettingsDiagonalCloseButton(
-            onClick = onClose,
-            modifier = Modifier.size(if (compact) 28.dp else 32.dp),
-          )
+          Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.padding(start = 6.dp),
+          ) {
+            Box(
+              modifier =
+                Modifier.width(3.dp)
+                  .height(if (compact) 14.dp else 16.dp)
+                  .background(CyberCyan)
+            )
+            Text(
+              text = "Settings",
+              fontFamily = CyberTitleFont,
+              fontWeight = FontWeight.Bold,
+              fontSize = if (compact) 13.sp else 15.sp,
+              letterSpacing = 1.6.sp,
+              color = CyberText,
+            )
+            Box(
+              modifier =
+                Modifier.width(42.dp)
+                  .height(1.dp)
+                  .background(Brush.horizontalGradient(listOf(CyberCyan.copy(alpha = 0.8f), Color.Transparent)))
+            )
+          }
+
+          Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+          ) {
+            Text(
+              text = activeSection.label.uppercase(),
+              fontFamily = CyberTitleFont,
+              fontWeight = FontWeight.SemiBold,
+              fontSize = if (compact) 9.5.sp else 10.5.sp,
+              letterSpacing = 1.2.sp,
+              color = CyberMagenta,
+            )
+            SettingsCyberCloseButton(
+              onClick = onClose,
+              modifier = Modifier.minimumInteractiveComponentSize().size(if (compact) 28.dp else 32.dp),
+            )
+          }
         }
 
+        // Thin cyan header divider
+        Box(
+          modifier =
+            Modifier.fillMaxWidth()
+              .padding(vertical = 3.dp)
+              .height(1.dp)
+              .background(
+                Brush.horizontalGradient(
+                  listOf(CyberCyan.copy(alpha = 0.65f), CyberCyan.copy(alpha = 0.18f), CyberMagenta.copy(alpha = 0.45f))
+                )
+              )
+        )
+
         // -----------------------------------------------------------
-        // BODY: LEFT NAVIGATION RAIL + RIGHT CONTENT PANE
+        // BODY: LEFT HEXAGON ICON RAIL + RIGHT GLASS CONTENT PANE
         // -----------------------------------------------------------
         Row(
-          modifier = Modifier.fillMaxSize(),
-          horizontalArrangement = Arrangement.spacedBy(if (compact) 10.dp else 14.dp),
+          modifier = Modifier.weight(1f).fillMaxWidth().padding(top = 4.dp),
+          horizontalArrangement = Arrangement.spacedBy(if (compact) 8.dp else 12.dp),
         ) {
-          // LEFT SIDEBAR
+          // LEFT VERTICAL ICON RAIL
           Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.SpaceBetween,
             modifier =
-              Modifier.width(sidebarWidth)
+              Modifier.width(railWidth)
                 .fillMaxHeight()
-                .padding(top = 2.dp, bottom = 4.dp),
+                .cyberGlassPanel(cutPx = 14f, fillColor = Color(0xA8050D1E))
+                .padding(vertical = 6.dp, horizontal = 3.dp),
           ) {
-            Column(verticalArrangement = Arrangement.spacedBy(if (compact) 3.dp else 5.dp)) {
+            Column(
+              horizontalAlignment = Alignment.CenterHorizontally,
+              verticalArrangement = Arrangement.spacedBy(if (compact) 2.dp else 4.dp),
+              modifier = Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
+            ) {
               FreeFireSettingsSection.entries.forEach { section ->
                 val isSelected = section == activeSection
-                SettingsLeftNavItem(
-                  label = section.label,
+                SettingsHexRailItem(
+                  section = section,
                   selected = isSelected,
                   compact = compact,
                   onClick = { activeSection = section },
@@ -177,109 +266,103 @@ fun FreeFireSettingsOverlay(
               }
             }
 
-            // Bottom-Left: Globe + INDIA, Player Name + Exit icon
+            // Bottom Region + Operator shortcut
             Column(
-              verticalArrangement = Arrangement.spacedBy(4.dp),
-              modifier = Modifier.fillMaxWidth().padding(start = 6.dp, bottom = 2.dp),
+              horizontalAlignment = Alignment.CenterHorizontally,
+              verticalArrangement = Arrangement.spacedBy(2.dp),
+              modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
             ) {
               Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                horizontalArrangement = Arrangement.spacedBy(3.dp),
               ) {
                 Icon(
                   imageVector = Icons.Filled.Language,
                   contentDescription = "Region India",
-                  tint = Color(0xFF7D8596),
-                  modifier = Modifier.size(13.dp),
+                  tint = CyberCyan.copy(alpha = 0.72f),
+                  modifier = Modifier.size(10.dp),
                 )
                 Text(
                   text = "INDIA",
-                  fontFamily = TacticalCondensedFontFamily,
+                  fontFamily = CyberBodyFont,
                   fontWeight = FontWeight.Bold,
-                  fontSize = 10.5.sp,
-                  color = Color(0xFF8B93A4),
+                  fontSize = 8.5.sp,
+                  color = CyberTextMuted,
                 )
               }
               Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalArrangement = Arrangement.Center,
                 modifier =
-                  Modifier.clickable { activeSection = FreeFireSettingsSection.ACCOUNT_BASIC }
-                    .padding(vertical = 2.dp),
+                  Modifier.fillMaxWidth()
+                    .clickable { activeSection = FreeFireSettingsSection.ACCOUNT_BASIC }
+                    .padding(horizontal = 3.dp, vertical = 1.dp),
               ) {
                 Text(
                   text = displayName,
-                  fontFamily = TacticalCondensedFontFamily,
+                  fontFamily = CyberBodyFont,
                   fontWeight = FontWeight.Bold,
-                  fontSize = 11.5.sp,
-                  color = Color(0xFFCFD6E3),
+                  fontSize = 8.5.sp,
+                  color = CyberText.copy(alpha = 0.85f),
                   maxLines = 1,
                   overflow = TextOverflow.Ellipsis,
                   modifier = Modifier.weight(1f, fill = false),
                 )
+                Spacer(modifier = Modifier.width(2.dp))
                 Icon(
                   imageVector = Icons.AutoMirrored.Filled.ExitToApp,
-                  contentDescription = "Account / Close Settings",
-                  tint = Color(0xFFD5DCE8),
-                  modifier =
-                    Modifier.size(15.dp)
-                      .clickable(onClick = onClose),
+                  contentDescription = "Close Settings",
+                  tint = CyberCyan,
+                  modifier = Modifier.size(12.dp).clickable(onClick = onClose),
                 )
               }
             }
           }
 
-          // Vertical faint divider
-          Box(
-            modifier =
-              Modifier.width(1.dp)
-                .fillMaxHeight()
-                .background(Color(0x22FFFFFF)),
-          )
-
           // RIGHT CONTENT AREA
           Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
             if (activeSection == FreeFireSettingsSection.IN_MATCH) {
-              // Top Horizontal Sub-Tab Strip: HUD | CONTROLS | INFORMATION | SENSITIVITY | AUTO PICKUP | VIBRATION
+              // Pill-shaped Gameplay sub-tabs: Layout | Controls | Combat Info | Aim Speed | Auto Loot | Haptics
               Row(
-                verticalAlignment = Alignment.Bottom,
-                horizontalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 8.dp),
-                modifier = Modifier.fillMaxWidth().height(if (compact) 26.dp else 30.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(if (compact) 5.dp else 7.dp),
+                modifier = Modifier.fillMaxWidth().height(if (compact) 28.dp else 32.dp),
               ) {
                 InMatchSubTab.entries.forEach { tab ->
                   val isActive = tab == activeInMatchTab
-                  SettingsTopSubTab(
+                  SettingsPillSubTab(
                     label = tab.label,
                     selected = isActive,
                     compact = compact,
                     onClick = { activeInMatchTab = tab },
-                    modifier = Modifier.weight(1f).fillMaxHeight(),
+                    modifier = Modifier.weight(1f),
                     testTagName = "settings_subtab_${tab.name.lowercase()}",
                   )
                 }
               }
 
-              // Gold-accent thin baseline divider below sub-tabs
+              // Thin glowing cyan baseline divider below pill tabs
               Box(
                 modifier =
                   Modifier.fillMaxWidth()
-                    .height(1.2.dp)
+                    .padding(top = 4.dp, bottom = 3.dp)
+                    .height(1.dp)
                     .background(
                       Brush.horizontalGradient(
-                        listOf(SettingsGoldAmber, Color(0x55FFFFFF), Color(0x22FFFFFF))
+                        listOf(CyberCyan.copy(alpha = 0.85f), CyberCyan.copy(alpha = 0.25f), Color.Transparent)
                       )
                     ),
               )
 
               if (activeInMatchTab == InMatchSubTab.HUD) {
-                // HUD 1..4 2x2 Grid + Floating Switch Pill + Bottom-Right MORE HUD button
-                Box(modifier = Modifier.weight(1f).fillMaxWidth().padding(top = 5.dp)) {
+                // Layout 1..4 2x2 Grid + Floating Switch Pill + Bottom-Right More Layouts button
+                Box(modifier = Modifier.weight(1f).fillMaxWidth().padding(top = 3.dp)) {
                   Column(
-                    verticalArrangement = Arrangement.spacedBy(if (compact) 5.dp else 7.dp),
+                    verticalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 8.dp),
                     modifier = Modifier.fillMaxSize(),
                   ) {
                     Row(
-                      horizontalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 8.dp),
+                      horizontalArrangement = Arrangement.spacedBy(if (compact) 7.dp else 10.dp),
                       modifier = Modifier.weight(1f).fillMaxWidth(),
                     ) {
                       FreeFireHudPresetCard(
@@ -288,7 +371,7 @@ fun FreeFireSettingsOverlay(
                         hud = hud,
                         onSelect = {
                           onSelectHudSlot(1)
-                          switchToastText = "Switched to HUD 1"
+                          switchToastText = "Switched to Layout 1"
                         },
                         onOpenCustom = onOpenCustomHud,
                         modifier = Modifier.weight(1f).fillMaxHeight(),
@@ -299,7 +382,7 @@ fun FreeFireSettingsOverlay(
                         hud = hud,
                         onSelect = {
                           onSelectHudSlot(2)
-                          switchToastText = "Switched to HUD 2"
+                          switchToastText = "Switched to Layout 2"
                         },
                         onOpenCustom = onOpenCustomHud,
                         modifier = Modifier.weight(1f).fillMaxHeight(),
@@ -307,7 +390,7 @@ fun FreeFireSettingsOverlay(
                     }
 
                     Row(
-                      horizontalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 8.dp),
+                      horizontalArrangement = Arrangement.spacedBy(if (compact) 7.dp else 10.dp),
                       modifier = Modifier.weight(1f).fillMaxWidth(),
                     ) {
                       FreeFireHudPresetCard(
@@ -316,7 +399,7 @@ fun FreeFireSettingsOverlay(
                         hud = hud,
                         onSelect = {
                           onSelectHudSlot(3)
-                          switchToastText = "Switched to HUD 3"
+                          switchToastText = "Switched to Layout 3"
                         },
                         onOpenCustom = onOpenCustomHud,
                         modifier = Modifier.weight(1f).fillMaxHeight(),
@@ -327,63 +410,47 @@ fun FreeFireSettingsOverlay(
                         hud = hud,
                         onSelect = {
                           onSelectHudSlot(4)
-                          switchToastText = "Switched to HUD 4"
+                          switchToastText = "Switched to Layout 4"
                         },
                         onOpenCustom = onOpenCustomHud,
                         modifier = Modifier.weight(1f).fillMaxHeight(),
                       )
                     }
 
-                    // Bottom-Right MORE HUD button
+                    // Bottom-Right More Layouts button
                     Row(
                       horizontalArrangement = Arrangement.End,
                       verticalAlignment = Alignment.CenterVertically,
-                      modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
+                      modifier = Modifier.fillMaxWidth().padding(top = 1.dp),
                     ) {
-                      Box(
-                        contentAlignment = Alignment.Center,
-                        modifier =
-                          Modifier.height(if (compact) 28.dp else 32.dp)
-                            .width(if (compact) 114.dp else 132.dp)
-                            .clip(RoundedCornerShape(2.dp))
-                            .background(
-                              Brush.verticalGradient(listOf(Color(0xFFFFCA1A), Color(0xFFFFA800)))
-                            )
-                            .border(0.9.dp, Color(0xAAFFE98A), RoundedCornerShape(2.dp))
-                            .clickable(onClick = onOpenCustomHud)
-                            .testTag("settings_more_hud_button"),
-                      ) {
-                        Text(
-                          text = "MORE HUD",
-                          fontFamily = TacticalCondensedFontFamily,
-                          fontWeight = FontWeight.ExtraBold,
-                          fontSize = if (compact) 11.sp else 12.sp,
-                          letterSpacing = 0.6.sp,
-                          color = Color(0xFF141414),
-                        )
-                      }
+                      CyberActionButton(
+                        label = "More Layouts",
+                        onClick = onOpenCustomHud,
+                        accentColor = CyberCyan,
+                        filled = true,
+                        testTagName = "settings_more_hud_button",
+                        modifier = Modifier.height(if (compact) 28.dp else 32.dp),
+                      )
                     }
                   }
 
-                  // Floating "Switched to HUD X" banner centered at top when user taps a HUD card
                   val toast = switchToastText
                   if (toast != null) {
                     Box(
                       contentAlignment = Alignment.Center,
                       modifier =
                         Modifier.align(Alignment.TopCenter)
-                          .padding(top = 2.dp)
-                          .background(Color(0xE812141B), RoundedCornerShape(2.dp))
-                          .border(1.dp, Color(0xFFB59438), RoundedCornerShape(2.dp))
-                          .padding(horizontal = 14.dp, vertical = 3.dp)
+                          .padding(top = 4.dp)
+                          .cyberGlassPanel(cutPx = 8f, highlighted = true, fillColor = Color(0xE6081428))
+                          .padding(horizontal = 16.dp, vertical = 4.dp)
                           .testTag("settings_switched_hud_toast"),
                     ) {
                       Text(
                         text = toast,
-                        fontFamily = TacticalCondensedFontFamily,
+                        fontFamily = CyberBodyFont,
                         fontWeight = FontWeight.Bold,
-                        fontSize = 11.sp,
-                        color = Color(0xFFF6F7FA),
+                        fontSize = 11.5.sp,
+                        color = CyberText,
                       )
                     }
                   }
@@ -501,7 +568,7 @@ fun FreeFireSettingsOverlay(
                 onToggleSpeakerMute = onToggleSpeakerMute,
                 onResetAllSettings = {
                   onResetAllSettings()
-                  switchToastText = "Switched to HUD 4"
+                  switchToastText = "Switched to Layout 4"
                 },
               )
             }
@@ -513,56 +580,45 @@ fun FreeFireSettingsOverlay(
 }
 
 @Composable
-private fun SettingsLeftNavItem(
-  label: String,
+private fun SettingsHexRailItem(
+  section: FreeFireSettingsSection,
   selected: Boolean,
   compact: Boolean,
   onClick: () -> Unit,
   testTagName: String,
 ) {
-  Box(
-    contentAlignment = Alignment.CenterStart,
+  Column(
+    horizontalAlignment = Alignment.CenterHorizontally,
+    verticalArrangement = Arrangement.spacedBy(2.dp),
     modifier =
       Modifier.fillMaxWidth()
-        .height(if (compact) 30.dp else 35.dp)
+        .clip(RoundedCornerShape(8.dp))
+        .background(if (selected) CyberMagenta.copy(alpha = 0.14f) else Color.Transparent)
         .clickable(onClick = onClick)
+        .padding(vertical = if (compact) 4.dp else 6.dp, horizontal = 2.dp)
         .testTag(testTagName),
   ) {
-    if (selected) {
-      Canvas(modifier = Modifier.fillMaxSize()) {
-        val w = size.width
-        val h = size.height
-        val slant = 8f
-        val banner =
-          Path().apply {
-            moveTo(0f, 0f)
-            lineTo(w - slant, 0f)
-            lineTo(w, h * 0.28f)
-            lineTo(w, h)
-            lineTo(0f, h)
-            close()
-          }
-        drawPath(banner, color = SettingsGoldAmber)
-        // Subtle left highlight edge
-        drawRect(Color(0xFFFFE270), topLeft = Offset.Zero, size = androidx.compose.ui.geometry.Size(3f, h))
-      }
-    }
+    CyberHexNavIcon(
+      section = section,
+      selected = selected,
+      size = if (compact) 28.dp else 34.dp,
+    )
     Text(
-      text = label,
-      fontFamily = TacticalCondensedFontFamily,
-      fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.Bold,
-      fontSize = if (compact) 11.5.sp else 12.5.sp,
-      letterSpacing = 0.4.sp,
-      color = if (selected) Color(0xFF141414) else Color(0xFFE9EEF7),
-      maxLines = 1,
+      text = section.label,
+      fontFamily = CyberBodyFont,
+      fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+      fontSize = if (compact) 8.5.sp else 9.5.sp,
+      lineHeight = if (compact) 9.5.sp else 11.sp,
+      color = if (selected) CyberText else CyberTextMuted,
+      textAlign = TextAlign.Center,
+      maxLines = 2,
       overflow = TextOverflow.Ellipsis,
-      modifier = Modifier.padding(horizontal = 12.dp),
     )
   }
 }
 
 @Composable
-private fun SettingsTopSubTab(
+private fun SettingsPillSubTab(
   label: String,
   selected: Boolean,
   compact: Boolean,
@@ -574,59 +630,48 @@ private fun SettingsTopSubTab(
     contentAlignment = Alignment.Center,
     modifier =
       modifier
+        .height(if (compact) 26.dp else 30.dp)
+        .drawBehind {
+          if (selected) {
+            drawRoundRect(
+              color = CyberMagenta.copy(alpha = 0.25f),
+              topLeft = Offset(-2f, -2f),
+              size = androidx.compose.ui.geometry.Size(size.width + 4f, size.height + 4f),
+              cornerRadius = androidx.compose.ui.geometry.CornerRadius(size.height * 0.6f),
+            )
+          }
+        }
+        .clip(RoundedCornerShape(50))
+        .background(
+          if (selected) {
+            Brush.horizontalGradient(listOf(CyberMagenta.copy(alpha = 0.36f), CyberMagenta.copy(alpha = 0.20f)))
+          } else {
+            Brush.horizontalGradient(listOf(CyberGlassBg, CyberGlassBg))
+          }
+        )
+        .border(
+          width = if (selected) 1.2.dp else 0.8.dp,
+          color = if (selected) CyberMagenta else CyberCyanBorder,
+          shape = RoundedCornerShape(50),
+        )
         .clickable(onClick = onClick)
+        .padding(horizontal = 4.dp)
         .testTag(testTagName),
   ) {
-    if (selected) {
-      Canvas(modifier = Modifier.fillMaxSize()) {
-        val w = size.width
-        val h = size.height
-        val cut = 8f
-        val tabBg =
-          Path().apply {
-            moveTo(0f, 0f)
-            lineTo(w - cut, 0f)
-            lineTo(w, cut)
-            lineTo(w, h)
-            lineTo(0f, h)
-            close()
-          }
-        drawPath(tabBg, color = Color(0xFFF2F4F8))
-        // Bottom black-and-gold diagonal hazard stripes (matching Free Fire active sub-tab)
-        val stripeH = 4.5f
-        val y0 = h - stripeH
-        drawRect(Color(0xFF171920), topLeft = Offset(0f, y0), size = androidx.compose.ui.geometry.Size(w, stripeH))
-        var x = -stripeH
-        while (x < w + stripeH) {
-          val stripe =
-            Path().apply {
-              moveTo(x, h)
-              lineTo(x + 4.5f, h)
-              lineTo(x + 4.5f + stripeH, y0)
-              lineTo(x + stripeH, y0)
-              close()
-            }
-          drawPath(stripe, color = SettingsGoldAmber)
-          x += 9f
-        }
-      }
-    }
     Text(
       text = label,
-      fontFamily = TacticalCondensedFontFamily,
-      fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.SemiBold,
-      fontSize = if (compact) 10.5.sp else 11.5.sp,
-      letterSpacing = 0.4.sp,
-      color = if (selected) Color(0xFF15171F) else Color(0xFFDCE2EE),
+      fontFamily = CyberBodyFont,
+      fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
+      fontSize = if (compact) 10.sp else 11.5.sp,
+      color = if (selected) CyberText else CyberTextMuted,
       maxLines = 1,
       overflow = TextOverflow.Ellipsis,
-      modifier = Modifier.padding(bottom = if (selected) 3.dp else 0.dp),
     )
   }
 }
 
 @Composable
-private fun SettingsDiagonalCloseButton(
+private fun SettingsCyberCloseButton(
   onClick: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
@@ -634,23 +679,31 @@ private fun SettingsDiagonalCloseButton(
     contentAlignment = Alignment.Center,
     modifier =
       modifier
+        .drawBehind {
+          val c = 8f
+          val p =
+            Path().apply {
+              moveTo(c, 0f)
+              lineTo(size.width, 0f)
+              lineTo(size.width, size.height - c)
+              lineTo(size.width - c, size.height)
+              lineTo(0f, size.height)
+              lineTo(0f, c)
+              close()
+            }
+          drawPath(p, color = CyberGlassBg)
+          drawPath(p, color = CyberCyan.copy(alpha = 0.22f), style = Stroke(width = 3.5f))
+          drawPath(p, color = CyberCyan, style = Stroke(width = 1.2f))
+        }
+        .clip(cyberCutShape(8f))
         .clickable(onClick = onClick)
         .testTag("settings_close_button"),
   ) {
-    Canvas(modifier = Modifier.fillMaxSize()) {
-      val w = size.width
-      val h = size.height
-      drawLine(Color(0xFF5A5E6A), Offset(2f, 2f), Offset(w - 2f, h - 2f), strokeWidth = 1.4f)
-      drawLine(Color(0xFF5A5E6A), Offset(w - 2f, 2f), Offset(2f, h - 2f), strokeWidth = 1.4f)
-      // Top-right & bottom-left subtle gold corner strokes matching screenshot
-      drawLine(SettingsGoldAmber, Offset(w * 0.52f, 0f), Offset(w, h * 0.48f), strokeWidth = 1.6f)
-      drawLine(SettingsGoldAmber, Offset(0f, h * 0.52f), Offset(w * 0.48f, h), strokeWidth = 1.6f)
-    }
     Icon(
       imageVector = Icons.Filled.Close,
       contentDescription = "Close Settings",
-      tint = Color(0xFFF3F6FA),
-      modifier = Modifier.size(18.dp),
+      tint = CyberText,
+      modifier = Modifier.size(16.dp),
     )
   }
 }

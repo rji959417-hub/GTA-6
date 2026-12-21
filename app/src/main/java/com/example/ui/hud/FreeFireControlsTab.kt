@@ -40,11 +40,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.game.state.HudSnapshot
-import com.example.ui.theme.TacticalCondensedFontFamily
 
 @Composable
 internal fun FreeFireControlsTab(
@@ -61,7 +60,6 @@ internal fun FreeFireControlsTab(
     horizontalArrangement = Arrangement.spacedBy(10.dp),
     modifier = Modifier.fillMaxSize().padding(top = 6.dp, bottom = 4.dp),
   ) {
-    // LEFT PREVIEW PANE + RESET BUTTON
     ControlsPreviewPane(
       selectedKey = selectedKey,
       data = data,
@@ -70,16 +68,15 @@ internal fun FreeFireControlsTab(
       modifier = Modifier.weight(0.38f),
     )
 
-    // RIGHT SCROLLABLE CONTROLS LIST + BOTTOM SCROLL CHEVRON
     Box(modifier = Modifier.weight(0.62f).fillMaxHeight()) {
       Column(
         verticalArrangement = Arrangement.spacedBy(5.dp),
         modifier = Modifier.fillMaxSize().verticalScroll(scrollState).padding(bottom = 18.dp),
       ) {
-        ControlsSectionHeader("SHOOTING")
-        ControlsSegmentedRow(
+        CyberSectionHeader("Shooting")
+        ControlsChipsRow(
           title = "Aim Precision",
-          options = listOf("Default", "Precise on Scope", "Full Control"),
+          options = listOf("Default" to "Default", "Precise on Scope" to "Precise on Scope", "Full Control" to "Full Control"),
           selected = data.aimPrecision,
           highlighted = selectedKey == ControlsSettingKey.AIM_PRECISION,
           onSelect = {
@@ -88,9 +85,9 @@ internal fun FreeFireControlsTab(
           },
           testTagName = "ctrl_aim_precision",
         )
-        ControlsSegmentedRow(
+        ControlsChipsRow(
           title = "Left Fire Button",
-          options = listOf("Always", "Show when scoped"),
+          options = listOf("Always" to "Always", "Show when scoped" to "Show when scoped"),
           selected = data.leftFireButton,
           highlighted = selectedKey == ControlsSettingKey.LEFT_FIRE_BUTTON,
           onSelect = {
@@ -100,7 +97,7 @@ internal fun FreeFireControlsTab(
           testTagName = "ctrl_left_fire",
         )
         ControlsToggleRow(
-          title = "Hold Fire to Scope (Sniper Rifles)",
+          title = "Scope while holding fire (snipers)",
           enabled = data.holdFireToScopeSniper,
           highlighted = selectedKey == ControlsSettingKey.HOLD_FIRE_TO_SCOPE,
           onToggle = {
@@ -110,7 +107,7 @@ internal fun FreeFireControlsTab(
           testTagName = "ctrl_hold_fire_scope",
         )
         ControlsToggleRow(
-          title = "Drag Headshot (Fire Drag Up)",
+          title = "Fire-drag aim up",
           enabled = data.dragHeadshotEnabled,
           highlighted = selectedKey == ControlsSettingKey.DRAG_HEADSHOT,
           onToggle = {
@@ -121,9 +118,9 @@ internal fun FreeFireControlsTab(
         )
 
         Spacer(modifier = Modifier.height(2.dp))
-        ControlsSectionHeader("ASSISTANCE")
+        CyberSectionHeader("Quick Actions")
         ControlsToggleRow(
-          title = "Quick Weapon Switch Button",
+          title = "Quick Swap button",
           enabled = data.quickWeaponSwitchButton,
           highlighted = selectedKey == ControlsSettingKey.QUICK_WEAPON_SWITCH,
           onToggle = {
@@ -133,7 +130,7 @@ internal fun FreeFireControlsTab(
           testTagName = "ctrl_quick_weapon_switch",
         )
         ControlsToggleRow(
-          title = "Quick Reload Button",
+          title = "Quick Reload button",
           enabled = data.quickReloadButton,
           highlighted = selectedKey == ControlsSettingKey.QUICK_RELOAD,
           onToggle = {
@@ -143,7 +140,7 @@ internal fun FreeFireControlsTab(
           testTagName = "ctrl_quick_reload",
         )
         ControlsToggleRow(
-          title = "Reload Progress on Crosshair",
+          title = "Reload ring on crosshair",
           enabled = data.reloadProgressCrosshair,
           highlighted = selectedKey == ControlsSettingKey.RELOAD_PROGRESS_CROSSHAIR,
           onToggle = {
@@ -153,7 +150,7 @@ internal fun FreeFireControlsTab(
           testTagName = "ctrl_reload_crosshair",
         )
         ControlsToggleRow(
-          title = "Free Camera Button",
+          title = "Free Look button",
           enabled = data.freeCameraButton,
           highlighted = selectedKey == ControlsSettingKey.FREE_CAMERA,
           onToggle = {
@@ -194,10 +191,10 @@ internal fun FreeFireControlsTab(
         )
 
         Spacer(modifier = Modifier.height(2.dp))
-        ControlsSectionHeader("THROWABLES")
-        ControlsSegmentedRow(
+        CyberSectionHeader("Throwables")
+        ControlsChipsRow(
           title = "Throwable Slot",
-          options = listOf("Single Slot", "Double Slot"),
+          options = listOf("Single Slot" to "Single Slot", "Double Slot" to "Double Slot"),
           selected = data.throwableSlotMode,
           highlighted = selectedKey == ControlsSettingKey.THROWABLE_SLOT,
           onSelect = {
@@ -208,10 +205,10 @@ internal fun FreeFireControlsTab(
         )
 
         Spacer(modifier = Modifier.height(2.dp))
-        ControlsSectionHeader("MOVEMENT")
-        ControlsSegmentedRow(
-          title = "Left Wheel Setting",
-          options = listOf("Dynamic", "Fixed"),
+        CyberSectionHeader("Movement")
+        ControlsChipsRow(
+          title = "Joystick Type",
+          options = listOf("Floating" to "Dynamic", "Fixed" to "Fixed"),
           selected = data.leftWheelSetting,
           highlighted = selectedKey == ControlsSettingKey.LEFT_WHEEL,
           onSelect = {
@@ -220,9 +217,9 @@ internal fun FreeFireControlsTab(
           },
           testTagName = "ctrl_left_wheel",
         )
-        ControlsSegmentedRow(
-          title = "Run Mode",
-          options = listOf("Tap", "Drag", "Mixed"),
+        ControlsChipsRow(
+          title = "Sprint Mode",
+          options = listOf("Tap" to "Tap", "Drag" to "Drag", "Hybrid" to "Mixed"),
           selected = data.runMode,
           highlighted = selectedKey == ControlsSettingKey.RUN_MODE,
           onSelect = {
@@ -246,40 +243,19 @@ internal fun FreeFireControlsTab(
           modifier =
             Modifier.align(Alignment.BottomCenter)
               .fillMaxWidth()
-              .background(
-                Brush.verticalGradient(listOf(Color.Transparent, Color(0xCC11131B)))
-              )
+              .background(Brush.verticalGradient(listOf(Color.Transparent, CyberBackdropMid)))
               .padding(top = 8.dp, bottom = 1.dp),
           contentAlignment = Alignment.Center,
         ) {
           Icon(
             imageVector = Icons.Filled.KeyboardArrowDown,
             contentDescription = "Scroll down",
-            tint = SettingsGoldAmber,
+            tint = CyberCyan,
             modifier = Modifier.size(18.dp),
           )
         }
       }
     }
-  }
-}
-
-@Composable
-private fun ControlsSectionHeader(title: String) {
-  Row(
-    verticalAlignment = Alignment.CenterVertically,
-    modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
-  ) {
-    Box(modifier = Modifier.width(2.5.dp).height(13.dp).background(SettingsGoldAmber))
-    Spacer(modifier = Modifier.width(6.dp))
-    Text(
-      text = title,
-      fontFamily = TacticalCondensedFontFamily,
-      fontWeight = FontWeight.Bold,
-      fontSize = 12.sp,
-      letterSpacing = 0.6.sp,
-      color = Color(0xFFD6DCE7),
-    )
   }
 }
 
@@ -291,74 +267,80 @@ private fun ControlsToggleRow(
   onToggle: (Boolean) -> Unit,
   testTagName: String,
 ) {
-  ControlsSegmentedRow(
-    title = title,
-    options = listOf("Off", "On"),
-    selected = if (enabled) "On" else "Off",
-    highlighted = highlighted,
-    onSelect = { onToggle(it == "On") },
-    testTagName = testTagName,
-  )
-}
-
-@Composable
-private fun ControlsSegmentedRow(
-  title: String,
-  options: List<String>,
-  selected: String,
-  highlighted: Boolean,
-  onSelect: (String) -> Unit,
-  testTagName: String,
-) {
-  val borderColor = if (highlighted) SettingsGoldAmber else Color(0x22FFFFFF)
-  val borderWidth = if (highlighted) 1.4.dp else 0.6.dp
-  val segmentedWidth = if (options.size >= 3) 0.56f else 0.42f
-
   Row(
     verticalAlignment = Alignment.CenterVertically,
     horizontalArrangement = Arrangement.SpaceBetween,
     modifier =
       Modifier.fillMaxWidth()
-        .background(Color(0x991C202C), RoundedCornerShape(1.5.dp))
-        .border(borderWidth, borderColor, RoundedCornerShape(1.5.dp))
+        .cyberGlassPanel(cutPx = 10f, highlighted = highlighted)
+        .clickable { onToggle(!enabled) }
         .padding(horizontal = 10.dp, vertical = 6.dp)
         .testTag(testTagName),
   ) {
     Text(
       text = title,
-      fontSize = 11.sp,
-      fontWeight = FontWeight.Medium,
-      color = Color(0xFFEDF1F7),
-      modifier = Modifier.weight(1f - segmentedWidth).padding(end = 8.dp),
+      fontFamily = CyberBodyFont,
+      fontSize = 12.sp,
+      fontWeight = FontWeight.SemiBold,
+      color = CyberText,
+      maxLines = 2,
+      overflow = TextOverflow.Ellipsis,
+      modifier = Modifier.weight(1f).padding(end = 8.dp),
     )
+    CyberToggleSwitch(
+      checked = enabled,
+      onCheckedChange = onToggle,
+    )
+  }
+}
+
+@Composable
+private fun ControlsChipsRow(
+  title: String,
+  options: List<Pair<String, String>>,
+  selected: String,
+  highlighted: Boolean,
+  onSelect: (String) -> Unit,
+  testTagName: String,
+) {
+  Column(
+    verticalArrangement = Arrangement.spacedBy(5.dp),
+    modifier =
+      Modifier.fillMaxWidth()
+        .cyberGlassPanel(cutPx = 10f, highlighted = highlighted)
+        .padding(horizontal = 10.dp, vertical = 6.dp)
+        .testTag(testTagName),
+  ) {
     Row(
-      modifier =
-        Modifier.weight(segmentedWidth)
-          .height(26.dp)
-          .background(Color(0xFF141720), RoundedCornerShape(1.5.dp))
-          .border(0.7.dp, Color(0x55A4ACBC), RoundedCornerShape(1.5.dp)),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.SpaceBetween,
+      modifier = Modifier.fillMaxWidth(),
     ) {
-      options.forEach { option ->
-        val isSel = option == selected
-        Box(
-          contentAlignment = Alignment.Center,
-          modifier =
-            Modifier.weight(1f)
-              .fillMaxHeight()
-              .background(if (isSel) Color(0xFFE7EAEF) else Color.Transparent)
-              .clickable { onSelect(option) }
-              .padding(horizontal = 3.dp),
-        ) {
-          Text(
-            text = option,
-            fontSize = if (options.size >= 3) 9.5.sp else 10.5.sp,
-            fontWeight = if (isSel) FontWeight.Bold else FontWeight.Medium,
-            color = if (isSel) Color(0xFF14161D) else Color(0xFFE3E7F0),
-            maxLines = 1,
-            textAlign = TextAlign.Center,
-          )
-        }
+      Text(
+        text = title,
+        fontFamily = CyberBodyFont,
+        fontSize = 12.sp,
+        fontWeight = FontWeight.SemiBold,
+        color = CyberText,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier.weight(1f).padding(end = 6.dp),
+      )
+      if (options.all { it.first.length <= 10 }) {
+        CyberPillChipsRow(
+          options = options,
+          selectedValue = selected,
+          onSelect = onSelect,
+        )
       }
+    }
+    if (options.any { it.first.length > 10 }) {
+      CyberPillChipsRow(
+        options = options,
+        selectedValue = selected,
+        onSelect = onSelect,
+        modifier = Modifier.fillMaxWidth(),
+      )
     }
   }
 }
@@ -373,43 +355,38 @@ private fun VehicleControlsCardGroup(
     verticalArrangement = Arrangement.spacedBy(8.dp),
     modifier =
       Modifier.fillMaxWidth()
-        .background(Color(0x991C202C), RoundedCornerShape(1.5.dp))
-        .border(0.6.dp, Color(0x22FFFFFF), RoundedCornerShape(1.5.dp))
+        .cyberGlassPanel(cutPx = 10f)
         .padding(10.dp),
   ) {
     Text(
-      text = "Vehicle Controls",
-      fontSize = 11.sp,
-      fontWeight = FontWeight.Medium,
-      color = Color(0xFFEDF1F7),
+      text = "Vehicle Steering",
+      fontFamily = CyberBodyFont,
+      fontSize = 12.sp,
+      fontWeight = FontWeight.SemiBold,
+      color = CyberText,
     )
 
     Row(
       horizontalArrangement = Arrangement.spacedBy(10.dp),
-      modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+      modifier = Modifier.fillMaxWidth(),
     ) {
-      // TWO-HANDED CARD
       val twoHandedSel = selectedMode == "Two-handed"
       Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(6.dp),
         modifier =
           Modifier.weight(1.45f)
-            .background(Color(0xBB161922), RoundedCornerShape(1.5.dp))
-            .border(
-              if (twoHandedSel) 1.5.dp else 0.7.dp,
-              if (twoHandedSel) SettingsGoldAmber else Color(0x33FFFFFF),
-              RoundedCornerShape(1.5.dp),
-            )
+            .cyberGlassPanel(cutPx = 9f, highlighted = twoHandedSel, fillColor = CyberGlassDeep)
             .clickable { onSelectMode("Two-handed") }
             .padding(8.dp)
             .testTag("ctrl_vehicle_two_handed"),
       ) {
         Text(
-          text = "Two-handed",
-          fontSize = 10.5.sp,
-          fontWeight = FontWeight.SemiBold,
-          color = Color(0xFFE9EDF5),
+          text = "Dual-thumb",
+          fontFamily = CyberBodyFont,
+          fontSize = 11.5.sp,
+          fontWeight = FontWeight.Bold,
+          color = if (twoHandedSel) CyberText else CyberTextMuted,
         )
         Row(
           horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -424,7 +401,7 @@ private fun VehicleControlsCardGroup(
           VehicleMiniPadBox(
             leftIcon = Icons.Filled.KeyboardArrowDown,
             rightIcon = Icons.Filled.KeyboardArrowUp,
-            label = "Forward/Reverse",
+            label = "Fwd/Rev",
             modifier = Modifier.weight(1f),
           )
         }
@@ -434,83 +411,73 @@ private fun VehicleControlsCardGroup(
           modifier =
             Modifier.fillMaxWidth()
               .height(26.dp)
-              .background(
-                Brush.verticalGradient(listOf(Color(0xFFFFCF26), Color(0xFFFFAE00))),
-                RoundedCornerShape(2.dp),
-              )
-              .border(0.8.dp, Color(0x99FFF0A0), RoundedCornerShape(2.dp))
+              .cyberGlassPanel(cutPx = 7f, fillColor = CyberCyan.copy(alpha = 0.24f))
               .clickable(onClick = onCustomize)
               .testTag("ctrl_vehicle_customize_button"),
         ) {
           Icon(
             imageVector = Icons.Filled.Edit,
-            contentDescription = "Customize Vehicle HUD",
-            tint = Color(0xFF15171E),
+            contentDescription = "Edit Vehicle Controls",
+            tint = CyberCyan,
             modifier = Modifier.size(12.dp),
           )
           Spacer(modifier = Modifier.width(5.dp))
           Text(
-            text = "CUSTOMIZE",
-            fontFamily = TacticalCondensedFontFamily,
-            fontWeight = FontWeight.ExtraBold,
-            fontSize = 11.sp,
-            color = Color(0xFF15171E),
+            text = "Edit",
+            fontFamily = CyberTitleFont,
+            fontWeight = FontWeight.Bold,
+            fontSize = 10.sp,
+            color = CyberText,
           )
         }
       }
 
-      // ONE-HANDED CARD
       val oneHandedSel = selectedMode == "One-handed"
       Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(6.dp),
         modifier =
           Modifier.weight(1f)
-            .background(Color(0xBB161922), RoundedCornerShape(1.5.dp))
-            .border(
-              if (oneHandedSel) 1.5.dp else 0.7.dp,
-              if (oneHandedSel) SettingsGoldAmber else Color(0x33FFFFFF),
-              RoundedCornerShape(1.5.dp),
-            )
+            .cyberGlassPanel(cutPx = 9f, highlighted = oneHandedSel, fillColor = CyberGlassDeep)
             .clickable { onSelectMode("One-handed") }
             .padding(8.dp)
             .testTag("ctrl_vehicle_one_handed"),
       ) {
         Text(
-          text = "One-handed",
-          fontSize = 10.5.sp,
-          fontWeight = FontWeight.SemiBold,
-          color = Color(0xFFE9EDF5),
+          text = "Single-thumb",
+          fontFamily = CyberBodyFont,
+          fontSize = 11.5.sp,
+          fontWeight = FontWeight.Bold,
+          color = if (oneHandedSel) CyberText else CyberTextMuted,
         )
         Column(
           horizontalAlignment = Alignment.CenterHorizontally,
           verticalArrangement = Arrangement.SpaceBetween,
           modifier =
             Modifier.fillMaxWidth()
-              .background(Color(0xFF1E222D), RoundedCornerShape(1.5.dp))
+              .clip(RoundedCornerShape(4.dp))
+              .background(Color(0xFF0A172D))
               .padding(vertical = 8.dp, horizontal = 6.dp),
         ) {
           Box(
             contentAlignment = Alignment.Center,
             modifier =
-              Modifier.size(44.dp)
+              Modifier.size(42.dp)
                 .clip(CircleShape)
-                .background(Color(0xFF282D3B))
-                .border(1.dp, Color(0x55FFFFFF), CircleShape),
+                .background(CyberCyan.copy(alpha = 0.14f))
+                .border(1.dp, CyberCyanBorder, CircleShape),
           ) {
             Box(
-              modifier =
-                Modifier.size(12.dp)
-                  .clip(CircleShape)
-                  .background(Color(0xFFE9EDF5)),
+              modifier = Modifier.size(11.dp).clip(CircleShape).background(CyberCyan)
             )
           }
-          Box(modifier = Modifier.width(1.dp).height(16.dp).background(Color(0x99FFFFFF)))
+          Spacer(modifier = Modifier.height(6.dp))
           Text(
             text = "All Directions",
+            fontFamily = CyberBodyFont,
             fontSize = 9.5.sp,
             fontWeight = FontWeight.Medium,
-            color = Color(0xFFDDE2EE),
+            color = CyberTextMuted,
           )
         }
       }
@@ -529,37 +496,39 @@ private fun VehicleMiniPadBox(
     horizontalAlignment = Alignment.CenterHorizontally,
     modifier =
       modifier
-        .background(Color(0xFF1E222D), RoundedCornerShape(1.5.dp))
-        .padding(vertical = 8.dp, horizontal = 4.dp),
+        .clip(RoundedCornerShape(4.dp))
+        .background(Color(0xFF0A172D))
+        .padding(vertical = 7.dp, horizontal = 4.dp),
   ) {
     Row(
-      horizontalArrangement = Arrangement.spacedBy(8.dp),
+      horizontalArrangement = Arrangement.spacedBy(6.dp),
       verticalAlignment = Alignment.CenterVertically,
     ) {
       listOf(leftIcon, rightIcon).forEach { ic ->
         Box(
           contentAlignment = Alignment.Center,
           modifier =
-            Modifier.size(22.dp)
+            Modifier.size(21.dp)
               .clip(CircleShape)
-              .background(Color(0xFF535967))
-              .border(0.9.dp, Color(0xBBFFFFFF), CircleShape),
+              .background(CyberCyan.copy(alpha = 0.16f))
+              .border(0.9.dp, CyberCyanBorder, CircleShape),
         ) {
           Icon(
             imageVector = ic,
             contentDescription = null,
-            tint = Color(0xFFF3F6FA),
-            modifier = Modifier.size(14.dp),
+            tint = CyberText,
+            modifier = Modifier.size(13.dp),
           )
         }
       }
     }
-    Box(modifier = Modifier.width(1.dp).height(14.dp).background(Color(0x99FFFFFF)))
+    Spacer(modifier = Modifier.height(5.dp))
     Text(
       text = label,
+      fontFamily = CyberBodyFont,
       fontSize = 9.sp,
       fontWeight = FontWeight.Medium,
-      color = Color(0xFFDDE2EE),
+      color = CyberTextMuted,
       maxLines = 1,
     )
   }

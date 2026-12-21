@@ -3,21 +3,21 @@ package com.example.ui.hud
 import android.content.SharedPreferences
 
 enum class FreeFireSettingsSection(val label: String) {
-  IN_MATCH("IN-MATCH"),
-  DISPLAY("DISPLAY"),
-  SOUND("SOUND"),
-  RECORDING("RECORDING"),
-  NOTIFICATION("NOTIFICATION"),
-  ACCOUNT_BASIC("ACCOUNT & BASIC"),
+  IN_MATCH("Gameplay"),
+  DISPLAY("Visuals"),
+  SOUND("Audio"),
+  RECORDING("Capture"),
+  NOTIFICATION("Alerts"),
+  ACCOUNT_BASIC("Profile & Privacy"),
 }
 
 enum class InMatchSubTab(val label: String) {
-  HUD("HUD"),
-  CONTROLS("CONTROLS"),
-  INFORMATION("INFORMATION"),
-  SENSITIVITY("SENSITIVITY"),
-  AUTO_PICKUP("AUTO PICKUP"),
-  VIBRATION("VIBRATION"),
+  HUD("Layout"),
+  CONTROLS("Controls"),
+  INFORMATION("Combat Info"),
+  SENSITIVITY("Aim Speed"),
+  AUTO_PICKUP("Auto Loot"),
+  VIBRATION("Haptics"),
 }
 
 data class FreeFireSettingsData(

@@ -84,14 +84,13 @@ internal fun ControlsPreviewPane(
       modifier =
         Modifier.fillMaxWidth()
           .weight(1f)
-          .background(Color(0xCC0E1118), RoundedCornerShape(1.5.dp))
-          .border(0.7.dp, Color(0x33FFFFFF), RoundedCornerShape(1.5.dp)),
+          .cyberGlassPanel(cutPx = 12f),
     ) {
       Box(
         modifier =
           Modifier.fillMaxWidth()
             .weight(1f)
-            .clip(RoundedCornerShape(topStart = 1.5.dp, topEnd = 1.5.dp)),
+            .clip(RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp)),
       ) {
         Canvas(modifier = Modifier.fillMaxSize()) {
           when (selectedKey) {
@@ -132,10 +131,10 @@ internal fun ControlsPreviewPane(
             if (data.holdFireToScopeSniper) {
               Text(
                 text = "HOLD the Fire button to scope in",
-                fontFamily = TacticalCondensedFontFamily,
+                fontFamily = CyberBodyFont,
                 fontWeight = FontWeight.Bold,
                 fontSize = 10.sp,
-                color = SettingsGoldAmber,
+                color = CyberCyan,
                 modifier = Modifier.align(Alignment.CenterEnd).padding(end = 18.dp, top = 14.dp),
               )
             }
@@ -146,13 +145,13 @@ internal fun ControlsPreviewPane(
                   .padding(end = 6.dp, bottom = 14.dp)
                   .size(28.dp)
                   .clip(CircleShape)
-                  .background(Color(0x6612151C))
-                  .border(1.dp, Color.White.copy(alpha = 0.65f), CircleShape),
+                  .background(Color(0x88081428))
+                  .border(1.dp, CyberCyan.copy(alpha = 0.7f), CircleShape),
             ) {
               Icon(
                 imageVector = Icons.Filled.CenterFocusStrong,
                 contentDescription = "Scope preview",
-                tint = Color.White,
+                tint = CyberText,
                 modifier = Modifier.size(16.dp),
               )
             }
@@ -165,10 +164,10 @@ internal fun ControlsPreviewPane(
                   "Drag" -> "Drag to sprint"
                   else -> "Tap or drag"
                 },
-              fontFamily = TacticalCondensedFontFamily,
+              fontFamily = CyberBodyFont,
               fontWeight = FontWeight.Bold,
               fontSize = 10.5.sp,
-              color = SettingsGoldAmber,
+              color = CyberCyan,
               modifier = Modifier.align(Alignment.Center).padding(start = 10.dp, bottom = 2.dp),
             )
           }
@@ -180,13 +179,13 @@ internal fun ControlsPreviewPane(
                   .padding(end = 16.dp, bottom = 22.dp)
                   .size(26.dp)
                   .clip(CircleShape)
-                  .background(Color(0xAA151922))
-                  .border(1.4.dp, if (data.freeCameraButton) SettingsHudYellow else Color(0x55FFFFFF), CircleShape),
+                  .background(Color(0xAA081428))
+                  .border(1.4.dp, if (data.freeCameraButton) CyberCyan else Color(0x55FFFFFF), CircleShape),
             ) {
               Icon(
                 imageVector = Icons.Filled.Visibility,
-                contentDescription = "Free Camera",
-                tint = if (data.freeCameraButton) SettingsHudYellow else Color.White.copy(alpha = 0.6f),
+                contentDescription = "Free Look",
+                tint = if (data.freeCameraButton) CyberCyan else Color.White.copy(alpha = 0.6f),
                 modifier = Modifier.size(15.dp),
               )
             }
@@ -199,36 +198,34 @@ internal fun ControlsPreviewPane(
       Box(
         modifier =
           Modifier.fillMaxWidth()
-            .background(Color(0xFF10131B))
+            .background(CyberGlassDeep)
             .padding(horizontal = 8.dp, vertical = 7.dp),
       ) {
         Text(
           text = previewCaptionFor(selectedKey, data),
-          fontSize = 10.sp,
-          lineHeight = 13.sp,
-          color = Color(0xFFEDF1F7),
+          fontFamily = CyberBodyFont,
+          fontSize = 10.5.sp,
+          lineHeight = 13.5.sp,
+          color = CyberText,
         )
       }
     }
 
     Spacer(modifier = Modifier.height(6.dp))
 
-    // Bottom-Left Reset Button ('↻' circular arrow inside dark square matching all 4 screenshots)
     Box(
       contentAlignment = Alignment.Center,
       modifier =
-        Modifier.size(30.dp)
-          .clip(RoundedCornerShape(2.dp))
-          .background(Color(0xCC181B24))
-          .border(0.8.dp, Color(0x55FFFFFF), RoundedCornerShape(2.dp))
+        Modifier.size(32.dp)
+          .cyberGlassPanel(cutPx = 8f)
           .clickable(onClick = onResetControls)
           .testTag("controls_reset_button"),
     ) {
       Icon(
         imageVector = Icons.Filled.Refresh,
         contentDescription = "Reset Controls to Default",
-        tint = Color(0xFFF3F6FA),
-        modifier = Modifier.size(18.dp),
+        tint = CyberCyan,
+        modifier = Modifier.size(16.dp),
       )
     }
   }
@@ -402,7 +399,7 @@ private fun DrawScope.drawContextualControlOverlay(
       drawCircle(Color(0x77161B23), radius = r, center = c)
       drawCircle(Color.White.copy(alpha = 0.75f), radius = r, center = c, style = Stroke(1.3f))
       if (data.holdFireToScopeSniper) {
-        drawCircle(SettingsHudYellow, radius = r * 1.18f, center = c, style = Stroke(2.2f))
+        drawCircle(CyberCyan, radius = r * 1.18f, center = c, style = Stroke(2.2f))
       }
       // Bullet icon inside circle
       drawLine(Color.White, Offset(c.x - 5f, c.y + 4f), Offset(c.x + 5f, c.y - 4f), strokeWidth = 3.2f, cap = StrokeCap.Round)
@@ -421,10 +418,10 @@ private fun DrawScope.drawContextualControlOverlay(
       if (data.dragHeadshotEnabled) {
         val arrowStart = Offset(fireC.x, fireC.y - fireR * 1.35f)
         val arrowEnd = Offset(fireC.x, fireC.y - fireR * 3.10f)
-        drawLine(SettingsHudYellow, arrowStart, arrowEnd, strokeWidth = 2.6f, cap = StrokeCap.Round)
-        drawLine(SettingsHudYellow, arrowEnd, Offset(arrowEnd.x - 7f, arrowEnd.y + 8f), strokeWidth = 2.4f, cap = StrokeCap.Round)
-        drawLine(SettingsHudYellow, arrowEnd, Offset(arrowEnd.x + 7f, arrowEnd.y + 8f), strokeWidth = 2.4f, cap = StrokeCap.Round)
-        drawCircle(Color(0xFFFF3B30), radius = h * 0.042f, center = Offset(w * 0.62f, h * 0.36f), style = Stroke(2.2f))
+        drawLine(CyberCyan, arrowStart, arrowEnd, strokeWidth = 2.6f, cap = StrokeCap.Round)
+        drawLine(CyberCyan, arrowEnd, Offset(arrowEnd.x - 7f, arrowEnd.y + 8f), strokeWidth = 2.4f, cap = StrokeCap.Round)
+        drawLine(CyberCyan, arrowEnd, Offset(arrowEnd.x + 7f, arrowEnd.y + 8f), strokeWidth = 2.4f, cap = StrokeCap.Round)
+        drawCircle(CyberMagenta, radius = h * 0.042f, center = Offset(w * 0.62f, h * 0.36f), style = Stroke(2.2f))
       }
     }
     ControlsSettingKey.RELOAD_PROGRESS_CROSSHAIR -> {
@@ -433,7 +430,7 @@ private fun DrawScope.drawContextualControlOverlay(
       drawCircle(Color.White.copy(alpha = 0.65f), radius = r * 0.55f, center = tc, style = Stroke(1.2f))
       if (data.reloadProgressCrosshair) {
         drawArc(
-          color = SettingsHudYellow,
+          color = CyberCyan,
           startAngle = -90f,
           sweepAngle = 245f,
           useCenter = false,
@@ -450,7 +447,7 @@ private fun DrawScope.drawContextualControlOverlay(
     ControlsSettingKey.RUN_MODE, ControlsSettingKey.LEFT_WHEEL -> {
       val joyC = Offset(w * 0.21f, h * 0.71f)
       val joyR = h * 0.14f
-      val accent = SettingsHudYellow
+      val accent = CyberCyan
       drawCircle(Color(0x441B2028), radius = joyR, center = joyC)
       drawCircle(accent.copy(alpha = 0.78f), radius = joyR, center = joyC, style = Stroke(1.8f))
       drawCircle(Color.White.copy(alpha = 0.78f), radius = joyR * 0.34f, center = Offset(joyC.x, joyC.y - joyR * 0.72f))
@@ -474,7 +471,7 @@ private fun DrawScope.drawContextualControlOverlay(
       val lc = Offset(w * 0.16f, h * 0.44f)
       val r = h * 0.08f
       drawCircle(Color(0x88161B23), radius = r, center = lc)
-      drawCircle(SettingsHudYellow, radius = r * 1.15f, center = lc, style = Stroke(2.0f))
+      drawCircle(CyberCyan, radius = r * 1.15f, center = lc, style = Stroke(2.0f))
     }
     ControlsSettingKey.THROWABLE_SLOT -> {
       val c1 = Offset(w * 0.78f, h * 0.74f)
@@ -485,7 +482,7 @@ private fun DrawScope.drawContextualControlOverlay(
         cornerRadius = CornerRadius(6f, 6f),
       )
       drawRoundRect(
-        color = SettingsHudYellow,
+        color = CyberCyan,
         topLeft = Offset(c1.x - 16f, c1.y - 16f),
         size = Size(32f, 32f),
         cornerRadius = CornerRadius(6f, 6f),
@@ -500,7 +497,7 @@ private fun DrawScope.drawContextualControlOverlay(
           cornerRadius = CornerRadius(6f, 6f),
         )
         drawRoundRect(
-          color = SettingsHudYellow,
+          color = CyberCyan,
           topLeft = Offset(c2.x - 16f, c2.y - 16f),
           size = Size(32f, 32f),
           cornerRadius = CornerRadius(6f, 6f),
@@ -512,7 +509,7 @@ private fun DrawScope.drawContextualControlOverlay(
       val bc = Offset(w * 0.72f, h * 0.72f)
       val r = h * 0.08f
       drawCircle(Color(0x88161B23), radius = r, center = bc)
-      drawCircle(SettingsHudYellow, radius = r * 1.15f, center = bc, style = Stroke(1.9f))
+      drawCircle(CyberCyan, radius = r * 1.15f, center = bc, style = Stroke(1.9f))
     }
     else -> {
       val fireC = Offset(w * 0.875f, h * 0.695f)
@@ -525,7 +522,7 @@ private fun DrawScope.drawContextualControlOverlay(
 
 private fun previewCaptionFor(key: ControlsSettingKey, data: FreeFireSettingsData): AnnotatedString =
   buildAnnotatedString {
-    val gold = SpanStyle(color = SettingsGoldAmber, fontWeight = FontWeight.Bold)
+    val gold = SpanStyle(color = CyberCyan, fontWeight = FontWeight.Bold)
     when (key) {
       ControlsSettingKey.HOLD_FIRE_TO_SCOPE -> {
         if (data.holdFireToScopeSniper) {

@@ -57,64 +57,79 @@ internal fun FreeFireHudPresetCard(
   onOpenCustom: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
-  val shape = RoundedCornerShape(1.5.dp)
-  val borderColor = if (selected) SettingsHudYellow else Color(0x55FFFFFF)
-  val borderWidth = if (selected) 2.dp else 0.7.dp
-
+  val accentColor = if (selected) CyberMagenta else CyberCyan
   Box(
     modifier =
       modifier
-        .clip(shape)
-        .border(borderWidth, borderColor, shape)
+        .cyberGlassPanel(
+          cutPx = 14f,
+          highlighted = selected,
+          fillColor = Color(0xCC070F20),
+        )
         .clickable(onClick = onSelect)
-        .testTag("settings_hud_card_$slot")
+        .testTag("settings_hud_card_$slot"),
   ) {
-    // 1. Coastal tarmac scene + User's character from the back side
+    // Clean neutral dark gradient + geometric layout diagram (NO character, palm trees, or containers)
     Canvas(modifier = Modifier.fillMaxSize()) {
-      drawTrainingTarmacBackdrop()
-      drawUserCharacterBackView(hud = hud)
-      drawMiniHudOverlayForSlot(slot = slot)
-    }
-
-    // 2. Selected yellow translucent tint (matching HUD 4 in screenshot)
-    if (selected) {
-      Box(
-        modifier =
-          Modifier.fillMaxSize()
-            .background(
-              Brush.verticalGradient(
-                listOf(Color(0x4AD4D018), Color(0x55B8B616), Color(0x33767A10))
-              )
-            )
+      drawRect(
+        brush =
+          Brush.linearGradient(
+            0.0f to Color(0xFF0E172A),
+            0.5f to Color(0xFF09101E),
+            1.0f to Color(0xFF050912),
+          )
       )
+      // Subtle geometric blueprint grid
+      val gridStep = 18.dp.toPx()
+      val gridColor = if (selected) CyberMagenta.copy(alpha = 0.08f) else CyberCyan.copy(alpha = 0.06f)
+      var gx = gridStep
+      while (gx < size.width) {
+        drawLine(gridColor, Offset(gx, 0f), Offset(gx, size.height), strokeWidth = 0.8f)
+        gx += gridStep
+      }
+      var gy = gridStep
+      while (gy < size.height) {
+        drawLine(gridColor, Offset(0f, gy), Offset(size.width, gy), strokeWidth = 0.8f)
+        gy += gridStep
+      }
+      drawGeometricLayoutDiagram(slot = slot, selected = selected)
     }
 
-    // 3. Top Header Banner (HUD 3 translucent bar, Selected HUD bright yellow bar)
-    if (selected || slot == 3 || slot == 4) {
-      val headerBg = if (selected) SettingsHudYellow else Color(0x883A404D)
-      val headerTextColor = if (selected) Color(0xFF141518) else Color(0xFFF1F4F9)
-      Box(
-        contentAlignment = Alignment.Center,
-        modifier =
-          Modifier.align(Alignment.TopCenter)
-            .fillMaxWidth()
-            .height(17.dp)
-            .background(headerBg),
+    // Header bar: Layout 1/2/3/4
+    Box(
+      contentAlignment = Alignment.CenterStart,
+      modifier =
+        Modifier.align(Alignment.TopStart)
+          .fillMaxWidth()
+          .height(21.dp)
+          .background(
+            if (selected) Brush.horizontalGradient(listOf(CyberMagenta.copy(alpha = 0.42f), CyberMagenta.copy(alpha = 0.14f)))
+            else Brush.horizontalGradient(listOf(CyberCyan.copy(alpha = 0.16f), Color.Transparent))
+          )
+          .padding(horizontal = 10.dp),
+    ) {
+      Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
       ) {
+        Box(
+          modifier =
+            Modifier.size(6.dp)
+              .clip(CircleShape)
+              .background(accentColor)
+        )
         Text(
-          text = "HUD $slot",
-          fontFamily = TacticalCondensedFontFamily,
-          fontWeight = FontWeight.ExtraBold,
+          text = "Layout $slot",
+          fontFamily = CyberTitleFont,
+          fontWeight = FontWeight.Bold,
           fontSize = 10.sp,
-          color = headerTextColor,
+          letterSpacing = 0.8.sp,
+          color = CyberText,
         )
       }
     }
 
-    // 4. Mini Squad List & Weapon Numbers labels for crisp screenshot fidelity
-    MiniHudTextDecor(slot = slot)
-
-    // 5. Centered CUSTOM button on the selected card
+    // Selected state: "Edit Layout" button + magenta corner check badge
     if (selected) {
       Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -122,36 +137,29 @@ internal fun FreeFireHudPresetCard(
         modifier =
           Modifier.align(Alignment.Center)
             .padding(top = 6.dp)
-            .clip(RoundedCornerShape(2.dp))
-            .background(SettingsHudYellow)
-            .border(0.8.dp, Color(0x88141414), RoundedCornerShape(2.dp))
+            .cyberGlassPanel(cutPx = 9f, highlighted = true, fillColor = Color(0xE81C0822))
             .clickable(onClick = onOpenCustom)
-            .padding(horizontal = 16.dp, vertical = 5.dp)
+            .padding(horizontal = 14.dp, vertical = 6.dp)
             .testTag("settings_hud_custom_button"),
       ) {
         Icon(
           imageVector = Icons.Filled.OpenInFull,
-          contentDescription = "Custom HUD",
-          tint = Color(0xFF141518),
+          contentDescription = "Edit Layout",
+          tint = CyberMagenta,
           modifier = Modifier.size(12.dp),
         )
-        Spacer(modifier = Modifier.width(5.dp))
+        Spacer(modifier = Modifier.width(6.dp))
         Text(
-          text = "CUSTOM",
-          fontFamily = TacticalCondensedFontFamily,
-          fontWeight = FontWeight.ExtraBold,
-          fontSize = 11.sp,
-          letterSpacing = 0.6.sp,
-          color = Color(0xFF141518),
+          text = "Edit Layout",
+          fontFamily = CyberTitleFont,
+          fontWeight = FontWeight.Bold,
+          fontSize = 10.sp,
+          letterSpacing = 0.7.sp,
+          color = CyberText,
         )
       }
 
-      // Bottom-Right yellow triangle corner checkmark badge
-      Canvas(
-        modifier =
-          Modifier.align(Alignment.BottomEnd)
-            .size(18.dp)
-      ) {
+      Canvas(modifier = Modifier.align(Alignment.BottomEnd).size(20.dp)) {
         val tri =
           Path().apply {
             moveTo(size.width, 0f)
@@ -159,108 +167,123 @@ internal fun FreeFireHudPresetCard(
             lineTo(0f, size.height)
             close()
           }
-        drawPath(tri, color = SettingsHudYellow)
+        drawPath(tri, color = CyberMagenta)
       }
       Icon(
         imageVector = Icons.Filled.Check,
-        contentDescription = "Selected HUD",
-        tint = Color(0xFF141518),
+        contentDescription = "Selected Layout",
+        tint = Color(0xFFFFFFFF),
         modifier =
           Modifier.align(Alignment.BottomEnd)
-            .padding(end = 1.5.dp, bottom = 1.dp)
-            .size(9.dp),
+            .padding(end = 2.dp, bottom = 1.5.dp)
+            .size(10.dp),
       )
     }
   }
 }
 
-@Composable
-private fun MiniHudTextDecor(slot: Int) {
-  Box(modifier = Modifier.fillMaxSize().padding(4.dp)) {
-    if (slot == 2 || slot == 3 || slot == 4) {
-      Column(
-        verticalArrangement = Arrangement.spacedBy(1.dp),
-        modifier =
-          Modifier.align(Alignment.TopStart)
-            .padding(top = if (slot == 3) 18.dp else 1.dp, start = if (slot == 3) 2.dp else 1.dp),
-      ) {
-        listOf("PLAYER1", "PLAYER2", "PLAYER3", "PLAYER4").forEachIndexed { idx, pName ->
-          val dotColor =
-            when (idx) {
-              0 -> Color(0xFFF6E200)
-              1 -> Color(0xFF52D1FF)
-              2 -> Color(0xFFB77BFF)
-              else -> Color(0xFFFF7EB8)
-            }
-          Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-            Box(
-              modifier =
-                Modifier.width(18.dp)
-                  .height(3.5.dp)
-                  .background(Color(0x88141922))
-            ) {
-              Text(
-                text = pName,
-                fontSize = 3.5.sp,
-                lineHeight = 3.5.sp,
-                color = Color.White.copy(alpha = 0.88f),
-                maxLines = 1,
-              )
-            }
-            Box(modifier = Modifier.size(2.5.dp).clip(CircleShape).background(dotColor))
-          }
-        }
-      }
-    }
+/** Pure geometric vector schematic (rounded rectangles for buttons/bars, circle for joystick). */
+private fun DrawScope.drawGeometricLayoutDiagram(slot: Int, selected: Boolean) {
+  val w = size.width
+  val h = size.height
+  val strokeCol = if (selected) CyberMagenta.copy(alpha = 0.85f) else CyberCyan.copy(alpha = 0.65f)
+  val fillCol = if (selected) CyberMagenta.copy(alpha = 0.14f) else CyberCyan.copy(alpha = 0.10f)
+  val subtleStroke = Color(0xFF4F7394).copy(alpha = 0.65f)
+  val subtleFill = Color(0xFF162742).copy(alpha = 0.55f)
+  val rr = CornerRadius(4.dp.toPx(), 4.dp.toPx())
 
-    if (slot == 1 || slot == 3) {
-      Row(
-        horizontalArrangement = Arrangement.spacedBy(3.dp),
-        modifier =
-          Modifier.align(Alignment.TopEnd)
-            .padding(top = if (slot == 3) 18.dp else 2.dp, end = 2.dp),
-      ) {
-        Box(
-          modifier =
-            Modifier.width(18.dp)
-              .height(14.dp)
-              .background(Color(0x55222630))
-              .border(0.4.dp, Color.White.copy(alpha = 0.25f)),
-        ) {
-          Text(
-            text = "80",
-            fontSize = 5.sp,
-            color = Color.White.copy(alpha = 0.85f),
-            modifier = Modifier.align(Alignment.BottomStart).padding(1.dp),
-          )
-        }
-        Box(
-          modifier =
-            Modifier.width(18.dp)
-              .height(14.dp)
-              .background(Color(0x55222630))
-              .border(0.4.dp, Color.White.copy(alpha = 0.25f)),
-        ) {
-          Text(
-            text = "50",
-            fontSize = 5.sp,
-            color = Color.White.copy(alpha = 0.85f),
-            modifier = Modifier.align(Alignment.BottomStart).padding(1.dp),
-          )
-        }
-      }
-    }
+  fun drawButtonRect(cxFrac: Float, cyFrac: Float, wFrac: Float, hFrac: Float, accent: Boolean = false) {
+    val bw = w * wFrac
+    val bh = h * hFrac
+    val tl = Offset(w * cxFrac - bw * 0.5f, h * cyFrac - bh * 0.5f)
+    drawRoundRect(if (accent) fillCol else subtleFill, tl, Size(bw, bh), rr)
+    drawRoundRect(if (accent) strokeCol else subtleStroke, tl, Size(bw, bh), rr, style = Stroke(width = 1.2.dp.toPx()))
+  }
 
-    if (slot == 3 || slot == 4) {
-      Text(
-        text = "20/100",
-        fontSize = 5.5.sp,
-        fontWeight = FontWeight.Bold,
-        color = Color.White.copy(alpha = 0.90f),
-        modifier =
-          if (slot == 3) Modifier.align(Alignment.TopEnd).padding(top = 12.dp, end = 22.dp)
-          else Modifier.align(Alignment.BottomCenter).padding(bottom = 14.dp, end = 24.dp),
-      )
+  fun drawJoystick(cxFrac: Float, cyFrac: Float, rFrac: Float) {
+    val c = Offset(w * cxFrac, h * cyFrac)
+    val r = h * rFrac
+    drawCircle(fillCol, radius = r, center = c)
+    drawCircle(strokeCol, radius = r, center = c, style = Stroke(width = 1.4.dp.toPx()))
+    drawCircle(strokeCol.copy(alpha = 0.35f), radius = r * 0.65f, center = c, style = Stroke(width = 0.8.dp.toPx()))
+    drawCircle(strokeCol, radius = r * 0.30f, center = c)
+  }
+
+  // Minimap / radar block
+  when (slot) {
+    3 -> drawButtonRect(0.11f, 0.36f, 0.14f, 0.24f)
+    4 -> drawButtonRect(0.89f, 0.36f, 0.14f, 0.24f)
+    else -> drawButtonRect(0.11f, 0.34f, 0.13f, 0.22f)
+  }
+
+  // Top-right/left squad / status bars
+  if (slot == 1 || slot == 2) {
+    drawButtonRect(0.84f, 0.30f, 0.20f, 0.10f)
+  } else if (slot == 3) {
+    drawButtonRect(0.84f, 0.30f, 0.20f, 0.10f)
+  } else {
+    drawButtonRect(0.15f, 0.34f, 0.19f, 0.14f)
+  }
+
+  // Weapon slots strip (rounded rectangles)
+  if (slot == 2 || slot == 4) {
+    drawButtonRect(0.75f, 0.28f, 0.11f, 0.11f)
+    drawButtonRect(0.62f, 0.28f, 0.11f, 0.11f)
+  } else {
+    drawButtonRect(0.50f, 0.78f, 0.11f, 0.11f)
+    drawButtonRect(0.63f, 0.78f, 0.11f, 0.11f)
+  }
+
+  // Center-bottom HP / EP bars
+  drawRoundRect(
+    color = strokeCol.copy(alpha = 0.55f),
+    topLeft = Offset(w * 0.36f, h * 0.90f),
+    size = Size(w * 0.28f, 3.dp.toPx()),
+    cornerRadius = CornerRadius(2f, 2f),
+  )
+  drawRoundRect(
+    color = CyberCyan.copy(alpha = 0.45f),
+    topLeft = Offset(w * 0.36f, h * 0.85f),
+    size = Size(w * 0.20f, 2.dp.toPx()),
+    cornerRadius = CornerRadius(2f, 2f),
+  )
+
+  // Joystick circle (left side) + action buttons (rounded rectangles)
+  when (slot) {
+    1 -> {
+      drawJoystick(0.16f, 0.72f, 0.14f)
+      drawButtonRect(0.06f, 0.52f, 0.065f, 0.11f) // medkit
+      drawButtonRect(0.84f, 0.64f, 0.13f, 0.24f, accent = true) // fire
+      drawButtonRect(0.68f, 0.62f, 0.085f, 0.13f) // scope
+      drawButtonRect(0.75f, 0.85f, 0.075f, 0.11f) // crouch
+      drawButtonRect(0.90f, 0.85f, 0.075f, 0.11f) // jump
+    }
+    2 -> {
+      drawJoystick(0.19f, 0.73f, 0.14f)
+      drawButtonRect(0.26f, 0.40f, 0.085f, 0.15f, accent = true) // left fire
+      drawButtonRect(0.88f, 0.60f, 0.12f, 0.22f, accent = true) // right fire
+      drawButtonRect(0.91f, 0.36f, 0.08f, 0.12f) // scope
+      drawButtonRect(0.74f, 0.72f, 0.075f, 0.11f) // reload
+      drawButtonRect(0.76f, 0.87f, 0.075f, 0.10f) // crouch
+      drawButtonRect(0.90f, 0.87f, 0.075f, 0.10f) // prone
+    }
+    3 -> {
+      drawJoystick(0.15f, 0.74f, 0.135f)
+      drawButtonRect(0.07f, 0.56f, 0.075f, 0.14f, accent = true) // left fire
+      drawButtonRect(0.30f, 0.82f, 0.075f, 0.12f) // medkit
+      drawButtonRect(0.84f, 0.67f, 0.125f, 0.22f, accent = true) // main fire
+      drawButtonRect(0.91f, 0.44f, 0.075f, 0.12f) // scope
+      drawButtonRect(0.68f, 0.58f, 0.075f, 0.11f) // bag
+      drawButtonRect(0.91f, 0.86f, 0.075f, 0.10f) // crouch
+    }
+    else -> {
+      drawJoystick(0.16f, 0.72f, 0.14f)
+      drawButtonRect(0.06f, 0.69f, 0.065f, 0.12f) // medkit
+      drawButtonRect(0.24f, 0.42f, 0.08f, 0.15f, accent = true) // left fire
+      drawButtonRect(0.91f, 0.54f, 0.08f, 0.13f) // scope
+      drawButtonRect(0.83f, 0.74f, 0.125f, 0.22f, accent = true) // main fire
+      drawButtonRect(0.67f, 0.84f, 0.075f, 0.11f) // crouch
+      drawButtonRect(0.77f, 0.62f, 0.07f, 0.10f) // reload
     }
   }
 }

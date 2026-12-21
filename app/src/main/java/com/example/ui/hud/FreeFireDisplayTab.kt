@@ -15,20 +15,18 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.ThumbUp
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -37,17 +35,19 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.ui.theme.TacticalCondensedFontFamily
 
 @Composable
 internal fun FreeFireDisplayTab(
@@ -60,56 +60,53 @@ internal fun FreeFireDisplayTab(
 
   Box(modifier = Modifier.fillMaxSize().testTag("display_tab_root")) {
     Column(
-      verticalArrangement = Arrangement.spacedBy(5.dp),
+      verticalArrangement = Arrangement.spacedBy(6.dp),
       modifier =
         Modifier.fillMaxSize()
           .verticalScroll(scrollState)
           .padding(top = 4.dp, bottom = 14.dp),
     ) {
-      // 1. DISPLAY
-      DisplaySectionHeader("DISPLAY")
+      // 1. Visuals
+      CyberSectionHeader("Visuals")
 
-      // Graphics: [?]  [ Smooth | Standard | Ultra 👍 | Max v ]
-      DisplayGraphicsRow(
+      DisplayQualityRow(
         selected = data.graphicsQuality,
         showHelp = activeHelpId == "graphics",
-        onToggleHelp = {
-          activeHelpId = if (activeHelpId == "graphics") null else "graphics"
-        },
+        onToggleHelp = { activeHelpId = if (activeHelpId == "graphics") null else "graphics" },
         onSelect = { onUpdate(data.copy(graphicsQuality = it)) },
       )
 
-      // Sub-row: Collection Special Effects  [ Off | On ]
+      // Sub-row: Cosmetic Effects
       DisplayIndentedToggleRow(
-        title = "Collection Special Effects",
+        title = "Cosmetic Effects",
         enabled = data.collectionSpecialEffects,
         testTagPrefix = "disp_col_vfx",
         onToggle = { onUpdate(data.copy(collectionSpecialEffects = it)) },
       )
 
-      // High FPS: [ Normal | Enhanced | High ]
-      DisplaySegmentedRow(
-        title = "High FPS",
-        options = listOf("Normal", "Enhanced", "High"),
+      // Frame Rate: 30 / 45 / 60 (internal values preserved: Normal / Enhanced / High)
+      DisplayChipRow(
+        title = "Frame Rate",
+        options = listOf("30" to "Normal", "45" to "Enhanced", "60" to "High"),
         selected = data.highFpsMode,
         testTagPrefix = "disp_high_fps",
         onSelect = { onUpdate(data.copy(highFpsMode = it)) },
       )
 
-      Spacer(modifier = Modifier.height(3.dp))
+      Spacer(modifier = Modifier.height(2.dp))
 
-      // 2. MINIMAP
-      DisplaySectionHeader("MINIMAP")
+      // 2. Mini Radar
+      CyberSectionHeader("Mini Radar")
 
       DisplayMinimapSelectorRow(
         selected = data.minimapMode,
         onSelect = { onUpdate(data.copy(minimapMode = it)) },
       )
 
-      Spacer(modifier = Modifier.height(3.dp))
+      Spacer(modifier = Modifier.height(2.dp))
 
-      // 3. IN-MATCH
-      DisplaySectionHeader("IN-MATCH")
+      // 3. Gameplay
+      CyberSectionHeader("Gameplay")
 
       DisplayToggleRow(
         title = "HD Texture",
@@ -123,25 +120,23 @@ internal fun FreeFireDisplayTab(
       )
 
       DisplayToggleRow(
-        title = "Visual Effects",
+        title = "Particle Effects",
         enabled = data.visualEffectsEnabled,
         showHelpIcon = true,
         showHelpBanner = activeHelpId == "vfx",
-        helpText = "Visual Effects controls muzzle sparks, bullet contrails, impact flashes, and particle detail during combat.",
-        onToggleHelp = {
-          activeHelpId = if (activeHelpId == "vfx") null else "vfx"
-        },
+        helpText = "Particle Effects controls muzzle sparks, bullet contrails, impact flashes, and particle detail during combat.",
+        onToggleHelp = { activeHelpId = if (activeHelpId == "vfx") null else "vfx" },
         testTagPrefix = "disp_vfx",
         onToggle = { onUpdate(data.copy(visualEffectsEnabled = it)) },
       )
 
-      Spacer(modifier = Modifier.height(3.dp))
+      Spacer(modifier = Modifier.height(2.dp))
 
-      // 4. SPECIAL DISPLAY SETTINGS
-      DisplaySectionHeader("SPECIAL DISPLAY SETTINGS")
+      // 4. Screen Options
+      CyberSectionHeader("Screen Options")
 
       DisplayToggleRow(
-        title = "Notch Screen",
+        title = "Safe Area (notch)",
         enabled = data.notchScreenEnabled,
         showHelpIcon = false,
         showHelpBanner = false,
@@ -151,16 +146,16 @@ internal fun FreeFireDisplayTab(
         onToggle = { onUpdate(data.copy(notchScreenEnabled = it)) },
       )
 
-      DisplaySegmentedRow(
-        title = "Lobby Style",
-        options = listOf("Classic", "Dynamic"),
+      DisplayChipRow(
+        title = "Lobby Mode",
+        options = listOf("Static" to "Classic", "Animated" to "Dynamic"),
         selected = data.lobbyStyle,
         testTagPrefix = "disp_lobby_style",
         onSelect = { onUpdate(data.copy(lobbyStyle = it)) },
       )
 
       DisplayToggleRow(
-        title = "Display your own lobby",
+        title = "Show my operator in lobby",
         enabled = data.displayOwnLobby,
         showHelpIcon = false,
         showHelpBanner = false,
@@ -171,7 +166,7 @@ internal fun FreeFireDisplayTab(
       )
 
       DisplayToggleRow(
-        title = "Display team leader's lobby",
+        title = "Show squad leader's lobby",
         enabled = data.displayTeamLeaderLobby,
         showHelpIcon = false,
         showHelpBanner = false,
@@ -183,7 +178,6 @@ internal fun FreeFireDisplayTab(
 
       Spacer(modifier = Modifier.height(4.dp))
 
-      // Bottom Reset Icon Button matching other tabs
       Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
@@ -191,18 +185,17 @@ internal fun FreeFireDisplayTab(
         Box(
           contentAlignment = Alignment.Center,
           modifier =
-            Modifier.size(30.dp)
-              .clip(RoundedCornerShape(2.dp))
-              .background(Color(0x99181D28))
-              .border(0.8.dp, Color(0x55FFFFFF), RoundedCornerShape(2.dp))
+            Modifier.minimumInteractiveComponentSize()
+              .size(32.dp)
+              .cyberGlassPanel(cutPx = 8f)
               .clickable(onClick = onResetDisplay)
               .testTag("display_reset_button"),
         ) {
           Icon(
             imageVector = Icons.Filled.Refresh,
-            contentDescription = "Reset Display Settings",
-            tint = Color(0xFFE4E9F2),
-            modifier = Modifier.size(17.dp),
+            contentDescription = "Reset Visuals Settings",
+            tint = CyberCyan,
+            modifier = Modifier.size(16.dp),
           )
         }
       }
@@ -212,134 +205,52 @@ internal fun FreeFireDisplayTab(
       Icon(
         imageVector = Icons.Filled.KeyboardArrowDown,
         contentDescription = "Scroll down",
-        tint = SettingsGoldAmber,
-        modifier =
-          Modifier.align(Alignment.BottomCenter)
-            .padding(bottom = 2.dp)
-            .size(22.dp),
+        tint = CyberCyan,
+        modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 2.dp).size(22.dp),
       )
     }
   }
 }
 
 @Composable
-private fun DisplaySectionHeader(title: String) {
-  Row(
-    verticalAlignment = Alignment.CenterVertically,
-    modifier = Modifier.fillMaxWidth().padding(top = 2.dp, bottom = 2.dp),
-  ) {
-    Box(
-      modifier = Modifier.width(3.dp).height(14.dp).background(SettingsGoldAmber),
-    )
-    Spacer(modifier = Modifier.width(7.dp))
-    Text(
-      text = title,
-      fontFamily = TacticalCondensedFontFamily,
-      fontWeight = FontWeight.Bold,
-      fontSize = 13.sp,
-      letterSpacing = 0.6.sp,
-      color = Color(0xFFF3F6FA),
-    )
-  }
-}
-
-@Composable
-private fun DisplayGraphicsRow(
+private fun DisplayQualityRow(
   selected: String,
   showHelp: Boolean,
   onToggleHelp: () -> Unit,
   onSelect: (String) -> Unit,
 ) {
-  val options = listOf("Smooth", "Standard", "Ultra", "Max")
+  val options = listOf("Lite" to "Smooth", "Balanced" to "Standard", "High" to "Ultra", "Ultra" to "Max")
   Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
     Row(
       verticalAlignment = Alignment.CenterVertically,
       modifier =
         Modifier.fillMaxWidth()
-          .background(Color(0xB8181416), RoundedCornerShape(2.dp))
-          .border(0.5.dp, Color(0x22FFFFFF), RoundedCornerShape(2.dp))
-          .padding(horizontal = 10.dp, vertical = 6.dp),
+          .cyberGlassPanel(cutPx = 10f)
+          .padding(horizontal = 12.dp, vertical = 7.dp),
     ) {
       Text(
-        text = "Graphics",
-        fontSize = 11.5.sp,
-        fontWeight = FontWeight.Medium,
-        color = Color(0xFFEDF1F7),
+        text = "Quality",
+        fontFamily = CyberBodyFont,
+        fontSize = 12.5.sp,
+        fontWeight = FontWeight.SemiBold,
+        color = CyberText,
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
         modifier = Modifier.weight(1f),
       )
       DisplayHelpBadge(onClick = onToggleHelp)
       Spacer(modifier = Modifier.width(8.dp))
-      Box(
-        modifier =
-          Modifier.width(248.dp)
-            .border(0.8.dp, Color(0x66FFFFFF), RoundedCornerShape(1.5.dp))
-            .background(Color(0xCC12141B), RoundedCornerShape(1.5.dp)),
-      ) {
-        Row(modifier = Modifier.fillMaxWidth().height(26.dp)) {
-          options.forEachIndexed { idx, opt ->
-            val isSel = opt == selected
-            Box(
-              contentAlignment = Alignment.Center,
-              modifier =
-                Modifier.weight(1f)
-                  .fillMaxHeight()
-                  .background(if (isSel) Color(0xFFE7EAEF) else Color(0xFF141720))
-                  .clickable { onSelect(opt) }
-                  .testTag("disp_gfx_${opt.lowercase()}"),
-            ) {
-              Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.Center,
-              ) {
-                Text(
-                  text = opt,
-                  fontSize = 10.5.sp,
-                  fontWeight = if (isSel) FontWeight.Bold else FontWeight.Medium,
-                  color = if (isSel) Color(0xFF1A1C22) else Color(0xFFDCE2EE),
-                  maxLines = 1,
-                )
-                if (opt == "Max") {
-                  Spacer(modifier = Modifier.width(2.dp))
-                  Icon(
-                    imageVector = Icons.Filled.KeyboardArrowDown,
-                    contentDescription = null,
-                    tint = if (isSel) Color(0xFF1A1C22) else Color(0xFFBFC7D6),
-                    modifier = Modifier.size(12.dp),
-                  )
-                }
-              }
-              if (opt == "Ultra") {
-                Box(
-                  contentAlignment = Alignment.Center,
-                  modifier =
-                    Modifier.align(Alignment.TopEnd)
-                      .offset(x = (-2).dp, y = (-4).dp)
-                      .size(11.dp)
-                      .clip(CircleShape)
-                      .background(Color(0xFFFF9800)),
-                ) {
-                  Icon(
-                    imageVector = Icons.Filled.ThumbUp,
-                    contentDescription = "Recommended",
-                    tint = Color(0xFF1B140C),
-                    modifier = Modifier.size(7.dp),
-                  )
-                }
-              }
-            }
-            if (idx < options.lastIndex) {
-              Box(modifier = Modifier.width(0.8.dp).fillMaxHeight().background(Color(0x55FFFFFF)))
-            }
-          }
-        }
-      }
+      CyberPillChipsRow(
+        options = options,
+        selectedValue = selected,
+        onSelect = onSelect,
+        testTagPrefix = "disp_gfx",
+      )
     }
 
     AnimatedVisibility(visible = showHelp) {
       DisplayHelpBox(
-        "Smooth maximizes battery & frame rate (flat bright lighting). Standard adds balanced shadows. Ultra & Max enable full 2048px soft shadows and enhanced PBR surface sheen."
+        "Lite maximizes battery & frame rate. Balanced adds soft shadows. High & Ultra enable full 2048px shadows and enhanced surface sheen."
       )
     }
   }
@@ -354,52 +265,42 @@ private fun DisplayIndentedToggleRow(
 ) {
   Row(
     verticalAlignment = Alignment.CenterVertically,
-    modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min).padding(start = 6.dp),
+    modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min).padding(start = 10.dp),
   ) {
-    // Subtle left L-bracket connector like screenshot
-    Column(
-      modifier = Modifier.width(8.dp).fillMaxHeight(),
-      verticalArrangement = Arrangement.Center,
-    ) {
-      Box(
-        modifier =
-          Modifier.width(2.dp)
-            .fillMaxHeight()
-            .background(Color(0x55FFFFFF)),
-      )
-    }
+    Box(
+      modifier = Modifier.width(2.dp).fillMaxHeight().background(CyberCyan.copy(alpha = 0.45f)),
+    )
+    Spacer(modifier = Modifier.width(8.dp))
     Row(
       verticalAlignment = Alignment.CenterVertically,
       modifier =
         Modifier.weight(1f)
-          .background(Color(0x9E181416), RoundedCornerShape(2.dp))
-          .border(0.5.dp, Color(0x20FFFFFF), RoundedCornerShape(2.dp))
-          .padding(horizontal = 10.dp, vertical = 6.dp),
+          .cyberGlassPanel(cutPx = 10f, fillColor = Color(0x9E061022))
+          .padding(horizontal = 12.dp, vertical = 6.dp),
     ) {
       Text(
         text = title,
-        fontSize = 11.5.sp,
+        fontFamily = CyberBodyFont,
+        fontSize = 12.sp,
         fontWeight = FontWeight.Medium,
-        color = Color(0xFF9EA6B6),
+        color = CyberTextMuted,
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
         modifier = Modifier.weight(1f),
       )
-      DisplayTwoOptionPill(
-        options = listOf("Off", "On"),
-        selected = if (enabled) "On" else "Off",
-        widthDp = 128,
-        testTagPrefix = testTagPrefix,
-        onSelect = { onToggle(it == "On") },
+      CyberToggleSwitch(
+        checked = enabled,
+        onCheckedChange = onToggle,
+        testTagName = testTagPrefix,
       )
     }
   }
 }
 
 @Composable
-private fun DisplaySegmentedRow(
+private fun DisplayChipRow(
   title: String,
-  options: List<String>,
+  options: List<Pair<String, String>>,
   selected: String,
   testTagPrefix: String,
   onSelect: (String) -> Unit,
@@ -408,26 +309,24 @@ private fun DisplaySegmentedRow(
     verticalAlignment = Alignment.CenterVertically,
     modifier =
       Modifier.fillMaxWidth()
-        .background(Color(0xB8181416), RoundedCornerShape(2.dp))
-        .border(0.5.dp, Color(0x22FFFFFF), RoundedCornerShape(2.dp))
-        .padding(horizontal = 10.dp, vertical = 6.dp),
+        .cyberGlassPanel(cutPx = 10f)
+        .padding(horizontal = 12.dp, vertical = 7.dp),
   ) {
     Text(
       text = title,
-      fontSize = 11.5.sp,
-      fontWeight = FontWeight.Medium,
-      color = Color(0xFFEDF1F7),
+      fontFamily = CyberBodyFont,
+      fontSize = 12.5.sp,
+      fontWeight = FontWeight.SemiBold,
+      color = CyberText,
       maxLines = 1,
       overflow = TextOverflow.Ellipsis,
-      modifier = Modifier.weight(1f),
+      modifier = Modifier.weight(1f).padding(end = 8.dp),
     )
-    val pillWidth = if (options.size >= 3) 186 else 128
-    DisplayTwoOptionPill(
+    CyberPillChipsRow(
       options = options,
-      selected = selected,
-      widthDp = pillWidth,
-      testTagPrefix = testTagPrefix,
+      selectedValue = selected,
       onSelect = onSelect,
+      testTagPrefix = testTagPrefix,
     )
   }
 }
@@ -448,15 +347,15 @@ private fun DisplayToggleRow(
       verticalAlignment = Alignment.CenterVertically,
       modifier =
         Modifier.fillMaxWidth()
-          .background(Color(0xB8181416), RoundedCornerShape(2.dp))
-          .border(0.5.dp, Color(0x22FFFFFF), RoundedCornerShape(2.dp))
-          .padding(horizontal = 10.dp, vertical = 6.dp),
+          .cyberGlassPanel(cutPx = 10f)
+          .padding(horizontal = 12.dp, vertical = 7.dp),
     ) {
       Text(
         text = title,
-        fontSize = 11.5.sp,
-        fontWeight = FontWeight.Medium,
-        color = Color(0xFFEDF1F7),
+        fontFamily = CyberBodyFont,
+        fontSize = 12.5.sp,
+        fontWeight = FontWeight.SemiBold,
+        color = CyberText,
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
         modifier = Modifier.weight(1f),
@@ -465,12 +364,10 @@ private fun DisplayToggleRow(
         DisplayHelpBadge(onClick = onToggleHelp)
         Spacer(modifier = Modifier.width(8.dp))
       }
-      DisplayTwoOptionPill(
-        options = listOf("Off", "On"),
-        selected = if (enabled) "On" else "Off",
-        widthDp = 128,
-        testTagPrefix = testTagPrefix,
-        onSelect = { onToggle(it == "On") },
+      CyberToggleSwitch(
+        checked = enabled,
+        onCheckedChange = onToggle,
+        testTagName = testTagPrefix,
       )
     }
 
@@ -486,33 +383,33 @@ private fun DisplayMinimapSelectorRow(
   onSelect: (String) -> Unit,
 ) {
   Row(
-    verticalAlignment = Alignment.Top,
+    verticalAlignment = Alignment.CenterVertically,
     modifier =
       Modifier.fillMaxWidth()
-        .background(Color(0xB8181416), RoundedCornerShape(2.dp))
-        .border(0.5.dp, Color(0x22FFFFFF), RoundedCornerShape(2.dp))
-        .padding(horizontal = 10.dp, vertical = 8.dp),
+        .cyberGlassPanel(cutPx = 10f)
+        .padding(horizontal = 12.dp, vertical = 8.dp),
   ) {
     Text(
-      text = "Minimap",
-      fontSize = 11.5.sp,
-      fontWeight = FontWeight.Medium,
-      color = Color(0xFFEDF1F7),
-      modifier = Modifier.weight(0.36f).padding(top = 4.dp),
+      text = "Mini Radar",
+      fontFamily = CyberBodyFont,
+      fontSize = 12.5.sp,
+      fontWeight = FontWeight.SemiBold,
+      color = CyberText,
+      modifier = Modifier.weight(0.36f),
     )
     Row(
-      horizontalArrangement = Arrangement.spacedBy(42.dp, Alignment.CenterHorizontally),
+      horizontalArrangement = Arrangement.spacedBy(32.dp, Alignment.CenterHorizontally),
       modifier = Modifier.weight(0.64f),
     ) {
       MinimapPreviewCard(
-        label = "North Up",
+        label = "Fixed North",
         isRotatingPreview = false,
         selected = selected == "North Up",
         testTagName = "disp_minimap_north_up",
         onClick = { onSelect("North Up") },
       )
       MinimapPreviewCard(
-        label = "Rotating",
+        label = "Follow Player",
         isRotatingPreview = true,
         selected = selected == "Rotating",
         testTagName = "disp_minimap_rotating",
@@ -533,18 +430,16 @@ private fun MinimapPreviewCard(
   Column(
     horizontalAlignment = Alignment.CenterHorizontally,
     verticalArrangement = Arrangement.spacedBy(4.dp),
-    modifier =
-      Modifier.clickable(onClick = onClick)
-        .testTag(testTagName),
+    modifier = Modifier.clickable(onClick = onClick).testTag(testTagName),
   ) {
     Box(
       modifier =
         Modifier.size(48.dp)
-          .clip(RoundedCornerShape(2.dp))
+          .clip(RoundedCornerShape(6.dp))
           .border(
             width = if (selected) 1.5.dp else 0.8.dp,
-            color = if (selected) SettingsGoldAmber else Color(0x44FFFFFF),
-            shape = RoundedCornerShape(2.dp),
+            color = if (selected) CyberMagenta else CyberCyanBorder,
+            shape = RoundedCornerShape(6.dp),
           ),
     ) {
       Canvas(modifier = Modifier.fillMaxSize()) {
@@ -552,103 +447,55 @@ private fun MinimapPreviewCard(
         val h = size.height
         val cx = w * 0.5f
         val cy = h * 0.5f
+        val accent = if (selected) CyberMagenta else CyberCyan
 
-        drawRect(color = Color(0xFF566B46))
+        drawRect(
+          brush = Brush.verticalGradient(listOf(Color(0xFF0D182C), Color(0xFF070D1A)))
+        )
 
         rotate(degrees = if (isRotatingPreview) -24f else 0f, pivot = Offset(cx, cy)) {
-          // Stylized overhead village terrain, road & gable roofs matching screenshot
-          drawRect(
-            color = Color(0xFF8C8972),
-            topLeft = Offset(-w * 0.1f, cy - h * 0.14f),
-            size = Size(w * 1.2f, h * 0.18f),
+          drawLine(accent.copy(alpha = 0.25f), Offset(0f, cy), Offset(w, cy), 1f)
+          drawLine(accent.copy(alpha = 0.25f), Offset(cx, 0f), Offset(cx, h), 1f)
+          drawRoundRect(
+            color = CyberCyan.copy(alpha = 0.20f),
+            topLeft = Offset(w * 0.16f, h * 0.56f),
+            size = Size(w * 0.24f, h * 0.24f),
+            cornerRadius = CornerRadius(2f, 2f),
           )
-          drawRect(
-            color = Color(0xFF7D7B67),
-            topLeft = Offset(cx - w * 0.08f, -h * 0.1f),
-            size = Size(w * 0.16f, h * 1.2f),
+          drawRoundRect(
+            color = CyberCyan.copy(alpha = 0.26f),
+            topLeft = Offset(w * 0.58f, h * 0.18f),
+            size = Size(w * 0.24f, h * 0.20f),
+            cornerRadius = CornerRadius(2f, 2f),
           )
-          // Compound roof blocks
-          drawRect(
-            color = Color(0xFF3E4A59),
-            topLeft = Offset(w * 0.18f, h * 0.54f),
-            size = Size(w * 0.28f, h * 0.30f),
+          drawCircle(
+            color = accent.copy(alpha = 0.35f),
+            radius = w * 0.36f,
+            center = Offset(cx, cy),
+            style = Stroke(1f),
           )
-          drawRect(
-            color = Color(0xFF5B6674),
-            topLeft = Offset(w * 0.58f, h * 0.50f),
-            size = Size(w * 0.24f, h * 0.32f),
-          )
-          drawRect(
-            color = Color(0xFF495462),
-            topLeft = Offset(w * 0.56f, h * 0.12f),
-            size = Size(w * 0.26f, h * 0.22f),
-          )
-          // Greenery clusters
-          drawCircle(color = Color(0xFF314828), radius = w * 0.10f, center = Offset(w * 0.22f, h * 0.22f))
-          drawCircle(color = Color(0xFF3A522E), radius = w * 0.08f, center = Offset(w * 0.85f, h * 0.28f))
         }
 
-        // Player white directional chevron
         rotate(degrees = if (isRotatingPreview) 0f else 18f, pivot = Offset(cx, cy)) {
           val arrow =
             Path().apply {
-              moveTo(cx, cy - h * 0.16f)
+              moveTo(cx, cy - h * 0.17f)
               lineTo(cx + w * 0.12f, cy + h * 0.14f)
               lineTo(cx, cy + h * 0.06f)
               lineTo(cx - w * 0.12f, cy + h * 0.14f)
               close()
             }
-          drawPath(arrow, color = Color(0xFFF6F8FA))
+          drawPath(arrow, color = accent)
         }
       }
     }
     Text(
       text = label,
+      fontFamily = CyberBodyFont,
       fontSize = 10.5.sp,
       fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-      color = if (selected) Color(0xFFF4F7FB) else Color(0xFFD0D6E2),
+      color = if (selected) CyberText else CyberTextMuted,
     )
-  }
-}
-
-@Composable
-private fun DisplayTwoOptionPill(
-  options: List<String>,
-  selected: String,
-  widthDp: Int,
-  testTagPrefix: String,
-  onSelect: (String) -> Unit,
-) {
-  Row(
-    modifier =
-      Modifier.width(widthDp.dp)
-        .height(26.dp)
-        .border(0.8.dp, Color(0x66FFFFFF), RoundedCornerShape(1.5.dp))
-        .background(Color(0xCC12141B), RoundedCornerShape(1.5.dp)),
-  ) {
-    options.forEachIndexed { idx, opt ->
-      val isSel = opt == selected
-      Box(
-        contentAlignment = Alignment.Center,
-        modifier =
-          Modifier.weight(1f)
-            .fillMaxHeight()
-            .background(if (isSel) Color(0xFFE7EAEF) else Color(0xFF141720))
-            .clickable { onSelect(opt) }
-            .testTag("${testTagPrefix}_${opt.lowercase().replace(' ', '_')}"),
-      ) {
-        Text(
-          text = opt,
-          fontSize = 10.5.sp,
-          fontWeight = if (isSel) FontWeight.Bold else FontWeight.Medium,
-          color = if (isSel) Color(0xFF1A1C22) else Color(0xFFDCE2EE),
-          maxLines = 1,
-        )
-      }
-      if (idx < options.lastIndex) {
-        Box(modifier = Modifier.width(0.8.dp).fillMaxHeight().background(Color(0x55FFFFFF)))
-      }
-    }
   }
 }
 
@@ -657,16 +504,18 @@ private fun DisplayHelpBadge(onClick: () -> Unit) {
   Box(
     contentAlignment = Alignment.Center,
     modifier =
-      Modifier.size(16.dp)
-        .clip(RoundedCornerShape(2.dp))
-        .background(Color(0xFF6B7280))
+      Modifier.size(18.dp)
+        .clip(RoundedCornerShape(4.dp))
+        .background(CyberCyan.copy(alpha = 0.20f))
+        .border(0.8.dp, CyberCyan.copy(alpha = 0.7f), RoundedCornerShape(4.dp))
         .clickable(onClick = onClick),
   ) {
     Text(
       text = "?",
-      fontSize = 10.sp,
-      fontWeight = FontWeight.ExtraBold,
-      color = Color(0xFF161922),
+      fontFamily = CyberTitleFont,
+      fontSize = 9.5.sp,
+      fontWeight = FontWeight.Bold,
+      color = CyberCyan,
     )
   }
 }
@@ -676,15 +525,14 @@ private fun DisplayHelpBox(text: String) {
   Box(
     modifier =
       Modifier.fillMaxWidth()
-        .clip(RoundedCornerShape(2.dp))
-        .background(Color(0xE6141925))
-        .border(0.8.dp, SettingsGoldAmber.copy(alpha = 0.7f), RoundedCornerShape(2.dp))
+        .cyberGlassPanel(cutPx = 8f, fillColor = Color(0xDC061329))
         .padding(horizontal = 10.dp, vertical = 6.dp),
   ) {
     Text(
       text = text,
-      fontSize = 10.5.sp,
-      color = Color(0xFFE4E9F2),
+      fontFamily = CyberBodyFont,
+      fontSize = 11.sp,
+      color = CyberTextMuted,
       lineHeight = 14.sp,
     )
   }

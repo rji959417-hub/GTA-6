@@ -25,6 +25,7 @@ import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -41,7 +42,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.ui.theme.TacticalCondensedFontFamily
 
 @Composable
 internal fun FreeFireAutoPickupTab(
@@ -61,9 +61,7 @@ internal fun FreeFireAutoPickupTab(
         .padding(top = 6.dp, bottom = 2.dp)
         .testTag("auto_pickup_tab_root"),
   ) {
-    // -----------------------------------------------------------------
-    // TOP MODE SWITCHER BAR: [?]  [ Classic Modes | Team Clash Modes ]
-    // -----------------------------------------------------------------
+    // Top Mode Switcher: [?] [ Battle Royale | Team Duel ]
     Row(
       verticalAlignment = Alignment.CenterVertically,
       horizontalArrangement = Arrangement.End,
@@ -73,27 +71,26 @@ internal fun FreeFireAutoPickupTab(
         contentAlignment = Alignment.Center,
         modifier =
           Modifier.size(22.dp)
-            .clip(RoundedCornerShape(2.dp))
-            .background(if (showHelpCard) SettingsGoldAmber else Color(0xFF6B7280))
+            .clip(RoundedCornerShape(4.dp))
+            .background(if (showHelpCard) CyberCyan.copy(alpha = 0.35f) else CyberCyan.copy(alpha = 0.16f))
+            .border(0.8.dp, CyberCyanBorder, RoundedCornerShape(4.dp))
             .clickable { showHelpCard = !showHelpCard }
             .testTag("auto_pickup_help_button"),
       ) {
         Text(
           text = "?",
-          fontFamily = TacticalCondensedFontFamily,
-          fontWeight = FontWeight.ExtraBold,
-          fontSize = 13.sp,
-          color = Color(0xFF12151C),
+          fontFamily = CyberTitleFont,
+          fontWeight = FontWeight.Bold,
+          fontSize = 11.sp,
+          color = CyberCyan,
         )
       }
 
-      Spacer(modifier = Modifier.width(6.dp))
+      Spacer(modifier = Modifier.width(8.dp))
 
-      AutoPickupSegmentedGroup(
-        options = listOf("Classic Modes", "Team Clash Modes"),
-        selected = data.autoPickupModeTab,
-        optionWidthDp = 114,
-        heightDp = 28,
+      CyberPillChipsRow(
+        options = listOf("Battle Royale" to "Classic Modes", "Team Duel" to "Team Clash Modes"),
+        selectedValue = data.autoPickupModeTab,
         onSelect = { mode ->
           expandedDropdownKey = null
           onUpdate(data.copy(autoPickupModeTab = mode))
@@ -107,27 +104,24 @@ internal fun FreeFireAutoPickupTab(
         modifier =
           Modifier.fillMaxWidth()
             .padding(bottom = 6.dp)
-            .background(Color(0xE8161A24), RoundedCornerShape(2.dp))
-            .border(0.8.dp, SettingsGoldAmber.copy(alpha = 0.7f), RoundedCornerShape(2.dp))
+            .cyberGlassPanel(cutPx = 8f, fillColor = Color(0xDC061329))
             .padding(horizontal = 10.dp, vertical = 6.dp)
             .testTag("auto_pickup_help_card"),
       ) {
         Text(
           text =
-            "Tap ≡ to prioritize which loot picks up first, tap ▾ on Ammo or Med Kits for carry caps, and choose Fast or Default pickup speed.",
-          fontSize = 10.5.sp,
+            "Tap ≡ to prioritize which loot picks up first, tap ▾ on Ammo or Med Kits for carry caps, and choose Normal or Fast loot speed.",
+          fontFamily = CyberBodyFont,
+          fontSize = 11.sp,
           lineHeight = 14.sp,
-          color = Color(0xFFE7ECF4),
+          color = CyberTextMuted,
         )
       }
     }
 
-    // -----------------------------------------------------------------
-    // SCROLLABLE PICKUP CATEGORY LIST + GOLD DOWNWARD CHEVRON
-    // -----------------------------------------------------------------
     Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
       Column(
-        verticalArrangement = Arrangement.spacedBy(4.dp),
+        verticalArrangement = Arrangement.spacedBy(5.dp),
         modifier =
           Modifier.fillMaxSize()
             .verticalScroll(scrollState)
@@ -152,9 +146,7 @@ internal fun FreeFireAutoPickupTab(
               )
             },
             onToggleDropdown = {
-              if (hasDropdown) {
-                expandedDropdownKey = if (isExpanded) null else key
-              }
+              if (hasDropdown) expandedDropdownKey = if (isExpanded) null else key
             },
             onToggle = { nextVal ->
               onUpdate(setAutoPickupToggle(data, isTeamClash, key, nextVal))
@@ -171,15 +163,14 @@ internal fun FreeFireAutoPickupTab(
               ) {
                 Text(
                   text = "Ammo Carry Limit",
-                  fontSize = 11.sp,
+                  fontFamily = CyberBodyFont,
+                  fontSize = 11.5.sp,
                   fontWeight = FontWeight.Medium,
-                  color = Color(0xFFD2D8E4),
+                  color = CyberTextMuted,
                 )
-                AutoPickupSegmentedGroup(
-                  options = listOf("60", "120", "180", "240"),
-                  selected = data.autoPickupAmmoLimit.toString(),
-                  optionWidthDp = 42,
-                  heightDp = 24,
+                CyberPillChipsRow(
+                  options = listOf("60" to "60", "120" to "120", "180" to "180", "240" to "240"),
+                  selectedValue = data.autoPickupAmmoLimit.toString(),
                   onSelect = { opt ->
                     opt.toIntOrNull()?.let { onUpdate(data.copy(autoPickupAmmoLimit = it)) }
                   },
@@ -194,19 +185,15 @@ internal fun FreeFireAutoPickupTab(
               ) {
                 Text(
                   text = "Top-Up Weapon Clip on Loot",
-                  fontSize = 11.sp,
+                  fontFamily = CyberBodyFont,
+                  fontSize = 11.5.sp,
                   fontWeight = FontWeight.Medium,
-                  color = Color(0xFFD2D8E4),
+                  color = CyberTextMuted,
                 )
-                AutoPickupSegmentedGroup(
-                  options = listOf("Off", "On"),
-                  selected = if (data.autoPickupAutoReloadOnAmmo) "On" else "Off",
-                  optionWidthDp = 64,
-                  heightDp = 24,
-                  onSelect = { opt ->
-                    onUpdate(data.copy(autoPickupAutoReloadOnAmmo = opt == "On"))
-                  },
-                  testTagPrefix = "auto_pickup_ammo_reload",
+                CyberToggleSwitch(
+                  checked = data.autoPickupAutoReloadOnAmmo,
+                  onCheckedChange = { onUpdate(data.copy(autoPickupAutoReloadOnAmmo = it)) },
+                  testTagName = "auto_pickup_ammo_reload",
                 )
               }
             }
@@ -219,15 +206,14 @@ internal fun FreeFireAutoPickupTab(
               ) {
                 Text(
                   text = "Med Kits Carry Limit",
-                  fontSize = 11.sp,
+                  fontFamily = CyberBodyFont,
+                  fontSize = 11.5.sp,
                   fontWeight = FontWeight.Medium,
-                  color = Color(0xFFD2D8E4),
+                  color = CyberTextMuted,
                 )
-                AutoPickupSegmentedGroup(
-                  options = listOf("2", "4", "6", "8"),
-                  selected = data.autoPickupMaxMedkits.toString(),
-                  optionWidthDp = 42,
-                  heightDp = 24,
+                CyberPillChipsRow(
+                  options = listOf("2" to "2", "4" to "4", "6" to "6", "8" to "8"),
+                  selectedValue = data.autoPickupMaxMedkits.toString(),
                   onSelect = { opt ->
                     opt.toIntOrNull()?.let { onUpdate(data.copy(autoPickupMaxMedkits = it)) }
                   },
@@ -245,55 +231,47 @@ internal fun FreeFireAutoPickupTab(
           modifier =
             Modifier.align(Alignment.BottomCenter)
               .fillMaxWidth()
-              .background(
-                Brush.verticalGradient(listOf(Color.Transparent, Color(0xCC11131B)))
-              )
+              .background(Brush.verticalGradient(listOf(Color.Transparent, CyberBackdropMid)))
               .padding(top = 6.dp, bottom = 1.dp),
         ) {
           Icon(
             imageVector = Icons.Filled.KeyboardArrowDown,
             contentDescription = "Scroll down",
-            tint = SettingsGoldAmber,
+            tint = CyberCyan,
             modifier = Modifier.size(18.dp),
           )
         }
       }
     }
 
-    // -----------------------------------------------------------------
-    // PINNED BOTTOM ROW: Auto Pickup Speed (Default | Fast)
-    // -----------------------------------------------------------------
+    // Pinned Loot Speed row
     Spacer(modifier = Modifier.height(4.dp))
     Row(
       verticalAlignment = Alignment.CenterVertically,
       horizontalArrangement = Arrangement.SpaceBetween,
       modifier =
         Modifier.fillMaxWidth()
-          .height(38.dp)
-          .background(Color(0xBF12151E), RoundedCornerShape(1.5.dp))
-          .border(0.6.dp, Color(0x28FFFFFF), RoundedCornerShape(1.5.dp))
+          .height(40.dp)
+          .cyberGlassPanel(cutPx = 10f)
           .padding(horizontal = 12.dp)
           .testTag("auto_pickup_speed_row"),
     ) {
       Text(
-        text = "Auto Pickup Speed",
-        fontSize = 12.sp,
+        text = "Loot Speed",
+        fontFamily = CyberBodyFont,
+        fontSize = 12.5.sp,
         fontWeight = FontWeight.SemiBold,
-        color = Color(0xFFEDF1F7),
+        color = CyberText,
       )
-      AutoPickupSegmentedGroup(
-        options = listOf("Default", "Fast"),
-        selected = data.autoPickupSpeed,
-        optionWidthDp = 76,
-        heightDp = 26,
+      CyberPillChipsRow(
+        options = listOf("Normal" to "Default", "Fast" to "Fast"),
+        selectedValue = data.autoPickupSpeed,
         onSelect = { speed -> onUpdate(data.copy(autoPickupSpeed = speed)) },
         testTagPrefix = "auto_pickup_speed",
       )
     }
 
-    // -----------------------------------------------------------------
-    // BOTTOM-LEFT RESET ICON BUTTON
-    // -----------------------------------------------------------------
+    // Reset button
     Spacer(modifier = Modifier.height(6.dp))
     Row(
       verticalAlignment = Alignment.CenterVertically,
@@ -302,17 +280,17 @@ internal fun FreeFireAutoPickupTab(
       Box(
         contentAlignment = Alignment.Center,
         modifier =
-          Modifier.size(30.dp)
-            .background(Color(0xDD1A1E28), RoundedCornerShape(2.dp))
-            .border(0.8.dp, Color(0x55FFFFFF), RoundedCornerShape(2.dp))
+          Modifier.minimumInteractiveComponentSize()
+            .size(32.dp)
+            .cyberGlassPanel(cutPx = 8f)
             .clickable(onClick = onResetAutoPickup)
             .testTag("auto_pickup_reset_button"),
       ) {
         Icon(
           imageVector = Icons.Filled.Refresh,
-          contentDescription = "Reset Auto Pickup Settings",
-          tint = Color(0xFFF3F6FA),
-          modifier = Modifier.size(18.dp),
+          contentDescription = "Reset Auto Loot Settings",
+          tint = CyberCyan,
+          modifier = Modifier.size(16.dp),
         )
       }
     }
@@ -335,9 +313,8 @@ private fun AutoPickupCategoryRow(
     horizontalArrangement = Arrangement.SpaceBetween,
     modifier =
       Modifier.fillMaxWidth()
-        .height(36.dp)
-        .background(Color(0xBF12151E), RoundedCornerShape(1.5.dp))
-        .border(0.6.dp, Color(0x22FFFFFF), RoundedCornerShape(1.5.dp))
+        .height(38.dp)
+        .cyberGlassPanel(cutPx = 9f)
         .padding(start = 8.dp, end = 12.dp)
         .testTag(testTagName),
   ) {
@@ -345,7 +322,6 @@ private fun AutoPickupCategoryRow(
       verticalAlignment = Alignment.CenterVertically,
       modifier = Modifier.weight(1f),
     ) {
-      // Three-bar '≡' priority drag handle
       Box(
         contentAlignment = Alignment.Center,
         modifier =
@@ -354,10 +330,10 @@ private fun AutoPickupCategoryRow(
             .testTag("${testTagName}_priority"),
       ) {
         Canvas(modifier = Modifier.size(12.dp, 9.dp)) {
-          val stroke = 1.4f
+          val stroke = 1.5f
           val w = size.width
           val h = size.height
-          val c = Color(0xFF8A92A3)
+          val c = CyberCyan.copy(alpha = 0.72f)
           drawLine(c, Offset(0f, 1f), Offset(w, 1f), strokeWidth = stroke)
           drawLine(c, Offset(0f, h * 0.5f), Offset(w, h * 0.5f), strokeWidth = stroke)
           drawLine(c, Offset(0f, h - 1f), Offset(w, h - 1f), strokeWidth = stroke)
@@ -368,18 +344,14 @@ private fun AutoPickupCategoryRow(
 
       Row(
         verticalAlignment = Alignment.CenterVertically,
-        modifier =
-          if (hasDropdown) {
-            Modifier.clickable(onClick = onToggleDropdown).padding(vertical = 4.dp)
-          } else {
-            Modifier
-          },
+        modifier = if (hasDropdown) Modifier.clickable(onClick = onToggleDropdown).padding(vertical = 4.dp) else Modifier,
       ) {
         Text(
           text = title,
-          fontSize = 12.sp,
-          fontWeight = FontWeight.Medium,
-          color = Color(0xFFEDF1F7),
+          fontFamily = CyberBodyFont,
+          fontSize = 12.5.sp,
+          fontWeight = FontWeight.SemiBold,
+          color = CyberText,
           maxLines = 1,
           overflow = TextOverflow.Ellipsis,
         )
@@ -388,94 +360,39 @@ private fun AutoPickupCategoryRow(
           Icon(
             imageVector = if (isExpanded) Icons.Filled.ArrowDropUp else Icons.Filled.ArrowDropDown,
             contentDescription = "Expand $title Options",
-            tint = Color(0xFFE7ECF4),
+            tint = CyberCyan,
             modifier = Modifier.size(18.dp),
           )
         }
       }
     }
 
-    AutoPickupSegmentedGroup(
-      options = listOf("Off", "On"),
-      selected = if (enabled) "On" else "Off",
-      optionWidthDp = 76,
-      heightDp = 26,
-      onSelect = { onToggle(it == "On") },
-      testTagPrefix = testTagName,
+    CyberToggleSwitch(
+      checked = enabled,
+      onCheckedChange = onToggle,
+      testTagName = testTagName,
     )
   }
 }
 
 @Composable
-private fun AutoPickupSubDrawer(
-  content: @Composable () -> Unit,
-) {
+private fun AutoPickupSubDrawer(content: @Composable () -> Unit) {
   Column(
     modifier =
       Modifier.fillMaxWidth()
         .padding(start = 24.dp, end = 6.dp)
-        .background(Color(0xD8181D29), RoundedCornerShape(2.dp))
-        .border(0.6.dp, Color(0x33FFFFFF), RoundedCornerShape(2.dp))
+        .cyberGlassPanel(cutPx = 8f, fillColor = Color(0xCC061022))
         .padding(horizontal = 12.dp, vertical = 8.dp),
   ) {
     content()
   }
 }
 
-@Composable
-private fun AutoPickupSegmentedGroup(
-  options: List<String>,
-  selected: String,
-  optionWidthDp: Int,
-  heightDp: Int,
-  onSelect: (String) -> Unit,
-  testTagPrefix: String,
-) {
-  Row(
-    verticalAlignment = Alignment.CenterVertically,
-    modifier =
-      Modifier.height(heightDp.dp)
-        .border(0.7.dp, Color(0x55FFFFFF), RoundedCornerShape(1.5.dp))
-        .clip(RoundedCornerShape(1.5.dp)),
-  ) {
-    options.forEachIndexed { idx, opt ->
-      val isSel = opt == selected
-      if (idx > 0) {
-        Box(
-          modifier =
-            Modifier.width(0.6.dp)
-              .height(heightDp.dp)
-              .background(Color(0x44FFFFFF)),
-        )
-      }
-      Box(
-        contentAlignment = Alignment.Center,
-        modifier =
-          Modifier.width(optionWidthDp.dp)
-            .height(heightDp.dp)
-            .background(if (isSel) Color(0xFFE7EAEF) else Color(0xFF141720))
-            .clickable { onSelect(opt) }
-            .testTag("${testTagPrefix}_${opt.lowercase().replace(' ', '_')}"),
-      ) {
-        Text(
-          text = opt,
-          fontFamily = TacticalCondensedFontFamily,
-          fontWeight = if (isSel) FontWeight.Bold else FontWeight.Medium,
-          fontSize = 11.sp,
-          color = if (isSel) Color(0xFF141720) else Color(0xFFDFE4EE),
-          maxLines = 1,
-          overflow = TextOverflow.Ellipsis,
-        )
-      }
-    }
-  }
-}
-
 private fun autoPickupRowTitle(key: String): String =
   when (key) {
-    FreeFireSettingsData.KEY_WEAPONS -> "Weapons"
+    FreeFireSettingsData.KEY_WEAPONS -> "Guns"
     FreeFireSettingsData.KEY_AMMO -> "Ammo"
-    FreeFireSettingsData.KEY_ARMOR -> "Armor and Backpacks"
+    FreeFireSettingsData.KEY_ARMOR -> "Armor & Packs"
     FreeFireSettingsData.KEY_ATTACHMENTS -> "Attachments"
     FreeFireSettingsData.KEY_MEDKITS -> "Med Kits"
     FreeFireSettingsData.KEY_GRENADES -> "Grenades"

@@ -74,14 +74,13 @@ internal fun InformationPreviewPane(
       modifier =
         Modifier.fillMaxWidth()
           .weight(1f)
-          .background(Color(0xCC0E1118), RoundedCornerShape(1.5.dp))
-          .border(0.7.dp, Color(0x33FFFFFF), RoundedCornerShape(1.5.dp)),
+          .cyberGlassPanel(cutPx = 12f),
     ) {
       Box(
         modifier =
           Modifier.fillMaxWidth()
             .weight(1f)
-            .clip(RoundedCornerShape(topStart = 1.5.dp, topEnd = 1.5.dp)),
+            .clip(RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp)),
       ) {
         if (selectedKey == InformationSettingKey.CROSSHAIR_TYPE ||
           selectedKey == InformationSettingKey.HITMARKER ||
@@ -107,21 +106,21 @@ internal fun InformationPreviewPane(
       Box(
         modifier =
           Modifier.fillMaxWidth()
-            .background(Color(0xEB0E1117))
+            .background(CyberGlassDeep)
             .padding(horizontal = 8.dp, vertical = 7.dp),
       ) {
         Text(
           text = informationPreviewCaption(selectedKey, data),
-          fontSize = 10.sp,
-          lineHeight = 12.5.sp,
-          color = Color(0xFFE7ECF4),
+          fontFamily = CyberBodyFont,
+          fontSize = 10.5.sp,
+          lineHeight = 13.sp,
+          color = CyberText,
         )
       }
     }
 
     Spacer(modifier = Modifier.height(6.dp))
 
-    // Bottom-Left Reset (↺) Button
     Row(
       verticalAlignment = Alignment.CenterVertically,
       modifier = Modifier.fillMaxWidth(),
@@ -129,17 +128,16 @@ internal fun InformationPreviewPane(
       Box(
         contentAlignment = Alignment.Center,
         modifier =
-          Modifier.size(30.dp)
-            .background(Color(0xDD1A1E28), RoundedCornerShape(2.dp))
-            .border(0.8.dp, Color(0x55FFFFFF), RoundedCornerShape(2.dp))
+          Modifier.size(32.dp)
+            .cyberGlassPanel(cutPx = 8f)
             .clickable(onClick = onResetInformation)
             .testTag("info_reset_button"),
       ) {
         Icon(
           imageVector = Icons.Filled.Refresh,
-          contentDescription = "Reset Information Settings",
-          tint = Color(0xFFF3F6FA),
-          modifier = Modifier.size(18.dp),
+          contentDescription = "Reset Combat Info Settings",
+          tint = CyberCyan,
+          modifier = Modifier.size(16.dp),
         )
       }
     }
@@ -493,8 +491,8 @@ private fun SingleSettingPreviewCanvas(
           modifier =
             Modifier.align(Alignment.BottomCenter)
               .padding(bottom = 14.dp)
-              .background(Color(0xCC11151E), RoundedCornerShape(4.dp))
-              .border(0.8.dp, SettingsGoldAmber, RoundedCornerShape(4.dp))
+              .background(Color(0xCC081428), RoundedCornerShape(4.dp))
+              .border(0.8.dp, CyberCyan, RoundedCornerShape(4.dp))
               .padding(horizontal = 10.dp, vertical = 5.dp),
         ) {
           val firstLabel = if (data.displaySpNumberFirst) "SP 120/120" else "HP 200/200"
@@ -508,18 +506,18 @@ private fun SingleSettingPreviewCanvas(
           Column(
             modifier =
               Modifier.align(Alignment.Center)
-                .background(Color(0xDC111621), RoundedCornerShape(4.dp))
-                .border(1.dp, SettingsGoldAmber, RoundedCornerShape(4.dp))
+                .background(Color(0xDC081428), RoundedCornerShape(4.dp))
+                .border(1.dp, CyberCyan, RoundedCornerShape(4.dp))
                 .padding(horizontal = 12.dp, vertical = 7.dp),
           ) {
             Text(
               text = "SCOREBOARD (${data.scoreboardAccessType.uppercase()})",
               fontSize = 9.5.sp,
               fontWeight = FontWeight.ExtraBold,
-              color = SettingsGoldAmber,
+              color = CyberCyan,
             )
             Text("YOU · 4 KILLS · 740 DMG", fontSize = 9.sp, color = Color.White)
-            Text("RIVAL · 1 KILL · 180 DMG", fontSize = 9.sp, color = Color(0xFFBFC7D6))
+            Text("RIVAL · 1 KILL · 180 DMG", fontSize = 9.sp, color = CyberTextMuted)
           }
         }
       }
@@ -532,8 +530,8 @@ private fun SingleSettingPreviewCanvas(
             modifier =
               Modifier.align(Alignment.TopEnd)
                 .padding(10.dp)
-                .background(Color(0xDD151A26), RoundedCornerShape(6.dp))
-                .border(1.dp, SettingsGoldAmber, RoundedCornerShape(6.dp))
+                .background(Color(0xDD081428), RoundedCornerShape(6.dp))
+                .border(1.dp, CyberCyan, RoundedCornerShape(6.dp))
                 .padding(horizontal = 9.dp, vertical = 4.dp),
           ) {
             Text(
@@ -553,15 +551,15 @@ private fun SingleSettingPreviewCanvas(
           modifier =
             Modifier.align(Alignment.TopCenter)
               .padding(top = 12.dp)
-              .background(if (isClassic) Color(0xDD161B26) else Color(0x88101218), RoundedCornerShape(if (isClassic) 6.dp else 2.dp))
-              .border(if (isClassic) 1.dp else 0.dp, if (isClassic) SettingsGoldAmber else Color.Transparent, RoundedCornerShape(6.dp))
+              .background(if (isClassic) Color(0xDD081428) else Color(0x88081428), RoundedCornerShape(if (isClassic) 6.dp else 2.dp))
+              .border(if (isClassic) 1.dp else 0.dp, if (isClassic) CyberCyan else Color.Transparent, RoundedCornerShape(6.dp))
               .padding(horizontal = if (isClassic) 12.dp else 8.dp, vertical = if (isClassic) 5.dp else 2.dp),
         ) {
           Text(
             text = if (isClassic) "Safe Zone is now shrinking" else "Zone Shrinking",
             fontSize = if (isClassic) 10.sp else 8.5.sp,
             fontWeight = FontWeight.Bold,
-            color = if (isClassic) SettingsGoldAmber else Color.White.copy(alpha = 0.88f),
+            color = if (isClassic) CyberCyan else Color.White.copy(alpha = 0.88f),
           )
         }
       }
@@ -571,8 +569,8 @@ private fun SingleSettingPreviewCanvas(
           modifier =
             Modifier.align(Alignment.TopCenter)
               .padding(top = 12.dp)
-              .background(if (isClassic) Color(0xE07A1822) else Color(0x99141821), RoundedCornerShape(3.dp))
-              .border(if (isClassic) 1.dp else 0.5.dp, if (isClassic) SettingsGoldAmber else Color(0x44FFFFFF), RoundedCornerShape(3.dp))
+              .background(if (isClassic) Color(0xE03A0B24) else Color(0x99081428), RoundedCornerShape(3.dp))
+              .border(if (isClassic) 1.dp else 0.5.dp, if (isClassic) CyberMagenta else Color(0x44FFFFFF), RoundedCornerShape(3.dp))
               .padding(horizontal = if (isClassic) 12.dp else 7.dp, vertical = if (isClassic) 5.dp else 2.dp),
         ) {
           Text(

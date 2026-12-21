@@ -1,7 +1,6 @@
 package com.example.ui.hud
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -14,9 +13,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.KeyboardArrowDown
@@ -33,12 +30,10 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.game.state.HudSnapshot
-import com.example.ui.theme.TacticalCondensedFontFamily
 
 @Composable
 internal fun FreeFireInformationTab(
@@ -54,7 +49,6 @@ internal fun FreeFireInformationTab(
     horizontalArrangement = Arrangement.spacedBy(10.dp),
     modifier = Modifier.fillMaxSize().padding(top = 6.dp, bottom = 4.dp),
   ) {
-    // LEFT PREVIEW PANE + RESET BUTTON
     InformationPreviewPane(
       selectedKey = selectedKey,
       data = data,
@@ -63,16 +57,15 @@ internal fun FreeFireInformationTab(
       modifier = Modifier.weight(0.38f),
     )
 
-    // RIGHT SCROLLABLE INFORMATION SETTINGS + BOTTOM SCROLL CHEVRON
     Box(modifier = Modifier.weight(0.62f).fillMaxHeight()) {
       Column(
         verticalArrangement = Arrangement.spacedBy(5.dp),
         modifier = Modifier.fillMaxSize().verticalScroll(scrollState).padding(bottom = 18.dp),
       ) {
-        InfoSectionHeader("VISUAL")
-        InfoSegmentedRow(
+        CyberSectionHeader("Visual")
+        InfoChipsRow(
           title = "Crosshair Type",
-          options = listOf("Classic", "New"),
+          options = listOf("Classic" to "Classic", "New" to "New"),
           selected = data.crosshairType,
           highlighted = selectedKey == InformationSettingKey.CROSSHAIR_TYPE,
           onSelect = {
@@ -81,9 +74,9 @@ internal fun FreeFireInformationTab(
           },
           testTagName = "info_crosshair_type",
         )
-        InfoSegmentedRow(
+        InfoChipsRow(
           title = "Damage Indicator",
-          options = listOf("Classic", "New"),
+          options = listOf("Classic" to "Classic", "New" to "New"),
           selected = data.damageIndicator,
           highlighted = selectedKey == InformationSettingKey.DAMAGE_INDICATOR,
           onSelect = {
@@ -92,9 +85,9 @@ internal fun FreeFireInformationTab(
           },
           testTagName = "info_damage_indicator",
         )
-        InfoSegmentedRow(
+        InfoChipsRow(
           title = "Hitmarker",
-          options = listOf("Classic", "New"),
+          options = listOf("Classic" to "Classic", "New" to "New"),
           selected = data.hitmarkerStyle,
           highlighted = selectedKey == InformationSettingKey.HITMARKER,
           onSelect = {
@@ -104,7 +97,7 @@ internal fun FreeFireInformationTab(
           testTagName = "info_hitmarker",
         )
         InfoToggleRow(
-          title = "Smart Message Suggestions",
+          title = "Smart quick comms",
           enabled = data.smartMessageSuggestions,
           highlighted = selectedKey == InformationSettingKey.SMART_MESSAGE_SUGGESTIONS,
           onToggle = {
@@ -113,9 +106,9 @@ internal fun FreeFireInformationTab(
           },
           testTagName = "info_smart_message_suggestions",
         )
-        InfoSegmentedRow(
-          title = "Teammate Nickname",
-          options = listOf("Hide", "Display"),
+        InfoChipsRow(
+          title = "Squad name tags",
+          options = listOf("Hide" to "Hide", "Display" to "Display"),
           selected = data.teammateNickname,
           highlighted = selectedKey == InformationSettingKey.TEAMMATE_NICKNAME,
           onSelect = {
@@ -125,7 +118,7 @@ internal fun FreeFireInformationTab(
           testTagName = "info_teammate_nickname",
         )
         InfoToggleRow(
-          title = "Enemy Outline",
+          title = "Enemy highlight",
           enabled = data.enemyOutline,
           highlighted = selectedKey == InformationSettingKey.ENEMY_OUTLINE,
           onToggle = {
@@ -134,6 +127,7 @@ internal fun FreeFireInformationTab(
           },
           testTagName = "info_enemy_outline",
         )
+        // Marked CHECK in settings_labels.json — keep original label pending user confirmation.
         InfoToggleRow(
           title = "Display SP number first",
           enabled = data.displaySpNumberFirst,
@@ -146,10 +140,10 @@ internal fun FreeFireInformationTab(
         )
 
         Spacer(modifier = Modifier.height(2.dp))
-        InfoSectionHeader("SCOREBOARD")
-        InfoSegmentedRow(
-          title = "Access Type",
-          options = listOf("Off", "Tap", "Hold"),
+        CyberSectionHeader("Scoreboard")
+        InfoChipsRow(
+          title = "Open with",
+          options = listOf("Off" to "Off", "Tap" to "Tap", "Hold" to "Hold"),
           selected = data.scoreboardAccessType,
           highlighted = selectedKey == InformationSettingKey.ACCESS_TYPE,
           onSelect = {
@@ -160,10 +154,10 @@ internal fun FreeFireInformationTab(
         )
 
         Spacer(modifier = Modifier.height(2.dp))
-        InfoSectionHeader("NOTIFICATIONS")
-        InfoSegmentedRow(
+        CyberSectionHeader("Alerts")
+        InfoChipsRow(
           title = "In-Match Tips",
-          options = listOf("Classic", "Simplified"),
+          options = listOf("Classic" to "Classic", "Simplified" to "Simplified"),
           selected = data.inMatchTips,
           highlighted = selectedKey == InformationSettingKey.IN_MATCH_TIPS,
           onSelect = {
@@ -172,9 +166,9 @@ internal fun FreeFireInformationTab(
           },
           testTagName = "info_in_match_tips",
         )
-        InfoSegmentedRow(
+        InfoChipsRow(
           title = "Elimination Notifications",
-          options = listOf("Classic", "Simplified"),
+          options = listOf("Classic" to "Classic", "Simplified" to "Simplified"),
           selected = data.eliminationNotifications,
           highlighted = selectedKey == InformationSettingKey.ELIMINATION_NOTIFICATIONS,
           onSelect = {
@@ -193,9 +187,9 @@ internal fun FreeFireInformationTab(
           },
           testTagName = "info_gunshot_alerts",
         )
-        InfoSegmentedRow(
+        InfoChipsRow(
           title = "Item Finder",
-          options = listOf("Always On", "Recommended Time", "Always Off"),
+          options = listOf("Always On" to "Always On", "Recommended Time" to "Recommended Time", "Always Off" to "Always Off"),
           selected = data.itemFinder,
           highlighted = selectedKey == InformationSettingKey.ITEM_FINDER,
           onSelect = {
@@ -221,40 +215,19 @@ internal fun FreeFireInformationTab(
           modifier =
             Modifier.align(Alignment.BottomCenter)
               .fillMaxWidth()
-              .background(
-                Brush.verticalGradient(listOf(Color.Transparent, Color(0xCC11131B)))
-              )
+              .background(Brush.verticalGradient(listOf(Color.Transparent, CyberBackdropMid)))
               .padding(top = 8.dp, bottom = 1.dp),
           contentAlignment = Alignment.Center,
         ) {
           Icon(
             imageVector = Icons.Filled.KeyboardArrowDown,
             contentDescription = "Scroll down",
-            tint = SettingsGoldAmber,
+            tint = CyberCyan,
             modifier = Modifier.size(18.dp),
           )
         }
       }
     }
-  }
-}
-
-@Composable
-private fun InfoSectionHeader(title: String) {
-  Row(
-    verticalAlignment = Alignment.CenterVertically,
-    modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
-  ) {
-    Box(modifier = Modifier.width(2.5.dp).height(13.dp).background(SettingsGoldAmber))
-    Spacer(modifier = Modifier.width(6.dp))
-    Text(
-      text = title,
-      fontFamily = TacticalCondensedFontFamily,
-      fontWeight = FontWeight.Bold,
-      fontSize = 12.sp,
-      letterSpacing = 0.6.sp,
-      color = Color(0xFFD6DCE7),
-    )
   }
 }
 
@@ -266,80 +239,81 @@ private fun InfoToggleRow(
   onToggle: (Boolean) -> Unit,
   testTagName: String,
 ) {
-  InfoSegmentedRow(
-    title = title,
-    options = listOf("Off", "On"),
-    selected = if (enabled) "On" else "Off",
-    highlighted = highlighted,
-    onSelect = { onToggle(it == "On") },
-    testTagName = testTagName,
-  )
-}
-
-@Composable
-private fun InfoSegmentedRow(
-  title: String,
-  options: List<String>,
-  selected: String,
-  highlighted: Boolean,
-  onSelect: (String) -> Unit,
-  testTagName: String,
-) {
-  val borderColor = if (highlighted) SettingsGoldAmber else Color(0x22FFFFFF)
-  val borderWidth = if (highlighted) 1.4.dp else 0.6.dp
-  val segmentedWidth = if (options.size >= 3) 0.56f else 0.42f
-
   Row(
     verticalAlignment = Alignment.CenterVertically,
     horizontalArrangement = Arrangement.SpaceBetween,
     modifier =
       Modifier.fillMaxWidth()
-        .background(Color(0x991C202C), RoundedCornerShape(1.5.dp))
-        .border(borderWidth, borderColor, RoundedCornerShape(1.5.dp))
+        .cyberGlassPanel(cutPx = 10f, highlighted = highlighted)
+        .clickable { onToggle(!enabled) }
         .padding(horizontal = 10.dp, vertical = 6.dp)
         .testTag(testTagName),
   ) {
     Text(
       text = title,
-      fontSize = 11.sp,
-      fontWeight = FontWeight.Medium,
-      color = Color(0xFFEDF1F7),
-      modifier = Modifier.weight(1f - segmentedWidth).padding(end = 8.dp),
+      fontFamily = CyberBodyFont,
+      fontSize = 12.sp,
+      fontWeight = FontWeight.SemiBold,
+      color = CyberText,
+      maxLines = 2,
+      overflow = TextOverflow.Ellipsis,
+      modifier = Modifier.weight(1f).padding(end = 8.dp),
     )
+    CyberToggleSwitch(
+      checked = enabled,
+      onCheckedChange = onToggle,
+    )
+  }
+}
+
+@Composable
+private fun InfoChipsRow(
+  title: String,
+  options: List<Pair<String, String>>,
+  selected: String,
+  highlighted: Boolean,
+  onSelect: (String) -> Unit,
+  testTagName: String,
+) {
+  val wrapChips = options.any { it.first.length >= 12 } || options.size >= 3 && title.length >= 18
+  Column(
+    verticalArrangement = Arrangement.spacedBy(5.dp),
+    modifier =
+      Modifier.fillMaxWidth()
+        .cyberGlassPanel(cutPx = 10f, highlighted = highlighted)
+        .padding(horizontal = 10.dp, vertical = 6.dp)
+        .testTag(testTagName),
+  ) {
     Row(
-      modifier =
-        Modifier.weight(segmentedWidth)
-          .height(26.dp)
-          .background(Color(0xFF141720), RoundedCornerShape(1.5.dp))
-          .border(0.7.dp, Color(0x55A4ACBC), RoundedCornerShape(1.5.dp)),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.SpaceBetween,
+      modifier = Modifier.fillMaxWidth(),
     ) {
-      options.forEach { option ->
-        val isSel = option == selected
-        Box(
-          contentAlignment = Alignment.Center,
-          modifier =
-            Modifier.weight(1f)
-              .fillMaxHeight()
-              .background(if (isSel) Color(0xFFE7EAEF) else Color.Transparent)
-              .clickable { onSelect(option) }
-              .padding(horizontal = 2.dp),
-        ) {
-          Text(
-            text = option,
-            fontSize =
-              when {
-                options.any { it.length >= 14 } -> 8.2.sp
-                options.size >= 3 -> 9.5.sp
-                else -> 10.5.sp
-              },
-            fontWeight = if (isSel) FontWeight.Bold else FontWeight.Medium,
-            color = if (isSel) Color(0xFF14161D) else Color(0xFFE3E7F0),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            textAlign = TextAlign.Center,
-          )
-        }
+      Text(
+        text = title,
+        fontFamily = CyberBodyFont,
+        fontSize = 12.sp,
+        fontWeight = FontWeight.SemiBold,
+        color = CyberText,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier.weight(1f).padding(end = 6.dp),
+      )
+      if (!wrapChips) {
+        CyberPillChipsRow(
+          options = options,
+          selectedValue = selected,
+          onSelect = onSelect,
+        )
       }
+    }
+    if (wrapChips) {
+      CyberPillChipsRow(
+        options = options,
+        selectedValue = selected,
+        onSelect = onSelect,
+        modifier = Modifier.fillMaxWidth(),
+      )
     }
   }
 }

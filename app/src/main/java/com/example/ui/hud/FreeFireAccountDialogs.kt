@@ -19,8 +19,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -39,7 +37,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
-import com.example.ui.theme.TacticalCondensedFontFamily
 
 internal enum class AccountBasicDialogKind {
   NONE,
@@ -84,24 +81,22 @@ internal fun AccountBasicModalHost(
         val faqs =
           listOf(
             "How is Security Level calculated?" to
-              "Google Sign-In grants 2/3 bars. Binding a Recovery Email or connecting Play Games upgrades your account to 3/3 bars.",
-            "How does Settings Sync work?" to
-              "Use Upload to back up your HUD, sensitivity, display, audio, and visibility settings, or Download to restore them anytime.",
-            "Why is Age Range locked for 30 days?" to
-              "Under Protection of Minors compliance, age verification changes have a 30-day cooldown between updates.",
+              "Google Sign-In grants 2/3 bars. Linking a Recovery Email or connecting Play Games upgrades your account to 3/3 bars.",
+            "How does Cloud Settings work?" to
+              "Use Save to back up your Layout, Aim Speed, Visuals, Audio, and Privacy settings, or Restore to bring them back anytime.",
+            "Why is Age group locked for 30 days?" to
+              "Under Age & Safety compliance, age verification changes have a 30-day cooldown between updates.",
           )
         faqs.forEach { (q, a) ->
           Column(
             verticalArrangement = Arrangement.spacedBy(3.dp),
             modifier =
               Modifier.fillMaxWidth()
-                .clip(RoundedCornerShape(3.dp))
-                .background(Color(0xCC0D111A))
-                .border(0.6.dp, Color(0x30FFFFFF), RoundedCornerShape(3.dp))
+                .cyberGlassPanel(cutPx = 8f, fillColor = Color(0xCC0A162C))
                 .padding(10.dp),
           ) {
-            Text(text = q, fontWeight = FontWeight.Bold, fontSize = 11.5.sp, color = SettingsGoldAmber)
-            Text(text = a, fontSize = 10.5.sp, lineHeight = 14.sp, color = Color(0xFFDCE2EE))
+            Text(text = q, fontFamily = CyberBodyFont, fontWeight = FontWeight.Bold, fontSize = 12.sp, color = CyberCyan)
+            Text(text = a, fontFamily = CyberBodyFont, fontSize = 11.sp, lineHeight = 14.sp, color = CyberTextMuted)
           }
         }
       }
@@ -111,8 +106,9 @@ internal fun AccountBasicModalHost(
       AccountModalShell(title = "LOGIN HISTORY · $displayName", onDismiss = onDismiss) {
         Text(
           text = "Recent authenticated sessions on this device:",
-          fontSize = 10.5.sp,
-          color = Color(0xFFB5BECE),
+          fontFamily = CyberBodyFont,
+          fontSize = 11.sp,
+          color = CyberTextMuted,
         )
         loginHistoryEntries.forEachIndexed { idx, entry ->
           Row(
@@ -120,22 +116,16 @@ internal fun AccountBasicModalHost(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             modifier =
               Modifier.fillMaxWidth()
-                .clip(RoundedCornerShape(3.dp))
-                .background(Color(0xCC0D111A))
-                .border(
-                  0.7.dp,
-                  if (idx == 0) SettingsGoldAmber.copy(alpha = 0.7f) else Color(0x28FFFFFF),
-                  RoundedCornerShape(3.dp),
-                )
+                .cyberGlassPanel(cutPx = 8f, highlighted = idx == 0, fillColor = Color(0xCC0A162C))
                 .padding(horizontal = 10.dp, vertical = 8.dp),
           ) {
             Box(
               modifier =
                 Modifier.size(8.dp)
                   .clip(RoundedCornerShape(4.dp))
-                  .background(if (idx == 0) Color(0xFF39D98A) else Color(0xFF8C929C)),
+                  .background(if (idx == 0) CyberCyan else CyberTextMuted.copy(alpha = 0.6f)),
             )
-            Text(text = entry, fontSize = 10.5.sp, color = Color(0xFFEDF1F7))
+            Text(text = entry, fontFamily = CyberBodyFont, fontSize = 11.5.sp, color = CyberText)
           }
         }
       }
@@ -144,12 +134,13 @@ internal fun AccountBasicModalHost(
     AccountBasicDialogKind.BIND_EMAIL -> {
       var emailDraft by remember(data.recoveryEmail) { mutableStateOf(data.recoveryEmail) }
       var errorMsg by remember { mutableStateOf<String?>(null) }
-      AccountModalShell(title = "BIND RECOVERY EMAIL", onDismiss = onDismiss) {
+      AccountModalShell(title = "LINK RECOVERY EMAIL", onDismiss = onDismiss) {
         Text(
-          text = "Bind a recovery email to boost Security Level to 3/3 and protect your account.",
-          fontSize = 10.5.sp,
-          lineHeight = 14.sp,
-          color = Color(0xFFD5DCE8),
+          text = "Link a recovery email to boost Security Level to 3/3 and protect your account.",
+          fontFamily = CyberBodyFont,
+          fontSize = 11.5.sp,
+          lineHeight = 15.sp,
+          color = CyberTextMuted,
         )
         OutlinedTextField(
           value = emailDraft,
@@ -158,37 +149,36 @@ internal fun AccountBasicModalHost(
             errorMsg = null
           },
           singleLine = true,
-          placeholder = { Text("player@example.com", fontSize = 11.sp, color = Color(0xFF7D8596)) },
+          placeholder = { Text("player@example.com", fontFamily = CyberBodyFont, fontSize = 12.sp, color = CyberTextMuted) },
           colors =
             OutlinedTextFieldDefaults.colors(
-              focusedBorderColor = SettingsGoldAmber,
-              unfocusedBorderColor = Color(0x55FFFFFF),
-              focusedTextColor = Color.White,
-              unfocusedTextColor = Color.White,
+              focusedBorderColor = CyberCyan,
+              unfocusedBorderColor = CyberCyanBorder,
+              focusedTextColor = CyberText,
+              unfocusedTextColor = CyberText,
             ),
           modifier = Modifier.fillMaxWidth().testTag("bind_email_input"),
         )
         if (errorMsg != null) {
-          Text(text = errorMsg!!, fontSize = 10.sp, color = Color(0xFFFF6B6B))
+          Text(text = errorMsg!!, fontFamily = CyberBodyFont, fontSize = 10.5.sp, color = CyberMagenta)
         }
         Row(
           horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
           modifier = Modifier.fillMaxWidth(),
         ) {
           if (data.recoveryEmail.isNotBlank()) {
-            Button(
+            CyberActionButton(
+              label = "Unlink",
               onClick = {
                 onUpdate(data.copy(recoveryEmail = ""))
                 onShowFeedback("Recovery email unbound")
                 onDismiss()
               },
-              colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF282E3E), contentColor = Color.White),
-              shape = RoundedCornerShape(3.dp),
-            ) {
-              Text("UNBIND", fontFamily = TacticalCondensedFontFamily, fontWeight = FontWeight.Bold, fontSize = 11.sp)
-            }
+              accentColor = CyberCyan,
+            )
           }
-          Button(
+          CyberActionButton(
+            label = "Link Email",
             onClick = {
               val valid = emailDraft.contains("@") && emailDraft.contains(".") && emailDraft.length >= 5
               if (!valid) {
@@ -199,36 +189,30 @@ internal fun AccountBasicModalHost(
                 onDismiss()
               }
             },
-            colors = ButtonDefaults.buttonColors(containerColor = SettingsGoldAmber, contentColor = Color(0xFF141414)),
-            shape = RoundedCornerShape(3.dp),
-            modifier = Modifier.testTag("bind_email_confirm"),
-          ) {
-            Text("BIND EMAIL", fontFamily = TacticalCondensedFontFamily, fontWeight = FontWeight.ExtraBold, fontSize = 11.sp)
-          }
+            accentColor = CyberCyan,
+            filled = true,
+            testTagName = "bind_email_confirm",
+          )
         }
       }
     }
 
     AccountBasicDialogKind.AGE_CONFIRM -> {
-      AccountModalShell(title = "PROTECTION OF MINORS", onDismiss = onDismiss) {
+      AccountModalShell(title = "AGE & SAFETY", onDismiss = onDismiss) {
         Text(
-          text = "Switch Age range to \"$pendingAgeRange\"? You may change your setting once every 30 days.",
-          fontSize = 11.sp,
-          lineHeight = 15.sp,
-          color = Color(0xFFEDF1F7),
+          text = "Switch Age group to \"$pendingAgeRange\"? You may change your setting once every 30 days.",
+          fontFamily = CyberBodyFont,
+          fontSize = 12.sp,
+          lineHeight = 16.sp,
+          color = CyberText,
         )
         Row(
           horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
           modifier = Modifier.fillMaxWidth(),
         ) {
-          Button(
-            onClick = onDismiss,
-            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF282E3E), contentColor = Color.White),
-            shape = RoundedCornerShape(3.dp),
-          ) {
-            Text("CANCEL", fontFamily = TacticalCondensedFontFamily, fontWeight = FontWeight.Bold, fontSize = 11.sp)
-          }
-          Button(
+          CyberActionButton(label = "Cancel", onClick = onDismiss, accentColor = CyberCyan)
+          CyberActionButton(
+            label = "Confirm",
             onClick = {
               onUpdate(
                 data.copy(
@@ -236,14 +220,12 @@ internal fun AccountBasicModalHost(
                   ageRangeLastChangedMs = System.currentTimeMillis(),
                 )
               )
-              onShowFeedback("Age range set to $pendingAgeRange")
+              onShowFeedback("Age group set to $pendingAgeRange")
               onDismiss()
             },
-            colors = ButtonDefaults.buttonColors(containerColor = SettingsGoldAmber, contentColor = Color(0xFF141414)),
-            shape = RoundedCornerShape(3.dp),
-          ) {
-            Text("CONFIRM", fontFamily = TacticalCondensedFontFamily, fontWeight = FontWeight.ExtraBold, fontSize = 11.sp)
-          }
+            accentColor = CyberCyan,
+            filled = true,
+          )
         }
       }
     }
@@ -257,13 +239,7 @@ internal fun AccountBasicModalHost(
             horizontalArrangement = Arrangement.SpaceBetween,
             modifier =
               Modifier.fillMaxWidth()
-                .clip(RoundedCornerShape(3.dp))
-                .background(if (selected) Color(0x44FFAA00) else Color(0xCC0D111A))
-                .border(
-                  0.8.dp,
-                  if (selected) SettingsGoldAmber else Color(0x28FFFFFF),
-                  RoundedCornerShape(3.dp),
-                )
+                .cyberGlassPanel(cutPx = 8f, highlighted = selected, fillColor = Color(0xCC0A162C))
                 .clickable {
                   onUpdate(data.copy(appLanguage = lang))
                   onShowFeedback("Language switched to $lang")
@@ -272,11 +248,11 @@ internal fun AccountBasicModalHost(
                 .padding(horizontal = 10.dp, vertical = 8.dp),
           ) {
             Column {
-              Text(text = lang, fontWeight = FontWeight.Bold, fontSize = 12.sp, color = Color.White)
-              Text(text = subtitle, fontSize = 9.5.sp, color = Color(0xFFB5BECE))
+              Text(text = lang, fontWeight = FontWeight.Bold, fontSize = 12.sp, color = CyberText)
+              Text(text = subtitle, fontFamily = CyberBodyFont, fontSize = 10.sp, color = CyberTextMuted)
             }
             if (selected) {
-              Icon(Icons.Filled.Check, contentDescription = null, tint = SettingsGoldAmber, modifier = Modifier.size(16.dp))
+              Icon(Icons.Filled.Check, contentDescription = null, tint = CyberMagenta, modifier = Modifier.size(16.dp))
             }
           }
         }
@@ -284,35 +260,29 @@ internal fun AccountBasicModalHost(
     }
 
     AccountBasicDialogKind.DELETE_ACCOUNT -> {
-      AccountModalShell(title = "DELETE ACCOUNT DATA", onDismiss = onDismiss) {
+      AccountModalShell(title = "DELETE ACCOUNT", onDismiss = onDismiss) {
         Text(
           text = "This clears local saved settings, backups, and resets your local session profile on this device. Proceed?",
-          fontSize = 11.sp,
-          lineHeight = 15.sp,
-          color = Color(0xFFFFB5B5),
+          fontFamily = CyberBodyFont,
+          fontSize = 12.sp,
+          lineHeight = 16.sp,
+          color = Color(0xFFFFB2D9),
         )
         Row(
           horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
           modifier = Modifier.fillMaxWidth(),
         ) {
-          Button(
-            onClick = onDismiss,
-            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF282E3E), contentColor = Color.White),
-            shape = RoundedCornerShape(3.dp),
-          ) {
-            Text("KEEP ACCOUNT", fontFamily = TacticalCondensedFontFamily, fontWeight = FontWeight.Bold, fontSize = 11.sp)
-          }
-          Button(
+          CyberActionButton(label = "Keep Account", onClick = onDismiss, accentColor = CyberCyan)
+          CyberActionButton(
+            label = "Delete",
             onClick = {
               onDeleteAccountConfirm()
               onShowFeedback("Local account data reset")
               onDismiss()
             },
-            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFD92B3A), contentColor = Color.White),
-            shape = RoundedCornerShape(3.dp),
-          ) {
-            Text("DELETE", fontFamily = TacticalCondensedFontFamily, fontWeight = FontWeight.ExtraBold, fontSize = 11.sp)
-          }
+            accentColor = CyberMagenta,
+            filled = true,
+          )
         }
       }
     }
@@ -326,31 +296,26 @@ internal fun AccountBasicModalHost(
             } else {
               "Link $displayName with Google Play Games to sync progress and upgrade account Security Level."
             },
-          fontSize = 11.sp,
-          lineHeight = 15.sp,
-          color = Color(0xFFEDF1F7),
+          fontFamily = CyberBodyFont,
+          fontSize = 12.sp,
+          lineHeight = 16.sp,
+          color = CyberText,
         )
         Row(
           horizontalArrangement = Arrangement.End,
           modifier = Modifier.fillMaxWidth(),
         ) {
-          Button(
+          CyberActionButton(
+            label = if (data.playGamesConnected) "Disconnect" else "Connect Play Games",
             onClick = {
               val next = !data.playGamesConnected
               onUpdate(data.copy(playGamesConnected = next))
               onShowFeedback(if (next) "Connected with Play Games" else "Play Games disconnected")
               onDismiss()
             },
-            colors = ButtonDefaults.buttonColors(containerColor = SettingsGoldAmber, contentColor = Color(0xFF141414)),
-            shape = RoundedCornerShape(3.dp),
-          ) {
-            Text(
-              text = if (data.playGamesConnected) "DISCONNECT" else "CONNECT PLAY GAMES",
-              fontFamily = TacticalCondensedFontFamily,
-              fontWeight = FontWeight.ExtraBold,
-              fontSize = 11.sp,
-            )
-          }
+            accentColor = CyberCyan,
+            filled = true,
+          )
         }
       }
     }
@@ -360,11 +325,12 @@ internal fun AccountBasicModalHost(
         Text(
           text =
             "1. Fair Play: Cheating, unauthorized third-party tools, or match manipulation violates tactical arena rules.\n" +
-              "2. Protection of Minors: Age range preferences help enforce safe regional play limits.\n" +
+              "2. Age & Safety: Age group preferences help enforce safe regional play limits.\n" +
               "3. Account Security: Keep your Google account and Recovery Email updated.",
-          fontSize = 10.5.sp,
-          lineHeight = 15.sp,
-          color = Color(0xFFDCE2EE),
+          fontFamily = CyberBodyFont,
+          fontSize = 11.5.sp,
+          lineHeight = 16.sp,
+          color = CyberTextMuted,
         )
       }
     }
@@ -373,36 +339,38 @@ internal fun AccountBasicModalHost(
       AccountModalShell(title = "PRIVACY POLICY", onDismiss = onDismiss) {
         Text(
           text =
-            "1. Visibility Controls: You control whether friends can spectate, others can view your Role, or players can follow you in-match.\n" +
-              "2. Settings Sync & Cache: Configuration backups stay under your control and browser cache can be cleared anytime.\n" +
-              "3. Voice & Squad Chat: Microphone access is only used when unmuted or Push-To-Talk is pressed.",
-          fontSize = 10.5.sp,
-          lineHeight = 15.sp,
-          color = Color(0xFFDCE2EE),
+            "1. Privacy Controls: You control whether friends can spectate, others can view your profile, or players can join your match.\n" +
+              "2. Cloud Settings & Cache: Configuration backups stay under your control and browser cache can be cleared anytime.\n" +
+              "3. Voice & Squad Comms: Microphone access is only used when unmuted or Push-to-Talk is pressed.",
+          fontFamily = CyberBodyFont,
+          fontSize = 11.5.sp,
+          lineHeight = 16.sp,
+          color = CyberTextMuted,
         )
       }
     }
 
     AccountBasicDialogKind.CUSTOMER_SERVICE -> {
       var issueText by remember { mutableStateOf("") }
-      AccountModalShell(title = "CUSTOMER SERVICE", onDismiss = onDismiss) {
+      AccountModalShell(title = "HELP & SUPPORT", onDismiss = onDismiss) {
         Text(
           text = "Submit an account, network, or match support ticket for $displayName:",
-          fontSize = 10.5.sp,
-          color = Color(0xFFD5DCE8),
+          fontFamily = CyberBodyFont,
+          fontSize = 11.5.sp,
+          color = CyberTextMuted,
         )
         OutlinedTextField(
           value = issueText,
           onValueChange = { if (it.length <= 160) issueText = it },
           minLines = 2,
           maxLines = 3,
-          placeholder = { Text("Describe your issue...", fontSize = 11.sp, color = Color(0xFF7D8596)) },
+          placeholder = { Text("Describe your issue...", fontFamily = CyberBodyFont, fontSize = 12.sp, color = CyberTextMuted) },
           colors =
             OutlinedTextFieldDefaults.colors(
-              focusedBorderColor = SettingsGoldAmber,
-              unfocusedBorderColor = Color(0x55FFFFFF),
-              focusedTextColor = Color.White,
-              unfocusedTextColor = Color.White,
+              focusedBorderColor = CyberCyan,
+              unfocusedBorderColor = CyberCyanBorder,
+              focusedTextColor = CyberText,
+              unfocusedTextColor = CyberText,
             ),
           modifier = Modifier.fillMaxWidth(),
         )
@@ -410,17 +378,16 @@ internal fun AccountBasicModalHost(
           horizontalArrangement = Arrangement.End,
           modifier = Modifier.fillMaxWidth(),
         ) {
-          Button(
+          CyberActionButton(
+            label = "Submit Ticket",
             onClick = {
               val ticketCode = (1000 + (System.currentTimeMillis() % 8999)).toInt()
-              onShowFeedback("Support ticket #FF-$ticketCode submitted")
+              onShowFeedback("Support ticket #NS-$ticketCode submitted")
               onDismiss()
             },
-            colors = ButtonDefaults.buttonColors(containerColor = SettingsGoldAmber, contentColor = Color(0xFF141414)),
-            shape = RoundedCornerShape(3.dp),
-          ) {
-            Text("SUBMIT TICKET", fontFamily = TacticalCondensedFontFamily, fontWeight = FontWeight.ExtraBold, fontSize = 11.sp)
-          }
+            accentColor = CyberCyan,
+            filled = true,
+          )
         }
       }
     }
@@ -438,9 +405,7 @@ private fun AccountModalShell(
       verticalArrangement = Arrangement.spacedBy(8.dp),
       modifier =
         Modifier.fillMaxWidth()
-          .clip(RoundedCornerShape(4.dp))
-          .background(Color(0xF5151926))
-          .border(1.1.dp, SettingsGoldAmber.copy(alpha = 0.8f), RoundedCornerShape(4.dp))
+          .cyberGlassPanel(cutPx = 14f, fillColor = Color(0xEE071326))
           .padding(14.dp),
     ) {
       Row(
@@ -448,22 +413,26 @@ private fun AccountModalShell(
         horizontalArrangement = Arrangement.SpaceBetween,
         modifier = Modifier.fillMaxWidth(),
       ) {
-        Text(
-          text = title,
-          fontFamily = TacticalCondensedFontFamily,
-          fontWeight = FontWeight.ExtraBold,
-          fontSize = 14.sp,
-          color = SettingsGoldAmber,
-        )
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+          Box(modifier = Modifier.width(3.dp).height(14.dp).background(CyberCyan))
+          Text(
+            text = title,
+            fontFamily = CyberTitleFont,
+            fontWeight = FontWeight.Bold,
+            fontSize = 12.sp,
+            letterSpacing = 0.9.sp,
+            color = CyberCyan,
+          )
+        }
         Spacer(modifier = Modifier.width(8.dp))
         Icon(
           imageVector = Icons.Filled.Close,
           contentDescription = "Close dialog",
-          tint = Color(0xFFE4E9F2),
+          tint = CyberText,
           modifier = Modifier.size(18.dp).clickable(onClick = onDismiss),
         )
       }
-      Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(Color(0x33FFFFFF)))
+      Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(CyberCyan.copy(alpha = 0.25f)))
       Column(
         verticalArrangement = Arrangement.spacedBy(8.dp),
         modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
