@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
@@ -70,6 +71,14 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.input.pointer.PointerId
+import androidx.compose.ui.input.pointer.changedToDown
 import com.example.game.state.DropPhase
 import com.example.game.state.HudElementId
 import com.example.game.state.HudLayoutConfig
@@ -81,8 +90,17 @@ import com.example.ui.theme.PalmMint
 import com.example.ui.theme.SunsetCoral
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.ViceSurface
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 import kotlin.math.hypot
 import kotlin.math.roundToInt
+
+/** Max visual travel of the fire button while dragging, as a multiple of its radius. */
+const val FIRE_DRAG_MAX_RADIUS: Float = 1.4f
+
+/** Multiplier applied to the camera look sensitivity while dragging from the fire button. */
+const val FIRE_DRAG_SENS_MULT: Float = 1.0f
 
 internal fun Modifier.hudElementOffset(
   id: HudElementId,
@@ -699,6 +717,7 @@ fun OnFootActionPad(
       diameter = shootD,
       isFistMode = (equippedWeapon == WeaponType.FISTS),
       isGlooPlaceMode = isHoldingGlooWall,
+      accentColor = Color(equippedWeapon.accentColorHex),
       modifier =
         Modifier.align(Alignment.BottomEnd)
           .offset(
@@ -896,93 +915,222 @@ fun FreeFireFireHoldCircle(
   diameter: Dp = 74.dp,
   isFistMode: Boolean = false,
   isGlooPlaceMode: Boolean = false,
+  accentColor: Color = Color(0xFFFFB400),
   onDragDelta: (Float, Float) -> Unit = { _, _ -> },
   testTagName: String = "fire_button",
 ) {
   var pressed by remember { mutableStateOf(false) }
+  var dragOffsetX by remember { mutableFloatStateOf(0f) }
+  var dragOffsetY by remember { mutableFloatStateOf(0f) }
+  val snapX = remember { Animatable(0f) }
+  val snapY = remember { Animatable(0f) }
+  var snapBackJob by remember { mutableStateOf<Job?>(null) }
+  val scope = rememberCoroutineScope()
+  val density = androidx.compose.ui.platform.LocalDensity.current
+  val maxOffsetPx = remember(diameter, density) { with(density) { (diameter * 0.5f).toPx() } * FIRE_DRAG_MAX_RADIUS }
+  val effectiveAccent = if (isGlooPlaceMode) ElectricCyan else accentColor
+  val buttonScale by
+    animateFloatAsState(
+      targetValue = if (pressed) 1.05f else 1.0f,
+      animationSpec = tween(durationMillis = 90, easing = LinearOutSlowInEasing),
+      label = "fire_button_scale",
+    )
+
   val latestOnPressChange by rememberUpdatedState(onPressChange)
   val latestOnDragDelta by rememberUpdatedState(onDragDelta)
   val latestIsFist by rememberUpdatedState(isFistMode)
   val latestGlooMode by rememberUpdatedState(isGlooPlaceMode)
+  val latestMaxOffsetPx by rememberUpdatedState(maxOffsetPx)
+
+  fun animateButtonHome(fromX: Float, fromY: Float) {
+    snapBackJob?.cancel()
+    snapBackJob =
+      scope.launch(start = CoroutineStart.UNDISPATCHED) {
+        snapX.snapTo(fromX)
+        snapY.snapTo(fromY)
+        launch { snapX.animateTo(0f, tween(durationMillis = 90, easing = LinearOutSlowInEasing)) }
+        launch { snapY.animateTo(0f, tween(durationMillis = 90, easing = LinearOutSlowInEasing)) }
+      }
+  }
+
+  // Unmoving home anchor: owns pointer capture so translating the visual button never drifts hit coordinates
   Box(
     contentAlignment = Alignment.Center,
     modifier =
       modifier
         .size(diameter)
-        .clip(CircleShape)
-        .background(
-          when {
-            isGlooPlaceMode && pressed -> ElectricCyan.copy(alpha = 0.46f)
-            isGlooPlaceMode -> ElectricCyan.copy(alpha = 0.24f)
-            pressed -> Color(0xFFFFA52C).copy(alpha = 0.36f)
-            else -> Color(0xFF141820).copy(alpha = 0.58f)
-          }
-        )
-        .border(
-          width = if (pressed || isGlooPlaceMode) 2.2.dp else 1.4.dp,
-          color =
-            when {
-              isGlooPlaceMode -> ElectricCyan
-              pressed -> Color(0xFFFFB400)
-              else -> Color.White.copy(alpha = 0.46f)
-            },
-          shape = CircleShape,
-        )
         .then(if (testTagName.isNotEmpty()) Modifier.testTag(testTagName) else Modifier)
         .pointerInput(Unit) {
-          awaitEachGesture {
-            val down = awaitFirstDown(requireUnconsumed = false)
-            down.consume()
-            pressed = true
-            latestOnPressChange(true)
-            var lastPos = down.position
-            while (true) {
-              val event = awaitPointerEvent()
-              val change = event.changes.firstOrNull { it.id == down.id }
-              if (change == null || !change.pressed) break
-              val delta = change.position - lastPos
-              if ((!latestIsFist || latestGlooMode) && delta != Offset.Zero) {
-                latestOnDragDelta(delta.x, delta.y)
+          var activePointerId: PointerId? = null
+          var pressPos = Offset.Zero
+          var lastPos = Offset.Zero
+          try {
+            awaitPointerEventScope {
+              while (true) {
+                val event = awaitPointerEvent()
+                if (activePointerId == null) {
+                  val down =
+                    event.changes.firstOrNull { change ->
+                      change.changedToDown() && !change.isConsumed
+                    } ?: continue
+                  activePointerId = down.id
+                  pressPos = down.position
+                  lastPos = down.position
+                  snapBackJob?.cancel()
+                  dragOffsetX = 0f
+                  dragOffsetY = 0f
+                  down.consume()
+                  pressed = true
+                  latestOnPressChange(true)
+                } else {
+                  val change = event.changes.firstOrNull { it.id == activePointerId }
+                  if (change == null || !change.pressed) {
+                    val releaseX = dragOffsetX
+                    val releaseY = dragOffsetY
+                    activePointerId = null
+                    pressed = false
+                    dragOffsetX = 0f
+                    dragOffsetY = 0f
+                    latestOnPressChange(false)
+                    animateButtonHome(releaseX, releaseY)
+                  } else {
+                    val rawOffset = change.position - pressPos
+                    val dist = rawOffset.getDistance()
+                    val limit = latestMaxOffsetPx
+                    val clamped =
+                      if (dist > limit && dist > 0.001f) {
+                        rawOffset * (limit / dist)
+                      } else {
+                        rawOffset
+                      }
+                    dragOffsetX = clamped.x
+                    dragOffsetY = clamped.y
+
+                    val delta = change.position - lastPos
+                    if ((!latestIsFist || latestGlooMode) && delta != Offset.Zero) {
+                      latestOnDragDelta(delta.x * FIRE_DRAG_SENS_MULT, delta.y * FIRE_DRAG_SENS_MULT)
+                    }
+                    lastPos = change.position
+                    change.consume()
+                  }
+                }
               }
-              lastPos = change.position
-              change.consume()
             }
-            pressed = false
-            latestOnPressChange(false)
+          } finally {
+            if (activePointerId != null || pressed) {
+              val releaseX = dragOffsetX
+              val releaseY = dragOffsetY
+              activePointerId = null
+              pressed = false
+              dragOffsetX = 0f
+              dragOffsetY = 0f
+              latestOnPressChange(false)
+              animateButtonHome(releaseX, releaseY)
+            }
           }
         },
   ) {
+    // 1. Faded ghost ring anchored at button's home position while held
+    if (pressed) {
+      Box(
+        modifier =
+          Modifier.size(diameter)
+            .clip(CircleShape)
+            .background(Color.White.copy(alpha = 0.06f))
+            .border(width = 1.6.dp, color = Color.White.copy(alpha = 0.40f), shape = CircleShape),
+      )
+    }
+
+    // 2. Real moving fire button translated via GPU layer (transform: translate3d equivalent)
     Box(
       contentAlignment = Alignment.Center,
       modifier =
-        Modifier.size(diameter * 0.74f)
-          .clip(CircleShape)
-          .background(if (isGlooPlaceMode) Color(0xFF102A36).copy(alpha = 0.84f) else Color(0xFF1C212A).copy(alpha = 0.70f))
-          .border(1.dp, if (isGlooPlaceMode) ElectricCyan.copy(alpha = 0.75f) else Color.White.copy(alpha = 0.25f), CircleShape),
+        Modifier.size(diameter)
+          .graphicsLayer {
+            translationX = if (pressed) dragOffsetX else snapX.value
+            translationY = if (pressed) dragOffsetY else snapY.value
+            scaleX = buttonScale
+            scaleY = buttonScale
+          },
     ) {
-      when {
-        isGlooPlaceMode -> {
-          Icon(
-            imageVector = Icons.Filled.Shield,
-            contentDescription = "Place Gloo Wall",
-            tint = ElectricCyan,
-            modifier = Modifier.size(diameter * 0.44f),
+      // Weapon accent glow halo while firing
+      if (pressed) {
+        Canvas(modifier = Modifier.requiredSize(diameter * 1.56f)) {
+          drawCircle(
+            brush =
+              Brush.radialGradient(
+                colors =
+                  listOf(
+                    effectiveAccent.copy(alpha = 0.52f),
+                    effectiveAccent.copy(alpha = 0.18f),
+                    Color.Transparent,
+                  ),
+              ),
           )
         }
-        isFistMode -> {
-          Icon(
-            imageVector = Icons.Filled.SportsMma,
-            contentDescription = "Punch",
-            tint = Color.White,
-            modifier = Modifier.size(diameter * 0.44f),
-          )
-        }
-        else -> {
-          FreeFireHudGlyphIcon(
-            glyph = FreeFireHudGlyph.FIRE_BLAST,
-            tint = Color.White,
-            modifier = Modifier.size(diameter * 0.46f),
-          )
+      }
+
+      Box(
+        contentAlignment = Alignment.Center,
+        modifier =
+          Modifier.size(diameter)
+            .clip(CircleShape)
+            .background(
+              when {
+                isGlooPlaceMode && pressed -> ElectricCyan.copy(alpha = 0.46f)
+                isGlooPlaceMode -> ElectricCyan.copy(alpha = 0.24f)
+                pressed -> effectiveAccent.copy(alpha = 0.34f)
+                else -> Color(0xFF141820).copy(alpha = 0.58f)
+              }
+            )
+            .border(
+              width = if (pressed || isGlooPlaceMode) 2.2.dp else 1.4.dp,
+              color =
+                when {
+                  isGlooPlaceMode -> ElectricCyan
+                  pressed -> effectiveAccent
+                  else -> Color.White.copy(alpha = 0.46f)
+                },
+              shape = CircleShape,
+            ),
+      ) {
+        Box(
+          contentAlignment = Alignment.Center,
+          modifier =
+            Modifier.size(diameter * 0.74f)
+              .clip(CircleShape)
+              .background(if (isGlooPlaceMode) Color(0xFF102A36).copy(alpha = 0.84f) else Color(0xFF1C212A).copy(alpha = 0.70f))
+              .border(
+                1.dp,
+                if (isGlooPlaceMode || pressed) effectiveAccent.copy(alpha = 0.78f) else Color.White.copy(alpha = 0.25f),
+                CircleShape,
+              ),
+        ) {
+          when {
+            isGlooPlaceMode -> {
+              Icon(
+                imageVector = Icons.Filled.Shield,
+                contentDescription = "Place Gloo Wall",
+                tint = ElectricCyan,
+                modifier = Modifier.size(diameter * 0.44f),
+              )
+            }
+            isFistMode -> {
+              Icon(
+                imageVector = Icons.Filled.SportsMma,
+                contentDescription = "Punch",
+                tint = Color.White,
+                modifier = Modifier.size(diameter * 0.44f),
+              )
+            }
+            else -> {
+              FreeFireHudGlyphIcon(
+                glyph = FreeFireHudGlyph.FIRE_BLAST,
+                tint = Color.White,
+                modifier = Modifier.size(diameter * 0.46f),
+              )
+            }
+          }
         }
       }
     }

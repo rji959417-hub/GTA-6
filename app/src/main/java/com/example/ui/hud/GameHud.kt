@@ -479,7 +479,7 @@ fun ViceHorizonScreen(
               while (true) {
                 val event = awaitPointerEvent()
                 val change = event.changes.firstOrNull { it.id == down.id }
-                if (change == null || !change.pressed) break
+                if (change == null || !change.pressed || change.isConsumed) break
                 val delta = change.position - lastPos
                 if (!dragging) {
                   val distFromDown = (change.position - down.position).getDistance()
@@ -1804,6 +1804,7 @@ fun ViceHorizonScreen(
                   onDragDelta = { dx, dy -> sim.input.addFireDragDelta(dx, dy) },
                   diameter = leftFireD,
                   isFistMode = (hud.equippedWeapon == WeaponType.FISTS),
+                  accentColor = Color(hud.equippedWeapon.accentColorHex),
                   testTagName = "left_fire_button",
                   modifier =
                     Modifier.align(Alignment.BottomStart)
@@ -2051,8 +2052,8 @@ fun ViceHorizonScreen(
           onHudForceRefresh()
           onSyncLobbyState()
         },
-        onArmoryPreviewChanged = { mode, weapon ->
-          sim.setArmoryPreview(mode, weapon)
+        onArmoryPreviewChanged = { mode, weapon, auraHex ->
+          sim.setArmoryPreview(mode, weapon, auraHex)
         },
         onArmoryCharacterDragYaw = { deltaRad ->
           sim.addArmoryPreviewYaw(deltaRad)

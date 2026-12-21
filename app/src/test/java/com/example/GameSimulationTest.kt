@@ -3675,17 +3675,18 @@ class GameSimulationTest {
     sim.openGunShop()
 
     // 1. Human icon -> full 3D character standing in Armory holding selected gun
-    sim.setArmoryPreview(com.example.game.state.ArmoryPreviewMode.CHARACTER_FULL, WeaponType.AK47)
+    sim.setArmoryPreview(com.example.game.state.ArmoryPreviewMode.CHARACTER_FULL, WeaponType.AK47, 0xFF2B7CE9L)
     sim.addArmoryPreviewYaw(0.45f)
     repeat(30) { sim.step(0.03f) }
     assertEquals(com.example.game.state.ArmoryPreviewMode.CHARACTER_FULL, sim.armoryPreviewMode)
     assertEquals(WeaponType.AK47, sim.armoryPreviewWeapon)
+    assertEquals(0xFF2B7CE9L, sim.armoryPreviewAuraHex)
     val fullCamZ = sim.camPos.z
     val fullCamFov = sim.camFovDeg
     assertTrue("Full character yaw should rotate on drag", kotlin.math.abs(sim.playerYawRad - 0.45f) < 0.05f)
 
     // 2. Eye icon -> zoomed half-body close-up closer to the screen with tighter FOV
-    sim.setArmoryPreview(com.example.game.state.ArmoryPreviewMode.CHARACTER_ZOOM_HALF, WeaponType.AK47)
+    sim.setArmoryPreview(com.example.game.state.ArmoryPreviewMode.CHARACTER_ZOOM_HALF, WeaponType.AK47, 0xFF2B7CE9L)
     repeat(40) { sim.step(0.03f) }
     assertEquals(com.example.game.state.ArmoryPreviewMode.CHARACTER_ZOOM_HALF, sim.armoryPreviewMode)
     assertTrue("Zoom half-body camera must move closer ($fullCamZ -> ${sim.camPos.z})", sim.camPos.z < fullCamZ - 0.6f)

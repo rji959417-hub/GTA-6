@@ -220,6 +220,7 @@ class GameSimulation(var world: WorldData) {
   @Volatile var armoryPreviewMode: ArmoryPreviewMode = ArmoryPreviewMode.GUN_ONLY
   @Volatile var armoryPreviewWeapon: WeaponType? = null
   @Volatile var armoryPreviewYawOffsetRad: Float = 0f
+  @Volatile var armoryPreviewAuraHex: Long = 0xFF28D5FFL
 
   private var lastHitBanner: String? = null
   private var hitBannerTimerSec: Float = 0f
@@ -2854,12 +2855,17 @@ class GameSimulation(var world: WorldData) {
   }
 
   @Synchronized
-  fun setArmoryPreview(mode: ArmoryPreviewMode, weapon: WeaponType?) {
+  fun setArmoryPreview(
+    mode: ArmoryPreviewMode,
+    weapon: WeaponType?,
+    auraHex: Long = armoryPreviewAuraHex,
+  ) {
     if (armoryPreviewMode != mode && mode == ArmoryPreviewMode.GUN_ONLY) {
       armoryPreviewYawOffsetRad = 0f
     }
     armoryPreviewMode = mode
     armoryPreviewWeapon = if (mode == ArmoryPreviewMode.GUN_ONLY) null else weapon
+    armoryPreviewAuraHex = auraHex
   }
 
   @Synchronized

@@ -211,6 +211,14 @@ class ViceGlRenderer(
   private var cachedStreetLightHeights = FloatArray(0)
   private val grassNormalBuf = FloatArray(3)
   private val glbPlayerMat = FloatArray(16)
+  private val armoryHeroMat = FloatArray(16)
+  private val armoryProjMat = FloatArray(16)
+  private val armoryViewMat = FloatArray(16)
+  private val armoryViewProjMat = FloatArray(16)
+  private var armoryCamDist = 2.82f
+  private var armoryCamY = 0.526f
+  private var armoryCamFov = 46f
+  private var armoryStageInitialized = false
   private val glbGunLocalMat = FloatArray(16)
   private val glbGunWorldMat = FloatArray(16)
   private val botGlbMat = FloatArray(16)
@@ -1418,7 +1426,10 @@ class ViceGlRenderer(
       )
       Matrix.multiplyMM(lightViewProjMat, 0, lightProjMat, 0, lightViewMat, 0)
 
-      updateGlbHeroPoseForFrame(dt)
+      if (!(sim.isGunShopOpen && sim.armoryPreviewMode != ArmoryPreviewMode.GUN_ONLY)) {
+        armoryStageInitialized = false
+        updateGlbHeroPoseForFrame(dt)
+      }
 
       updateRealStartupLoadingProgress()
 
@@ -1430,7 +1441,10 @@ class ViceGlRenderer(
         }
       }
 
-      if (startupSequenceActive && !sim.isPlaying) {
+      if (sim.isGunShopOpen && sim.armoryPreviewMode != ArmoryPreviewMode.GUN_ONLY) {
+        GLES20.glViewport(0, 0, viewWidth, viewHeight)
+        drawArmoryCharacterStageFrame(dt)
+      } else if (startupSequenceActive && !sim.isPlaying) {
         GLES20.glViewport(0, 0, viewWidth, viewHeight)
         when (startupPhase) {
           StartupPhase.SPLASH -> {
@@ -3877,6 +3891,280 @@ class ViceGlRenderer(
         equippedWeapon = if (heroShowsGun) heroWeapon else WeaponType.FISTS,
         aimNorm = sim.aimNorm,
         muzzleFlash = sim.muzzleFlashNorm,
+        vestLevel = sim.playerVestLevel,
+        helmetLevel = sim.playerHelmetLevel,
+        gunSkin = sim.equippedGunSkin,
+      )
+    }
+
+    GLES20.glUniform1f(uAlpha, 1f)
+    GLES20.glUniform1f(uEmissive, 0f)
+    GLES20.glUniform1f(uUseBaseTex, 0f)
+  }
+
+  /**
+   * Dedicated dark studio showcase rendered directly behind the Armory UI whenever the user taps
+   * the Person (full character) or Eye (half-body close-up zoom) icon. Replaces the floating gun
+   * image right inside the Armory stage — never showing the lobby hangar background or match map.
+   */
+  private fun drawArmoryCharacterStageFrame(dtSec: Float) {
+    val zoomHalf = sim.armoryPreviewMode == ArmoryPreviewMode.CHARACTER_ZOOM_HALF
+    val targetDist = if (zoomHalf) 1.50f else 2.82f
+    val targetFov = if (zoomHalf) 40f else 46f
+    val targetCamY = if (zoomHalf) 0.915f else 0.526f
+    if (!armoryStageInitialized) {
+      armoryCamDist = targetDist
+      armoryCamFov = targetFov
+      armoryCamY = targetCamY
+      armoryStageInitialized = true
+    } else {
+      val blend = (dtSec * 10f).coerceIn(0f, 1f)
+      armoryCamDist += (targetDist - armoryCamDist) * blend
+      armoryCamFov += (targetFov - armoryCamFov) * blend
+      armoryCamY += (targetCamY - armoryCamY) * blend
+    }
+
+    val aspect = (viewWidth.toFloat() / viewHeight.coerceAtLeast(1).toFloat()).coerceIn(0.25f, 4.0f)
+    val halfH = armoryCamDist * kotlin.math.tan(Math.toRadians((armoryCamFov * 0.5f).toDouble())).toFloat()
+    val halfW = halfH * aspect
+    // Shift camera left so hero lands at x_screen ≈ 0.59 (exact center of the Armory gun oval)
+    val camShiftX = -0.18f * halfW
+    val camEyeX = camShiftX
+    val camEyeY = armoryCamY
+    val camEyeZ = armoryCamDist
+
+    Matrix.perspectiveM(armoryProjMat, 0, armoryCamFov.coerceIn(24f, 70f), aspect, 0.15f, 25f)
+    Matrix.setLookAtM(
+      armoryViewMat,
+      0,
+      camEyeX,
+      camEyeY,
+      camEyeZ,
+      camShiftX,
+      armoryCamY,
+      0f,
+      0f,
+      1f,
+      0f,
+    )
+    Matrix.multiplyMM(armoryViewProjMat, 0, armoryProjMat, 0, armoryViewMat, 0)
+
+    // Clear strictly to Armory dark navy studio backdrop (#0A0D14)
+    GLES20.glClearColor(0.039f, 0.051f, 0.078f, 1f)
+    GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT or GLES20.GL_DEPTH_BUFFER_BIT)
+    GLES20.glEnable(GLES20.GL_DEPTH_TEST)
+    GLES20.glEnable(GLES20.GL_CULL_FACE)
+    GLES20.glCullFace(GLES20.GL_BACK)
+
+    // Studio key & rim lighting matching the cool Armory showcase aesthetic
+    sunDir[0] = 0.28f; sunDir[1] = 0.62f; sunDir[2] = 0.73f
+    sunColor[0] = 0.94f; sunColor[1] = 0.97f; sunColor[2] = 1.00f
+    skyZenith[0] = 0.24f; skyZenith[1] = 0.34f; skyZenith[2] = 0.46f
+    skyHorizon[0] = 0.32f; skyHorizon[1] = 0.38f; skyHorizon[2] = 0.48f
+    nightFactor = 0.18f
+
+    worldShader.use()
+    bindCommonWorldUniforms()
+    val uWorldLog = worldShader.loc("uLogDepthBufFC")
+    if (uWorldLog >= 0) GLES20.glUniform1f(uWorldLog, 0f)
+    GLES20.glUniformMatrix4fv(worldShader.loc("uViewProj"), 1, false, armoryViewProjMat, 0)
+    GLES20.glUniform3f(worldShader.loc("uCamPos"), camEyeX, camEyeY, camEyeZ)
+
+    val uModel = worldShader.loc("uModel")
+    val uBaseColor = worldShader.loc("uBaseColor")
+    val uMaterialType = worldShader.loc("uMaterialType")
+    val uEmissive = worldShader.loc("uEmissive")
+    val uMetallic = worldShader.loc("uMetallic")
+    val uRoughness = worldShader.loc("uRoughness")
+    val uAlpha = worldShader.loc("uAlpha")
+    val uWind = worldShader.loc("uWind")
+    val uUseBaseTex = worldShader.loc("uUseBaseTex")
+    val uBaseTex = worldShader.loc("uBaseTex")
+    val uHasShadowMap = worldShader.loc("uHasShadowMap")
+    val uHeadlightOn = worldShader.loc("uHeadlightOn")
+
+    GLES20.glUniform1f(uWind, 0f)
+    GLES20.glUniform1f(uHasShadowMap, 0f)
+    GLES20.glUniform1f(uHeadlightOn, 0f)
+    GLES20.glUniform1f(uUseBaseTex, 0f)
+
+    // Selected skin aura color (defaults to Armory cyan if unset)
+    val auraHex = sim.armoryPreviewAuraHex
+    val auraR = ((auraHex shr 16) and 0xFFL).toFloat() / 255f
+    val auraG = ((auraHex shr 8) and 0xFFL).toFloat() / 255f
+    val auraB = (auraHex and 0xFFL).toFloat() / 255f
+
+    // 1. Soft glowing oval studio backdrop halo behind character + sleek podium ring at feet
+    GLES20.glEnable(GLES20.GL_BLEND)
+    GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA)
+    GLES20.glDepthMask(false)
+    GLES20.glUniform1i(uMaterialType, MaterialSurface.EMISSIVE.id)
+    GLES20.glUniform1f(uMetallic, 0f)
+    GLES20.glUniform1f(uRoughness, 1f)
+
+    GLES20.glUniform3f(uBaseColor, auraR * 0.65f, auraG * 0.65f, auraB * 0.65f)
+    GLES20.glUniform1f(uEmissive, 0.72f)
+    GLES20.glUniform1f(uAlpha, 0.14f)
+    setBoxModel(0f, 0.68f, -0.78f, 2.35f, 1.38f, 0.08f, 0f)
+    GLES20.glUniformMatrix4fv(uModel, 1, false, modelMat, 0)
+    sphereMesh.draw()
+
+    GLES20.glUniform3f(uBaseColor, auraR, auraG, auraB)
+    GLES20.glUniform1f(uEmissive, 0.90f)
+    GLES20.glUniform1f(uAlpha, 0.18f)
+    setBoxModel(0f, 0.68f, -0.72f, 1.48f, 0.96f, 0.08f, 0f)
+    GLES20.glUniformMatrix4fv(uModel, 1, false, modelMat, 0)
+    sphereMesh.draw()
+
+    // Sleek studio floor podium disc + glowing accent rim under hero boots
+    GLES20.glUniform1i(uMaterialType, MaterialSurface.SLATE.id)
+    GLES20.glUniform1f(uEmissive, 0.15f)
+    GLES20.glUniform3f(uBaseColor, 0.07f, 0.09f, 0.14f)
+    GLES20.glUniform1f(uAlpha, 0.85f)
+    setBoxModel(0f, -0.008f, 0f, 1.25f, 0.012f, 1.25f, 0f)
+    GLES20.glUniformMatrix4fv(uModel, 1, false, modelMat, 0)
+    cylinderMesh.draw()
+
+    GLES20.glUniform1i(uMaterialType, MaterialSurface.EMISSIVE.id)
+    GLES20.glUniform1f(uEmissive, 1.05f)
+    GLES20.glUniform3f(uBaseColor, auraR, auraG, auraB)
+    GLES20.glUniform1f(uAlpha, 0.34f)
+    setBoxModel(0f, -0.002f, 0f, 0.94f, 0.004f, 0.94f, 0f)
+    GLES20.glUniformMatrix4fv(uModel, 1, false, modelMat, 0)
+    cylinderMesh.draw()
+
+    GLES20.glUniform1i(uMaterialType, MaterialSurface.SLATE.id)
+    GLES20.glUniform1f(uEmissive, 0.05f)
+    GLES20.glUniform3f(uBaseColor, 0.04f, 0.05f, 0.08f)
+    GLES20.glUniform1f(uAlpha, 0.94f)
+    setBoxModel(0f, -0.001f, 0f, 0.86f, 0.004f, 0.86f, 0f)
+    GLES20.glUniformMatrix4fv(uModel, 1, false, modelMat, 0)
+    cylinderMesh.draw()
+
+    GLES20.glDepthMask(true)
+    GLES20.glDisable(GLES20.GL_BLEND)
+    GLES20.glUniform1f(uAlpha, 1f)
+    GLES20.glUniform1f(uEmissive, 0f)
+
+    // 2. Hero standing at studio origin (0,0,0) holding the exact selected weapon
+    val heroWeapon = sim.armoryPreviewWeapon ?: sim.equippedWeapon
+    val showGun = heroWeapon != WeaponType.FISTS
+    val heroYaw = sim.armoryPreviewYawOffsetRad
+    val heroAppearance = currentPlayerAppearance()
+    val glbHero = heroGlbModel
+    if (glbHero != null) {
+      glbHero.updateAnimation(
+        walkCycle = 0f,
+        speedNorm = 0f,
+        isSprinting = false,
+        isSwimming = false,
+        fallProgress = 0f,
+        worldTimeSec = sim.worldTimeSec,
+        dtSec = dtSec,
+        sitProgress = 0f,
+        proneProgress = 0f,
+        equippedWeapon = heroWeapon,
+        aimNorm = 0f,
+        aimPitchDeg = 0f,
+        muzzleFlash = 0f,
+        inLobby = true,
+      )
+      GlbGpuModel.computePlayerTransform(
+        outMatrix = armoryHeroMat,
+        x = 0f,
+        y = 0f,
+        z = 0f,
+        yawRad = heroYaw,
+        fallProgress = 0f,
+        sitProgress = 0f,
+        proneProgress = 0f,
+        hasSkeletalRig = glbHero.stats.rig.hasLocomotionRig,
+        walkCycle = 0f,
+        speedNorm = 0f,
+        isSprinting = false,
+        isGrounded = true,
+        hasFbxDirectRun = glbHero.hasRunningFbxClip || glbHero.hasIdleFbxClip || glbHero.hasRifleIdleFbxClip,
+      )
+      val useCustomClothAppearance =
+        sim.equippedCloth != ClothStyle.PRESET_DEFAULT ||
+          sim.equippedHair != HairCustomization.PRESET_DEFAULT ||
+          sim.equippedPants != PantsStyle.PRESET_DEFAULT ||
+          sim.heroPresetIndex != 0
+      if (useCustomClothAppearance) {
+        glbHero.drawLitWithAppearance(
+          baseMatrix = armoryHeroMat,
+          appearance = heroAppearance,
+          uModel = uModel,
+          uBaseColor = uBaseColor,
+          uMaterialType = uMaterialType,
+          uEmissive = uEmissive,
+          uMetallic = uMetallic,
+          uRoughness = uRoughness,
+          uAlpha = uAlpha,
+          uUseBaseTex = uUseBaseTex,
+          uBaseTex = uBaseTex,
+        )
+      } else {
+        glbHero.drawLit(
+          baseMatrix = armoryHeroMat,
+          uModel = uModel,
+          uBaseColor = uBaseColor,
+          uMaterialType = uMaterialType,
+          uEmissive = uEmissive,
+          uMetallic = uMetallic,
+          uRoughness = uRoughness,
+          uAlpha = uAlpha,
+          uUseBaseTex = uUseBaseTex,
+          uBaseTex = uBaseTex,
+        )
+      }
+      if (showGun) {
+        GlbGpuModel.computeDualHandGunSocket(
+          outLocalMatrix = glbGunLocalMat,
+          rightHandPos = glbHero.rightHandLocalPos,
+          leftHandPos = glbHero.leftHandLocalPos,
+          weapon = heroWeapon,
+          aimNorm = 0f,
+          recoilNorm = 0f,
+        )
+        Matrix.multiplyMM(glbGunWorldMat, 0, armoryHeroMat, 0, glbGunLocalMat, 0)
+        drawEquippedWeapon3d(
+          gunMat = glbGunWorldMat,
+          weapon = heroWeapon,
+          modelAssetPath = heroWeapon.modelAssetPath ?: sim.equippedWeaponModelAssetPath(),
+          muzzleFlash = 0f,
+          gunSkin = sim.equippedGunSkin,
+          uModel = uModel,
+          uBaseColor = uBaseColor,
+          uMaterialType = uMaterialType,
+          uEmissive = uEmissive,
+          uMetallic = uMetallic,
+          uRoughness = uRoughness,
+        )
+      }
+    } else {
+      characterRenderer.drawWalkingCharacter(
+        x = 0f,
+        y = 0f,
+        z = 0f,
+        yawRad = heroYaw,
+        walkCycle = 0f,
+        speedNorm = 0f,
+        isSprinting = false,
+        isSwimming = false,
+        armReachNorm = 0f,
+        fallProgress = 0f,
+        worldTimeSec = sim.worldTimeSec,
+        appearance = heroAppearance,
+        uModel = uModel,
+        uBaseColor = uBaseColor,
+        uMaterialType = uMaterialType,
+        uEmissive = uEmissive,
+        uMetallic = uMetallic,
+        uRoughness = uRoughness,
+        equippedWeapon = if (showGun) heroWeapon else WeaponType.FISTS,
+        aimNorm = 0f,
+        muzzleFlash = 0f,
         vestLevel = sim.playerVestLevel,
         helmetLevel = sim.playerHelmetLevel,
         gunSkin = sim.equippedGunSkin,

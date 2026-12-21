@@ -109,7 +109,7 @@ fun FreeFireArmoryScreen(
   onToggleGunsmithMod: (GunsmithMod) -> Unit,
   onToggleFavoriteSkin: (skinId: String) -> Unit,
   onToggleLobbyWeapon: (weaponId: String, skinId: String) -> Unit,
-  onArmoryPreviewChanged: (mode: ArmoryPreviewMode, weapon: WeaponType?) -> Unit,
+  onArmoryPreviewChanged: (mode: ArmoryPreviewMode, weapon: WeaponType?, auraHex: Long) -> Unit,
   onArmoryCharacterDragYaw: (deltaRad: Float) -> Unit,
   onShareLoadout: (String) -> Unit,
   onClose: () -> Unit,
@@ -132,7 +132,7 @@ fun FreeFireArmoryScreen(
 
   DisposableEffect(Unit) {
     onDispose {
-      onArmoryPreviewChanged(ArmoryPreviewMode.GUN_ONLY, null)
+      onArmoryPreviewChanged(ArmoryPreviewMode.GUN_ONLY, null, 0xFF28D5FFL)
     }
   }
 
@@ -180,15 +180,15 @@ fun FreeFireArmoryScreen(
       (hud.armoryState.activeSkinByWeapon[selectedWeapon.id] ?: selectedWeapon.skins.first().id) == selectedSkin.id
   val isSelectedGunHeldInLobby = hud.showGunInLobby && isEquippedWeaponAndSkin
   val effectivePreviewMode =
-    if (!hud.isPlaying && selectedCategory != ArmoryCategory.GALLERY) {
+    if (selectedCategory != ArmoryCategory.GALLERY) {
       previewMode
     } else {
       ArmoryPreviewMode.GUN_ONLY
     }
   val isCharacterPreviewActive = effectivePreviewMode != ArmoryPreviewMode.GUN_ONLY
 
-  LaunchedEffect(effectivePreviewMode, selectedWeapon.weaponType) {
-    onArmoryPreviewChanged(effectivePreviewMode, selectedWeapon.weaponType)
+  LaunchedEffect(effectivePreviewMode, selectedWeapon.weaponType, selectedSkin.auraHex) {
+    onArmoryPreviewChanged(effectivePreviewMode, selectedWeapon.weaponType, selectedSkin.auraHex)
   }
 
   var combinedDeltas = selectedSkin.deltas
@@ -215,18 +215,18 @@ fun FreeFireArmoryScreen(
     val compact = maxHeight <= 490.dp || maxWidth <= 860.dp
 
     if (isCharacterPreviewActive) {
-      // Subtle translucent edge scrims keep left menus, header & bottom skins legible over the live 3D character
+      // Keep exact dark Armory frame around the left columns, header & bottom strip while keeping the gun stage clear
       Canvas(modifier = Modifier.fillMaxSize()) {
         drawRect(
           brush =
             Brush.horizontalGradient(
               colorStops =
                 arrayOf(
-                  0.00f to Color(0xCC0A0D14),
-                  0.28f to Color(0x720A0D14),
-                  0.52f to Color.Transparent,
-                  0.88f to Color.Transparent,
-                  1.00f to Color(0x4D0A0D14),
+                  0.00f to ArmoryBgTop,
+                  0.22f to ArmoryBgTop.copy(alpha = 0.88f),
+                  0.31f to Color.Transparent,
+                  0.92f to Color.Transparent,
+                  1.00f to ArmoryBgTop.copy(alpha = 0.35f),
                 ),
             ),
         )
@@ -235,13 +235,22 @@ fun FreeFireArmoryScreen(
             Brush.verticalGradient(
               colorStops =
                 arrayOf(
-                  0.00f to Color(0xA80A0D14),
-                  0.15f to Color.Transparent,
-                  0.78f to Color.Transparent,
-                  1.00f to Color(0xCC0A0D14),
+                  0.00f to ArmoryBgTop,
+                  0.13f to Color.Transparent,
+                  0.82f to Color.Transparent,
+                  0.90f to ArmoryBgFloor.copy(alpha = 0.92f),
+                  1.00f to ArmoryBgFloor,
                 ),
             ),
         )
+        if (effectivePreviewMode == ArmoryPreviewMode.CHARACTER_FULL) {
+          drawLine(
+            color = Color(0x28FFFFFF),
+            start = Offset(size.width * 0.30f, size.height * 0.72f),
+            end = Offset(size.width * 0.94f, size.height * 0.72f),
+            strokeWidth = 2f,
+          )
+        }
       }
     } else {
       // Ambient studio spotlight glow behind gun-only stage
