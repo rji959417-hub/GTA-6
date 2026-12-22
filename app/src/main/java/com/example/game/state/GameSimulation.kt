@@ -6070,7 +6070,7 @@ class GameSimulation(var world: WorldData) {
         startParkour(jumpParkour)
         return
       } else if (isGrounded && !inWater && !isStaggered) {
-        playerVelY = 7.65f
+        playerVelY = 5.45f
         isGrounded = false
         airPeakY = playerY
         airStartY = playerY
@@ -6194,7 +6194,7 @@ class GameSimulation(var world: WorldData) {
           val targetJumpNorm = (1f - airborneFallNorm).coerceIn(0f, 1f)
           val jumpRate = if (targetJumpNorm > jumpAnimNorm) 28f else 16f
           jumpAnimNorm += (targetJumpNorm - jumpAnimNorm) * (1f - exp(-jumpRate * dt))
-          jumpVelYNorm = (playerVelY / 7.65f).coerceIn(-1f, 1f)
+          jumpVelYNorm = (playerVelY / 5.45f).coerceIn(-1f, 1f)
         }
       }
     }
