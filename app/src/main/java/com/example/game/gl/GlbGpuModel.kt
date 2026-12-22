@@ -438,31 +438,31 @@ class CharacterAnimationMixer(
     val rawAlpha = (fadeElapsedSec / fadeDur).coerceIn(0f, 1f)
     val crossAlpha = rawAlpha * rawAlpha * (3f - 2f * rawAlpha)
 
-    // Advance Jump (1).fbx phase monotonically in sync with jump launch -> mid-air tuck -> landing absorption
+    // Advance Jump (1).fbx across 33%..42.5% and smoothly return before touchdown so the character lands
+    // cleanly before the clip's right-leg fold behind the body (which begins at ~45% and peaks at 149° around 57.5%).
     val jumpClip = actions[FbxAnimKey.JUMP]
     if (jumpClip != null) {
       val jDur = jumpClip.durationSec.coerceAtLeast(0.45f)
+      val jumpStartFrac = 0.33f
+      val jumpPeakFrac = 0.425f
       if (activeJumpAirFbx) {
         if (!wasJumpingLastFrame) {
-          // Start right at the explosive push-off spring (~27% into Jump (1).fbx) for crisp zero-lag takeoff
-          clipTimesSec[FbxAnimKey.JUMP] = jDur * 0.27f
+          clipTimesSec[FbxAnimKey.JUMP] = jDur * jumpStartFrac
         } else {
-          val curT = clipTimesSec[FbxAnimKey.JUMP] ?: (jDur * 0.27f)
-          // Map real jump velocity (+1 launch -> 0 apex -> -1 descent) across Jump (1).fbx's airborne arc (28%..68%)
+          val curT = clipTimesSec[FbxAnimKey.JUMP] ?: (jDur * jumpStartFrac)
+          // Map real jump velocity (+1 launch -> 0 apex -> -1 descent) up to 42.5% at apex and back to 33% before landing
           val airProgress = ((1f - jumpVelYNorm.coerceIn(-1f, 1f)) * 0.5f).coerceIn(0f, 1f)
-          val physicsTarget = jDur * (0.28f + airProgress * 0.40f)
-          val naturalStep = safeDt * (jDur / 1.50f).coerceIn(0.95f, 1.55f)
-          val nextT =
-            if (physicsTarget > curT) {
-              curT + max(naturalStep, (physicsTarget - curT) * (1f - exp(-12f * safeDt)))
-            } else {
-              (curT + naturalStep * 0.45f).coerceAtMost(jDur * 0.72f)
-            }
-          clipTimesSec[FbxAnimKey.JUMP] = nextT.coerceIn(0f, jDur * 0.74f)
+          val arcWeight = sin(airProgress * PI).toFloat().coerceIn(0f, 1f)
+          val physicsTarget = jDur * (jumpStartFrac + arcWeight * (jumpPeakFrac - jumpStartFrac))
+          val blend = (1f - exp(-18f * safeDt)).coerceIn(0f, 1f)
+          val nextT = curT + (physicsTarget - curT) * blend
+          clipTimesSec[FbxAnimKey.JUMP] = nextT.coerceIn(jDur * jumpStartFrac, jDur * jumpPeakFrac)
         }
       } else if (jumpLandingTailSec > 0f || (directFadeWeight > 0.01f && lastDirectKey == FbxAnimKey.JUMP)) {
-        val curT = clipTimesSec[FbxAnimKey.JUMP] ?: (jDur * 0.68f)
-        clipTimesSec[FbxAnimKey.JUMP] = (curT + safeDt * 1.45f).coerceIn(0f, jDur * 0.96f)
+        val curT = clipTimesSec[FbxAnimKey.JUMP] ?: (jDur * jumpStartFrac)
+        val recoverTarget = jDur * 0.32f
+        val blend = (1f - exp(-14f * safeDt)).coerceIn(0f, 1f)
+        clipTimesSec[FbxAnimKey.JUMP] = (curT + (recoverTarget - curT) * blend).coerceIn(jDur * 0.31f, jDur * jumpPeakFrac)
       }
     }
     wasJumpingLastFrame = activeJumpAirFbx

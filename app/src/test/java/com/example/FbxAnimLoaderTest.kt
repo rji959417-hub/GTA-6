@@ -1016,6 +1016,7 @@ class FbxAnimLoaderTest {
     // 2. Test Jump (1).fbx real 0.70s jump arc + landing absorption tail onto existing character
     var maxJumpHandY = Float.NEGATIVE_INFINITY
     var maxJumpFootY = Float.NEGATIVE_INFINITY
+    var maxRightFootY = Float.NEGATIVE_INFINITY
     var minJumpFootY = Float.POSITIVE_INFINITY
     var peakDirectWeight = 0f
     for (frame in 0 until 44) {
@@ -1041,6 +1042,9 @@ class FbxAnimLoaderTest {
       val rFootY = ws.nodeAnimMats[hero.rig.rightFoot][13]
       maxJumpHandY = kotlin.math.max(maxJumpHandY, kotlin.math.max(lHandY, rHandY))
       maxJumpFootY = kotlin.math.max(maxJumpFootY, kotlin.math.max(lFootY, rFootY))
+      if (mixer.activeDirectWeight > 0.90f) {
+        maxRightFootY = kotlin.math.max(maxRightFootY, rFootY)
+      }
       minJumpFootY = kotlin.math.min(minJumpFootY, kotlin.math.min(lFootY, rFootY))
     }
     assertEquals(FbxAnimKey.JUMP, mixer.currentKey)
@@ -1048,6 +1052,7 @@ class FbxAnimLoaderTest {
     assertTrue("Unarmed Jump (1).fbx must keep preserveWeaponArms=false", mixer.activeDirectSample?.preserveWeaponArms == false)
     assertTrue("Jump (1).fbx must lift hands athletically during jump (maxHandY=$maxJumpHandY)", maxJumpHandY > 0.88f)
     assertTrue("Jump (1).fbx must tuck knees/feet naturally in mid-air (range=${maxJumpFootY - minJumpFootY})", (maxJumpFootY - minJumpFootY) > 0.14f)
+    assertTrue("Jump (1).fbx must not fold the right leg high behind the body (maxRightFootY=$maxRightFootY)", maxRightFootY < 0.14f)
 
     // Verify landing tail keeps smooth transition for a few frames then fades to 0
     val idleBase = com.example.game.gl.GlbGpuModel.buildHumanoidPose(
