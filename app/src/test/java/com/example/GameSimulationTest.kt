@@ -1638,8 +1638,8 @@ class GameSimulationTest {
       repeat(40) { sim.step(0.03f) }
       val standCamDist = CollisionSolver.distXZ(sim.playerX, sim.playerZ, sim.camPos.x, sim.camPos.z)
       assertTrue(
-        "Standing default camera should hug $hero closely (dist=$standCamDist)",
-        standCamDist <= 2.35f,
+        "Standing default camera should frame $hero at ~1.85*H (dist=$standCamDist)",
+        standCamDist <= 2.60f,
       )
 
       // Running close-up
@@ -1647,8 +1647,8 @@ class GameSimulationTest {
       repeat(40) { sim.step(0.03f) }
       val runCamDist = CollisionSolver.distXZ(sim.playerX, sim.playerZ, sim.camPos.x, sim.camPos.z)
       assertTrue(
-        "Running default camera should hug $hero closely (dist=$runCamDist)",
-        runCamDist <= 2.35f,
+        "Running default camera should frame $hero at ~1.85*H (dist=$runCamDist)",
+        runCamDist <= 2.60f,
       )
 
       sim.cameraMode = com.example.game.state.CameraDistanceMode.CLOSE
@@ -1680,10 +1680,14 @@ class GameSimulationTest {
     val dz = sim.camPos.z - sim.camLookAt.z
     val dist3d = kotlin.math.sqrt(dx * dx + dy * dy + dz * dz)
 
-    assertTrue("Camera height must be ~1.3*H above ground and above head (got $camHeightAboveGround)", camHeightAboveGround in (1.3f * h - 0.08f)..(1.3f * h + 0.08f) && camHeightAboveGround > h)
-    assertTrue("Look-at point must be ~0.8*H above ground (got $lookHeightAboveGround)", lookHeightAboveGround in (0.8f * h - 0.06f)..(0.8f * h + 0.06f))
-    assertTrue("Camera 3D distance must be ~1.7*H (got $dist3d)", dist3d in (1.7f * h - 0.08f)..(1.7f * h + 0.08f))
-    assertTrue("Vertical FOV must be 60-65 degrees (got ${sim.camFovDeg})", sim.camFovDeg in 60f..65f)
+    assertEquals(1.85f, com.example.game.state.CAMERA_DISTANCE_H, 0.001f)
+    assertEquals(1.25f, com.example.game.state.CAMERA_HEIGHT_H, 0.001f)
+    assertEquals(0.85f, com.example.game.state.LOOK_AT_HEIGHT_H, 0.001f)
+    assertEquals(0.2f, com.example.game.state.SHOULDER_OFFSET_H, 0.001f)
+    assertTrue("Camera height must be ~1.25*H above ground and above head (got $camHeightAboveGround)", camHeightAboveGround in (1.25f * h - 0.08f)..(1.25f * h + 0.08f) && camHeightAboveGround > h)
+    assertTrue("Look-at point must be ~0.85*H above ground (got $lookHeightAboveGround)", lookHeightAboveGround in (0.85f * h - 0.06f)..(0.85f * h + 0.06f))
+    assertTrue("Camera 3D distance must be ~1.85*H (got $dist3d)", dist3d in (1.85f * h - 0.08f)..(1.85f * h + 0.08f))
+    assertEquals("Vertical FOV must be 60 degrees", 60f, sim.camFovDeg, 0.2f)
 
     // Verify character midpoint (0.5*H) projects strictly below vertical center of screen
     val fLen = kotlin.math.sqrt(dx * dx + dy * dy + dz * dz).coerceAtLeast(1e-5f)
@@ -1702,7 +1706,9 @@ class GameSimulationTest {
     val midY = (sim.playerY + 0.5f * h) - sim.camPos.y
     val midZ = sim.playerZ - sim.camPos.z
     val dotUp = midX * upX + midY * upY + midZ * upZ
+    val dotRight = midX * rightX + midZ * rightZ
     assertTrue("Character midpoint must project below screen vertical center (dotUp=$dotUp)", dotUp < 0f)
+    assertTrue("Character must sit left of screen center due to shoulder offset (dotRight=$dotRight)", dotRight < -0.15f * h)
 
     // Verify drag-to-rotate still turns yaw and pitch smoothly
     val yawBefore = sim.camYawRad

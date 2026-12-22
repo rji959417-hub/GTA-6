@@ -28,19 +28,24 @@ import kotlin.math.tan
 import kotlin.random.Random
 
 // Free Fire third-person in-game camera tuning constants (H = character height = 1.34 m).
-// Edit these constants to tune camera distance, height, look-at point, and vertical FOV.
+// Edit these four constants to tune camera distance, height, look-at point, and shoulder offset.
 const val HERO_HEIGHT_M: Float = 1.34f
-const val CAM_DISTANCE_H_MULT: Float = 1.7f
-const val CAM_HEIGHT_H_MULT: Float = 1.3f
-const val CAM_LOOK_AT_HEIGHT_H_MULT: Float = 0.8f
-const val CAM_VERTICAL_FOV_DEG: Float = 62f
+const val CAMERA_DISTANCE_H: Float = 1.85f
+const val CAMERA_HEIGHT_H: Float = 1.25f
+const val LOOK_AT_HEIGHT_H: Float = 0.85f
+const val SHOULDER_OFFSET_H: Float = 0.2f
+const val CAM_VERTICAL_FOV_DEG: Float = 60f
 
-const val CAM_THIRD_PERSON_DISTANCE_M: Float = HERO_HEIGHT_M * CAM_DISTANCE_H_MULT
-const val CAM_THIRD_PERSON_HEIGHT_M: Float = HERO_HEIGHT_M * CAM_HEIGHT_H_MULT
-const val CAM_THIRD_PERSON_LOOK_AT_HEIGHT_M: Float = HERO_HEIGHT_M * CAM_LOOK_AT_HEIGHT_H_MULT
+const val CAM_DISTANCE_H_MULT: Float = CAMERA_DISTANCE_H
+const val CAM_HEIGHT_H_MULT: Float = CAMERA_HEIGHT_H
+const val CAM_LOOK_AT_HEIGHT_H_MULT: Float = LOOK_AT_HEIGHT_H
+const val CAM_THIRD_PERSON_DISTANCE_M: Float = HERO_HEIGHT_M * CAMERA_DISTANCE_H
+const val CAM_THIRD_PERSON_HEIGHT_M: Float = HERO_HEIGHT_M * CAMERA_HEIGHT_H
+const val CAM_THIRD_PERSON_LOOK_AT_HEIGHT_M: Float = HERO_HEIGHT_M * LOOK_AT_HEIGHT_H
+const val CAM_THIRD_PERSON_SHOULDER_OFFSET_M: Float = HERO_HEIGHT_M * SHOULDER_OFFSET_H
 val CAM_THIRD_PERSON_DEFAULT_PITCH_RAD: Float =
   asin(
-    ((CAM_HEIGHT_H_MULT - CAM_LOOK_AT_HEIGHT_H_MULT) / CAM_DISTANCE_H_MULT.coerceAtLeast(0.5f))
+    ((CAMERA_HEIGHT_H - LOOK_AT_HEIGHT_H) / CAMERA_DISTANCE_H.coerceAtLeast(0.5f))
       .coerceIn(-0.85f, 0.85f),
   )
 
@@ -4423,7 +4428,7 @@ class GameSimulation(var world: WorldData) {
     val sitLookDrop = sitProgress * 0.29f + proneProgress * 0.74f
     val groundY = if (abs(playerY - smoothedCamGroundY) > 5.0f) playerY else smoothedCamGroundY
     val hasShoulderAimOffset = equippedWeapon != WeaponType.FISTS || isHoldingGlooWall
-    val shoulderRight = if (hasShoulderAimOffset) 0.36f else 0.28f
+    val shoulderRight = CAM_THIRD_PERSON_SHOULDER_OFFSET_M
     val shoulderRightX = cos(viewYaw) * shoulderRight
     val shoulderRightZ = -sin(viewYaw) * shoulderRight
     val aimPivotY = groundY + 1.15f - sitLookDrop
@@ -7073,9 +7078,8 @@ class GameSimulation(var world: WorldData) {
         }
         val shakeX = if (camImpactShake > 0.08f) sin(worldTimeSec * 40f) * camImpactShake * 0.14f else 0f
         val shakeY = if (camImpactShake > 0.08f) cos(worldTimeSec * 46f) * camImpactShake * 0.10f else 0f
-        // Frame gun & tactical throwable aim right beside the head, just above the right shoulder
-        val hasShoulderAimOffset = equippedWeapon != WeaponType.FISTS || isHoldingGlooWall
-        val shoulderRight = if (hasShoulderAimOffset) 0.36f else 0.28f
+        // Frame player slightly left of center using Free Fire right-shoulder offset (0.2 * H)
+        val shoulderRight = CAM_THIRD_PERSON_SHOULDER_OFFSET_M
         val shoulderRightX = cos(viewYaw) * shoulderRight
         val shoulderRightZ = -sin(viewYaw) * shoulderRight
         val shoulderPivot = Vec3(
