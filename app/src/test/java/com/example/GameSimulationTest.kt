@@ -382,6 +382,7 @@ class GameSimulationTest {
     sim.playerZ = 18.0f + 0.34f // align shoulder scope crosshair straight down z = 18.0f
     sim.playerY = sim.computeGroundHeight(sim.playerX, sim.playerZ, 0f)
     sim.playerYawRad = (kotlin.math.PI / 2.0).toFloat() // Facing +X
+    sim.camYawRad = (-kotlin.math.PI / 2.0).toFloat() // Camera looking downrange along +X
 
     assertTrue("Should toggle scope zoom on", sim.toggleScope())
     repeat(6) { sim.step(0.04f) } // settle scope camera FOV & aim
@@ -405,6 +406,67 @@ class GameSimulationTest {
     repeat(10) { sim.step(0.02f) }
     assertTrue("Sniper shot at 48m should hit and damage target", target.hp < 100f)
     assertEquals("Long-range sniper shot should register HEAD hit zone", HitZone.HEAD, target.hitReactZone)
+  }
+
+  @Test
+  fun scopeOpensInCurrentAimDirectionAndAutoAimRespectsFiveMeterUnscopedRange() {
+    val sim = GameSimulation(WorldBuilder.buildKeyBayside())
+    sim.isPlaying = true
+    sim.playerCash = 3000
+    assertTrue(sim.buyOrEquipWeapon(WeaponType.AK47))
+
+    // Move player feet facing +X while camera aims down -Z
+    sim.playerX = -42f
+    sim.playerZ = 18f
+    sim.playerY = sim.computeGroundHeight(sim.playerX, sim.playerZ, 0f)
+    sim.playerYawRad = (kotlin.math.PI / 2.0).toFloat()
+    sim.camYawRad = 0f // looking toward -Z
+    sim.camPitchRad = 0f
+
+    // Keep all non-target pedestrians far away
+    val target = sim.pedestrians.first { !it.isFriend && it.reactionState != NpcReactionState.KNOCKED_DOWN }
+    sim.pedestrians.forEach { if (it !== target) { it.x = 200f; it.z = 200f } }
+    sim.policeOfficers.forEach { it.x = 200f; it.z = 200f }
+    sim.ejectedNpcs.clear()
+
+    // Case 1: Enemy at 4.0m slightly off-center (within 5m unscoped auto-aim)
+    target.x = sim.playerX + 1.2f
+    target.z = sim.playerZ - 3.8f
+    target.y = sim.computeGroundHeight(target.x, target.z, 0f)
+    target.hp = 500f
+    target.gracePeriodSec = 0f
+
+    sim.input.fireQueued = true
+    sim.step(0.02f)
+    assertTrue("Unscoped auto-aim within 5m should lock crosshair onto enemy", sim.crosshairOnTarget)
+    repeat(8) { sim.step(0.02f) }
+    assertTrue(
+      "Unscoped shot within 5m should hit enemy body (hp=${target.hp}, state=${target.reactionState}, bullets=${sim.bulletProjectiles.size}, dmg=${sim.playerDamageDealt}, w=${sim.equippedWeapon}, ammo=${sim.currentMagAmmo(sim.equippedWeapon)})",
+      target.hp < 500f,
+    )
+
+    // Case 2: Enemy at 7.5m slightly off-center (OUTSIDE 5m unscoped range)
+    sim.camYawRad = 0f
+    sim.camPitchRad = 0f
+    target.x = sim.playerX + 3.0f
+    target.z = sim.playerZ - 6.8f
+    target.y = sim.computeGroundHeight(target.x, target.z, 0f)
+    target.hp = 500f
+    target.reactionState = NpcReactionState.STROLLING
+    sim.step(0.02f)
+    assertFalse("Unscoped auto-aim must NOT lock beyond 5m range", sim.crosshairOnTarget)
+
+    // Case 3: Scope opens in current camera aim direction (-Z, NOT body +X) and locks enemy body
+    sim.playerYawRad = (kotlin.math.PI / 2.0).toFloat() // feet still pointing +X
+    sim.camYawRad = 0f // aiming -Z toward enemy at 7.5m
+    sim.camPitchRad = 0f
+    assertTrue(sim.toggleScope())
+    sim.step(0.02f)
+    assertTrue("Opening scope should align player yaw with aim direction toward enemy", kotlin.math.cos(sim.camYawRad.toDouble()) > 0.7)
+    assertTrue("Scoped auto-lock should grab enemy body", sim.crosshairOnTarget)
+    sim.input.fireQueued = true
+    repeat(10) { sim.step(0.02f) }
+    assertTrue("Scoped shot on locked enemy should hit body", target.hp < 500f)
   }
 
   @Test

@@ -609,6 +609,21 @@ class CharacterAnimationMixer(
           sampledDirectKey == FbxAnimKey.RIFLE_IDLE ||
           sampledDirectKey == FbxAnimKey.CROUCH_IDLE ||
           sampledDirectKey == FbxAnimKey.CROUCH_RUN
+      val rifleIdleClip = actions[FbxAnimKey.RIFLE_IDLE]
+      val useRifleArmOverlay = equippedWeapon != WeaponType.FISTS && aimNorm < 0.1f && rifleIdleClip != null
+      val rifleOverlayMats =
+        if (useRifleArmOverlay) {
+          if (sampledDirectKey != FbxAnimKey.RIFLE_IDLE) {
+            clipTimesSec[FbxAnimKey.RIFLE_IDLE] = (clipTimesSec[FbxAnimKey.RIFLE_IDLE] ?: 0f) + safeDt
+          }
+          rifleIdleClip.sampleDirectSkeleton(
+            timeSec = clipTimesSec[FbxAnimKey.RIFLE_IDLE] ?: 0f,
+            mode = FbxPoseMode.RIFLE_IDLE,
+            loop = true,
+          ).localDeltaMats
+        } else {
+          null
+        }
       activeDirectSample =
         directClip.sampleDirectSkeleton(
           timeSec = clipTimesSec[sampledDirectKey] ?: 0f,
@@ -616,7 +631,13 @@ class CharacterAnimationMixer(
           loop = isLoopingDirect,
           turnBankNorm = smoothedTurnBank,
           preserveWeaponArms = keepGunArms,
-        )
+        ).let { baseSample ->
+          if (keepGunArms && sampledDirectKey != FbxAnimKey.RIFLE_IDLE && rifleOverlayMats != null) {
+            baseSample.copy(weaponArmOverlayMats = rifleOverlayMats)
+          } else {
+            baseSample
+          }
+        }
       val prevDirKeyActive = fromDirectKey
       val prevDirClip = if (directCrossFadeAlpha < 0.999f && prevDirKeyActive != null) actions[prevDirKeyActive] else null
       prevDirectSample =
@@ -641,7 +662,13 @@ class CharacterAnimationMixer(
             loop = prevLooping,
             turnBankNorm = smoothedTurnBank,
             preserveWeaponArms = prevKeepGun,
-          )
+          ).let { prevSample ->
+            if (prevKeepGun && prevDirKeyActive != FbxAnimKey.RIFLE_IDLE && rifleOverlayMats != null) {
+              prevSample.copy(weaponArmOverlayMats = rifleOverlayMats)
+            } else {
+              prevSample
+            }
+          }
         } else {
           null
         }

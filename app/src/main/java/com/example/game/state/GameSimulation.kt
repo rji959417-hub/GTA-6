@@ -1631,13 +1631,10 @@ class GameSimulation(var world: WorldData) {
       val stepDist = hypot(hypot(b.x - b.prevX, b.z - b.prevZ), b.y - b.prevY)
       b.remainingDist -= stepDist
 
-      // 1. Check ground impact
+      // 1. Defer ground impact check until AFTER enemy & wall segment tests so fast bullets
+      // that pass through an enemy early in the frame don't vanish if the far endpoint hits terrain.
       val groundY = computeGroundHeight(b.x, b.z, b.y)
-      if (b.y <= groundY + 0.04f) {
-        hitSparks += HitSparkState(b.x, groundY + 0.08f, b.z, floatArrayOf(1.0f, 0.80f, 0.35f))
-        iter.remove()
-        continue
-      }
+      val hitGroundAtEnd = b.y <= groundY + 0.04f
 
       // 2. Check wall / building AABB occlusion along segment (height-aware!)
       val segDx = b.x - b.prevX
@@ -1930,6 +1927,12 @@ class GameSimulation(var world: WorldData) {
         }
       }
 
+      if (hitGroundAtEnd) {
+        hitSparks += HitSparkState(b.x, groundY + 0.08f, b.z, floatArrayOf(1.0f, 0.80f, 0.35f))
+        iter.remove()
+        continue
+      }
+
       if (b.remainingDist <= 0f || b.ageSec > 2.2f) {
         iter.remove()
       }
@@ -2021,9 +2024,14 @@ class GameSimulation(var world: WorldData) {
     isScoped = !isScoped
     if (isScoped) {
       input.autoSprint = false
-      // Align yaw downrange while preserving upward/level aim pitch so elevated targets stay framed
-      camYawRad = normalizeAngleRad(playerYawRad + PI.toFloat())
-      camPitchRad = camPitchRad.coerceIn(-1.08f, 0.14f)
+      // Preserve the exact camera aim direction (where the player is looking/aiming)
+      // and turn the character body to match downrange.
+      playerYawRad = normalizeAngleRad(camYawRad + PI.toFloat())
+      camPitchRad = camPitchRad.coerceIn(-1.08f, 0.35f)
+      if (input.aimPrecisionMode != "Full Control") {
+        val lockRange = equippedWeapon.range * activeArmoryModifiers.rangeMult
+        snapAimToEnemyBody(maxDist = lockRange, minDot = 0.72f, lerpAlpha = 1f)
+      }
     } else if (camPitchRad >= -0.02f) {
       camPitchRad = CAM_THIRD_PERSON_DEFAULT_PITCH_RAD
     }
@@ -4241,6 +4249,141 @@ class GameSimulation(var world: WorldData) {
   ): Pair<Float, Float>? =
     findBestCrosshairTarget(maxDist = maxDist, requireInFront = requireInFront, minDot = minDot)?.let { Pair(it.x, it.z) }
 
+  private fun hasClearLineOfSightToEnemy(
+    tx: Float,
+    ty: Float,
+    tz: Float,
+    targetHeightOffset: Float = 1.12f,
+  ): Boolean {
+    val startX = playerX
+    val startY = playerY + if (isScoped) 1.22f else 1.18f
+    val startZ = playerZ
+    val dx = tx - startX
+    val dy = (ty + targetHeightOffset) - startY
+    val dz = tz - startZ
+    val dist = hypot(hypot(dx, dz), dy)
+    if (dist <= 0.35f) return true
+    val dirX = dx / dist
+    val dirY = dy / dist
+    val dirZ = dz / dist
+    val tMin = 0.20f
+    val tMax = (dist - 0.30f).coerceAtLeast(tMin)
+    for (box in world.aabbColliders) {
+      if (box.tag.contains("Sofa") || box.tag.contains("Table") || box.tag.contains("Bench")) continue
+      if (intersectRayAabb3D(startX, startY, startZ, dirX, dirY, dirZ, box.minX, box.minY, box.minZ, box.maxX, box.maxY, box.maxZ, tMin, tMax) != null) {
+        return false
+      }
+    }
+    val horizLen = hypot(dirX, dirZ)
+    if (horizLen > 1e-4f) {
+      val rdx = dirX / horizLen
+      val rdz = dirZ / horizLen
+      for (obox in world.orientedBoxColliders) {
+        val tXZ = CollisionSolver.intersectRayOrientedBoxXZ(startX, startZ, rdx, rdz, obox)
+        if (tXZ != null) {
+          val t3D = tXZ / horizLen
+          if (t3D in tMin..tMax) {
+            val hitY = startY + dirY * t3D
+            if (hitY in obox.minY..obox.maxY) return false
+          }
+        }
+      }
+      if (glooWalls.isNotEmpty()) {
+        val endX = startX + dirX * tMax
+        val endZ = startZ + dirZ * tMax
+        for (wall in glooWalls) {
+          if (wall.hp <= 0f) continue
+          val tFrac = intersectSegmentGlooWall(startX, startZ, endX, endZ, wall)
+          if (tFrac != null) {
+            val t3D = tFrac * tMax
+            if (t3D in tMin..tMax) {
+              val hitY = startY + dirY * t3D
+              if (hitY in wall.y..(wall.y + 2.35f)) return false
+            }
+          }
+        }
+      }
+    }
+    return true
+  }
+
+  private fun findBestVisibleAutoAimTarget(
+    maxDist: Float,
+    minDot: Float,
+  ): CrosshairTargetHit? {
+    val aimYaw = normalizeAngleRad(camYawRad + PI.toFloat())
+    val elev = (-camPitchRad).coerceIn(-0.42f, 1.08f)
+    val cosE = cos(elev)
+    val aimX = sin(aimYaw) * cosE
+    val aimY = sin(elev)
+    val aimZ = cos(aimYaw) * cosE
+    val eyeY = playerY + if (isScoped) 1.22f else 1.18f
+
+    var bestScore = Float.POSITIVE_INFINITY
+    var best: CrosshairTargetHit? = null
+
+    fun consider(tx: Float, ty: Float, tz: Float) {
+      val dx = tx - playerX
+      val dy = (ty + 1.12f) - eyeY
+      val dz = tz - playerZ
+      val d3 = hypot(hypot(dx, dz), dy)
+      if (d3 > maxDist) return
+      val dot =
+        if (d3 > 0.2f) (dx / d3) * aimX + (dy / d3) * aimY + (dz / d3) * aimZ
+        else 1f
+      if (d3 > 0.2f && dot < minDot) return
+      if (!hasClearLineOfSightToEnemy(tx, ty, tz, targetHeightOffset = 1.12f)) return
+      val score = d3 * (1.28f - dot.coerceIn(0f, 1f))
+      if (score < bestScore) {
+        bestScore = score
+        best = CrosshairTargetHit(tx, ty, tz, d3, dot)
+      }
+    }
+
+    for (ped in pedestrians) {
+      if (ped.reactionState == NpcReactionState.KNOCKED_DOWN || ped.isFriend) continue
+      consider(ped.x, ped.y, ped.z)
+    }
+    for (ped in policeOfficers) {
+      if (ped.reactionState == NpcReactionState.KNOCKED_DOWN || ped.isFriend) continue
+      consider(ped.x, ped.y, ped.z)
+    }
+    for (npc in ejectedNpcs) {
+      if (npc.isDead || npc.inWater || npc.fallProgress > 0.5f) continue
+      consider(npc.x, npc.y, npc.z)
+    }
+    return best
+  }
+
+  private fun snapAimToEnemyBody(
+    maxDist: Float,
+    minDot: Float,
+    lerpAlpha: Float = 1f,
+  ): CrosshairTargetHit? {
+    val target = findBestVisibleAutoAimTarget(maxDist = maxDist, minDot = minDot) ?: return null
+    val dx = target.x - playerX
+    val dz = target.z - playerZ
+    val distXZ = hypot(dx, dz).coerceAtLeast(0.35f)
+    val eyeY = playerY + if (isScoped) 1.22f else 1.18f
+    val targetAimYaw = angleBetweenXZ(dx, dz)
+    val targetCamYaw = normalizeAngleRad(targetAimYaw + PI.toFloat())
+    val desiredElev = atan2((target.y + 1.12f) - eyeY, distXZ).coerceIn(-0.42f, 1.08f)
+    val minPitch = if (isScoped) -1.08f else -1.20f
+    val maxPitch = if (isScoped) 0.48f else 1.08f
+    val targetCamPitch = (-desiredElev).coerceIn(minPitch, maxPitch)
+
+    val a = lerpAlpha.coerceIn(0f, 1f)
+    if (a >= 0.999f) {
+      camYawRad = targetCamYaw
+      camPitchRad = targetCamPitch
+    } else {
+      camYawRad = lerpAngleRad(camYawRad, targetCamYaw, a)
+      camPitchRad = (camPitchRad + (targetCamPitch - camPitchRad) * a).coerceIn(minPitch, maxPitch)
+    }
+    playerYawRad = normalizeAngleRad(camYawRad + PI.toFloat())
+    return target
+  }
+
   private data class CrosshairRayResult(
     val origin: Vec3,
     val dir: Vec3,
@@ -4459,8 +4602,27 @@ class GameSimulation(var world: WorldData) {
     }
 
     var hitX = origin.x + dir.x * bestT
-    val hitY = origin.y + dir.y * bestT
+    var hitY = origin.y + dir.y * bestT
     var hitZ = origin.z + dir.z * bestT
+
+    // Scoped body lock OR close-range unscoped auto-aim strictly within 5 meters of the enemy's body.
+    if (hitEnemy == null && equippedWeapon != WeaponType.FISTS) {
+      val autoTarget =
+        when {
+          isScoped && input.aimPrecisionMode != "Full Control" ->
+            findBestVisibleAutoAimTarget(maxDist = maxRange, minDot = 0.96f)
+          !isScoped ->
+            findBestVisibleAutoAimTarget(maxDist = min(maxRange, 5.0f), minDot = 0.72f)
+          else -> null
+        }
+      if (autoTarget != null) {
+        hitEnemy = autoTarget
+        hitX = autoTarget.x
+        hitY = autoTarget.y + 1.12f
+        hitZ = autoTarget.z
+        bestT = autoTarget.dist3D
+      }
+    }
 
     // When the crosshair ray genuinely intersects an enemy body, aim cleanly into their body core
     // at the exact aimed height (head/torso/legs) so moving targets don't sidestep an outer-edge shot.
@@ -5580,6 +5742,28 @@ class GameSimulation(var world: WorldData) {
       isHoldingGlooWall = false
     }
 
+    // Auto-aim body tracking:
+    // - Unscoped: strictly within 5.0 m of enemy body
+    // - Scoped: keeps locked onto enemy body within scope cone (unless Full Control)
+    if (
+      !inWater &&
+        !isHoldingGlooWall &&
+        !isPlayerKnockedDown &&
+        equippedWeapon != WeaponType.FISTS &&
+        fireDragUpIntensity < 0.14f
+    ) {
+      val wantsFire = input.fireQueued || input.fireHeld
+      if (isScoped && input.aimPrecisionMode != "Full Control") {
+        if (wantsFire) {
+          val lockRange = equippedWeapon.range * activeArmoryModifiers.rangeMult
+          snapAimToEnemyBody(maxDist = lockRange, minDot = 0.88f, lerpAlpha = 0.50f)
+        }
+      } else if (!isScoped) {
+        val alpha = if (wantsFire) 0.65f else 0.22f
+        snapAimToEnemyBody(maxDist = 5.0f, minDot = 0.72f, lerpAlpha = alpha)
+      }
+    }
+
     if (isHoldingGlooWall && !inWater) {
       sniperHoldScoping = false
       if (input.fireQueued) {
@@ -5607,8 +5791,12 @@ class GameSimulation(var world: WorldData) {
           isSitting = false
           isProne = false
           input.autoSprint = false
-          camYawRad = normalizeAngleRad(playerYawRad + PI.toFloat())
-          camPitchRad = camPitchRad.coerceIn(-1.08f, 0.14f)
+          playerYawRad = normalizeAngleRad(camYawRad + PI.toFloat())
+          camPitchRad = camPitchRad.coerceIn(-1.08f, 0.35f)
+          if (input.aimPrecisionMode != "Full Control") {
+            val lockRange = equippedWeapon.range * activeArmoryModifiers.rangeMult
+            snapAimToEnemyBody(maxDist = lockRange, minDot = 0.72f, lerpAlpha = 1f)
+          }
         }
         input.fireQueued = false
       } else if (sniperHoldScoping) {
@@ -6846,8 +7034,8 @@ class GameSimulation(var world: WorldData) {
         camFovDeg += (carFov - camFovDeg) * (dt * 7f).coerceAtMost(1f)
       }
       isScoped && equippedWeapon != WeaponType.FISTS -> {
-        // Right-shoulder eye-level ADS / Scope view (beside head & above shoulder, supports upward rooftop aim)
-        val aimYaw = playerYawRad
+        // Right-shoulder eye-level ADS / Scope view aligned directly with the current camera aim yaw
+        val aimYaw = normalizeAngleRad(camYawRad + PI.toFloat())
         val fwdX = sin(aimYaw)
         val fwdZ = cos(aimYaw)
         val rightX = -cos(aimYaw)

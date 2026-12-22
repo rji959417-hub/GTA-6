@@ -82,6 +82,7 @@ data class FbxDirectSkeletonSample(
   val hipsYawOffsetDeg: Float = 0f,
   val hipsRollOffsetDeg: Float = 0f,
   val preserveWeaponArms: Boolean = false,
+  val weaponArmOverlayMats: Map<String, FloatArray>? = null,
 )
 
 data class FbxAnimationClip(

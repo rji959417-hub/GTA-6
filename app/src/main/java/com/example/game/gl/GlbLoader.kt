@@ -4015,9 +4015,11 @@ object GlbLoader {
       val rig = model.rig
       val deltas = sample.localDeltaMats
 
-      fun lookup(vararg names: String): FloatArray? {
+      val armOverlay = sample.weaponArmOverlayMats
+
+      fun lookupFrom(map: Map<String, FloatArray>, vararg names: String): FloatArray? {
         for (n in names) {
-          val hit = deltas[n]
+          val hit = map[n]
           if (hit != null) return hit
         }
         return null
@@ -4033,8 +4035,16 @@ object GlbLoader {
             nodeIdx == rig.rightArm ||
             isLeftArmDescendant[nodeIdx] ||
             isRightArmDescendant[nodeIdx]
+        val isWeaponArmBone =
+          nodeIdx == rig.leftShoulder ||
+            nodeIdx == rig.rightShoulder ||
+            isArmOrChild
+        val useArmOverlay = armOverlay != null && isWeaponArmBone
+        val activeDeltas = if (armOverlay != null && isWeaponArmBone) armOverlay else deltas
 
-        if (sample.preserveWeaponArms && isArmOrChild) {
+        fun lookup(vararg names: String): FloatArray? = lookupFrom(activeDeltas, *names)
+
+        if (sample.preserveWeaponArms && isArmOrChild && !useArmOverlay) {
           computeNodeDelta(nodeIdx, rig, pose, localDelta)
         } else {
           var ty = 0f
@@ -4250,7 +4260,7 @@ object GlbLoader {
               }
             }
             else -> {
-              val d = deltas[cleanLowerNodeNames[nodeIdx]]
+              val d = activeDeltas[cleanLowerNodeNames[nodeIdx]]
               if (d != null) {
                 when {
                   isLeftArmDescendant[nodeIdx] -> {
