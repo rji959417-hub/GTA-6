@@ -5640,7 +5640,7 @@ class GameSimulation(var world: WorldData) {
         landingReactionTimerSec = 0.19f
         camLandingDipY = -0.11f
       }
-      dropDist >= 0.45f -> {
+      dropDist >= 0.28f -> {
         activeLandingReaction = LandingReactionType.SOFT_LAND
         landingReactionDurationSec = 0.15f
         landingReactionTimerSec = 0.15f
@@ -6070,7 +6070,7 @@ class GameSimulation(var world: WorldData) {
         startParkour(jumpParkour)
         return
       } else if (isGrounded && !inWater && !isStaggered) {
-        playerVelY = 5.45f
+        playerVelY = 3.95f
         isGrounded = false
         airPeakY = playerY
         airStartY = playerY
@@ -6194,7 +6194,7 @@ class GameSimulation(var world: WorldData) {
           val targetJumpNorm = (1f - airborneFallNorm).coerceIn(0f, 1f)
           val jumpRate = if (targetJumpNorm > jumpAnimNorm) 28f else 16f
           jumpAnimNorm += (targetJumpNorm - jumpAnimNorm) * (1f - exp(-jumpRate * dt))
-          jumpVelYNorm = (playerVelY / 5.45f).coerceIn(-1f, 1f)
+          jumpVelYNorm = (playerVelY / 3.95f).coerceIn(-1f, 1f)
         }
       }
     }
