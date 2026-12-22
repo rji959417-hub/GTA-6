@@ -126,6 +126,13 @@ enum class FbxAnimKey(
     remoteUrl = "https://raw.githubusercontent.com/rj959417-hub/GTA-6/main/public/assets/aistudio/Prone%20To%20Crouch%20Transition.fbx",
     poseMode = FbxPoseMode.PRONE_TO_CROUCH,
   ),
+  CROUCH_FIRE(
+    key = "crouch_fire",
+    primaryFileName = "Crouch Rapid Fire.fbx",
+    fallbackFileNames = listOf("crouch_rapid_fire.fbx", "Crouch_Rapid_Fire.fbx", "Crouch%20Rapid%20Fire.fbx", "Crouch Fire.fbx"),
+    remoteUrl = "https://raw.githubusercontent.com/rj959417-hub/GTA-6/main/public/assets/aistudio/Crouch%20Rapid%20Fire.fbx",
+    poseMode = FbxPoseMode.CROUCH_FIRE,
+  ),
 }
 
 enum class LocomotionAnimState {
@@ -320,6 +327,7 @@ class CharacterAnimationMixer(
     val hasRifleIdleClip = actions.containsKey(FbxAnimKey.RIFLE_IDLE)
     val hasCrouchIdleClip = actions.containsKey(FbxAnimKey.CROUCH_IDLE)
     val hasCrouchRunClip = actions.containsKey(FbxAnimKey.CROUCH_RUN)
+    val hasCrouchFireClip = actions.containsKey(FbxAnimKey.CROUCH_FIRE)
     val hasCrouchToProneClip = actions.containsKey(FbxAnimKey.CROUCH_TO_PRONE)
     val hasProneToCrouchClip = actions.containsKey(FbxAnimKey.PRONE_TO_CROUCH)
     val movingOnFoot = isMovingOnFoot && speedNorm >= GlbGpuModel.RUN_STOP_SPEED_THRESHOLD
@@ -358,9 +366,10 @@ class CharacterAnimationMixer(
     wasProneLastFrame = activeProneState
 
     val activeProneToCrouchFbx = proneToCrouchActive && !activeProneState && !isSwimming && !hasSpecialOverride && hasProneToCrouchClip
-    val activeCrouchRunFbx = isCrouching && !activeProneState && !activeProneToCrouchFbx && !isSwimming && !activeJumpFbx && !hasSpecialOverride && movingOnFoot && hasCrouchRunClip
-    val activeCrouchIdleFbx = isCrouching && !activeProneState && !activeProneToCrouchFbx && !isSwimming && !activeJumpFbx && !hasSpecialOverride && !movingOnFoot && hasCrouchIdleClip
-    val activeStanceFbx = activeProneState || activeProneToCrouchFbx || activeCrouchRunFbx || activeCrouchIdleFbx
+    val activeCrouchFireFbx = isCrouching && !activeProneState && !activeProneToCrouchFbx && !isSwimming && !activeJumpFbx && !hasSpecialOverride && isShooting && hasCrouchFireClip
+    val activeCrouchRunFbx = isCrouching && !activeProneState && !activeProneToCrouchFbx && !activeCrouchFireFbx && !isSwimming && !activeJumpFbx && !hasSpecialOverride && movingOnFoot && hasCrouchRunClip
+    val activeCrouchIdleFbx = isCrouching && !activeProneState && !activeProneToCrouchFbx && !activeCrouchFireFbx && !isSwimming && !activeJumpFbx && !hasSpecialOverride && !movingOnFoot && hasCrouchIdleClip
+    val activeStanceFbx = activeProneState || activeProneToCrouchFbx || activeCrouchFireFbx || activeCrouchRunFbx || activeCrouchIdleFbx
     isDirectCrouchOrProneActive = activeStanceFbx
 
     val inAirOrWater = activeSwimFbx || activeJumpFbx
@@ -407,6 +416,7 @@ class CharacterAnimationMixer(
         activeJumpAirFbx -> FbxAnimKey.JUMP
         activeProneState -> FbxAnimKey.CROUCH_TO_PRONE
         activeProneToCrouchFbx -> FbxAnimKey.PRONE_TO_CROUCH
+        activeCrouchFireFbx -> FbxAnimKey.CROUCH_FIRE
         activeCrouchRunFbx -> FbxAnimKey.CROUCH_RUN
         activeCrouchIdleFbx -> FbxAnimKey.CROUCH_IDLE
         isShooting -> FbxAnimKey.SHOOT
@@ -421,6 +431,7 @@ class CharacterAnimationMixer(
       when {
         currentKey == null && desiredKey == FbxAnimKey.GAMEPLAY -> 0.10f
         desiredKey == FbxAnimKey.JUMP -> 0.08f
+        desiredKey == FbxAnimKey.CROUCH_FIRE -> 0.12f
         desiredKey == FbxAnimKey.CROUCH_TO_PRONE || desiredKey == FbxAnimKey.PRONE_TO_CROUCH -> 0.16f
         desiredKey == FbxAnimKey.CROUCH_IDLE || desiredKey == FbxAnimKey.CROUCH_RUN -> 0.18f
         desiredKey == FbxAnimKey.SWIM -> 0.24f
@@ -474,6 +485,7 @@ class CharacterAnimationMixer(
         activeJumpAirFbx -> FbxAnimKey.JUMP
         activeProneState -> FbxAnimKey.CROUCH_TO_PRONE
         activeProneToCrouchFbx -> FbxAnimKey.PRONE_TO_CROUCH
+        activeCrouchFireFbx -> FbxAnimKey.CROUCH_FIRE
         activeCrouchRunFbx -> FbxAnimKey.CROUCH_RUN
         activeCrouchIdleFbx -> FbxAnimKey.CROUCH_IDLE
         jumpLandingTailSec > 0f && hasJumpClip && !isShooting -> FbxAnimKey.JUMP
@@ -538,6 +550,7 @@ class CharacterAnimationMixer(
         FbxAnimKey.IDLE,
         FbxAnimKey.RIFLE_IDLE,
         FbxAnimKey.CROUCH_IDLE,
+        FbxAnimKey.CROUCH_FIRE,
         FbxAnimKey.CROUCH_TO_PRONE,
         FbxAnimKey.PRONE_TO_CROUCH,
         FbxAnimKey.SHOOT,
@@ -563,6 +576,7 @@ class CharacterAnimationMixer(
       val fadeInDur =
         when (targetDirectKey) {
           FbxAnimKey.JUMP -> 0.075f
+          FbxAnimKey.CROUCH_FIRE -> 0.12f
           FbxAnimKey.RUN, FbxAnimKey.IDLE, FbxAnimKey.RIFLE_IDLE -> 0.20f
           else -> 0.24f
         }
@@ -608,7 +622,8 @@ class CharacterAnimationMixer(
           sampledDirectKey == FbxAnimKey.IDLE ||
           sampledDirectKey == FbxAnimKey.RIFLE_IDLE ||
           sampledDirectKey == FbxAnimKey.CROUCH_IDLE ||
-          sampledDirectKey == FbxAnimKey.CROUCH_RUN
+          sampledDirectKey == FbxAnimKey.CROUCH_RUN ||
+          sampledDirectKey == FbxAnimKey.CROUCH_FIRE
       val rifleIdleClip = actions[FbxAnimKey.RIFLE_IDLE]
       val useRifleArmOverlay = equippedWeapon != WeaponType.FISTS && aimNorm < 0.1f && rifleIdleClip != null
       val rifleOverlayMats =
@@ -655,7 +670,8 @@ class CharacterAnimationMixer(
               prevDirKeyActive == FbxAnimKey.IDLE ||
               prevDirKeyActive == FbxAnimKey.RIFLE_IDLE ||
               prevDirKeyActive == FbxAnimKey.CROUCH_IDLE ||
-              prevDirKeyActive == FbxAnimKey.CROUCH_RUN
+              prevDirKeyActive == FbxAnimKey.CROUCH_RUN ||
+              prevDirKeyActive == FbxAnimKey.CROUCH_FIRE
           prevDirClip.sampleDirectSkeleton(
             timeSec = clipTimesSec[prevDirKeyActive] ?: 0f,
             mode = prevDirKeyActive.poseMode,
@@ -690,7 +706,7 @@ class CharacterAnimationMixer(
 
     fun sampleKeyOrFallback(key: FbxAnimKey?): GlbCharacterPose {
       if (key == FbxAnimKey.RUN || key == FbxAnimKey.IDLE || key == FbxAnimKey.RIFLE_IDLE ||
-        key == FbxAnimKey.CROUCH_IDLE || key == FbxAnimKey.CROUCH_RUN ||
+        key == FbxAnimKey.CROUCH_IDLE || key == FbxAnimKey.CROUCH_RUN || key == FbxAnimKey.CROUCH_FIRE ||
         key == FbxAnimKey.CROUCH_TO_PRONE || key == FbxAnimKey.PRONE_TO_CROUCH
       ) {
         // Driven directly by quaternion skeletal tracks via activeDirectSample.
@@ -911,6 +927,7 @@ class GlbGpuModel private constructor(
     get() =
       animMixer.hasClip(FbxAnimKey.CROUCH_IDLE) ||
         animMixer.hasClip(FbxAnimKey.CROUCH_RUN) ||
+        animMixer.hasClip(FbxAnimKey.CROUCH_FIRE) ||
         animMixer.hasClip(FbxAnimKey.CROUCH_TO_PRONE) ||
         animMixer.hasClip(FbxAnimKey.PRONE_TO_CROUCH)
 
@@ -1125,7 +1142,10 @@ class GlbGpuModel private constructor(
 
     val hasSwimFbx = animMixer.hasClip(FbxAnimKey.SWIM)
     val hasJumpFbx = animMixer.hasClip(FbxAnimKey.JUMP)
-    val hasCrouchFbx = animMixer.hasClip(FbxAnimKey.CROUCH_IDLE) || animMixer.hasClip(FbxAnimKey.CROUCH_RUN)
+    val hasCrouchFbx =
+      animMixer.hasClip(FbxAnimKey.CROUCH_IDLE) ||
+        animMixer.hasClip(FbxAnimKey.CROUCH_RUN) ||
+        animMixer.hasClip(FbxAnimKey.CROUCH_FIRE)
     val hasProneFbx = animMixer.hasClip(FbxAnimKey.CROUCH_TO_PRONE) || animMixer.hasClip(FbxAnimKey.PRONE_TO_CROUCH)
     val isCrouchPose = sitProgress >= 0.15f && proneProgress < 0.15f
     val isPronePose = proneProgress >= 0.15f

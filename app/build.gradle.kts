@@ -148,6 +148,7 @@ val syncPublicGlbAssets =
           "Crouch To Prone.fbx",
           "Crouched Run.fbx",
           "Prone To Crouch Transition.fbx",
+          "Crouch Rapid Fire.fbx",
           "gun.glb",
           "low-poly_hk_g3.glb",
           "low-poly_rpk-16.glb",

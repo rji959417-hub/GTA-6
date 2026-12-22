@@ -70,6 +70,7 @@ enum class FbxPoseMode {
   CROUCH_RUN,
   CROUCH_TO_PRONE,
   PRONE_TO_CROUCH,
+  CROUCH_FIRE,
 }
 
 /**
@@ -245,6 +246,11 @@ data class FbxAnimationClip(
         val endHipsY = sampleHipsY(dur)
         val deltaFromCrouch = (hipsY - endHipsY).coerceIn(-0.56f, 0.08f)
         hipsDeltaY = (-0.24f + deltaFromCrouch).coerceIn(-0.72f, -0.14f)
+        hipsRollOffsetDeg = 0f
+      }
+      FbxPoseMode.CROUCH_FIRE -> {
+        // Keep crouched shooting stance planted cleanly on Y=0 while preserving subtle Mixamo recoil/breathing.
+        hipsDeltaY = -0.24f + rawDeltaY.coerceIn(-0.04f, 0.04f)
         hipsRollOffsetDeg = 0f
       }
       else -> {
@@ -650,6 +656,7 @@ data class FbxAnimationClip(
       }
       FbxPoseMode.CROUCH_IDLE,
       FbxPoseMode.CROUCH_RUN,
+      FbxPoseMode.CROUCH_FIRE,
       FbxPoseMode.CROUCH_TO_PRONE,
       FbxPoseMode.PRONE_TO_CROUCH -> {
         // Full 3D skeletal retargeting is driven by sampleDirectSkeleton() via activeDirectSample.

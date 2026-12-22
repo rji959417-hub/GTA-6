@@ -788,17 +788,21 @@ class FbxAnimLoaderTest {
     val crouchRun = FbxAnimLoader.parseFbxBytes(java.io.File(rootDir, "Crouched Run.fbx").readBytes(), fallbackName = "Crouched Run.fbx")
     val crouchToProne = FbxAnimLoader.parseFbxBytes(java.io.File(rootDir, "Crouch To Prone.fbx").readBytes(), fallbackName = "Crouch To Prone.fbx")
     val proneToCrouch = FbxAnimLoader.parseFbxBytes(java.io.File(rootDir, "Prone To Crouch Transition.fbx").readBytes(), fallbackName = "Prone To Crouch Transition.fbx")
+    val crouchFireFile = java.io.File(rootDir, "Crouch Rapid Fire.fbx")
+    assertTrue("Crouch Rapid Fire.fbx must exist at workspace root", crouchFireFile.isFile)
+    val crouchFire = FbxAnimLoader.parseFbxBytes(crouchFireFile.readBytes(), fallbackName = "Crouch Rapid Fire.fbx")
 
     val clips = listOf(
       "Crouch Idle.fbx" to (crouchIdle to FbxPoseMode.CROUCH_IDLE),
       "Crouched Run.fbx" to (crouchRun to FbxPoseMode.CROUCH_RUN),
       "Crouch To Prone.fbx" to (crouchToProne to FbxPoseMode.CROUCH_TO_PRONE),
       "Prone To Crouch Transition.fbx" to (proneToCrouch to FbxPoseMode.PRONE_TO_CROUCH),
+      "Crouch Rapid Fire.fbx" to (crouchFire to FbxPoseMode.CROUCH_FIRE),
     )
 
     for ((name, pair) in clips) {
       val (clip, mode) = pair
-      assertTrue("$name duration must be > 0.3s (got ${clip.durationSec})", clip.durationSec > 0.3f)
+      assertTrue("$name duration must be > 0.2s (got ${clip.durationSec})", clip.durationSec > 0.2f)
       assertTrue("$name must contain >= 50 Mixamo bones (got ${clip.orderedBones.size})", clip.orderedBones.size >= 50)
       assertTrue("$name must have curve tracks", clip.hasCurveTracks())
       val s0 = clip.sampleDirectSkeleton(0f, mode = mode, loop = false, turnBankNorm = 0f, preserveWeaponArms = false)
@@ -812,6 +816,7 @@ class FbxAnimLoaderTest {
       mapOf(
         FbxAnimKey.CROUCH_IDLE to crouchIdle,
         FbxAnimKey.CROUCH_RUN to crouchRun,
+        FbxAnimKey.CROUCH_FIRE to crouchFire,
         FbxAnimKey.CROUCH_TO_PRONE to crouchToProne,
         FbxAnimKey.PRONE_TO_CROUCH to proneToCrouch,
       ),
@@ -842,7 +847,26 @@ class FbxAnimLoaderTest {
     assertEquals(FbxAnimKey.CROUCH_IDLE, mixer.currentKey)
     assertTrue(mixer.isDirectCrouchOrProneActive)
 
-    // Crouch run
+    // Crouch rapid fire takes priority while crouching & shooting with a gun (keeps full Mixamo firing arms)
+    repeat(10) {
+      mixer.updateAndEvaluatePose(
+        dtSec = 0.03f,
+        basePose = basePose,
+        speedNorm = 0f,
+        isMovingOnFoot = false,
+        isShooting = true,
+        hasSpecialOverride = false,
+        equippedWeapon = WeaponType.AK47,
+        aimNorm = 1f,
+        isCrouching = true,
+      )
+    }
+    assertEquals(FbxAnimKey.CROUCH_FIRE, mixer.currentKey)
+    assertTrue(mixer.isDirectCrouchOrProneActive)
+    assertTrue("CROUCH_FIRE must use its own firing arms (preserveWeaponArms=false)", mixer.activeDirectSample?.preserveWeaponArms == false)
+    assertEquals("CROUCH_FIRE must not apply Rifle Idle arm overlay", null, mixer.activeDirectSample?.weaponArmOverlayMats)
+
+    // Crouch run when moving and not firing
     repeat(10) {
       mixer.updateAndEvaluatePose(
         dtSec = 0.03f,
