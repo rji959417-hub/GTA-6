@@ -2245,6 +2245,27 @@ fun ViceHorizonScreen(
       )
     }
 
+    // 5C. Developer Jump-Pose Tuning Panel (only when DEV_JUMP == true)
+    if (
+      com.example.game.gl.DEV_JUMP &&
+        hud.isPlaying &&
+        !hud.isPlayerEliminated &&
+        hud.dropPhase == DropPhase.GROUND &&
+        !hud.isPaused &&
+        !hud.isGunShopOpen &&
+        !hud.isBagOpen &&
+        !isTacticalMapOpen
+    ) {
+      DevJumpPanel(
+        onReplayJump = {
+          haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+          sim.input.jumpQueued = true
+          onHudForceRefresh()
+        },
+        modifier = Modifier.align(Alignment.TopEnd),
+      )
+    }
+
     // 6. Pause & Fast-Travel Map Overlay
     AnimatedVisibility(
       visible = hud.isPlaying && !hud.isPlayerEliminated && hud.isPaused && !hud.isGunShopOpen && !hud.isBagOpen,

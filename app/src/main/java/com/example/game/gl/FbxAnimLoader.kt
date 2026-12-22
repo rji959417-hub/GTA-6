@@ -11,6 +11,62 @@ import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
+import kotlin.math.sqrt
+
+// Developer toggle for the live jump-pose tuning panel.
+const val DEV_JUMP: Boolean = true
+
+// Additive per-bone rotation offsets (degrees) applied to Jump.fbx with w(t) = sin(pi * t / duration).
+// q_new = q_original * offset, so the offset is 0 at takeoff/landing and full at the peak.
+data class JumpBoneOffset(
+  val x: Float = 0f,
+  val y: Float = 0f,
+  val z: Float = 0f,
+)
+
+data class JumpTweakParams(
+  val leftArm: JumpBoneOffset = JumpBoneOffset(z = -35f),
+  val rightArm: JumpBoneOffset = JumpBoneOffset(z = 35f),
+  val leftForeArm: JumpBoneOffset = JumpBoneOffset(x = -20f),
+  val rightForeArm: JumpBoneOffset = JumpBoneOffset(x = -20f),
+  val leftUpLeg: JumpBoneOffset = JumpBoneOffset(x = 25f),
+  val rightUpLeg: JumpBoneOffset = JumpBoneOffset(x = 25f),
+  val leftLeg: JumpBoneOffset = JumpBoneOffset(x = 35f),
+  val rightLeg: JumpBoneOffset = JumpBoneOffset(x = 35f),
+) {
+  fun offsetForBone(cleanLowerName: String): JumpBoneOffset? =
+    when (cleanLowerName) {
+      "leftarm" -> leftArm
+      "rightarm" -> rightArm
+      "leftforearm" -> leftForeArm
+      "rightforearm" -> rightForeArm
+      "leftupleg" -> leftUpLeg
+      "rightupleg" -> rightUpLeg
+      "leftleg" -> leftLeg
+      "rightleg" -> rightLeg
+      else -> null
+    }
+
+  fun formatJsObject(): String {
+    fun fmt(v: Float): String {
+      val rounded = kotlin.math.round(v * 10f) / 10f
+      return if (rounded % 1f == 0f) rounded.toInt().toString() else rounded.toString()
+    }
+    return """JUMP_TWEAK = {
+  LeftArm: {z: ${fmt(leftArm.z)}}, RightArm: {z: ${fmt(rightArm.z)}},
+  LeftForeArm: {x: ${fmt(leftForeArm.x)}}, RightForeArm: {x: ${fmt(rightForeArm.x)}},
+  LeftUpLeg: {x: ${fmt(leftUpLeg.x)}}, RightUpLeg: {x: ${fmt(rightUpLeg.x)}},
+  LeftLeg: {x: ${fmt(leftLeg.x)}}, RightLeg: {x: ${fmt(rightLeg.x)}}
+}"""
+  }
+}
+
+val JUMP_TWEAK: JumpTweakParams = JumpTweakParams()
+
+object JumpTweakStore {
+  @Volatile
+  var current: JumpTweakParams = JUMP_TWEAK
+}
 
 data class FbxKeyCurve(
   val timesSec: FloatArray,
@@ -168,6 +224,14 @@ data class FbxAnimationClip(
     val animLocal = FloatArray(9)
     val worldAnimLocalOnly = FloatArray(9)
 
+    val jumpBlendW =
+      if (mode == FbxPoseMode.JUMP) sin(PI * (t / dur).coerceIn(0f, 1f)).toFloat().coerceIn(0f, 1f)
+      else 0f
+    val activeJumpTweak = if (jumpBlendW > 1e-4f) JumpTweakStore.current else null
+    val qOrig = FloatArray(4)
+    val qOff = FloatArray(4)
+    val qNew = FloatArray(4)
+
     for (bone in orderedBones) {
       val pRest = restWorld[bone.parentId] ?: IDENTITY_3X3
       val rotA = preMats[bone.id] ?: IDENTITY_3X3
@@ -181,12 +245,28 @@ data class FbxAnimationClip(
         ?: bone.defaultCurveZ ?: bone.defaultLclRotationDeg[2]
 
       eulerXyzToMat3(ax, ay, az, rotB)
+
+      val lowerName = bone.cleanName.lowercase()
+      val boneOffset = activeJumpTweak?.offsetForBone(lowerName)
+      if (boneOffset != null) {
+        // Post-process jump clip with additive per-bone offset: q_new = q_original * offset(w)
+        mat3ToQuat(rotB, qOrig)
+        eulerXyzToQuat(
+          boneOffset.x * jumpBlendW,
+          boneOffset.y * jumpBlendW,
+          boneOffset.z * jumpBlendW,
+          qOff,
+        )
+        quatMul(qOrig, qOff, qNew)
+        quatToMat3(qNew, rotB)
+      }
+
       mulMat3(animLocal, rotA, rotB)
       mulMat3(worldAnimLocalOnly, pRest, animLocal)
 
       val localDeltaChar = FloatArray(9)
       mulMat3(localDeltaChar, worldAnimLocalOnly, boneRestInv)
-      localDeltaMats[bone.cleanName.lowercase()] = localDeltaChar
+      localDeltaMats[lowerName] = localDeltaChar
     }
 
     val clampedTurn = turnBankNorm.coerceIn(-1f, 1f)
@@ -798,6 +878,89 @@ data class FbxAnimationClip(
       preMul(arrayOf("rightupleg", "rightthigh", "r_thigh", "r leg"), rotRightIn)
       preMul(arrayOf("leftfoot", "leftankle", "l_foot", "l foot"), rotRightIn)
       preMul(arrayOf("rightfoot", "rightankle", "r_foot", "r foot"), rotLeftIn)
+    }
+
+    private fun eulerXyzToQuat(rxDeg: Float, ryDeg: Float, rzDeg: Float, out: FloatArray) {
+      val halfRad = (PI.toFloat() / 360f)
+      val hx = rxDeg * halfRad
+      val hy = ryDeg * halfRad
+      val hz = rzDeg * halfRad
+      val cx = cos(hx); val sx = sin(hx)
+      val cy = cos(hy); val sy = sin(hy)
+      val cz = cos(hz); val sz = sin(hz)
+      // Matches R = Rz * Ry * Rx column-major convention used in eulerXyzToMat3
+      val qx = sx * cy * cz - cx * sy * sz
+      val qy = cx * sy * cz + sx * cy * sz
+      val qz = cx * cy * sz - sx * sy * cz
+      val qw = cx * cy * cz + sx * sy * sz
+      val invLen = 1f / sqrt(qx * qx + qy * qy + qz * qz + qw * qw).coerceAtLeast(1e-8f)
+      out[0] = qx * invLen
+      out[1] = qy * invLen
+      out[2] = qz * invLen
+      out[3] = qw * invLen
+    }
+
+    private fun mat3ToQuat(m: FloatArray, out: FloatArray) {
+      val m00 = m[0]; val m10 = m[1]; val m20 = m[2]
+      val m01 = m[3]; val m11 = m[4]; val m21 = m[5]
+      val m02 = m[6]; val m12 = m[7]; val m22 = m[8]
+      val trace = m00 + m11 + m22
+      val x: Float; val y: Float; val z: Float; val w: Float
+      if (trace > 0f) {
+        val s = sqrt(trace + 1f) * 2f
+        w = 0.25f * s
+        x = (m21 - m12) / s
+        y = (m02 - m20) / s
+        z = (m10 - m01) / s
+      } else if (m00 > m11 && m00 > m22) {
+        val s = sqrt(1f + m00 - m11 - m22) * 2f
+        w = (m21 - m12) / s
+        x = 0.25f * s
+        y = (m01 + m10) / s
+        z = (m02 + m20) / s
+      } else if (m11 > m22) {
+        val s = sqrt(1f + m11 - m00 - m22) * 2f
+        w = (m02 - m20) / s
+        x = (m01 + m10) / s
+        y = 0.25f * s
+        z = (m12 + m21) / s
+      } else {
+        val s = sqrt(1f + m22 - m00 - m11) * 2f
+        w = (m10 - m01) / s
+        x = (m02 + m20) / s
+        y = (m12 + m21) / s
+        z = 0.25f * s
+      }
+      val invLen = 1f / sqrt(x * x + y * y + z * z + w * w).coerceAtLeast(1e-8f)
+      out[0] = x * invLen
+      out[1] = y * invLen
+      out[2] = z * invLen
+      out[3] = w * invLen
+    }
+
+    private fun quatMul(a: FloatArray, b: FloatArray, out: FloatArray) {
+      val ax = a[0]; val ay = a[1]; val az = a[2]; val aw = a[3]
+      val bx = b[0]; val by = b[1]; val bz = b[2]; val bw = b[3]
+      out[0] = aw * bx + ax * bw + ay * bz - az * by
+      out[1] = aw * by - ax * bz + ay * bw + az * bx
+      out[2] = aw * bz + ax * by - ay * bx + az * bw
+      out[3] = aw * bw - ax * bx - ay * by - az * bz
+    }
+
+    private fun quatToMat3(q: FloatArray, out: FloatArray) {
+      val x = q[0]; val y = q[1]; val z = q[2]; val w = q[3]
+      val xx = x * x; val yy = y * y; val zz = z * z
+      val xy = x * y; val xz = x * z; val yz = y * z
+      val wx = w * x; val wy = w * y; val wz = w * z
+      out[0] = 1f - 2f * (yy + zz)
+      out[1] = 2f * (xy + wz)
+      out[2] = 2f * (xz - wy)
+      out[3] = 2f * (xy - wz)
+      out[4] = 1f - 2f * (xx + zz)
+      out[5] = 2f * (yz + wx)
+      out[6] = 2f * (xz + wy)
+      out[7] = 2f * (yz - wx)
+      out[8] = 1f - 2f * (xx + yy)
     }
 
     private fun mulMat3(dst: FloatArray, a: FloatArray, b: FloatArray) {
