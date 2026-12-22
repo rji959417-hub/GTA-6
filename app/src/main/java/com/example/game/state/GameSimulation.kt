@@ -5638,13 +5638,13 @@ class GameSimulation(var world: WorldData) {
         activeLandingReaction = LandingReactionType.SOFT_LAND
         landingReactionDurationSec = 0.19f
         landingReactionTimerSec = 0.19f
-        camLandingDipY = -0.11f
+        camLandingDipY = 0f
       }
       dropDist >= 0.28f -> {
         activeLandingReaction = LandingReactionType.SOFT_LAND
         landingReactionDurationSec = 0.15f
         landingReactionTimerSec = 0.15f
-        camLandingDipY = -0.06f
+        camLandingDipY = 0f
       }
     }
   }
@@ -7069,12 +7069,22 @@ class GameSimulation(var world: WorldData) {
         val basePitch = camPitchRad + freeLookOffsetPitchRad
         val pitch = if (insideEnclosed) basePitch.coerceIn(-0.82f, 0.42f) else basePitch.coerceIn(-1.20f, 1.08f)
         val sitLookDrop = sitProgress * 0.29f + proneProgress * 0.74f
-        val dy = abs(playerY - smoothedCamGroundY)
+        val isNormalGroundJump =
+          !isGrounded && activeParkour == null && airborneFallNorm < 0.05f &&
+            (playerY - airStartY) in -0.25f..1.25f
+        val camGroundTargetY =
+          if (isNormalGroundJump) {
+            val floorBelow = computeGroundHeight(playerX, playerZ, playerY)
+            if (abs(floorBelow - airStartY) <= 0.85f) floorBelow else airStartY
+          } else {
+            playerY
+          }
+        val dy = abs(camGroundTargetY - smoothedCamGroundY)
         if (dy > 5.0f) {
-          smoothedCamGroundY = playerY
+          smoothedCamGroundY = camGroundTargetY
         } else {
-          val yRate = if (!isGrounded || dy > 0.65f) 18f else 7.5f
-          smoothedCamGroundY += (playerY - smoothedCamGroundY) * (1f - exp(-yRate * dt))
+          val yRate = if (activeParkour != null || dy > 0.65f) 14f else 7.5f
+          smoothedCamGroundY += (camGroundTargetY - smoothedCamGroundY) * (1f - exp(-yRate * dt))
         }
         val shakeX = if (camImpactShake > 0.08f) sin(worldTimeSec * 40f) * camImpactShake * 0.14f else 0f
         val shakeY = if (camImpactShake > 0.08f) cos(worldTimeSec * 46f) * camImpactShake * 0.10f else 0f

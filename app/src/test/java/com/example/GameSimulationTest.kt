@@ -2895,6 +2895,38 @@ class GameSimulationTest {
   }
 
   @Test
+  fun normalGroundJumpKeepsCameraAndGroundSteadyWithoutShake() {
+    val sim = GameSimulation(WorldBuilder.buildKeyBayside())
+    sim.isPlaying = true
+    sim.dropPhase = DropPhase.GROUND
+    sim.activeVehicle = null
+    sim.activeBoat = null
+    sim.playerX = 0f
+    sim.playerZ = 0f
+    sim.playerY = sim.computeGroundHeight(0f, 0f, 0f)
+    sim.input.moveX = 0f
+    sim.input.moveY = 0f
+    repeat(120) { sim.step(0.016f) }
+    val baseCamY = sim.camPos.y
+    val baseLookY = sim.camLookAt.y
+    var maxCamDrift = 0f
+    var maxLookDrift = 0f
+    var peakPlayerRise = 0f
+    val startY = sim.playerY
+    sim.input.jumpQueued = true
+    repeat(45) {
+      sim.step(0.016f)
+      peakPlayerRise = kotlin.math.max(peakPlayerRise, sim.playerY - startY)
+      maxCamDrift = kotlin.math.max(maxCamDrift, kotlin.math.abs(sim.camPos.y - baseCamY))
+      maxLookDrift = kotlin.math.max(maxLookDrift, kotlin.math.abs(sim.camLookAt.y - baseLookY))
+    }
+    assertTrue("Player must still jump off the ground (peakRise=$peakPlayerRise)", peakPlayerRise > 0.25f)
+    assertTrue("Camera Y must stay steady during ground jump (maxCamDrift=$maxCamDrift)", maxCamDrift < 0.005f)
+    assertTrue("Camera lookAt Y must stay steady during ground jump (maxLookDrift=$maxLookDrift)", maxLookDrift < 0.005f)
+    assertTrue("Player must land cleanly after jump", sim.isGrounded)
+  }
+
+  @Test
   fun phoneTiltGyroscopeIsDisabledAndCameraMovesOnlyViaTouchDrag() {
     val sim = GameSimulation(WorldBuilder.buildKeyBayside())
     sim.isPlaying = true
