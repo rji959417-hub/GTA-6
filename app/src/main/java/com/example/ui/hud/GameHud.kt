@@ -2767,40 +2767,69 @@ private fun CombatHitmarkerAndDamageOverlay(
   showCenterFallbackDamage: Boolean = true,
 ) {
   val alpha = (hitmarkerTimerSec / 0.72f).coerceIn(0f, 1f)
+  val elapsedFrac = (1f - alpha).coerceIn(0f, 1f)
+  val isHead = lastHitZone == HitZone.HEAD
+  val hitScale =
+    if (elapsedFrac < 0.18f) {
+      val t = elapsedFrac / 0.18f
+      (if (isHead) 1.42f else 1.26f) - t * (if (isHead) 0.42f else 0.26f)
+    } else {
+      1f
+    }
+  val baseHitColor =
+    when {
+      isHead -> Color(0xFFFF1F1F)
+      lastHitArmorAbsorbed -> ElectricCyan
+      else -> Color.White
+    }
   Box(modifier = Modifier.fillMaxSize()) {
     Canvas(modifier = Modifier.fillMaxSize()) {
       val cx = size.width * 0.5f
       val cy = size.height * 0.5f
-      val r = 18.dp.toPx()
-      val hitCol =
-        if (lastHitZone == HitZone.HEAD) Color(0xFFFF2E2E).copy(alpha = alpha)
-        else Color(0xFFFF7A26).copy(alpha = alpha)
+      val hitCol = baseHitColor.copy(alpha = alpha)
+      val outlineCol = Color.Black.copy(alpha = alpha * 0.78f)
       if (hitmarkerStyle == "New") {
-        drawArc(hitCol, -36f, 72f, false, Offset(cx - r, cy - r), Size(r * 2f, r * 2f), style = Stroke(3.2.dp.toPx(), cap = StrokeCap.Round))
-        drawArc(hitCol, 144f, 72f, false, Offset(cx - r, cy - r), Size(r * 2f, r * 2f), style = Stroke(3.2.dp.toPx(), cap = StrokeCap.Round))
+        val r = 18.dp.toPx() * hitScale
+        val strokeW = (if (isHead) 3.8.dp else 3.0.dp).toPx()
+        drawArc(outlineCol, -36f, 72f, false, Offset(cx - r, cy - r), Size(r * 2f, r * 2f), style = Stroke(strokeW + 2.dp.toPx(), cap = StrokeCap.Round))
+        drawArc(outlineCol, 144f, 72f, false, Offset(cx - r, cy - r), Size(r * 2f, r * 2f), style = Stroke(strokeW + 2.dp.toPx(), cap = StrokeCap.Round))
+        drawArc(hitCol, -36f, 72f, false, Offset(cx - r, cy - r), Size(r * 2f, r * 2f), style = Stroke(strokeW, cap = StrokeCap.Round))
+        drawArc(hitCol, 144f, 72f, false, Offset(cx - r, cy - r), Size(r * 2f, r * 2f), style = Stroke(strokeW, cap = StrokeCap.Round))
+        if (isHead) {
+          val outer = 24.dp.toPx() * hitScale
+          val inner = 15.dp.toPx() * hitScale
+          drawLine(outlineCol, Offset(cx - outer, cy - outer), Offset(cx - inner, cy - inner), strokeWidth = 4.dp.toPx(), cap = StrokeCap.Round)
+          drawLine(outlineCol, Offset(cx + outer, cy - outer), Offset(cx + inner, cy - inner), strokeWidth = 4.dp.toPx(), cap = StrokeCap.Round)
+          drawLine(outlineCol, Offset(cx - outer, cy + outer), Offset(cx - inner, cy + inner), strokeWidth = 4.dp.toPx(), cap = StrokeCap.Round)
+          drawLine(outlineCol, Offset(cx + outer, cy + outer), Offset(cx + inner, cy + inner), strokeWidth = 4.dp.toPx(), cap = StrokeCap.Round)
+          drawLine(hitCol, Offset(cx - outer, cy - outer), Offset(cx - inner, cy - inner), strokeWidth = 2.4.dp.toPx(), cap = StrokeCap.Round)
+          drawLine(hitCol, Offset(cx + outer, cy - outer), Offset(cx + inner, cy - inner), strokeWidth = 2.4.dp.toPx(), cap = StrokeCap.Round)
+          drawLine(hitCol, Offset(cx - outer, cy + outer), Offset(cx - inner, cy + inner), strokeWidth = 2.4.dp.toPx(), cap = StrokeCap.Round)
+          drawLine(hitCol, Offset(cx + outer, cy + outer), Offset(cx + inner, cy + inner), strokeWidth = 2.4.dp.toPx(), cap = StrokeCap.Round)
+        }
       } else {
-        val outer = 13.dp.toPx()
-        val inner = 5.5.dp.toPx()
-        drawLine(hitCol, Offset(cx - outer, cy - outer), Offset(cx - inner, cy - inner), strokeWidth = 2.4.dp.toPx())
-        drawLine(hitCol, Offset(cx + outer, cy - outer), Offset(cx + inner, cy - inner), strokeWidth = 2.4.dp.toPx())
-        drawLine(hitCol, Offset(cx - outer, cy + outer), Offset(cx - inner, cy + inner), strokeWidth = 2.4.dp.toPx())
-        drawLine(hitCol, Offset(cx + outer, cy + outer), Offset(cx + inner, cy + inner), strokeWidth = 2.4.dp.toPx())
+        val outer = (if (isHead) 16.dp else 13.5.dp).toPx() * hitScale
+        val inner = 5.5.dp.toPx() * hitScale
+        val strokeW = (if (isHead) 3.0.dp else 2.4.dp).toPx()
+        drawLine(outlineCol, Offset(cx - outer, cy - outer), Offset(cx - inner, cy - inner), strokeWidth = strokeW + 2.dp.toPx(), cap = StrokeCap.Round)
+        drawLine(outlineCol, Offset(cx + outer, cy - outer), Offset(cx + inner, cy - inner), strokeWidth = strokeW + 2.dp.toPx(), cap = StrokeCap.Round)
+        drawLine(outlineCol, Offset(cx - outer, cy + outer), Offset(cx - inner, cy + inner), strokeWidth = strokeW + 2.dp.toPx(), cap = StrokeCap.Round)
+        drawLine(outlineCol, Offset(cx + outer, cy + outer), Offset(cx + inner, cy + inner), strokeWidth = strokeW + 2.dp.toPx(), cap = StrokeCap.Round)
+        drawLine(hitCol, Offset(cx - outer, cy - outer), Offset(cx - inner, cy - inner), strokeWidth = strokeW, cap = StrokeCap.Round)
+        drawLine(hitCol, Offset(cx + outer, cy - outer), Offset(cx + inner, cy - inner), strokeWidth = strokeW, cap = StrokeCap.Round)
+        drawLine(hitCol, Offset(cx - outer, cy + outer), Offset(cx - inner, cy + inner), strokeWidth = strokeW, cap = StrokeCap.Round)
+        drawLine(hitCol, Offset(cx + outer, cy + outer), Offset(cx + inner, cy + inner), strokeWidth = strokeW, cap = StrokeCap.Round)
       }
     }
 
     if (showCenterFallbackDamage && lastHitDamage > 0) {
       val dmgText =
         when {
-          lastHitZone == HitZone.HEAD -> "HEAD $lastHitDamage"
+          isHead -> "HEAD $lastHitDamage"
           lastHitArmorAbsorbed -> "ARMOR $lastHitDamage"
           else -> "$lastHitDamage"
         }
-      val dmgCol =
-        when {
-          lastHitZone == HitZone.HEAD -> Color(0xFFFF3B30)
-          lastHitArmorAbsorbed -> ElectricCyan
-          else -> GoldenHour
-        }
+      val dmgCol = baseHitColor
       if (damageIndicator == "New") {
         Box(
           modifier =

@@ -324,12 +324,17 @@ data class BulletProjectileState(
 )
 
 data class HitSparkState(
-  val x: Float,
-  val y: Float,
-  val z: Float,
+  var x: Float,
+  var y: Float,
+  var z: Float,
   val color: FloatArray,
   var ageSec: Float = 0f,
   val durationSec: Float = 0.24f,
+  var vx: Float = 0f,
+  var vy: Float = 0f,
+  var vz: Float = 0f,
+  val baseScale: Float = 0.15f,
+  val isParticle: Boolean = false,
 )
 
 data class FloatingDamagePopup(

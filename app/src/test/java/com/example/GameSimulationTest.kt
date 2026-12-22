@@ -388,7 +388,8 @@ class GameSimulationTest {
     repeat(6) { sim.step(0.04f) } // settle scope camera FOV & aim
     assertTrue("Scope FOV should zoom in tightly for sniper", sim.camFovDeg < 30f)
 
-    // Keep scope crosshair level at head height (~1.54m)
+    // Keep scope crosshair manually level at head height (~1.36m) using Full Control
+    sim.input.aimPrecisionMode = "Full Control"
     sim.camPitchRad = 0f
     sim.input.fireQueued = true
     sim.step(0.02f)
@@ -3514,10 +3515,14 @@ class GameSimulationTest {
     target.y = sim.computeGroundHeight(target.x, target.z, 0f)
     sim.input.fireQueued = true
     repeat(14) { sim.step(0.016f) }
-    assertEquals("Level shot without Fire drag should land on torso", HitZone.TORSO, sim.lastHitZone)
+    assertEquals("Level shot without Fire drag should land on chest/torso", HitZone.TORSO, sim.lastHitZone)
+    assertTrue(
+      "Body shot should spawn crisp white impact particles",
+      sim.hitSparks.any { it.isParticle && it.color[0] > 0.9f && it.color[1] > 0.9f && it.color[2] > 0.9f },
+    )
 
-    // Now drag Fire button upward while firing -> Drag Headshot engages & hits HEAD
-    repeat(14) { sim.step(0.02f) } // let fire cooldown elapse cleanly
+    // Small accidental upward flick on Fire button must NOT trigger easy headshot -> stays on chest/torso
+    repeat(14) { sim.step(0.02f) }
     target.x = sim.playerX
     target.z = sim.playerZ + 11.5f
     target.y = sim.computeGroundHeight(target.x, target.z, 0f)
@@ -3528,15 +3533,40 @@ class GameSimulationTest {
     sim.lastHitZone = HitZone.NONE
     sim.lastHitDamage = 0
     sim.input.fireHeld = true
-    sim.input.addFireDragDelta(0f, -26f)
+    sim.input.addFireDragDelta(0f, -10f)
+    sim.input.fireQueued = true
+    repeat(14) { sim.step(0.016f) }
+    assertEquals("Small upward flick on Fire button should stay locked on chest/torso", HitZone.TORSO, sim.lastHitZone)
+
+    // Now perform a deliberate sustained upward drag on Fire button -> triggers Drag Headshot > 100 damage & red particles
+    repeat(14) { sim.step(0.02f) }
+    target.x = sim.playerX
+    target.z = sim.playerZ + 11.5f
+    target.y = sim.computeGroundHeight(target.x, target.z, 0f)
+    target.hp = 250f
+    target.helmetLevel = 3
+    target.helmetDurability = 100f
+    sim.playerYawRad = 0f
+    sim.camYawRad = -kotlin.math.PI.toFloat()
+    sim.camPitchRad = 0.14f
+    sim.lastHitZone = HitZone.NONE
+    sim.lastHitDamage = 0
+    sim.hitSparks.clear()
+    sim.input.fireHeld = true
+    repeat(3) {
+      sim.input.addFireDragDelta(0f, -28f)
+      sim.step(0.016f)
+    }
     sim.input.fireQueued = true
     repeat(16) { sim.step(0.016f) }
-    assertEquals("Upward drag on Fire button must trigger Drag Headshot", HitZone.HEAD, sim.lastHitZone)
-    val scaledBaseDmg =
-      com.example.game.state.WeaponGlobalBalance.computeRealDamage(WeaponType.AK47.damage, 11.5f, WeaponType.AK47.range)
+    assertEquals("Deliberate upward drag on Fire button must trigger Drag Headshot", HitZone.HEAD, sim.lastHitZone)
     assertTrue(
-      "Headshot must apply critical damage multiplier (${sim.lastHitDamage} vs scaled base $scaledBaseDmg)",
-      sim.lastHitDamage > scaledBaseDmg.toInt(),
+      "Headshot damage must ALWAYS be above 100 even vs helmet (got ${sim.lastHitDamage})",
+      sim.lastHitDamage > 100,
+    )
+    assertTrue(
+      "Headshot should spawn bright red impact particles",
+      sim.hitSparks.any { it.isParticle && it.color[0] > 0.9f && it.color[1] < 0.3f },
     )
   }
 

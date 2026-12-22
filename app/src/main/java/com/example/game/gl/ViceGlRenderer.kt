@@ -2963,15 +2963,30 @@ class ViceGlRenderer(
       for (sp in sparksSnapshot) {
         if (!isSphereInFrustum(sp.x, sp.y, sp.z, 1.2f)) continue
         val progress = (sp.ageSec / sp.durationSec).coerceIn(0f, 1f)
-        val rad = 0.15f + progress * 0.44f
         val fade = 1f - progress
+        val rad =
+          if (sp.isParticle) (sp.baseScale * (0.35f + fade * 0.95f)).coerceAtLeast(0.02f)
+          else sp.baseScale + progress * 0.34f
         Matrix.setIdentityM(modelMat, 0)
         Matrix.translateM(modelMat, 0, sp.x, sp.y, sp.z)
-        Matrix.scaleM(modelMat, 0, rad, rad, rad)
+        if (sp.isParticle) {
+          val speed = hypot(hypot(sp.vx, sp.vz), sp.vy)
+          if (speed > 0.2f) {
+            val yawDeg = Math.toDegrees(atan2(sp.vx.toDouble(), sp.vz.toDouble())).toFloat()
+            val pitchDeg = -Math.toDegrees(asin((sp.vy / speed).coerceIn(-1f, 1f).toDouble())).toFloat()
+            Matrix.rotateM(modelMat, 0, yawDeg, 0f, 1f, 0f)
+            Matrix.rotateM(modelMat, 0, pitchDeg, 1f, 0f, 0f)
+            Matrix.scaleM(modelMat, 0, rad * 0.72f, rad * 0.72f, rad * 2.2f)
+          } else {
+            Matrix.scaleM(modelMat, 0, rad, rad, rad)
+          }
+        } else {
+          Matrix.scaleM(modelMat, 0, rad, rad, rad)
+        }
         GLES20.glUniformMatrix4fv(uModel, 1, false, modelMat, 0)
-        GLES20.glUniform1f(uEmissive, 1.85f * fade)
+        GLES20.glUniform1f(uEmissive, (if (sp.isParticle) 2.55f else 1.85f) * fade)
         GLES20.glUniform3fv(uBaseColor, 1, sp.color, 0)
-        sphereMesh.draw()
+        if (sp.isParticle) boxMesh.draw() else sphereMesh.draw()
       }
       GLES20.glUniform1f(uEmissive, 0f)
     }

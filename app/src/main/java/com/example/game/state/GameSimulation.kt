@@ -49,6 +49,14 @@ val CAM_THIRD_PERSON_DEFAULT_PITCH_RAD: Float =
       .coerceIn(-0.85f, 0.85f),
   )
 
+// Enemy aim lock, head-zone, and drag-headshot constants
+const val ENEMY_CHEST_AIM_Y: Float = 0.94f
+const val ENEMY_HEAD_ZONE_MIN_Y: Float = 1.24f
+const val ENEMY_HEAD_AIM_Y: Float = 1.48f
+const val DRAG_HEADSHOT_MIN_STEP_PX: Float = 2.6f
+const val DRAG_HEADSHOT_THRESHOLD: Float = 0.55f
+const val MIN_PLAYER_HEADSHOT_DAMAGE: Float = 105f
+
 class GameSimulation(var world: WorldData) {
   val input = InputState()
 
@@ -911,7 +919,12 @@ class GameSimulation(var world: WorldData) {
       val yawSensitivity = (if (isScoped) 0.0028f else 0.0065f) * baseSensScale
       val pitchSensitivity = (if (isScoped) 0.0024f else 0.0052f) * baseSensScale
       val fireYawGain = (if (isScoped) 0.0026f else 0.0050f) * activeSens
-      val firePitchGain = (if (isScoped) 0.0028f else 0.0058f) * activeSens
+      val firePitchGain =
+        (if (effFireDragY < 0f) {
+          if (isScoped) 0.0011f else 0.0016f
+        } else {
+          if (isScoped) 0.0028f else 0.0058f
+        }) * activeSens
 
       camYawRad = normalizeAngleRad(camYawRad - dYaw * yawSensitivity - effFireDragX * fireYawGain)
       camPitchRad =
@@ -926,24 +939,24 @@ class GameSimulation(var world: WorldData) {
       userLookCooldown = max(0f, userLookCooldown - dt)
     }
 
-    // Track upward Fire-button drag for Drag Headshot lift & smart chest-to-head crosshair placement
-    if (canUseFireDrag && input.dragHeadshotEnabled && effFireDragY < -0.35f) {
-      val dragBoost = (-effFireDragY * 0.024f * activeSens).coerceIn(0.04f, 0.85f)
+    // Track deliberate upward Fire-button drag for Drag Headshot (harder threshold so headshots don't trigger easily)
+    if (canUseFireDrag && input.dragHeadshotEnabled && effFireDragY < -DRAG_HEADSHOT_MIN_STEP_PX) {
+      val dragBoost = (-effFireDragY * 0.0115f * activeSens).coerceIn(0.02f, 0.28f)
       fireDragUpIntensity = (fireDragUpIntensity + dragBoost).coerceIn(0f, 1f)
-      fireDragActiveTimerSec = 0.42f
-      if (input.aimPrecisionMode != "Full Control") {
+      fireDragActiveTimerSec = 0.26f
+      if (input.aimPrecisionMode != "Full Control" && fireDragUpIntensity >= DRAG_HEADSHOT_THRESHOLD * 0.65f) {
         val lockTarget = resolveCrosshairWorldTarget(maxRange = equippedWeapon.range, enemyRadius = 0.56f).hitEnemy
         if (lockTarget != null) {
           val muzzleY = playerY + (if (isScoped) 1.22f else 1.00f)
           val distXZ = hypot(lockTarget.x - playerX, lockTarget.z - playerZ).coerceAtLeast(0.5f)
-          val desiredHeadElev = atan2((lockTarget.y + 1.36f) - muzzleY, distXZ).coerceIn(-0.42f, 1.15f)
+          val desiredHeadElev = atan2((lockTarget.y + ENEMY_HEAD_AIM_Y) - muzzleY, distXZ).coerceIn(-0.42f, 1.15f)
           val targetCamPitch = -desiredHeadElev
-          val assistAlpha = (0.38f * fireDragUpIntensity).coerceIn(0f, 0.55f)
+          val assistAlpha = (0.16f * fireDragUpIntensity).coerceIn(0f, 0.28f)
           camPitchRad = (camPitchRad + (targetCamPitch - camPitchRad) * assistAlpha).coerceIn(minPitch, maxPitch)
         }
       }
     } else {
-      val decayRate = if (input.fireHeld) 1.35f else 3.4f
+      val decayRate = if (input.fireHeld) 2.2f else 4.5f
       fireDragActiveTimerSec = max(0f, fireDragActiveTimerSec - dt)
       if (fireDragActiveTimerSec <= 0f || !input.fireHeld) {
         fireDragUpIntensity = max(0f, fireDragUpIntensity - dt * decayRate)
@@ -1468,6 +1481,12 @@ class GameSimulation(var world: WorldData) {
       while (sparkIter.hasNext()) {
         val sp = sparkIter.next()
         sp.ageSec += dt
+        if (sp.isParticle) {
+          sp.x += sp.vx * dt
+          sp.y += sp.vy * dt
+          sp.z += sp.vz * dt
+          sp.vy -= 9.0f * dt
+        }
         if (sp.ageSec >= sp.durationSec) sparkIter.remove()
       }
     }
@@ -1751,7 +1770,7 @@ class GameSimulation(var world: WorldData) {
         }
 
         if (hitPlayer && !isPlayerEliminated) {
-          val zone = if (playerHitY - playerY >= 1.12f) HitZone.HEAD else HitZone.TORSO
+          val zone = if (playerHitY - playerY >= ENEMY_HEAD_ZONE_MIN_Y) HitZone.HEAD else HitZone.TORSO
           val traveled = hypot(hypot(playerX - b.startX, playerZ - b.startZ), playerHitY - b.startY)
           val hitDamage =
             if (b.attackerWeapon.isFirearm) {
@@ -1777,7 +1796,7 @@ class GameSimulation(var world: WorldData) {
           val localHitY = bestBotHitY - bestBot.y
           val zone =
             when {
-              localHitY >= 1.12f -> HitZone.HEAD
+              localHitY >= ENEMY_HEAD_ZONE_MIN_Y -> HitZone.HEAD
               localHitY >= 0.50f -> HitZone.TORSO
               else -> HitZone.LEGS
             }
@@ -1869,7 +1888,7 @@ class GameSimulation(var world: WorldData) {
             val localHitY = bestHitY - bestPed.y
             val zone =
               when {
-                localHitY >= 1.12f -> HitZone.HEAD
+                localHitY >= ENEMY_HEAD_ZONE_MIN_Y -> HitZone.HEAD
                 localHitY >= 0.50f -> HitZone.TORSO
                 else -> HitZone.LEGS
               }
@@ -1882,7 +1901,7 @@ class GameSimulation(var world: WorldData) {
               }
             val zoneDamage =
               when (zone) {
-                HitZone.HEAD -> baseHitDmg * 2.35f
+                HitZone.HEAD -> max(baseHitDmg * 6.5f, 112f)
                 HitZone.TORSO -> baseHitDmg
                 HitZone.LEGS -> baseHitDmg * 0.72f
                 HitZone.NONE -> baseHitDmg
@@ -1905,7 +1924,7 @@ class GameSimulation(var world: WorldData) {
           bestEjected != null -> {
             val zone =
               when {
-                bestHitY - bestEjected.y >= 1.12f -> HitZone.HEAD
+                bestHitY - bestEjected.y >= ENEMY_HEAD_ZONE_MIN_Y -> HitZone.HEAD
                 bestHitY - bestEjected.y >= 0.50f -> HitZone.TORSO
                 else -> HitZone.LEGS
               }
@@ -1916,7 +1935,7 @@ class GameSimulation(var world: WorldData) {
               } else {
                 b.damage
               }
-            val zoneDamage = if (zone == HitZone.HEAD) baseHitDmg * 2.2f else baseHitDmg
+            val zoneDamage = if (zone == HitZone.HEAD) max(baseHitDmg * 6.5f, 112f) else baseHitDmg
             applyDamageToEjectedNpc(bestEjected, zoneDamage, b.knockback, rdx, rdz, zone)
             onCombatSfx?.invoke(if (zone == HitZone.HEAD) CombatSfxEvent.HEADSHOT else CombatSfxEvent.HIT)
             iter.remove()
@@ -1925,7 +1944,7 @@ class GameSimulation(var world: WorldData) {
           hitWall -> {
             val wx = b.prevX + rdx * earliestWallT
             val wz = b.prevZ + rdz * earliestWallT
-            hitSparks += HitSparkState(wx, b.y, wz, floatArrayOf(1.0f, 0.78f, 0.28f))
+            spawnImpactBurst(wx, b.y, wz, floatArrayOf(1.0f, 0.90f, 0.65f), particleCount = 3, isHeadshot = false)
             iter.remove()
             continue
           }
@@ -3690,17 +3709,17 @@ class GameSimulation(var world: WorldData) {
     var targetY = aimResult.hitPoint.y
     var targetZ = aimResult.hitPoint.z
 
-    // Drag Headshot ONLY activates when the crosshair is genuinely aimed on an enemy body
-    val dragHeadshotActive = input.dragHeadshotEnabled && fireDragUpIntensity >= 0.14f
+    // Drag Headshot ONLY activates after a deliberate upward Fire-button drag while aimed at an enemy
+    val dragHeadshotActive = input.dragHeadshotEnabled && fireDragUpIntensity >= DRAG_HEADSHOT_THRESHOLD
     if (dragHeadshotActive && lockTarget != null) {
-      val headTargetY = lockTarget.y + 1.56f
+      val headTargetY = lockTarget.y + ENEMY_HEAD_AIM_Y
       val assistLift = precisionMode == "Default" || (!isScoped && precisionMode == "Precise on Scope")
       if (assistLift) {
         targetY = headTargetY
         targetX = targetX + (lockTarget.x - targetX) * 0.35f
         targetZ = targetZ + (lockTarget.z - targetZ) * 0.35f
       } else if (targetY in (lockTarget.y + 0.65f)..(lockTarget.y + 1.95f)) {
-        targetY = targetY + (headTargetY - targetY) * 0.68f
+        targetY = targetY + (headTargetY - targetY) * 0.62f
       }
     }
 
@@ -3871,6 +3890,9 @@ class GameSimulation(var world: WorldData) {
       if (ped.vestDurability <= 0f) ped.vestLevel = 0
       armorAbsorbed = true
     }
+    if (fromPlayer && fromGunfire && hitZone == HitZone.HEAD) {
+      effectiveDamage = effectiveDamage.coerceAtLeast(MIN_PLAYER_HEADSHOT_DAMAGE)
+    }
 
     ped.hp = max(0f, ped.hp - effectiveDamage)
     ped.vx = dirX * knockbackSpeed
@@ -3888,25 +3910,27 @@ class GameSimulation(var world: WorldData) {
     }
 
     val sparkY =
-      when (hitZone) {
-        HitZone.HEAD -> 1.56f
-        HitZone.TORSO -> 1.06f
-        HitZone.LEGS -> 0.45f
-        HitZone.NONE -> 1.15f
+      ped.y +
+        when (hitZone) {
+          HitZone.HEAD -> 1.50f
+          HitZone.TORSO -> ENEMY_CHEST_AIM_Y
+          HitZone.LEGS -> 0.45f
+          HitZone.NONE -> 1.05f
+        }
+    val sparkColor =
+      when {
+        hitZone == HitZone.HEAD -> floatArrayOf(1.0f, 0.12f, 0.16f)
+        armorAbsorbed -> floatArrayOf(0.28f, 0.88f, 1.0f)
+        else -> floatArrayOf(1.0f, 1.0f, 1.0f)
       }
-    hitSparks +=
-      HitSparkState(
-        x = ped.x,
-        y = sparkY,
-        z = ped.z,
-        color =
-          when {
-            armorAbsorbed -> floatArrayOf(0.28f, 0.88f, 1.0f)
-            hitZone == HitZone.HEAD -> floatArrayOf(1.0f, 0.16f, 0.22f)
-            fromGunfire -> floatArrayOf(1.0f, 0.36f, 0.24f)
-            else -> floatArrayOf(1.0f, 0.76f, 0.20f)
-          },
-      )
+    spawnImpactBurst(
+      x = ped.x,
+      y = sparkY,
+      z = ped.z,
+      color = sparkColor,
+      particleCount = if (hitZone == HitZone.HEAD) 9 else 6,
+      isHeadshot = (hitZone == HitZone.HEAD),
+    )
 
     if (fromPlayer) {
       val dealtInt = effectiveDamage.toInt().coerceAtLeast(1)
@@ -4021,7 +4045,8 @@ class GameSimulation(var world: WorldData) {
     dirZ: Float,
     hitZone: HitZone,
   ) {
-    npc.hp = max(0f, npc.hp - damage)
+    val finalDamage = if (hitZone == HitZone.HEAD) damage.coerceAtLeast(MIN_PLAYER_HEADSHOT_DAMAGE) else damage
+    npc.hp = max(0f, npc.hp - finalDamage)
     npc.vx = dirX * knockbackSpeed
     npc.vz = dirZ * knockbackSpeed
     npc.hitReactZone = hitZone
@@ -4029,13 +4054,23 @@ class GameSimulation(var world: WorldData) {
     npc.hitReactDirSign = if (sin(worldTimeSec * 19f + npc.x) >= 0f) 1f else -1f
     val sparkY =
       when (hitZone) {
-        HitZone.HEAD -> npc.y + 1.54f
-        HitZone.TORSO -> npc.y + 1.05f
+        HitZone.HEAD -> npc.y + 1.50f
+        HitZone.TORSO -> npc.y + ENEMY_CHEST_AIM_Y
         HitZone.LEGS -> npc.y + 0.42f
         HitZone.NONE -> npc.y + 1.0f
       }
-    hitSparks += HitSparkState(npc.x, sparkY, npc.z, floatArrayOf(1.0f, 0.24f, 0.28f))
-    val dealtInt = damage.toInt().coerceAtLeast(1)
+    val sparkColor =
+      if (hitZone == HitZone.HEAD) floatArrayOf(1.0f, 0.12f, 0.16f)
+      else floatArrayOf(1.0f, 1.0f, 1.0f)
+    spawnImpactBurst(
+      x = npc.x,
+      y = sparkY,
+      z = npc.z,
+      color = sparkColor,
+      particleCount = if (hitZone == HitZone.HEAD) 9 else 6,
+      isHeadshot = (hitZone == HitZone.HEAD),
+    )
+    val dealtInt = finalDamage.toInt().coerceAtLeast(1)
     hitmarkerFlashSec = 0.72f
     lastHitDamage = dealtInt
     lastHitZone = hitZone
@@ -4069,6 +4104,51 @@ class GameSimulation(var world: WorldData) {
     } else {
       npc.isFleeing = true
       showBanner(if (hitZone == HitZone.HEAD) "HEAD HIT!" else "BODY HIT!")
+    }
+  }
+
+  private fun spawnImpactBurst(
+    x: Float,
+    y: Float,
+    z: Float,
+    color: FloatArray,
+    particleCount: Int,
+    isHeadshot: Boolean,
+  ) {
+    if (!input.visualEffectsEnabled) return
+    val coreScale = if (isHeadshot) 0.19f else 0.14f
+    val coreDur = if (isHeadshot) 0.28f else 0.20f
+    hitSparks +=
+      HitSparkState(
+        x = x,
+        y = y,
+        z = z,
+        color = color.copyOf(),
+        durationSec = coreDur,
+        baseScale = coreScale,
+        isParticle = false,
+      )
+    val seedBase = worldTimeSec * 31.7f + x * 7.3f + z * 5.1f
+    for (i in 0 until particleCount) {
+      val angle = (i.toFloat() / particleCount.coerceAtLeast(1)) * (2f * PI.toFloat()) + sin(seedBase + i * 2.3f) * 0.45f
+      val spd = (if (isHeadshot) 4.4f else 3.2f) + (i % 3) * 0.95f
+      val upVel = (if (isHeadshot) 2.9f else 1.8f) + cos(seedBase + i * 1.7f) * 1.1f
+      hitSparks +=
+        HitSparkState(
+          x = x,
+          y = y,
+          z = z,
+          color = color.copyOf(),
+          durationSec = if (isHeadshot) 0.34f + (i % 3) * 0.05f else 0.24f + (i % 2) * 0.06f,
+          vx = cos(angle) * spd,
+          vy = upVel,
+          vz = sin(angle) * spd,
+          baseScale = if (isHeadshot) 0.085f else 0.062f,
+          isParticle = true,
+        )
+    }
+    while (hitSparks.size > 160) {
+      hitSparks.removeAt(0)
     }
   }
 
@@ -4329,7 +4409,7 @@ class GameSimulation(var world: WorldData) {
 
     fun consider(tx: Float, ty: Float, tz: Float) {
       val dx = tx - playerX
-      val dy = (ty + 1.12f) - eyeY
+      val dy = (ty + ENEMY_CHEST_AIM_Y) - eyeY
       val dz = tz - playerZ
       val d3 = hypot(hypot(dx, dz), dy)
       if (d3 > maxDist) return
@@ -4337,7 +4417,7 @@ class GameSimulation(var world: WorldData) {
         if (d3 > 0.2f) (dx / d3) * aimX + (dy / d3) * aimY + (dz / d3) * aimZ
         else 1f
       if (d3 > 0.2f && dot < minDot) return
-      if (!hasClearLineOfSightToEnemy(tx, ty, tz, targetHeightOffset = 1.12f)) return
+      if (!hasClearLineOfSightToEnemy(tx, ty, tz, targetHeightOffset = ENEMY_CHEST_AIM_Y)) return
       val score = d3 * (1.28f - dot.coerceIn(0f, 1f))
       if (score < bestScore) {
         bestScore = score
@@ -4372,7 +4452,7 @@ class GameSimulation(var world: WorldData) {
     val eyeY = playerY + if (isScoped) 1.22f else 1.18f
     val targetAimYaw = angleBetweenXZ(dx, dz)
     val targetCamYaw = normalizeAngleRad(targetAimYaw + PI.toFloat())
-    val desiredElev = atan2((target.y + 1.12f) - eyeY, distXZ).coerceIn(-0.42f, 1.08f)
+    val desiredElev = atan2((target.y + ENEMY_CHEST_AIM_Y) - eyeY, distXZ).coerceIn(-0.42f, 1.08f)
     val minPitch = if (isScoped) -1.08f else -1.20f
     val maxPitch = if (isScoped) 0.48f else 1.08f
     val targetCamPitch = (-desiredElev).coerceIn(minPitch, maxPitch)
@@ -4623,7 +4703,7 @@ class GameSimulation(var world: WorldData) {
       if (autoTarget != null) {
         hitEnemy = autoTarget
         hitX = autoTarget.x
-        hitY = autoTarget.y + 1.12f
+        hitY = autoTarget.y + ENEMY_CHEST_AIM_Y
         hitZ = autoTarget.z
         bestT = autoTarget.dist3D
       }
@@ -4666,7 +4746,7 @@ class GameSimulation(var world: WorldData) {
       return
     }
     crosshairOnTarget = true
-    crosshairOnHead = (aim.hitPoint.y - hit.y) in 1.12f..1.85f
+    crosshairOnHead = (aim.hitPoint.y - hit.y) in ENEMY_HEAD_ZONE_MIN_Y..1.85f
   }
 
   private fun stepCarjackSequence(seq: CarjackSequenceState, dt: Float) {
@@ -5755,7 +5835,7 @@ class GameSimulation(var world: WorldData) {
         !isHoldingGlooWall &&
         !isPlayerKnockedDown &&
         equippedWeapon != WeaponType.FISTS &&
-        fireDragUpIntensity < 0.14f
+        fireDragUpIntensity < DRAG_HEADSHOT_THRESHOLD
     ) {
       val wantsFire = input.fireQueued || input.fireHeld
       if (isScoped && input.aimPrecisionMode != "Full Control") {
