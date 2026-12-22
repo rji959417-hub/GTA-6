@@ -71,6 +71,7 @@ enum class FbxPoseMode {
   CROUCH_TO_PRONE,
   PRONE_TO_CROUCH,
   CROUCH_FIRE,
+  SNIPER_FIRE,
 }
 
 /**
@@ -251,6 +252,11 @@ data class FbxAnimationClip(
       FbxPoseMode.CROUCH_FIRE -> {
         // Keep crouched shooting stance planted cleanly on Y=0 while preserving subtle Mixamo recoil/breathing.
         hipsDeltaY = -0.24f + rawDeltaY.coerceIn(-0.04f, 0.04f)
+        hipsRollOffsetDeg = 0f
+      }
+      FbxPoseMode.SNIPER_FIRE -> {
+        // Standing sniper firing animation grounded on Y=0 with subtle recoil weight shift.
+        hipsDeltaY = rawDeltaY.coerceIn(-0.04f, 0.04f)
         hipsRollOffsetDeg = 0f
       }
       else -> {
@@ -662,6 +668,10 @@ data class FbxAnimationClip(
         // Full 3D skeletal retargeting is driven by sampleDirectSkeleton() via activeDirectSample.
         val crouchBounce = if (mode == FbxPoseMode.CROUCH_TO_PRONE || mode == FbxPoseMode.PRONE_TO_CROUCH) -0.42f else -0.24f
         return GlbCharacterPose(pelvisBounceY = crouchBounce)
+      }
+      FbxPoseMode.SNIPER_FIRE -> {
+        // Full 3D skeletal retargeting is driven by sampleDirectSkeleton() via activeDirectSample.
+        return GlbCharacterPose(pelvisBounceY = 0f)
       }
     }
 

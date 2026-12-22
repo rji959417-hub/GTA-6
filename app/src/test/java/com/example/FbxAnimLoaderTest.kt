@@ -776,6 +776,81 @@ class FbxAnimLoaderTest {
   }
 
   @Test
+  fun sniperFireRifleFbxParsesAndDrivesStandingMarksmanShots() {
+    val rootDir = listOf(java.io.File("."), java.io.File("..")).firstOrNull {
+      java.io.File(it, "Fire Rifle.fbx").isFile &&
+        java.io.File(it, "Crouch Rapid Fire.fbx").isFile
+    } ?: return
+
+    val sniperFile = java.io.File(rootDir, "Fire Rifle.fbx")
+    val crouchFireFile = java.io.File(rootDir, "Crouch Rapid Fire.fbx")
+    val sniperClip = FbxAnimLoader.parseFbxBytes(sniperFile.readBytes(), fallbackName = "Fire Rifle.fbx")
+    val crouchFireClip = FbxAnimLoader.parseFbxBytes(crouchFireFile.readBytes(), fallbackName = "Crouch Rapid Fire.fbx")
+
+    assertTrue("Fire Rifle.fbx duration must be > 0.2s (got ${sniperClip.durationSec})", sniperClip.durationSec > 0.2f)
+    assertTrue("Fire Rifle.fbx must contain >= 50 Mixamo bones (got ${sniperClip.orderedBones.size})", sniperClip.orderedBones.size >= 50)
+    assertTrue("Fire Rifle.fbx must have curve tracks", sniperClip.hasCurveTracks())
+
+    val s0 = sniperClip.sampleDirectSkeleton(0f, mode = FbxPoseMode.SNIPER_FIRE, loop = false, turnBankNorm = 0f, preserveWeaponArms = false)
+    val sMid = sniperClip.sampleDirectSkeleton(sniperClip.durationSec * 0.5f, mode = FbxPoseMode.SNIPER_FIRE, loop = false, turnBankNorm = 0f, preserveWeaponArms = false)
+    val sEnd = sniperClip.sampleDirectSkeleton(sniperClip.durationSec, mode = FbxPoseMode.SNIPER_FIRE, loop = false, turnBankNorm = 0f, preserveWeaponArms = false)
+    println("FBX_CHECK Fire Rifle.fbx dur=${sniperClip.durationSec}s bones=${sniperClip.orderedBones.size} hipsDeltaY=[${s0.hipsDeltaY}, ${sMid.hipsDeltaY}, ${sEnd.hipsDeltaY}]")
+    assertTrue("Fire Rifle.fbx hipsDeltaY must stay finite", s0.hipsDeltaY.isFinite() && sMid.hipsDeltaY.isFinite() && sEnd.hipsDeltaY.isFinite())
+    assertTrue("Fire Rifle.fbx hipsDeltaY must stay grounded near 0", kotlin.math.abs(sMid.hipsDeltaY) <= 0.05f)
+
+    val mixer = CharacterAnimationMixer(
+      mapOf(
+        FbxAnimKey.SNIPER_FIRE to sniperClip,
+        FbxAnimKey.CROUCH_FIRE to crouchFireClip,
+      ),
+    )
+    val basePose = com.example.game.gl.GlbGpuModel.buildHumanoidPose(
+      walkCycle = 0f,
+      speedNorm = 0f,
+      isSprinting = false,
+      isSwimming = false,
+      fallProgress = 0f,
+      worldTimeSec = 0f,
+    )
+
+    // Standing sniper firing uses Fire Rifle.fbx with its own arms and no crouch flag
+    repeat(10) {
+      mixer.updateAndEvaluatePose(
+        dtSec = 0.03f,
+        basePose = basePose,
+        speedNorm = 0f,
+        isMovingOnFoot = false,
+        isShooting = true,
+        hasSpecialOverride = false,
+        equippedWeapon = WeaponType.HK_G3,
+        aimNorm = 1f,
+        isCrouching = false,
+      )
+    }
+    assertEquals(FbxAnimKey.SNIPER_FIRE, mixer.currentKey)
+    assertTrue("SNIPER_FIRE must not mark crouch/prone active", !mixer.isDirectCrouchOrProneActive)
+    assertTrue("SNIPER_FIRE must use its own firing arms (preserveWeaponArms=false)", mixer.activeDirectSample?.preserveWeaponArms == false)
+    assertEquals("SNIPER_FIRE must not apply Rifle Idle arm overlay", null, mixer.activeDirectSample?.weaponArmOverlayMats)
+
+    // Crouched sniper firing still yields to CROUCH_FIRE
+    repeat(10) {
+      mixer.updateAndEvaluatePose(
+        dtSec = 0.03f,
+        basePose = basePose,
+        speedNorm = 0f,
+        isMovingOnFoot = false,
+        isShooting = true,
+        hasSpecialOverride = false,
+        equippedWeapon = WeaponType.HK_G3,
+        aimNorm = 1f,
+        isCrouching = true,
+      )
+    }
+    assertEquals(FbxAnimKey.CROUCH_FIRE, mixer.currentKey)
+    assertTrue(mixer.isDirectCrouchOrProneActive)
+  }
+
+  @Test
   fun crouchAndProneFbxClipsParseAndRetargetCleanly() {
     val rootDir = listOf(java.io.File("."), java.io.File("..")).firstOrNull {
       java.io.File(it, "Crouch Idle.fbx").isFile &&
