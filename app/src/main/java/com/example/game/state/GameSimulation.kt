@@ -56,6 +56,9 @@ const val ENEMY_HEAD_AIM_Y: Float = 1.48f
 const val DRAG_HEADSHOT_MIN_STEP_PX: Float = 2.6f
 const val DRAG_HEADSHOT_THRESHOLD: Float = 0.55f
 const val MIN_PLAYER_HEADSHOT_DAMAGE: Float = 105f
+const val FRAG_GRENADE_MAX_RANGE_M: Float = 30.0f
+const val FRAG_GRENADE_GRAVITY: Float = 14.5f
+const val FRAG_GRENADE_THROW_ANIM_SEC: Float = 1.78f
 
 class GameSimulation(var world: WorldData) {
   val input = InputState()
@@ -177,6 +180,11 @@ class GameSimulation(var world: WorldData) {
 
   // Frag grenades & Single/Double throwable state
   var playerReserveFragGrenades: Int = 2
+  var isHoldingFragGrenade: Boolean = false
+  var grenadeThrowAnimTimerSec: Float = 0f
+  @Volatile var lastFragHandWorldX: Float = Float.NaN
+  @Volatile var lastFragHandWorldY: Float = Float.NaN
+  @Volatile var lastFragHandWorldZ: Float = Float.NaN
   var selectedSingleThrowableIsFrag: Boolean = false
   val fragGrenades = mutableListOf<FragGrenadeState>()
 
@@ -1163,6 +1171,8 @@ class GameSimulation(var world: WorldData) {
     freeLookOffsetPitchRad = 0f
     playerReserveGlooWalls = 2
     playerReserveFragGrenades = 2
+    isHoldingFragGrenade = false
+    grenadeThrowAnimTimerSec = 0f
     selectedSingleThrowableIsFrag = false
     hitmarkerFlashSec = 0f
     lastHitDamage = 0
@@ -1498,6 +1508,10 @@ class GameSimulation(var world: WorldData) {
 
     if (hitmarkerFlashSec > 0f) {
       hitmarkerFlashSec = max(0f, hitmarkerFlashSec - dt)
+    }
+
+    if (grenadeThrowAnimTimerSec > 0f) {
+      grenadeThrowAnimTimerSec = max(0f, grenadeThrowAnimTimerSec - dt)
     }
 
     if (lastKillFeedTimerSec > 0f) {
@@ -1977,6 +1991,14 @@ class GameSimulation(var world: WorldData) {
     if (isSitting) {
       isProne = false
       isHoldingGlooWall = false
+    isHoldingFragGrenade = false
+    grenadeThrowAnimTimerSec = 0f
+    isHoldingFragGrenade = false
+    isHoldingFragGrenade = false
+    isHoldingFragGrenade = false
+    isHoldingFragGrenade = false
+    grenadeThrowAnimTimerSec = 0f
+      isHoldingFragGrenade = false
       input.autoSprint = false
       isScoped = false
       activeAttackMove = null
@@ -1998,6 +2020,7 @@ class GameSimulation(var world: WorldData) {
     if (isProne) {
       isSitting = false
       isHoldingGlooWall = false
+      isHoldingFragGrenade = false
       input.autoSprint = false
       isScoped = false
       activeAttackMove = null
@@ -2044,6 +2067,7 @@ class GameSimulation(var world: WorldData) {
       return false
     }
     isHoldingGlooWall = false
+    isHoldingFragGrenade = false
     isSitting = false
     isScoped = !isScoped
     if (isScoped) {
@@ -2211,6 +2235,7 @@ class GameSimulation(var world: WorldData) {
       return false
     }
     isHoldingGlooWall = true
+    isHoldingFragGrenade = false
     selectedSingleThrowableIsFrag = false
     isSitting = false
     isProne = false
@@ -2279,6 +2304,8 @@ class GameSimulation(var world: WorldData) {
     selectedSingleThrowableIsFrag = !selectedSingleThrowableIsFrag
     if (selectedSingleThrowableIsFrag) {
       isHoldingGlooWall = false
+    } else {
+      isHoldingFragGrenade = false
     }
     showBanner(if (selectedSingleThrowableIsFrag) "THROWABLE: FRAG GRENADE" else "THROWABLE: GLOO WALL")
     return selectedSingleThrowableIsFrag
@@ -2286,33 +2313,244 @@ class GameSimulation(var world: WorldData) {
 
   @Synchronized
   fun deployActiveSingleThrowable(): Boolean =
-    if (selectedSingleThrowableIsFrag) throwFragGrenade() else toggleArmGlooWall()
+    if (selectedSingleThrowableIsFrag) toggleArmFragGrenade() else toggleArmGlooWall()
+
+  @Synchronized
+  fun toggleArmFragGrenade(): Boolean {
+    if (!canActOnFootCombat() || isSwimming) {
+      isHoldingFragGrenade = false
+      return false
+    }
+    if (isHoldingFragGrenade) {
+      isHoldingFragGrenade = false
+      showBanner("FRAG GRENADE STOWED")
+      return false
+    }
+    if (playerReserveFragGrenades <= 0) {
+      showBanner("NO FRAG GRENADES LEFT")
+      return false
+    }
+    isHoldingFragGrenade = true
+    isHoldingGlooWall = false
+    selectedSingleThrowableIsFrag = true
+    isSitting = false
+    isProne = false
+    isScoped = false
+    sniperHoldScoping = false
+    isReloading = false
+    reloadElapsedSec = 0f
+    activeEmoteType = EmoteType.NONE
+    activeEmoteTimerSec = 0f
+    activeAttackMove = null
+    attackTimerSec = 0f
+    playerYawRad = normalizeAngleRad(camYawRad + PI.toFloat())
+    showBanner("FRAG IN HAND · AIM (MAX 30m) & TAP FIRE TO THROW")
+    return true
+  }
+
+  @Synchronized
+  fun computeFragGrenadeTrajectory(
+    originX: Float? = null,
+    originY: Float? = null,
+    originZ: Float? = null,
+    requireHolding: Boolean = true,
+  ): FragGrenadePreviewPose? {
+    if (requireHolding && (!isHoldingFragGrenade || !canActOnFootCombat() || isSwimming || playerReserveFragGrenades <= 0)) {
+      return null
+    }
+    val aimYaw = normalizeAngleRad(camYawRad + PI.toFloat())
+    val fwdX = sin(aimYaw)
+    val fwdZ = cos(aimYaw)
+    // Right-hand side of player in right-handed OpenGL (+Y up): cross(fwd, up) = (-cos(yaw), 0, sin(yaw))
+    val rightX = -cos(aimYaw)
+    val rightZ = sin(aimYaw)
+
+    val startX =
+      when {
+        originX != null && originX.isFinite() -> originX
+        lastFragHandWorldX.isFinite() -> lastFragHandWorldX
+        else -> playerX + rightX * 0.28f + fwdX * 0.36f
+      }
+    val startY =
+      when {
+        originY != null && originY.isFinite() -> originY
+        lastFragHandWorldY.isFinite() -> lastFragHandWorldY
+        else -> playerY + 1.32f - sitProgress * 0.30f
+      }
+    val startZ =
+      when {
+        originZ != null && originZ.isFinite() -> originZ
+        lastFragHandWorldZ.isFinite() -> lastFragHandWorldZ
+        else -> playerZ + rightZ * 0.28f + fwdZ * 0.36f
+      }
+
+    // Map camera pitch cleanly to throw distance inside [5m..30m] (never exceeds 30m).
+    // Pitch ~0.75 (looking down) -> 5m close drop; pitch <= -0.18 (level/slightly up) -> full 30m.
+    val pitchNorm = ((0.75f - camPitchRad) / 0.93f).coerceIn(0f, 1f)
+    val targetRange = (5.0f + pitchNorm * (FRAG_GRENADE_MAX_RANGE_M - 5.0f)).coerceIn(5.0f, FRAG_GRENADE_MAX_RANGE_M)
+    val horizSpeed = (10.5f + pitchNorm * 9.5f).coerceIn(10.5f, 20.0f)
+    val estTime = (targetRange / horizSpeed).coerceIn(0.45f, 1.85f)
+    val estTargetX = startX + fwdX * targetRange
+    val estTargetZ = startZ + fwdZ * targetRange
+    val estGroundY = computeGroundHeight(estTargetX, estTargetZ, playerY + 1.0f)
+    val launchVy =
+      (((estGroundY - startY) + 0.5f * FRAG_GRENADE_GRAVITY * estTime * estTime) / estTime)
+        .coerceIn(2.6f, 12.2f)
+    val launchVx = fwdX * horizSpeed
+    val launchVz = fwdZ * horizSpeed
+
+    val points = ArrayList<FragGrenadeTrajectoryPoint>(40)
+    points += FragGrenadeTrajectoryPoint(startX, startY, startZ)
+
+    var curX = startX
+    var curY = startY
+    var curZ = startZ
+    var curVy = launchVy
+    var landX = startX
+    var landY = startY
+    var landZ = startZ
+    var elapsed = 0f
+    val dtStep = 0.04f
+
+    for (step in 0 until 85) {
+      val nextVy = curVy - FRAG_GRENADE_GRAVITY * dtStep
+      val nx = curX + launchVx * dtStep
+      val ny = curY + nextVy * dtStep
+      val nz = curZ + launchVz * dtStep
+      val nextElapsed = elapsed + dtStep
+
+      val dxStart = nx - startX
+      val dzStart = nz - startZ
+      val horizDist = hypot(dxStart, dzStart)
+      if (horizDist >= FRAG_GRENADE_MAX_RANGE_M) {
+        val ratio = ((FRAG_GRENADE_MAX_RANGE_M - hypot(curX - startX, curZ - startZ)) /
+          (horizDist - hypot(curX - startX, curZ - startZ)).coerceAtLeast(1e-4f)).coerceIn(0f, 1f)
+        val cx = curX + (nx - curX) * ratio
+        val cz = curZ + (nz - curZ) * ratio
+        val cy = curY + (ny - curY) * ratio
+        val gY = computeGroundHeight(cx, cz, cy + 0.8f)
+        val clampedY = max(cy, gY + 0.08f)
+        points += FragGrenadeTrajectoryPoint(cx, clampedY, cz)
+        landX = cx
+        landZ = cz
+        landY = gY + 0.08f
+        elapsed += dtStep * ratio
+        break
+      }
+
+      // Check solid wall / building collision along this trajectory segment
+      val segDx = nx - curX
+      val segDz = nz - curZ
+      val segLenXZ = hypot(segDx, segDz).coerceAtLeast(1e-4f)
+      val rdx = segDx / segLenXZ
+      val rdz = segDz / segLenXZ
+      var wallHitT: Float? = null
+      for (box in world.aabbColliders) {
+        if (box.tag.contains("Sofa") || box.tag.contains("Table") || box.tag.contains("Bench")) continue
+        val tWall = intersectRayAabbXZ(curX, curZ, rdx, rdz, box.minX, box.minZ, box.maxX, box.maxZ)
+        if (tWall != null && tWall in 0f..segLenXZ && ny in box.minY..box.maxY) {
+          if (wallHitT == null || tWall < wallHitT) wallHitT = tWall
+        }
+      }
+      for (obox in world.orientedBoxColliders) {
+        val tWall = CollisionSolver.intersectRayOrientedBoxXZ(curX, curZ, rdx, rdz, obox)
+        if (tWall != null && tWall in 0f..segLenXZ && ny in obox.minY..obox.maxY) {
+          if (wallHitT == null || tWall < wallHitT) wallHitT = tWall
+        }
+      }
+      if (wallHitT != null) {
+        val f = (wallHitT / segLenXZ).coerceIn(0f, 1f)
+        val hx = curX + segDx * f
+        val hz = curZ + segDz * f
+        val hy = curY + (ny - curY) * f
+        points += FragGrenadeTrajectoryPoint(hx, hy, hz)
+        val gY = computeGroundHeight(hx, hz, hy + 0.5f)
+        landX = hx
+        landZ = hz
+        landY = gY + 0.08f
+        elapsed += dtStep * f
+        break
+      }
+
+      val groundY = computeGroundHeight(nx, nz, curY + 0.5f)
+      if (ny <= groundY + 0.08f) {
+        val prevClear = (curY - (groundY + 0.08f)).coerceAtLeast(0f)
+        val drop = (curY - ny).coerceAtLeast(1e-4f)
+        val f = (prevClear / drop).coerceIn(0f, 1f)
+        val lx = curX + (nx - curX) * f
+        val lz = curZ + (nz - curZ) * f
+        val ly = groundY + 0.08f
+        points += FragGrenadeTrajectoryPoint(lx, ly, lz)
+        landX = lx
+        landZ = lz
+        landY = ly
+        elapsed += dtStep * f
+        break
+      }
+
+      curX = nx
+      curY = ny
+      curZ = nz
+      curVy = nextVy
+      elapsed = nextElapsed
+      points += FragGrenadeTrajectoryPoint(curX, curY, curZ)
+      landX = curX
+      landY = groundY + 0.08f
+      landZ = curZ
+    }
+
+    val finalHorizRange = hypot(landX - startX, landZ - startZ).coerceIn(0f, FRAG_GRENADE_MAX_RANGE_M)
+    return FragGrenadePreviewPose(
+      startX = startX,
+      startY = startY,
+      startZ = startZ,
+      landX = landX,
+      landY = landY,
+      landZ = landZ,
+      vx = launchVx,
+      vy = launchVy,
+      vz = launchVz,
+      flightTimeSec = elapsed.coerceIn(0.25f, 2.2f),
+      horizontalRangeM = finalHorizRange,
+      points = points,
+    )
+  }
 
   @Synchronized
   fun throwFragGrenade(): Boolean {
     if (!canActOnFootCombat()) return false
     if (playerReserveFragGrenades <= 0) {
+      isHoldingFragGrenade = false
       showBanner("NO FRAG GRENADES LEFT")
       return false
     }
+    val aimYaw = normalizeAngleRad(camYawRad + PI.toFloat())
+    playerYawRad = aimYaw
+    val traj = computeFragGrenadeTrajectory(requireHolding = false)
     isHoldingGlooWall = false
+    isHoldingFragGrenade = false
     playerReserveFragGrenades--
     isSitting = false
     isProne = false
-    val yaw = if (isScoped) normalizeAngleRad(camYawRad + PI.toFloat()) else playerYawRad
-    val throwSpeed = 13.5f
-    val startX = playerX + sin(yaw) * 0.65f
-    val startY = playerY + 1.35f
-    val startZ = playerZ + cos(yaw) * 0.65f
+    isScoped = false
+    sniperHoldScoping = false
+    grenadeThrowAnimTimerSec = FRAG_GRENADE_THROW_ANIM_SEC
+    val startX = traj?.startX ?: (playerX + sin(aimYaw) * 0.65f)
+    val startY = traj?.startY ?: (playerY + 1.35f)
+    val startZ = traj?.startZ ?: (playerZ + cos(aimYaw) * 0.65f)
+    val launchVx = traj?.vx ?: (sin(aimYaw) * 13.5f)
+    val launchVy = traj?.vy ?: 5.4f
+    val launchVz = traj?.vz ?: (cos(aimYaw) * 13.5f)
+    val fuseSec = ((traj?.flightTimeSec ?: 1.0f) + 0.30f).coerceIn(1.25f, 1.85f)
     fragGrenades +=
       FragGrenadeState(
         x = startX,
         y = startY,
         z = startZ,
-        vx = sin(yaw) * throwSpeed,
-        vy = 5.4f,
-        vz = cos(yaw) * throwSpeed,
-        fuseSec = 1.25f,
+        vx = launchVx,
+        vy = launchVy,
+        vz = launchVz,
+        fuseSec = fuseSec,
       )
     onCombatSfx?.invoke(CombatSfxEvent.KICK)
     showBanner("FRAG GRENADE THROWN!")
@@ -2323,10 +2561,33 @@ class GameSimulation(var world: WorldData) {
     val iter = fragGrenades.iterator()
     while (iter.hasNext()) {
       val g = iter.next()
-      g.vy -= 14.5f * dt
-      g.x += g.vx * dt
-      g.y += g.vy * dt
-      g.z += g.vz * dt
+      val prevX = g.x
+      val prevZ = g.z
+      g.vy -= FRAG_GRENADE_GRAVITY * dt
+      var nextX = g.x + g.vx * dt
+      val nextY = g.y + g.vy * dt
+      var nextZ = g.z + g.vz * dt
+      val segDx = nextX - prevX
+      val segDz = nextZ - prevZ
+      val segLenXZ = hypot(segDx, segDz)
+      if (segLenXZ > 1e-4f) {
+        val rdx = segDx / segLenXZ
+        val rdz = segDz / segLenXZ
+        for (box in world.aabbColliders) {
+          if (box.tag.contains("Sofa") || box.tag.contains("Table") || box.tag.contains("Bench")) continue
+          val tWall = intersectRayAabbXZ(prevX, prevZ, rdx, rdz, box.minX, box.minZ, box.maxX, box.maxZ)
+          if (tWall != null && tWall in 0f..segLenXZ && nextY in box.minY..box.maxY) {
+            nextX = prevX + rdx * (tWall - 0.06f).coerceAtLeast(0f)
+            nextZ = prevZ + rdz * (tWall - 0.06f).coerceAtLeast(0f)
+            g.vx *= -0.28f
+            g.vz *= -0.28f
+            break
+          }
+        }
+      }
+      g.x = nextX
+      g.y = nextY
+      g.z = nextZ
       val groundY = computeGroundHeight(g.x, g.z, g.y + 0.5f)
       if (g.y <= groundY + 0.12f) {
         g.y = groundY + 0.12f
@@ -3357,6 +3618,7 @@ class GameSimulation(var world: WorldData) {
     equippedWeapon = weapon
     lastActiveFirearmSlotIndex = slotIdx
     isHoldingGlooWall = false
+    isHoldingFragGrenade = false
     isReloading = false
     reloadElapsedSec = 0f
     sniperHoldScoping = false
@@ -3373,6 +3635,7 @@ class GameSimulation(var world: WorldData) {
     val changed = equippedWeapon != WeaponType.FISTS
     equippedWeapon = WeaponType.FISTS
     isHoldingGlooWall = false
+    isHoldingFragGrenade = false
     isReloading = false
     reloadElapsedSec = 0f
     sniperHoldScoping = false
@@ -3393,6 +3656,7 @@ class GameSimulation(var world: WorldData) {
     equippedWeapon = ownedList[(curIdx + 1) % ownedList.size]
     syncWeaponSlots(equippedWeapon.takeIf { it != WeaponType.FISTS })
     isHoldingGlooWall = false
+    isHoldingFragGrenade = false
     isReloading = false
     reloadElapsedSec = 0f
     sniperHoldScoping = false
@@ -3428,6 +3692,7 @@ class GameSimulation(var world: WorldData) {
     equippedWeapon = targetWeapon
     syncWeaponSlots(targetWeapon)
     isHoldingGlooWall = false
+    isHoldingFragGrenade = false
     isSitting = false
     isProne = false
     isScoped = false
@@ -3449,6 +3714,7 @@ class GameSimulation(var world: WorldData) {
     activeBoat = null
     activeCarjack = null
     isHoldingGlooWall = false
+    isHoldingFragGrenade = false
     isSwimming = false
     isSitting = false
     isProne = false
@@ -4507,7 +4773,7 @@ class GameSimulation(var world: WorldData) {
     val pitch = if (insideEnclosed) camPitchRad.coerceIn(-0.82f, 0.42f) else camPitchRad.coerceIn(-1.20f, 1.08f)
     val sitLookDrop = sitProgress * 0.29f + proneProgress * 0.74f
     val groundY = if (abs(playerY - smoothedCamGroundY) > 5.0f) playerY else smoothedCamGroundY
-    val hasShoulderAimOffset = equippedWeapon != WeaponType.FISTS || isHoldingGlooWall
+    val hasShoulderAimOffset = equippedWeapon != WeaponType.FISTS || isHoldingGlooWall || isHoldingFragGrenade
     val shoulderRight = CAM_THIRD_PERSON_SHOULDER_OFFSET_M
     val shoulderRightX = cos(viewYaw) * shoulderRight
     val shoulderRightZ = -sin(viewYaw) * shoulderRight
@@ -5826,6 +6092,9 @@ class GameSimulation(var world: WorldData) {
     if (isHoldingGlooWall && (inWater || !canActOnFootCombat() || currentGlooWallCount() <= 0)) {
       isHoldingGlooWall = false
     }
+    if (isHoldingFragGrenade && (inWater || !canActOnFootCombat() || playerReserveFragGrenades <= 0)) {
+      isHoldingFragGrenade = false
+    }
 
     // Auto-aim body tracking:
     // - Unscoped: strictly within 5.0 m of enemy body
@@ -5833,6 +6102,7 @@ class GameSimulation(var world: WorldData) {
     if (
       !inWater &&
         !isHoldingGlooWall &&
+        !isHoldingFragGrenade &&
         !isPlayerKnockedDown &&
         equippedWeapon != WeaponType.FISTS &&
         fireDragUpIntensity < DRAG_HEADSHOT_THRESHOLD
@@ -5849,7 +6119,16 @@ class GameSimulation(var world: WorldData) {
       }
     }
 
-    if (isHoldingGlooWall && !inWater) {
+    if (isHoldingFragGrenade && !inWater) {
+      sniperHoldScoping = false
+      if (input.fireQueued) {
+        input.fireQueued = false
+        input.fireHeld = false
+        throwFragGrenade()
+      } else {
+        input.fireQueued = false
+      }
+    } else if (isHoldingGlooWall && !inWater) {
       sniperHoldScoping = false
       if (input.fireQueued) {
         input.fireQueued = false
@@ -5919,6 +6198,8 @@ class GameSimulation(var world: WorldData) {
 
     if (isPlayerKnockedDown) {
       isHoldingGlooWall = false
+      isHoldingFragGrenade = false
+      grenadeThrowAnimTimerSec = 0f
       isSitting = false
       isProne = false
       sitProgress = 0f
@@ -6056,7 +6337,7 @@ class GameSimulation(var world: WorldData) {
       candX += dirX * speed * rampScale * dt
       candZ += dirZ * speed * rampScale * dt
     } else {
-      if (isHoldingGlooWall && !isSitting && !isPlayerKnockedDown) {
+      if ((isHoldingGlooWall || isHoldingFragGrenade) && !isSitting && !isPlayerKnockedDown) {
         val aimYaw = normalizeAngleRad(camYawRad + PI.toFloat())
         playerYawRad = lerpAngleRad(playerYawRad, aimYaw, (dt * 14f).coerceAtMost(1f))
       }
@@ -8975,6 +9256,8 @@ class GameSimulation(var world: WorldData) {
       isReloading = isReloading,
       reloadProgress = if (isReloading) (reloadElapsedSec / reloadTotalSec).coerceIn(0f, 1f) else 0f,
       fragGrenadeCount = playerReserveFragGrenades,
+      isHoldingFragGrenade = isHoldingFragGrenade && playerReserveFragGrenades > 0 && canActOnFootCombat() && !isSwimming,
+      isThrowingGrenade = grenadeThrowAnimTimerSec > 0f,
       selectedSingleThrowableIsFrag = selectedSingleThrowableIsFrag,
       skillKellyCooldownSec = skillKellyCooldownSec,
       skillAlokActiveSec = skillAlokActiveSec,

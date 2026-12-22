@@ -2199,6 +2199,57 @@ class GameSimulationTest {
   }
 
   @Test
+  fun fragGrenadeAimTrajectoryClampsWithin30MetersAndTriggersThrowAnimation() {
+    val sim = GameSimulation(WorldBuilder.buildKeyBayside())
+    sim.isPlaying = true
+    sim.dropPhase = DropPhase.GROUND
+    sim.isGrounded = true
+    sim.playerX = 0f
+    sim.playerZ = 0f
+    sim.playerY = sim.computeGroundHeight(0f, 0f, 0f)
+    sim.camYawRad = kotlin.math.PI.toFloat() // aiming toward +Z
+    sim.camPitchRad = -0.35f // aiming high for max throw distance
+    sim.playerReserveFragGrenades = 3
+
+    // Arm frag grenade in hand
+    assertTrue(sim.toggleArmFragGrenade())
+    assertTrue(sim.isHoldingFragGrenade)
+    assertTrue(sim.snapshotHud(isMuted = false).isHoldingFragGrenade)
+
+    // Trajectory starts from exact hand coordinates and never exceeds 30.0m horizontally
+    val handX = sim.playerX - 0.25f
+    val handY = sim.playerY + 1.38f
+    val handZ = sim.playerZ + 0.35f
+    val highArc = sim.computeFragGrenadeTrajectory(originX = handX, originY = handY, originZ = handZ)
+    assertNotNull("Trajectory preview must exist while holding frag grenade", highArc)
+    requireNotNull(highArc)
+    assertTrue(highArc.points.size >= 4)
+    assertEquals(handX, highArc.points.first().x, 0.001f)
+    assertEquals(handY, highArc.points.first().y, 0.001f)
+    assertEquals(handZ, highArc.points.first().z, 0.001f)
+    assertTrue("High throw must stay within 30m (got ${highArc.horizontalRangeM})", highArc.horizontalRangeM <= 30.05f)
+    assertTrue("High throw should reach deep range (got ${highArc.horizontalRangeM})", highArc.horizontalRangeM > 18f)
+
+    // Steep downward aim pulls landing point much closer
+    sim.camPitchRad = 0.72f
+    val shortArc = sim.computeFragGrenadeTrajectory(originX = handX, originY = handY, originZ = handZ)
+    assertNotNull(shortArc)
+    requireNotNull(shortArc)
+    assertTrue(
+      "Downward aim must produce shorter arc (${shortArc.horizontalRangeM} < ${highArc.horizontalRangeM})",
+      shortArc.horizontalRangeM < highArc.horizontalRangeM,
+    )
+
+    // Tapping fire throws the grenade, launches throw animation, clears hold state, and consumes 1 grenade
+    sim.input.fireQueued = true
+    sim.step(0.02f)
+    assertFalse("Holding flag must clear after throwing", sim.isHoldingFragGrenade)
+    assertEquals(2, sim.playerReserveFragGrenades)
+    assertTrue("Throw animation timer must start", sim.grenadeThrowAnimTimerSec > 0.5f)
+    assertTrue("Thrown grenade projectile must spawn", sim.fragGrenades.isNotEmpty())
+  }
+
+  @Test
   fun freeFireInformationSettingsWorkInSimulationAndStore() {
     // 1. Verify exact Information tab defaults & resetInformationToDefaults
     val defaults = com.example.ui.hud.FreeFireSettingsData()

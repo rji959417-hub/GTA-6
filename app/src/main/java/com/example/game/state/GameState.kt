@@ -367,6 +367,27 @@ data class FragGrenadeState(
   val maxDamage: Float = 92f,
 )
 
+data class FragGrenadeTrajectoryPoint(
+  val x: Float,
+  val y: Float,
+  val z: Float,
+)
+
+data class FragGrenadePreviewPose(
+  val startX: Float,
+  val startY: Float,
+  val startZ: Float,
+  val landX: Float,
+  val landY: Float,
+  val landZ: Float,
+  val vx: Float,
+  val vy: Float,
+  val vz: Float,
+  val flightTimeSec: Float,
+  val horizontalRangeM: Float,
+  val points: List<FragGrenadeTrajectoryPoint>,
+)
+
 data class VehicleRuntimeState(
   val id: String,
   val displayName: String,
@@ -807,6 +828,8 @@ data class HudSnapshot(
   val isReloading: Boolean = false,
   val reloadProgress: Float = 0f,
   val fragGrenadeCount: Int = 2,
+  val isHoldingFragGrenade: Boolean = false,
+  val isThrowingGrenade: Boolean = false,
   val selectedSingleThrowableIsFrag: Boolean = false,
   val skillKellyCooldownSec: Float = 0f,
   val skillAlokActiveSec: Float = 0f,

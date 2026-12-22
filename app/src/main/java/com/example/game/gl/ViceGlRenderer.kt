@@ -158,6 +158,11 @@ class ViceGlRenderer(
   private val lootGrenadeRingColor = floatArrayOf(0.96f, 0.36f, 0.24f)
   private val lootAmmoBoxColor = floatArrayOf(0.24f, 0.32f, 0.22f)
   private val lootGrenadeBodyColor = floatArrayOf(0.22f, 0.34f, 0.22f)
+  private val fragPinRedColor = floatArrayOf(1.0f, 0.14f, 0.14f)
+  private val fragArcRedColor = floatArrayOf(1.0f, 0.10f, 0.10f)
+  private val fragArcCoreColor = floatArrayOf(1.0f, 0.38f, 0.26f)
+  private val fragHandLocalVec = FloatArray(4)
+  private val fragHandWorldVec = FloatArray(4)
 
   private lateinit var worldShader: ShaderProgram
   private lateinit var shadowShader: ShaderProgram
@@ -263,6 +268,7 @@ class ViceGlRenderer(
   private val glooSnapshotScratch = ArrayList<com.example.game.state.GlooWallState>(16)
   private val smokeSnapshotScratch = ArrayList<com.example.game.state.SkydiveSmokePuff>(32)
   private val lootSnapshotScratch = ArrayList<com.example.game.state.WorldLootItem>(48)
+  private val fragSnapshotScratch = ArrayList<com.example.game.state.FragGrenadeState>(8)
   private var frameCounter = 0
   private var lastFrameDtSec = 0.016f
 
@@ -2641,6 +2647,24 @@ class ViceGlRenderer(
             sim.activeVehicle == null &&
             sim.dropPhase == DropPhase.GROUND &&
             !sim.isPlayerEliminated
+        val holdingFrag3d =
+          !holdingGloo3d &&
+            sim.isHoldingFragGrenade &&
+            !sim.isSwimming &&
+            sim.activeVehicle == null &&
+            sim.dropPhase == DropPhase.GROUND &&
+            !sim.isPlayerEliminated &&
+            sim.playerReserveFragGrenades > 0
+        if (holdingFrag3d || sim.grenadeThrowAnimTimerSec > 0f) {
+          fragHandLocalVec[0] = glbHero.rightHandLocalPos[0]
+          fragHandLocalVec[1] = glbHero.rightHandLocalPos[1] - 0.02f
+          fragHandLocalVec[2] = glbHero.rightHandLocalPos[2] + 0.05f
+          fragHandLocalVec[3] = 1f
+          Matrix.multiplyMV(fragHandWorldVec, 0, glbPlayerMat, 0, fragHandLocalVec, 0)
+          sim.lastFragHandWorldX = fragHandWorldVec[0]
+          sim.lastFragHandWorldY = fragHandWorldVec[1]
+          sim.lastFragHandWorldZ = fragHandWorldVec[2]
+        }
         val armoryCharacterActive = sim.isGunShopOpen && sim.armoryPreviewMode != ArmoryPreviewMode.GUN_ONLY
         val effectiveWeapon =
           if (armoryCharacterActive) {
@@ -2650,6 +2674,8 @@ class ViceGlRenderer(
           }
         val showWeaponIn3d =
           !holdingGloo3d &&
+            !holdingFrag3d &&
+            sim.grenadeThrowAnimTimerSec <= 0f &&
             !sim.isSwimming &&
             effectiveWeapon != WeaponType.FISTS &&
             (sim.isPlaying || sim.showGunInLobby || armoryCharacterActive)
@@ -2676,6 +2702,35 @@ class ViceGlRenderer(
           Matrix.scaleM(tmpMat, 0, glbGunWorldMat, 0, 0.110f, 0.030f, 0.110f)
           GLES20.glUniformMatrix4fv(uModel, 1, false, tmpMat, 0)
           boxMesh.draw()
+          GLES20.glUniform1f(uEmissive, 0f)
+        } else if (holdingFrag3d) {
+          // 3D olive-green pineapple frag grenade held in player's right hand with glowing red pin/fuse cap
+          Matrix.setIdentityM(glbGunLocalMat, 0)
+          Matrix.translateM(
+            glbGunLocalMat,
+            0,
+            glbHero.rightHandLocalPos[0],
+            glbHero.rightHandLocalPos[1] - 0.02f,
+            glbHero.rightHandLocalPos[2] + 0.05f,
+          )
+          Matrix.multiplyMM(glbGunWorldMat, 0, glbPlayerMat, 0, glbGunLocalMat, 0)
+          GLES20.glUniform1f(worldShader.loc("uUseBaseTex"), 0f)
+          GLES20.glUniform1i(uMaterialType, MaterialSurface.SLATE.id)
+          GLES20.glUniform1f(uEmissive, 0.08f)
+          GLES20.glUniform1f(uMetallic, 0.45f)
+          GLES20.glUniform1f(uRoughness, 0.34f)
+          GLES20.glUniform3fv(uBaseColor, 1, lootGrenadeBodyColor, 0)
+          Matrix.scaleM(tmpMat, 0, glbGunWorldMat, 0, 0.105f, 0.135f, 0.105f)
+          GLES20.glUniformMatrix4fv(uModel, 1, false, tmpMat, 0)
+          sphereMesh.draw()
+          // Glowing red spoon/pin top ring so grenade reads immediately in hand
+          GLES20.glUniform1i(uMaterialType, MaterialSurface.EMISSIVE.id)
+          GLES20.glUniform1f(uEmissive, 1.35f)
+          GLES20.glUniform3fv(uBaseColor, 1, fragPinRedColor, 0)
+          Matrix.translateM(tmpMat, 0, glbGunWorldMat, 0, 0f, 0.085f, 0f)
+          Matrix.scaleM(tmpMat, 0, tmpMat, 0, 0.055f, 0.045f, 0.055f)
+          GLES20.glUniformMatrix4fv(uModel, 1, false, tmpMat, 0)
+          cylinderMesh.draw()
           GLES20.glUniform1f(uEmissive, 0f)
         } else if (
           sim.activeVehicle == null &&
@@ -2987,6 +3042,42 @@ class ViceGlRenderer(
         GLES20.glUniform1f(uEmissive, (if (sp.isParticle) 2.55f else 1.85f) * fade)
         GLES20.glUniform3fv(uBaseColor, 1, sp.color, 0)
         if (sp.isParticle) boxMesh.draw() else sphereMesh.draw()
+      }
+      GLES20.glUniform1f(uEmissive, 0f)
+    }
+
+    // Active thrown frag grenades in flight / bouncing on ground with blinking red fuse light
+    fragSnapshotScratch.clear()
+    synchronized(sim) { fragSnapshotScratch.addAll(sim.fragGrenades) }
+    if (fragSnapshotScratch.isNotEmpty()) {
+      for (g in fragSnapshotScratch) {
+        if (!isSphereInFrustum(g.x, g.y, g.z, 1.0f)) continue
+        val spinDeg = (sim.worldTimeSec * 420f) % 360f
+        Matrix.setIdentityM(modelMat, 0)
+        Matrix.translateM(modelMat, 0, g.x, g.y, g.z)
+        Matrix.rotateM(modelMat, 0, spinDeg, 1f, 0.45f, 0.2f)
+        Matrix.scaleM(modelMat, 0, 0.13f, 0.17f, 0.13f)
+        GLES20.glUniformMatrix4fv(uModel, 1, false, modelMat, 0)
+        GLES20.glUniform1i(uMaterialType, MaterialSurface.SLATE.id)
+        GLES20.glUniform1f(uMetallic, 0.48f)
+        GLES20.glUniform1f(uRoughness, 0.34f)
+        GLES20.glUniform1f(uEmissive, 0.10f)
+        GLES20.glUniform3fv(uBaseColor, 1, lootGrenadeBodyColor, 0)
+        sphereMesh.draw()
+
+        // Blinking red fuse warning beacon (blinks faster as fuse nears 0)
+        val blinkRate = if (g.fuseSec < 0.6f) 26f else 12f
+        val blinkOn = kotlin.math.sin(sim.worldTimeSec * blinkRate) > -0.15f
+        if (blinkOn) {
+          Matrix.setIdentityM(modelMat, 0)
+          Matrix.translateM(modelMat, 0, g.x, g.y + 0.11f, g.z)
+          Matrix.scaleM(modelMat, 0, 0.08f, 0.08f, 0.08f)
+          GLES20.glUniformMatrix4fv(uModel, 1, false, modelMat, 0)
+          GLES20.glUniform1i(uMaterialType, MaterialSurface.EMISSIVE.id)
+          GLES20.glUniform1f(uEmissive, 2.8f)
+          GLES20.glUniform3fv(uBaseColor, 1, fragPinRedColor, 0)
+          sphereMesh.draw()
+        }
       }
       GLES20.glUniform1f(uEmissive, 0f)
     }
@@ -4684,6 +4775,117 @@ class ViceGlRenderer(
       boxMesh.draw()
     }
 
+    // PUBG-style glowing red frag grenade trajectory arc (from held hand position up to 30m max) + landing ring
+    val fragPreview =
+      synchronized(sim) {
+        if (!sim.isHoldingFragGrenade || sim.isSwimming || sim.activeVehicle != null || sim.dropPhase != DropPhase.GROUND || sim.isPlayerEliminated) {
+          null
+        } else {
+          sim.computeFragGrenadeTrajectory(
+            originX = if (sim.lastFragHandWorldX.isFinite()) sim.lastFragHandWorldX else null,
+            originY = if (sim.lastFragHandWorldY.isFinite()) sim.lastFragHandWorldY else null,
+            originZ = if (sim.lastFragHandWorldZ.isFinite()) sim.lastFragHandWorldZ else null,
+            requireHolding = true,
+          )
+        }
+      }
+    if (fragPreview != null && fragPreview.points.size >= 2) {
+      val pulse = 0.5f + 0.5f * kotlin.math.sin(sim.worldTimeSec * 6.5f)
+      if (uUseBaseTexGlass >= 0) {
+        GLES20.glUniform1f(uUseBaseTexGlass, 0f)
+      }
+      GLES20.glUniform1i(uMaterialType, MaterialSurface.EMISSIVE.id)
+      GLES20.glUniform1f(uMetallic, 0f)
+      GLES20.glUniform1f(uRoughness, 0.16f)
+
+      val pts = fragPreview.points
+      // Draw continuous bright red curved line segments starting straight from the grenade in hand
+      for (i in 0 until pts.size - 1) {
+        val p0 = pts[i]
+        val p1 = pts[i + 1]
+        val dx = p1.x - p0.x
+        val dy = p1.y - p0.y
+        val dz = p1.z - p0.z
+        val segLen = hypot(hypot(dx, dz), dy)
+        if (segLen < 0.02f) continue
+        val midX = (p0.x + p1.x) * 0.5f
+        val midY = (p0.y + p1.y) * 0.5f
+        val midZ = (p0.z + p1.z) * 0.5f
+        val yawDeg = Math.toDegrees(atan2(dx.toDouble(), dz.toDouble())).toFloat()
+        val pitchDeg = -Math.toDegrees(asin((dy / segLen).coerceIn(-1f, 1f).toDouble())).toFloat()
+
+        // Outer soft red glow ribbon
+        GLES20.glUniform1f(uEmissive, 2.25f + 0.45f * pulse)
+        GLES20.glUniform1f(uAlpha, 0.62f)
+        GLES20.glUniform3fv(uBaseColor, 1, fragArcRedColor, 0)
+        Matrix.setIdentityM(modelMat, 0)
+        Matrix.translateM(modelMat, 0, midX, midY, midZ)
+        Matrix.rotateM(modelMat, 0, yawDeg, 0f, 1f, 0f)
+        Matrix.rotateM(modelMat, 0, pitchDeg, 1f, 0f, 0f)
+        Matrix.scaleM(modelMat, 0, 0.09f, 0.055f, segLen * 1.06f)
+        GLES20.glUniformMatrix4fv(uModel, 1, false, modelMat, 0)
+        boxMesh.draw()
+
+        // Inner bright red-coral core line
+        GLES20.glUniform1f(uEmissive, 2.95f)
+        GLES20.glUniform1f(uAlpha, 0.94f)
+        GLES20.glUniform3fv(uBaseColor, 1, fragArcCoreColor, 0)
+        Matrix.setIdentityM(modelMat, 0)
+        Matrix.translateM(modelMat, 0, midX, midY, midZ)
+        Matrix.rotateM(modelMat, 0, yawDeg, 0f, 1f, 0f)
+        Matrix.rotateM(modelMat, 0, pitchDeg, 1f, 0f, 0f)
+        Matrix.scaleM(modelMat, 0, 0.036f, 0.028f, segLen * 1.05f)
+        GLES20.glUniformMatrix4fv(uModel, 1, false, modelMat, 0)
+        boxMesh.draw()
+      }
+
+      // Origin dot right at the grenade in hand so arc clearly locks onto the hand
+      GLES20.glUniform1f(uEmissive, 2.6f)
+      GLES20.glUniform1f(uAlpha, 0.92f)
+      GLES20.glUniform3fv(uBaseColor, 1, fragArcRedColor, 0)
+      setBoxModel(fragPreview.startX, fragPreview.startY, fragPreview.startZ, 0.14f, 0.14f, 0.14f, 0f)
+      GLES20.glUniformMatrix4fv(uModel, 1, false, modelMat, 0)
+      sphereMesh.draw()
+
+      // PUBG-style red landing target circle + center dot on ground at impact point
+      val lx = fragPreview.landX
+      val ly = fragPreview.landY + 0.04f
+      val lz = fragPreview.landZ
+      val ringRadius = 0.72f + 0.08f * pulse
+      val ringSegs = 20
+      val segChord = (2.0 * kotlin.math.PI * ringRadius / ringSegs).toFloat() * 1.12f
+      GLES20.glUniform1f(uEmissive, 2.6f + 0.5f * pulse)
+      GLES20.glUniform1f(uAlpha, 0.88f)
+      GLES20.glUniform3fv(uBaseColor, 1, fragArcRedColor, 0)
+      for (s in 0 until ringSegs) {
+        val angRad = (s.toFloat() / ringSegs.toFloat()) * (2f * kotlin.math.PI.toFloat())
+        val rx = lx + kotlin.math.sin(angRad) * ringRadius
+        val rz = lz + kotlin.math.cos(angRad) * ringRadius
+        val tangYawDeg = Math.toDegrees((angRad + kotlin.math.PI * 0.5).toDouble()).toFloat()
+        setBoxModel(rx, ly, rz, 0.075f, 0.045f, segChord, tangYawDeg)
+        GLES20.glUniformMatrix4fv(uModel, 1, false, modelMat, 0)
+        boxMesh.draw()
+      }
+
+      // Inner translucent red danger disc at landing point
+      GLES20.glUniform1f(uEmissive, 1.5f)
+      GLES20.glUniform1f(uAlpha, 0.24f + 0.08f * pulse)
+      setBoxModel(lx, ly - 0.015f, lz, ringRadius * 1.9f, 0.02f, ringRadius * 1.9f, 0f)
+      GLES20.glUniformMatrix4fv(uModel, 1, false, modelMat, 0)
+      cylinderMesh.draw()
+
+      // Solid bright center landing dot
+      GLES20.glUniform1f(uEmissive, 3.0f)
+      GLES20.glUniform1f(uAlpha, 0.96f)
+      GLES20.glUniform3fv(uBaseColor, 1, fragArcCoreColor, 0)
+      setBoxModel(lx, ly + 0.02f, lz, 0.24f, 0.06f, 0.24f, 0f)
+      GLES20.glUniformMatrix4fv(uModel, 1, false, modelMat, 0)
+      cylinderMesh.draw()
+
+      GLES20.glUniform1f(uEmissive, 0f)
+      GLES20.glUniform1f(uAlpha, 1f)
+    }
+
     // Call of Duty / Free Fire-style volumetric skydive, jump & parachute smoke trail
     smokeSnapshotScratch.clear()
     synchronized(sim) { smokeSnapshotScratch.addAll(sim.skydiveSmokePuffs) }
@@ -5312,6 +5514,7 @@ class ViceGlRenderer(
       landingProgress = sim.landingReactionProgress,
       inLobby = !sim.isPlaying,
       activeEmote = sim.activeEmoteType,
+      isThrowingGrenade = sim.grenadeThrowAnimTimerSec > 0f,
     )
     GlbGpuModel.computePlayerTransform(
       outMatrix = glbPlayerMat,

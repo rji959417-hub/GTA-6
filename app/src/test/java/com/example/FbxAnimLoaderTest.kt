@@ -776,6 +776,54 @@ class FbxAnimLoaderTest {
   }
 
   @Test
+  fun runAndThrowGrenadeFbxParsesAndDrivesThrowAnimation() {
+    val rootDir = listOf(java.io.File("."), java.io.File("..")).firstOrNull {
+      java.io.File(it, "Run And Throw Grenade.fbx").isFile
+    } ?: return
+
+    val grenadeFile = java.io.File(rootDir, "Run And Throw Grenade.fbx")
+    val grenadeClip = FbxAnimLoader.parseFbxBytes(grenadeFile.readBytes(), fallbackName = "Run And Throw Grenade.fbx")
+
+    assertTrue("Run And Throw Grenade.fbx duration must be > 0.2s (got ${grenadeClip.durationSec})", grenadeClip.durationSec > 0.2f)
+    assertTrue("Run And Throw Grenade.fbx must contain >= 50 Mixamo bones (got ${grenadeClip.orderedBones.size})", grenadeClip.orderedBones.size >= 50)
+    assertTrue("Run And Throw Grenade.fbx must have curve tracks", grenadeClip.hasCurveTracks())
+
+    val s0 = grenadeClip.sampleDirectSkeleton(0f, mode = FbxPoseMode.GRENADE_THROW, loop = false, turnBankNorm = 0f, preserveWeaponArms = false)
+    val sMid = grenadeClip.sampleDirectSkeleton(grenadeClip.durationSec * 0.5f, mode = FbxPoseMode.GRENADE_THROW, loop = false, turnBankNorm = 0f, preserveWeaponArms = false)
+    val sEnd = grenadeClip.sampleDirectSkeleton(grenadeClip.durationSec, mode = FbxPoseMode.GRENADE_THROW, loop = false, turnBankNorm = 0f, preserveWeaponArms = false)
+    println("FBX_CHECK Run And Throw Grenade.fbx dur=${grenadeClip.durationSec}s bones=${grenadeClip.orderedBones.size} hipsDeltaY=[${s0.hipsDeltaY}, ${sMid.hipsDeltaY}, ${sEnd.hipsDeltaY}]")
+    assertTrue("Run And Throw Grenade.fbx hipsDeltaY must stay finite", s0.hipsDeltaY.isFinite() && sMid.hipsDeltaY.isFinite() && sEnd.hipsDeltaY.isFinite())
+
+    val mixer = CharacterAnimationMixer(mapOf(FbxAnimKey.GRENADE_THROW to grenadeClip))
+    val basePose = com.example.game.gl.GlbGpuModel.buildHumanoidPose(
+      walkCycle = 0f,
+      speedNorm = 0.6f,
+      isSprinting = true,
+      isSwimming = false,
+      fallProgress = 0f,
+      worldTimeSec = 0f,
+    )
+
+    repeat(10) {
+      mixer.updateAndEvaluatePose(
+        dtSec = 0.03f,
+        basePose = basePose,
+        speedNorm = 0.6f,
+        isMovingOnFoot = true,
+        isShooting = false,
+        hasSpecialOverride = false,
+        equippedWeapon = WeaponType.AK47,
+        aimNorm = 0f,
+        isThrowingGrenade = true,
+      )
+    }
+    assertEquals(FbxAnimKey.GRENADE_THROW, mixer.currentKey)
+    assertTrue("GRENADE_THROW must not mark crouch/prone active", !mixer.isDirectCrouchOrProneActive)
+    assertTrue("GRENADE_THROW must use its own throwing arms (preserveWeaponArms=false)", mixer.activeDirectSample?.preserveWeaponArms == false)
+    assertEquals("GRENADE_THROW must not apply Rifle Idle arm overlay", null, mixer.activeDirectSample?.weaponArmOverlayMats)
+  }
+
+  @Test
   fun sniperFireRifleFbxParsesAndDrivesStandingMarksmanShots() {
     val rootDir = listOf(java.io.File("."), java.io.File("..")).firstOrNull {
       java.io.File(it, "Fire Rifle.fbx").isFile &&

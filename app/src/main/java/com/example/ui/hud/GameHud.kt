@@ -1258,7 +1258,7 @@ fun ViceHorizonScreen(
               scale = panelScale,
               onClick = {
                 haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                sim.throwFragGrenade()
+                sim.toggleArmFragGrenade()
                 onHudForceRefresh()
               },
             )
@@ -1933,6 +1933,7 @@ fun ViceHorizonScreen(
               glooWallCount = hud.glooWallCount,
               isHoldingGlooWall = hud.isHoldingGlooWall,
               fragGrenadeCount = hud.fragGrenadeCount,
+              isHoldingFragGrenade = hud.isHoldingFragGrenade,
               throwableSlotMode = settingsData.throwableSlotMode,
               selectedSingleThrowableIsFrag = hud.selectedSingleThrowableIsFrag,
               quickWeaponSwitchVisible = settingsData.quickWeaponSwitchButton,
@@ -2009,7 +2010,7 @@ fun ViceHorizonScreen(
               },
               onThrowFragTap = {
                 haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                sim.throwFragGrenade()
+                sim.toggleArmFragGrenade()
                 onHudForceRefresh()
               },
               onToggleSingleThrowableTap = {

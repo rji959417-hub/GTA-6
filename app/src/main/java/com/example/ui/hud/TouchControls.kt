@@ -634,6 +634,7 @@ fun OnFootActionPad(
   glooWallCount: Int = 0,
   isHoldingGlooWall: Boolean = false,
   fragGrenadeCount: Int = 0,
+  isHoldingFragGrenade: Boolean = false,
   throwableSlotMode: String = "Single Slot",
   selectedSingleThrowableIsFrag: Boolean = false,
   quickWeaponSwitchVisible: Boolean = false,
@@ -810,10 +811,12 @@ fun OnFootActionPad(
         val fragD = (44f * fragScale).dp
         FreeFireGlyphTapCircle(
           glyph = FreeFireHudGlyph.GRENADE_PINEAPPLE,
-          contentDesc = "Frag Grenade",
+          contentDesc = if (isHoldingFragGrenade) "Stow Frag Grenade" else "Hold Frag Grenade",
           onClick = onThrowFragTap,
           diameter = fragD,
           badgeText = "$fragGrenadeCount",
+          isActive = isHoldingFragGrenade,
+          activeAccent = Color(0xFFFF2A2A),
           modifier =
             Modifier.align(Alignment.BottomEnd)
               .offset(
@@ -859,14 +862,16 @@ fun OnFootActionPad(
             )
             .hudElementOffset(HudElementId.GLOO_WALL, hudConfig, containerWidthPx, containerHeightPx),
       ) {
-        val activeFrag = !isHoldingGlooWall && ((selectedSingleThrowableIsFrag && fragGrenadeCount > 0) || glooWallCount <= 0)
+        val activeFrag = !isHoldingGlooWall && (isHoldingFragGrenade || (selectedSingleThrowableIsFrag && fragGrenadeCount > 0) || glooWallCount <= 0)
         if (activeFrag) {
           FreeFireGlyphTapCircle(
             glyph = FreeFireHudGlyph.GRENADE_PINEAPPLE,
-            contentDesc = "Frag Grenade",
+            contentDesc = if (isHoldingFragGrenade) "Stow Frag Grenade" else "Hold Frag Grenade",
             onClick = onThrowFragTap,
             diameter = itemD,
             badgeText = "$fragGrenadeCount",
+            isActive = isHoldingFragGrenade,
+            activeAccent = Color(0xFFFF2A2A),
             testTagName = "frag_grenade_button",
           )
         } else {
@@ -946,6 +951,7 @@ fun OnFootActionPad(
       diameter = shootD,
       isFistMode = (equippedWeapon == WeaponType.FISTS),
       isGlooPlaceMode = isHoldingGlooWall,
+      isGrenadeThrowMode = isHoldingFragGrenade,
       accentColor = Color(equippedWeapon.accentColorHex),
       modifier =
         Modifier.align(Alignment.BottomEnd)
@@ -1144,6 +1150,7 @@ fun FreeFireFireHoldCircle(
   diameter: Dp = 74.dp,
   isFistMode: Boolean = false,
   isGlooPlaceMode: Boolean = false,
+  isGrenadeThrowMode: Boolean = false,
   accentColor: Color = Color(0xFFFFB400),
   onDragDelta: (Float, Float) -> Unit = { _, _ -> },
   testTagName: String = "fire_button",
@@ -1157,7 +1164,13 @@ fun FreeFireFireHoldCircle(
   val scope = rememberCoroutineScope()
   val density = androidx.compose.ui.platform.LocalDensity.current
   val maxOffsetPx = remember(diameter, density) { with(density) { (diameter * 0.5f).toPx() } * FIRE_DRAG_MAX_RADIUS }
-  val effectiveAccent = if (isGlooPlaceMode) ElectricCyan else accentColor
+  val grenadeRed = Color(0xFFFF2A2A)
+  val effectiveAccent =
+    when {
+      isGrenadeThrowMode -> grenadeRed
+      isGlooPlaceMode -> ElectricCyan
+      else -> accentColor
+    }
   val buttonScale by
     animateFloatAsState(
       targetValue = if (pressed) 1.05f else 1.0f,
@@ -1168,7 +1181,7 @@ fun FreeFireFireHoldCircle(
   val latestOnPressChange by rememberUpdatedState(onPressChange)
   val latestOnDragDelta by rememberUpdatedState(onDragDelta)
   val latestIsFist by rememberUpdatedState(isFistMode)
-  val latestGlooMode by rememberUpdatedState(isGlooPlaceMode)
+  val latestGlooMode by rememberUpdatedState(isGlooPlaceMode || isGrenadeThrowMode)
   val latestMaxOffsetPx by rememberUpdatedState(maxOffsetPx)
 
   fun animateButtonHome(fromX: Float, fromY: Float) {
@@ -1306,6 +1319,8 @@ fun FreeFireFireHoldCircle(
             .clip(CircleShape)
             .background(
               when {
+                isGrenadeThrowMode && pressed -> grenadeRed.copy(alpha = 0.48f)
+                isGrenadeThrowMode -> grenadeRed.copy(alpha = 0.28f)
                 isGlooPlaceMode && pressed -> ElectricCyan.copy(alpha = 0.46f)
                 isGlooPlaceMode -> ElectricCyan.copy(alpha = 0.24f)
                 pressed -> effectiveAccent.copy(alpha = 0.34f)
@@ -1313,9 +1328,10 @@ fun FreeFireFireHoldCircle(
               }
             )
             .border(
-              width = if (pressed || isGlooPlaceMode) 2.2.dp else 1.4.dp,
+              width = if (pressed || isGlooPlaceMode || isGrenadeThrowMode) 2.2.dp else 1.4.dp,
               color =
                 when {
+                  isGrenadeThrowMode -> grenadeRed
                   isGlooPlaceMode -> ElectricCyan
                   pressed -> effectiveAccent
                   else -> Color.White.copy(alpha = 0.46f)
@@ -1328,14 +1344,27 @@ fun FreeFireFireHoldCircle(
           modifier =
             Modifier.size(diameter * 0.74f)
               .clip(CircleShape)
-              .background(if (isGlooPlaceMode) Color(0xFF102A36).copy(alpha = 0.84f) else Color(0xFF1C212A).copy(alpha = 0.70f))
+              .background(
+                when {
+                  isGrenadeThrowMode -> Color(0xFF3A1012).copy(alpha = 0.88f)
+                  isGlooPlaceMode -> Color(0xFF102A36).copy(alpha = 0.84f)
+                  else -> Color(0xFF1C212A).copy(alpha = 0.70f)
+                }
+              )
               .border(
                 1.dp,
-                if (isGlooPlaceMode || pressed) effectiveAccent.copy(alpha = 0.78f) else Color.White.copy(alpha = 0.25f),
+                if (isGlooPlaceMode || isGrenadeThrowMode || pressed) effectiveAccent.copy(alpha = 0.82f) else Color.White.copy(alpha = 0.25f),
                 CircleShape,
               ),
         ) {
           when {
+            isGrenadeThrowMode -> {
+              FreeFireHudGlyphIcon(
+                glyph = FreeFireHudGlyph.GRENADE_PINEAPPLE,
+                tint = Color(0xFFFFE5E5),
+                modifier = Modifier.size(diameter * 0.46f),
+              )
+            }
             isGlooPlaceMode -> {
               Icon(
                 imageVector = Icons.Filled.Shield,
