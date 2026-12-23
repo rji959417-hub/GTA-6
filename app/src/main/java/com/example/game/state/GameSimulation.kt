@@ -58,7 +58,7 @@ const val DRAG_HEADSHOT_MIN_STEP_PX: Float = 2.6f
 const val DRAG_HEADSHOT_THRESHOLD: Float = 0.55f
 const val MIN_PLAYER_HEADSHOT_DAMAGE: Float = 105f
 const val FRAG_GRENADE_MAX_RANGE_M: Float = 30.0f
-const val MAX_COMBAT_RANGE_M: Float = 50.0f
+const val MAX_COMBAT_RANGE_M: Float = 70.0f
 const val FRAG_GRENADE_GRAVITY: Float = 14.5f
 const val FRAG_GRENADE_THROW_ANIM_SEC: Float = 1.78f
 
@@ -9337,7 +9337,12 @@ class GameSimulation(var world: WorldData) {
       boatsMapPos = boats.map { Triple(it.id, it.x, it.z) },
       pedestriansMapPos =
         pedestrians
-          .filter { it.reactionState != NpcReactionState.KNOCKED_DOWN && !it.isFriend && !it.isRivalFighter }
+          .filter {
+            it.reactionState != NpcReactionState.KNOCKED_DOWN &&
+              !it.isFriend &&
+              !it.isRivalFighter &&
+              hypot(it.x - playerX, it.z - playerZ) <= MAX_COMBAT_RANGE_M
+          }
           .map {
             Triple(
               it.x,
@@ -9378,7 +9383,12 @@ class GameSimulation(var world: WorldData) {
         },
       rivalsMapPos =
         pedestrians
-          .filter { (it.isRivalFighter || it.weapon != WeaponType.FISTS) && it.reactionState != NpcReactionState.KNOCKED_DOWN && !it.isFriend }
+          .filter {
+            (it.isRivalFighter || it.weapon != WeaponType.FISTS) &&
+              it.reactionState != NpcReactionState.KNOCKED_DOWN &&
+              !it.isFriend &&
+              hypot(it.x - playerX, it.z - playerZ) <= MAX_COMBAT_RANGE_M
+          }
           .map { Pair(it.x, it.z) },
       isPlayerEliminated = isPlayerEliminated,
       isMatchWon = isMatchWon,

@@ -488,11 +488,14 @@ class BattleRoyaleBotController(private val sim: GameSimulation) {
     if (playerEligible) {
       val d = CollisionSolver.distXZ(ped.x, ped.z, sim.playerX, sim.playerZ)
       val maxDetect =
-        if (ped.reactionState == NpcReactionState.FIGHTING_BACK || ped.isHostileTarget) weaponDetectRange + 6f
-        else weaponDetectRange
+        kotlin.math.min(
+          MAX_COMBAT_RANGE_M,
+          if (ped.reactionState == NpcReactionState.FIGHTING_BACK || ped.isHostileTarget) weaponDetectRange + 6f
+          else weaponDetectRange,
+        )
       if (d <= maxDetect && abs(ped.y - sim.playerY) < 9.5f) {
         val los = sim.hasLineOfSight(ped.x, ped.y + 1.35f, ped.z, sim.playerX, sim.playerY + 1.25f, sim.playerZ)
-        if (los || ped.isHostileTarget || ped.reactionState == NpcReactionState.FIGHTING_BACK) {
+        if (los) {
           val hpBias = if (sim.playerHealth < 120f) 0.78f else 1.0f
           val score = d * (if (los) 0.80f else 1.25f) * hpBias
           bestScore = score
@@ -510,9 +513,9 @@ class BattleRoyaleBotController(private val sim: GameSimulation) {
         val otherIsArmedOrRival = other.isFriend || other.isRivalFighter || other.weapon != WeaponType.FISTS || other.id == ped.targetEnemyBotId
         if (!otherIsArmedOrRival) continue
         val d = CollisionSolver.distXZ(ped.x, ped.z, other.x, other.z)
-        if (d > weaponDetectRange || abs(ped.y - other.y) > 7.5f) continue
+        if (d > kotlin.math.min(weaponDetectRange, MAX_COMBAT_RANGE_M) || abs(ped.y - other.y) > 7.5f) continue
         val los = sim.hasLineOfSight(ped.x, ped.y + 1.35f, ped.z, other.x, other.y + 1.25f, other.z)
-        if (!los && ped.targetEnemyBotId != other.id) continue
+        if (!los) continue
         val hpBias = if (other.hp < 90f) 0.75f else 1.0f
         val score = d * (if (los) 0.90f else 1.35f) * hpBias
         if (score < bestScore) {

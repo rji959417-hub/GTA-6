@@ -782,23 +782,13 @@ void main() {
   vec3 emissiveAdd = (uEmissive > 0.01) ? albedoLin * (1.1 + uEmissive * 2.2) : vec3(0.0);
   vec3 colorLin = ambientDiffuse + ambientSpec + directLight + rimAdd + headlightAdd + houseLightAdd + emissiveAdd;
 
-  // Dynamic 50 m crystal-clear visibility bubble + smooth >50 m atmospheric mist/blur centered on player
+  // Clear Panoramic Coastal Horizon Aerial Perspective (real >70m blur is applied by DistanceBlurPass)
   float distCam = length(uCamPos - vWorldPos);
+  float fogD = distCam * 0.00072;
+  float fog = 1.0 - exp(-(fogD * fogD));
   float viewSunCos = max(dot(-V, L), 0.0);
-  vec3 fogColorLin = mix(skyHLin * 0.96, skyZLin * 0.84, 0.16) + sunLin * pow(viewSunCos, 6.0) * 0.12 * (1.0 - uNightFactor * 0.6);
-  if (uCloseFogActive > 0.5) {
-    float distP = length(vWorldPos.xz - uPlayerPos.xz);
-    float fogNear = smoothstep(42.0, 50.0, distP) * 0.14;
-    float fogFar = smoothstep(50.0, 64.0, distP) * 0.86;
-    float fogBubble = clamp(fogNear + fogFar, 0.0, 1.0);
-    float preLuma = dot(colorLin, vec3(0.2126, 0.7152, 0.0722));
-    colorLin = mix(colorLin, vec3(preLuma), fogBubble * 0.42);
-    colorLin = mix(colorLin, fogColorLin, fogBubble);
-  } else {
-    float fogD = distCam * 0.00115;
-    float fog = 1.0 - exp(-(fogD * fogD));
-    colorLin = mix(colorLin, fogColorLin, clamp(fog, 0.0, 0.78));
-  }
+  vec3 fogColorLin = mix(skyHLin * 0.95, skyZLin * 0.80, 0.18) + sunLin * pow(viewSunCos, 6.0) * 0.12 * (1.0 - uNightFactor * 0.6);
+  colorLin = mix(colorLin, fogColorLin, clamp(fog, 0.0, 0.58));
 
   float exposure = (uToneMappingExposure > 0.01) ? uToneMappingExposure : 1.0;
   vec3 mapped = acesFilmicToneMap(colorLin * exposure);
@@ -950,17 +940,10 @@ void main() {
   colorLin += vec3(0.62, 0.86, 1.0) * clamp(rip * 0.55, 0.0, 0.65);
 
   float distCam = length(uCamPos - vWorldPos);
-  vec3 fogColorLin = mix(skyHLin * 0.94, skyZLin * 0.82, 0.20);
-  if (uCloseFogActive > 0.5) {
-    float distP = length(vWorldPos.xz - uPlayerPos.xz);
-    float fogNear = smoothstep(42.0, 50.0, distP) * 0.14;
-    float fogFar = smoothstep(50.0, 64.0, distP) * 0.86;
-    colorLin = mix(colorLin, fogColorLin, clamp(fogNear + fogFar, 0.0, 1.0));
-  } else {
-    float fogD = distCam * 0.00125;
-    float fog = 1.0 - exp(-(fogD * fogD));
-    colorLin = mix(colorLin, fogColorLin, clamp(fog, 0.0, 0.82));
-  }
+  float fogD = distCam * 0.00080;
+  float fog = 1.0 - exp(-(fogD * fogD));
+  vec3 fogColorLin = mix(skyHLin * 0.88, skyZLin * 0.78, 0.24);
+  colorLin = mix(colorLin, fogColorLin, clamp(fog, 0.0, 0.62));
 
   vec3 mapped = acesFilmicToneMap(colorLin * 0.84);
   gl_FragColor = vec4(toSrgb(mapped), uIsOcean > 0.5 ? 0.93 : 0.84);
@@ -1137,15 +1120,8 @@ void main() {
     lit += albedo * (0.45 + uEmissive * 0.85);
   }
   float distCam = length(uCamPos - vWorldPos);
-  if (uCloseFogActive > 0.5) {
-    float distP = length(vWorldPos.xz - uPlayerPos.xz);
-    float fogNear = smoothstep(42.0, 50.0, distP) * 0.14;
-    float fogFar = smoothstep(50.0, 64.0, distP) * 0.86;
-    lit = mix(lit, uSkyHorizon * 0.94, clamp(fogNear + fogFar, 0.0, 1.0));
-  } else {
-    float fog = clamp(distCam * 0.0009, 0.0, 0.68);
-    lit = mix(lit, uSkyHorizon * 0.92, fog);
-  }
+  float fog = clamp(distCam * 0.00065, 0.0, 0.55);
+  lit = mix(lit, uSkyHorizon * 0.92, fog);
   gl_FragColor = vec4(clamp(lit, 0.0, 1.0), fragAlpha);
 }
 """
@@ -1182,15 +1158,8 @@ uniform float uCloseFogActive;
 void main() {
   vec3 col = mix(uWaterTint, uSkyHorizon * 0.85, 0.28);
   float distCam = length(uCamPos - vWorldPos);
-  if (uCloseFogActive > 0.5) {
-    float distP = length(vWorldPos.xz - uPlayerPos.xz);
-    float fogNear = smoothstep(42.0, 50.0, distP) * 0.14;
-    float fogFar = smoothstep(50.0, 64.0, distP) * 0.86;
-    col = mix(col, uSkyHorizon * 0.90, clamp(fogNear + fogFar, 0.0, 1.0));
-  } else {
-    float fog = clamp(distCam * 0.0009, 0.0, 0.72);
-    col = mix(col, uSkyHorizon * 0.88, fog);
-  }
+  float fog = clamp(distCam * 0.00065, 0.0, 0.58);
+  col = mix(col, uSkyHorizon * 0.88, fog);
   gl_FragColor = vec4(clamp(col, 0.0, 1.0), uIsOcean > 0.5 ? 0.90 : 0.82);
 }
 """
@@ -1316,21 +1285,11 @@ void main() {
   vec3 colorLin = ambientDiffuse + directLight;
 
   float distCam = length(uCamPos - vWorldPos);
+  float fogD = distCam * 0.00072;
+  float fog = 1.0 - exp(-(fogD * fogD));
   float viewSunCos = max(dot(-V, L), 0.0);
-  vec3 fogColorLin = mix(skyHLin * 0.96, skyZLin * 0.84, 0.16) + sunLin * pow(viewSunCos, 6.0) * 0.12 * (1.0 - uNightFactor * 0.6);
-  if (uCloseFogActive > 0.5) {
-    float distP = length(vWorldPos.xz - uPlayerPos.xz);
-    float fogNear = smoothstep(42.0, 50.0, distP) * 0.14;
-    float fogFar = smoothstep(50.0, 64.0, distP) * 0.86;
-    float fogBubble = clamp(fogNear + fogFar, 0.0, 1.0);
-    float preLuma = dot(colorLin, vec3(0.2126, 0.7152, 0.0722));
-    colorLin = mix(colorLin, vec3(preLuma), fogBubble * 0.42);
-    colorLin = mix(colorLin, fogColorLin, fogBubble);
-  } else {
-    float fogD = distCam * 0.00115;
-    float fog = 1.0 - exp(-(fogD * fogD));
-    colorLin = mix(colorLin, fogColorLin, clamp(fog, 0.0, 0.78));
-  }
+  vec3 fogColorLin = mix(skyHLin * 0.95, skyZLin * 0.80, 0.18) + sunLin * pow(viewSunCos, 6.0) * 0.12 * (1.0 - uNightFactor * 0.6);
+  colorLin = mix(colorLin, fogColorLin, clamp(fog, 0.0, 0.58));
 
   float exposure = (uToneMappingExposure > 0.01) ? uToneMappingExposure : 1.0;
   vec3 mapped = acesFilmicToneMap(colorLin * exposure);

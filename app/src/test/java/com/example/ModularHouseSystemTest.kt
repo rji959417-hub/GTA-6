@@ -261,14 +261,14 @@ class ModularHouseSystemTest {
     assertNotNull("Cabin should have a gabled roof", roof)
     assertTrue("Gable roof base should clear wall top", roof!!.cy > cabin.baseY + ModularHouseSystem.FLOOR_H + 0.02f)
 
-    // Verify 50 m max combat & line-of-sight range cap
-    assertFalse(
-      "Line of sight must be blocked beyond 50 m",
-      sim.hasLineOfSight(0f, 10f, 0f, 55f, 10f, 0f),
-    )
+    // Verify 70 m max combat & line-of-sight range cap
     assertTrue(
-      "Line of sight in open air under 50 m should pass",
-      sim.hasLineOfSight(0f, 40f, 0f, 45f, 40f, 0f),
+      "Line of sight in open air under 70 m should pass",
+      sim.hasLineOfSight(0f, 40f, 0f, 60f, 40f, 0f),
+    )
+    assertFalse(
+      "Line of sight must be blocked beyond 70 m",
+      sim.hasLineOfSight(0f, 10f, 0f, 75f, 10f, 0f),
     )
   }
 }

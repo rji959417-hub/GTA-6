@@ -204,6 +204,9 @@ class ViceGlRenderer(
   private val grassGlbModels = ConcurrentHashMap<String, GrassGlbGpuModel>()
   private val modularHouseBatches = HashMap<String, ModularHouseGpuBatch>()
   private var modularHouseBatchWorldVersion = -1
+  private val distanceBlurPass = DistanceBlurPass()
+  private var supportsDepthTexCached = false
+  private var isEs3Cached = false
   private var treeGlbModel: TreeGlbGpuModel? = null
   private var treeInstancedShader: ShaderProgram? = null
   private var airForceOneModel: BuildingGlbGpuModel? = null
@@ -422,6 +425,7 @@ class ViceGlRenderer(
     modularHouseBatches.values.forEach { it.release() }
     modularHouseBatches.clear()
     modularHouseBatchWorldVersion = -1
+    distanceBlurPass.release()
     preloadedGrassModels.values.forEach { it.recycleBitmaps() }
     preloadedGrassModels.clear()
     treeGlbModel?.release()
@@ -458,6 +462,11 @@ class ViceGlRenderer(
       glVersionCached = GLES20.glGetString(GLES20.GL_VERSION).orEmpty()
       val extensions = GLES20.glGetString(GLES20.GL_EXTENSIONS).orEmpty()
       supportsFragDepth = extensions.contains("GL_EXT_frag_depth")
+      isEs3Cached = glVersionCached.contains("ES 3.")
+      supportsDepthTexCached =
+        extensions.contains("OES_depth_texture") ||
+          extensions.contains("ANGLE_depth_texture") ||
+          isEs3Cached
       val renderer = GLES20.glGetString(GLES20.GL_RENDERER).orEmpty()
       configureAdaptiveTierForHardware(renderer)
       Log.i(
@@ -1507,10 +1516,19 @@ class ViceGlRenderer(
           shadowRenderedOnce = true
         }
 
-        GLES20.glViewport(0, 0, viewWidth, viewHeight)
         if (useHangarLobby) {
+          GLES20.glViewport(0, 0, viewWidth, viewHeight)
           drawHangarLobbyFrame()
         } else {
+          val useDistanceBlur =
+            sim.isPlaying &&
+              sim.camPos.y < 60f &&
+              distanceBlurPass.ensureReady(viewWidth, viewHeight, supportsDepthTexCached, isEs3Cached)
+          if (useDistanceBlur) {
+            distanceBlurPass.beginSceneCapture()
+          } else {
+            GLES20.glViewport(0, 0, viewWidth, viewHeight)
+          }
           GLES20.glClearColor(skyHorizon[0], skyHorizon[1], skyHorizon[2], 1f)
           GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT or GLES20.GL_DEPTH_BUFFER_BIT)
 
@@ -1518,6 +1536,26 @@ class ViceGlRenderer(
           drawWorldOpaque()
           drawWater()
           drawGlassWindowsAndWindshields()
+
+          if (useDistanceBlur) {
+            distanceBlurPass.compositeToScreen(
+              viewProjMat = viewProjMat,
+              camX = sim.camPos.x,
+              camY = sim.camPos.y,
+              camZ = sim.camPos.z,
+              lookX = sim.camLookAt.x,
+              lookY = sim.camLookAt.y,
+              lookZ = sim.camLookAt.z,
+              playerX = sim.playerX,
+              playerY = sim.playerY,
+              playerZ = sim.playerZ,
+              nearPlane = nearPlane,
+              farPlane = farPlane,
+              logDepthBufFC = if (worldLogDepthActive) logDepthBufFC else 0f,
+              blurStartMeters = com.example.game.state.MAX_COMBAT_RANGE_M,
+              blurFullMeters = com.example.game.state.MAX_COMBAT_RANGE_M + 26f,
+            )
+          }
         }
       }
 
@@ -1787,10 +1825,10 @@ class ViceGlRenderer(
     val inAirView = sim.camPos.y >= 60f
     val lodScale = adaptiveLodScale
     val smallPropMaxDistSq =
-      if (inAirView) (210f * lodScale) * (210f * lodScale) else 74f * 74f
+      if (inAirView) (210f * lodScale) * (210f * lodScale) else 140f * 140f
     val farStaticMaxDistSq =
-      if (inAirView) (520f * lodScale) * (520f * lodScale) else 132f * 132f
-    val houseOpaqueMaxDistSq = if (inAirView) 260f * 260f else 72f * 72f
+      if (inAirView) (520f * lodScale) * (520f * lodScale) else 360f * 360f
+    val houseOpaqueMaxDistSq = if (inAirView) 260f * 260f else 175f * 175f
 
     // 1. Static Boxes & Static Cylinders (Frustum + Adaptive Distance Culled)
     for (box in sim.world.staticBoxes) {
@@ -1811,7 +1849,7 @@ class ViceGlRenderer(
     }
     for (cyl in sim.world.staticCylinders) {
       val boundR = maxOf(cyl.radius, cyl.height * 0.5f) * 1.25f + 1.2f
-      if (!inAirView && distSqToCam(cyl.cx, cyl.cz) > 76f * 76f) continue
+      if (!inAirView && distSqToCam(cyl.cx, cyl.cz) > 165f * 165f) continue
       if (boundR < 4.5f && distSqToCam(cyl.cx, cyl.cz) > smallPropMaxDistSq) continue
       if (!isSphereInFrustum(cyl.cx, cyl.cy, cyl.cz, boundR)) continue
       setBoxModel(cyl.cx, cyl.cy, cyl.cz, cyl.radius * 2f, cyl.height, cyl.radius * 2f, 0f)
@@ -1824,10 +1862,10 @@ class ViceGlRenderer(
       cylinderMesh.draw()
     }
 
-    // 1B. Pitched Gabled Roofs (Frustum + Fog-Wall Culled)
+    // 1B. Pitched Gabled Roofs (Frustum + Distance Culled)
     GLES20.glUniform1f(uEmissive, 0f)
     for (roof in sim.world.gabledRoofs) {
-      if (!inAirView && distSqToCam(roof.cx, roof.cz) > 76f * 76f) continue
+      if (!inAirView && distSqToCam(roof.cx, roof.cz) > 165f * 165f) continue
       val boundR = maxOf(roof.width, maxOf(roof.height, roof.length)) * 0.72f + 1.5f
       if (!isSphereInFrustum(roof.cx, roof.cy, roof.cz, boundR)) continue
       val isMetalRoof = (roof.surface == MaterialSurface.SLATE)
@@ -1909,9 +1947,9 @@ class ViceGlRenderer(
       val dSq = dx * dx + dz * dz
       val maxDrawDist =
         if (b.id.startsWith("glb_house_")) {
-          if (inAirView) 295f else 90f
+          if (inAirView) 295f else 175f
         } else {
-          if (inAirView) kotlin.math.max(235f, b.targetMaxHorizontalMeters + 320f) else 115f
+          if (inAirView) kotlin.math.max(235f, b.targetMaxHorizontalMeters + 320f) else 240f
         }
       if (dSq > maxDrawDist * maxDrawDist) continue
       val nearBypassRadius = kotlin.math.max(46f, b.targetMaxHorizontalMeters * 0.80f)
@@ -1941,7 +1979,7 @@ class ViceGlRenderer(
     // Interactive factory doorways use the real GLB architectural openings directly (no extra procedural door boxes drawn).
 
     // 1C. Rugged Rocky Boulder Outcrops (Frustum + Distance Culled)
-    val boulderMaxDistSq = if (inAirView) (255f * lodScale) * (255f * lodScale) else 76f * 76f
+    val boulderMaxDistSq = if (inAirView) (255f * lodScale) * (255f * lodScale) else 165f * 165f
     GLES20.glUniform1i(uMaterialType, MaterialSurface.SLATE.id)
     GLES20.glUniform1f(uMetallic, 0.02f)
     GLES20.glUniform1f(uRoughness, 0.92f)
@@ -2002,7 +2040,7 @@ class ViceGlRenderer(
           camY = sim.camPos.y,
           camZ = sim.camPos.z,
           frustumPlanes = frustumPlanes,
-          maxDistance = if (inAirView) TreeGlbGpuModel.DEFAULT_CULL_DISTANCE_UNITS else 72f,
+          maxDistance = if (inAirView) TreeGlbGpuModel.DEFAULT_CULL_DISTANCE_UNITS else 155f,
         )
       if (visibleTrees > 0) {
         val instShader = treeInstancedShader
@@ -2345,7 +2383,8 @@ class ViceGlRenderer(
 
     // 6. Townsfolk & Active Companions (Frustum + Adaptive Distance Culled)
     val inAnyVehicle = (sim.activeVehicle != null || sim.activeBoat != null)
-    val npcMaxDistSq = (175f * lodScale) * (175f * lodScale)
+    val maxEnemyVisDistSq =
+      com.example.game.state.MAX_COMBAT_RANGE_M * com.example.game.state.MAX_COMBAT_RANGE_M
     for (ped in sim.pedestrians) {
       if (
         (ped.isFriend && inAnyVehicle && ped.reactionState != NpcReactionState.KNOCKED_DOWN) ||
@@ -2353,8 +2392,12 @@ class ViceGlRenderer(
       ) {
         continue
       }
+      val pxDx = ped.x - sim.playerX
+      val pzDz = ped.z - sim.playerZ
+      val pedPlayerDistSq = pxDx * pxDx + pzDz * pzDz
+      // Enemies/bots are completely invisible beyond 70 m (even when houses, trees & cars remain visible in blur)
+      if (!ped.isFriend && pedPlayerDistSq > maxEnemyVisDistSq) continue
       val pedDistSq = distSqToCam(ped.x, ped.z)
-      if (!ped.isFriend && pedDistSq > npcMaxDistSq) continue
       if (pedDistSq > 16f && !isSphereInFrustum(ped.x, ped.y + 1.0f, ped.z, 2.2f)) continue
       val pedFleeing = ped.reactionState == NpcReactionState.FLEEING
       val pedFighting =
@@ -2500,6 +2543,9 @@ class ViceGlRenderer(
     ejectedSnapshotScratch.clear()
     synchronized(sim) { ejectedSnapshotScratch.addAll(sim.ejectedNpcs) }
     for (npc in ejectedSnapshotScratch) {
+      val edx = npc.x - sim.playerX
+      val edz = npc.z - sim.playerZ
+      if (edx * edx + edz * edz > maxEnemyVisDistSq) continue
       val ejectedSpeed = if (npc.fallProgress > 0.1f) 0.15f else if (npc.isFleeing) 1.15f else 0.55f
       val renderedEjectedGlb =
         drawGlbNpc(
@@ -3375,7 +3421,13 @@ class ViceGlRenderer(
     // Visible Seated Driver inside the Cockpit (+ Companion riding passenger seat!)
     val isPoliceDriving = car.isPoliceCar && car.isPoliceDispatched && !car.officerDisembarked && !isPlayerInside
     val glbHandlesPlayerDriver = isPlayerInside && heroGlbModel != null
-    if ((!glbHandlesPlayerDriver && isPlayerInside) || car.isAiTraffic || botDriver != null || isPoliceDriving) {
+    val cdx = car.x - sim.playerX
+    val cdz = car.z - sim.playerZ
+    val carWithinEnemyVisRange =
+      (cdx * cdx + cdz * cdz) <=
+        com.example.game.state.MAX_COMBAT_RANGE_M * com.example.game.state.MAX_COMBAT_RANGE_M
+    val showBotDriver = botDriver != null && (botDriver.isFriend || carWithinEnemyVisRange)
+    if ((!glbHandlesPlayerDriver && isPlayerInside) || car.isAiTraffic || showBotDriver || isPoliceDriving) {
       val driverAppearance =
         when {
           isPlayerInside -> currentPlayerAppearance()
@@ -4716,7 +4768,7 @@ class ViceGlRenderer(
     }
 
     // Streamed Modular House glass windows (batched 1 VBO per house; no colliders; alpha 0.35)
-    val mhGlassMaxDistSq = if (sim.camPos.y >= 60f) glassMaxDistSq else 66f * 66f
+    val mhGlassMaxDistSq = if (sim.camPos.y >= 60f) glassMaxDistSq else 110f * 110f
     GLES20.glUniform1f(uAlpha, 0.35f)
     Matrix.setIdentityM(modelMat, 0)
     GLES20.glUniformMatrix4fv(uModel, 1, false, modelMat, 0)
