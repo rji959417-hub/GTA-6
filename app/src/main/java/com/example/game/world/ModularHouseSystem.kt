@@ -35,6 +35,7 @@ object ModularHouseSystem {
   const val MAX_LIGHTS_PER_HOUSE = 2
   const val STREAM_ADD_DIST_M = 200.0f
   const val STREAM_REMOVE_DIST_M = 300.0f
+  const val FLOOR_PAD_DROP_M = 0.14f
   const val HOUSE_COLLIDER_TAG_PREFIX = "MH_"
 
   val TARGET_COUNTS: List<Pair<String, Int>> =
@@ -1216,11 +1217,16 @@ object ModularHouseSystem {
     val glassBoxes = ArrayList<PropBoxSpec>()
     val gabledRoofs = ArrayList<GabledRoofSpec>()
 
+    val innerMinX = -built.width * 0.5f + WALL_T + 0.008f
+    val innerMaxX = built.width * 0.5f - WALL_T - 0.008f
+    val innerMinZ = -built.depth * 0.5f + WALL_T + 0.008f
+    val innerMaxZ = built.depth * 0.5f - WALL_T - 0.008f
+
     for (b in built.boxes) {
-      val (rx, rz) = rotateXZ(b.x, b.z, q)
-      val (rsx, rsz) = rotateSizeXZ(b.sx, b.sz, q)
       val color = matColor(built.palette, b.mat)
       if (b.type == "roofGable") {
+        val (rx, rz) = rotateXZ(b.x, b.z, q)
+        val (rsx, rsz) = rotateSizeXZ(b.sx, b.sz, q)
         // createGabledRoofMesh() has ridge along local Z (spans X in [-0.5, 0.5], Y in [0, 1], Z in [-0.5, 0.5]).
         val localAlongX = (b.ridge == 'x')
         val rotatedAlongX = if (q % 2 == 0) localAlongX else !localAlongX
@@ -1230,7 +1236,7 @@ object ModularHouseSystem {
         gabledRoofs.add(
           GabledRoofSpec(
             cx = px + rx,
-            cy = py + b.y,
+            cy = py + b.y + 0.045f,
             cz = pz + rz,
             width = meshW,
             height = b.sy,
@@ -1241,6 +1247,8 @@ object ModularHouseSystem {
           )
         )
       } else if (b.type == "glass") {
+        val (rx, rz) = rotateXZ(b.x, b.z, q)
+        val (rsx, rsz) = rotateSizeXZ(b.sx, b.sz, q)
         glassBoxes.add(
           PropBoxSpec(
             cx = px + rx,
@@ -1257,13 +1265,107 @@ object ModularHouseSystem {
           )
         )
       } else {
+        // Apply tiny visual-only offsets to eliminate coplanar z-fighting while keeping colliders exact.
+        var lx = b.x
+        var ly = b.y
+        var lz = b.z
+        var lsx = b.sx
+        var lsy = b.sy
+        var lsz = b.sz
+
+        when (b.type) {
+          "floor", "roofSlab" -> {
+            var x0 = lx - lsx * 0.5f
+            var x1 = lx + lsx * 0.5f
+            var z0 = lz - lsz * 0.5f
+            var z1 = lz + lsz * 0.5f
+            // Inset only outer perimeter edges so floor slabs never z-fight with outer walls,
+            // while adjacent stair-hole slab pieces stay seamlessly joined.
+            if (abs(x0 + built.width * 0.5f) < 0.02f) x0 += 0.018f
+            if (abs(x1 - built.width * 0.5f) < 0.02f) x1 -= 0.018f
+            if (abs(z0 + built.depth * 0.5f) < 0.02f) z0 += 0.018f
+            if (abs(z1 - built.depth * 0.5f) < 0.02f) z1 -= 0.018f
+            if (x1 - x0 > 0.05f) {
+              lx = (x0 + x1) * 0.5f
+              lsx = x1 - x0
+            }
+            if (z1 - z0 > 0.05f) {
+              lz = (z0 + z1) * 0.5f
+              lsz = z1 - z0
+            }
+            ly -= 0.005f
+            lsy = (lsy - 0.010f).coerceAtLeast(0.02f)
+          }
+          "wall" -> {
+            // Slight vertical clearance prevents coplanar seams with floor/roof slabs
+            lsy = (lsy - 0.008f).coerceAtLeast(0.02f)
+            if (b.mat == "inner") {
+              // Clamp inner partition walls strictly inside outer walls to stop exterior seam bleed & interior z-fighting
+              val x0 = max(lx - lsx * 0.5f, innerMinX)
+              val x1 = min(lx + lsx * 0.5f, innerMaxX)
+              val z0 = max(lz - lsz * 0.5f, innerMinZ)
+              val z1 = min(lz + lsz * 0.5f, innerMaxZ)
+              if (x1 - x0 < 0.02f || z1 - z0 < 0.02f) continue
+              lx = (x0 + x1) * 0.5f
+              lsx = x1 - x0
+              lz = (z0 + z1) * 0.5f
+              lsz = z1 - z0
+              // Pull perpendicular inner-wall junctions slightly apart along the thin axis
+              if (lsx > lsz) {
+                lsz = (lsz - 0.008f).coerceAtLeast(0.04f)
+              } else {
+                lsx = (lsx - 0.008f).coerceAtLeast(0.04f)
+              }
+            }
+            // Narrow window/door sills and headers slightly so they never shimmer against adjacent piers
+            if (b.sy < FLOOR_H - 0.1f) {
+              if (lsx >= lsz) {
+                lsz = (lsz - 0.012f).coerceAtLeast(0.04f)
+              } else {
+                lsx = (lsx - 0.012f).coerceAtLeast(0.04f)
+              }
+            }
+          }
+          "parapet" -> {
+            ly += 0.012f
+            if (lsx >= lsz) {
+              lsx = (lsx - 0.024f).coerceAtLeast(0.05f)
+              lsz = (lsz - 0.008f).coerceAtLeast(0.04f)
+            } else {
+              lsz = (lsz - 0.024f).coerceAtLeast(0.05f)
+              lsx = (lsx - 0.008f).coerceAtLeast(0.04f)
+            }
+          }
+          "stairs" -> {
+            ly += 0.004f
+            lsy = (lsy - 0.008f).coerceAtLeast(0.02f)
+            lsx = (lsx - 0.006f).coerceAtLeast(0.04f)
+            lsz = (lsz - 0.006f).coerceAtLeast(0.04f)
+          }
+          "rail" -> {
+            ly += 0.008f
+            if (lsx >= lsz) {
+              lsx = (lsx - 0.016f).coerceAtLeast(0.04f)
+              lsz = (lsz - 0.006f).coerceAtLeast(0.03f)
+            } else {
+              lsz = (lsz - 0.016f).coerceAtLeast(0.04f)
+              lsx = (lsx - 0.006f).coerceAtLeast(0.03f)
+            }
+          }
+          "prop" -> {
+            ly += 0.008f
+          }
+        }
+
+        val (rx, rz) = rotateXZ(lx, lz, q)
+        val (rsx, rsz) = rotateSizeXZ(lsx, lsz, q)
         opaqueBoxes.add(
           PropBoxSpec(
             cx = px + rx,
-            cy = py + b.y,
+            cy = py + ly,
             cz = pz + rz,
             sx = rsx,
-            sy = b.sy,
+            sy = lsy,
             sz = rsz,
             color = color,
             surface = matSurface(b.mat),
@@ -1634,7 +1736,7 @@ object ModularHouseSystem {
           cz = placedHouse.centerZ,
           halfW = chosenHw + 2.0f,
           halfD = chosenHd + 2.0f,
-          elevationY = baseY,
+          elevationY = baseY - FLOOR_PAD_DROP_M,
         )
       )
     }
@@ -1674,7 +1776,7 @@ object ModularHouseSystem {
           cz = p.centerZ,
           halfW = p.halfW + 2.0f,
           halfD = p.halfD + 2.0f,
-          elevationY = p.baseY,
+          elevationY = p.baseY - FLOOR_PAD_DROP_M,
         )
       )
     }
@@ -1724,7 +1826,7 @@ object ModularHouseSystem {
           cz = placed.centerZ,
           halfW = hw + 2.0f,
           halfD = hd + 2.0f,
-          elevationY = baseY,
+          elevationY = baseY - FLOOR_PAD_DROP_M,
         )
       )
     }

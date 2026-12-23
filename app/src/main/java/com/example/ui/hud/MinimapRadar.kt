@@ -682,21 +682,21 @@ fun MinimapRadar(
           val labelPaint =
             Paint(Paint.ANTI_ALIAS_FLAG).apply {
               textAlign = Paint.Align.CENTER
-              textSize = 16.5f
+              textSize = 12.5f
               isFakeBoldText = true
               color = android.graphics.Color.WHITE
             }
           val strokePaint =
             Paint(Paint.ANTI_ALIAS_FLAG).apply {
               textAlign = Paint.Align.CENTER
-              textSize = 16.5f
+              textSize = 12.5f
               isFakeBoldText = true
               style = Paint.Style.STROKE
-              strokeWidth = 3.2f
-              color = android.graphics.Color.argb(220, 10, 14, 24)
+              strokeWidth = 2.6f
+              color = android.graphics.Color.argb(225, 10, 14, 24)
             }
           val canvas = drawContext.canvas.nativeCanvas
-          val placedLabels = ArrayList<Pair<Float, Float>>(10)
+          val placedLabels = ArrayList<Pair<Float, Float>>(4)
           val nearbySorted =
             hud.modularHousesMapPos
               .map { mh ->
@@ -704,23 +704,24 @@ fun MinimapRadar(
                 val dzW = mh.z - hud.playerZ
                 Triple(dxW * dxW + dzW * dzW, mh, toRadar(mh.x, mh.z))
               }
-              .filter { it.first <= 145f * 145f }
+              .filter { it.first <= 90f * 90f }
               .sortedBy { it.first }
           for ((_, mh, raw) in nearbySorted) {
-            if (placedLabels.size >= 10) break
+            if (placedLabels.size >= 4) break
             val dx = raw.x - cx
             val dy = raw.y - cy
             val sx = cx + dx * cosR - dy * sinR
             val sy = cy + dx * sinR + dy * cosR
-            if (sx in 14f..(size.width - 14f) && sy in 10f..(size.height - 16f)) {
+            if (sx in 20f..(size.width - 20f) && sy in 14f..(size.height - 32f)) {
               val overlaps =
                 placedLabels.any { (lx, ly) ->
-                  kotlin.math.abs(sx - lx) < 42f && kotlin.math.abs(sy - ly) < 16f
+                  kotlin.math.abs(sx - lx) < 62f && kotlin.math.abs(sy - ly) < 22f
                 }
               if (overlaps) continue
               placedLabels.add(sx to sy)
-              canvas.drawText(mh.name, sx, sy + 13.5f, strokePaint)
-              canvas.drawText(mh.name, sx, sy + 13.5f, labelPaint)
+              val shortName = if (mh.name.length > 11) mh.name.take(10) + "…" else mh.name
+              canvas.drawText(shortName, sx, sy + 11.5f, strokePaint)
+              canvas.drawText(shortName, sx, sy + 11.5f, labelPaint)
             }
           }
         }

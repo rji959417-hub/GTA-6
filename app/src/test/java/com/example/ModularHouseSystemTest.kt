@@ -65,11 +65,12 @@ class ModularHouseSystemTest {
           "House ${a.instanceId} on $mapId must be on land",
           TerrainHeightfield.signedCoastDistance(a.centerX, a.centerZ, mapId) < -1.0f,
         )
-        // Terrain flattened under house center
+        // Terrain flattened slightly below floor 0 slab top so grass never z-fights through ground floors
         val groundAtCenter = TerrainHeightfield.elevationAt(a.centerX, a.centerZ, mapId)
+        val expectedPadY = a.baseY - ModularHouseSystem.FLOOR_PAD_DROP_M
         assertTrue(
-          "Ground under ${a.instanceId} on $mapId should be leveled near ${a.baseY}, got $groundAtCenter",
-          abs(groundAtCenter - a.baseY) < 0.08f,
+          "Ground under ${a.instanceId} on $mapId should be leveled near $expectedPadY, got $groundAtCenter",
+          abs(groundAtCenter - expectedPadY) < 0.08f,
         )
         // Max 2 interior warm lights per house
         assertTrue(
@@ -254,5 +255,20 @@ class ModularHouseSystemTest {
 
     // Verify downward raycast finds nothing if querying an unrelated empty area
     assertNull(ModularHouseSystem.downwardRaycastGroundY(listOf(cabin), cabin.centerX + 50f, cabin.centerZ + 50f, cabin.baseY))
+
+    // Verify gable roof is visually lifted above wall top to prevent horizontal eave z-fighting
+    val roof = cabin.gabledRoofs.firstOrNull()
+    assertNotNull("Cabin should have a gabled roof", roof)
+    assertTrue("Gable roof base should clear wall top", roof!!.cy > cabin.baseY + ModularHouseSystem.FLOOR_H + 0.02f)
+
+    // Verify 50 m max combat & line-of-sight range cap
+    assertFalse(
+      "Line of sight must be blocked beyond 50 m",
+      sim.hasLineOfSight(0f, 10f, 0f, 55f, 10f, 0f),
+    )
+    assertTrue(
+      "Line of sight in open air under 50 m should pass",
+      sim.hasLineOfSight(0f, 40f, 0f, 45f, 40f, 0f),
+    )
   }
 }

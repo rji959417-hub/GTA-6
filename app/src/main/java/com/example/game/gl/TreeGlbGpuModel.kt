@@ -150,6 +150,10 @@ class TreeGlbGpuModel private constructor(
     nightFactor: Float,
     exposure: Float,
     logDepthBufFc: Float,
+    playerX: Float = camX,
+    playerY: Float = camY,
+    playerZ: Float = camZ,
+    closeFogActive: Float = 0f,
   ) {
     val count = visibleCount
     if (count <= 0 || instanceVboId == 0 || shader.programId == 0) return
@@ -178,6 +182,14 @@ class TreeGlbGpuModel private constructor(
     GLES20.glUniform3fv(shader.loc("uSkyHorizon"), 1, skyHorizon, 0)
     GLES20.glUniform1f(shader.loc("uNightFactor"), nightFactor)
     GLES20.glUniform1f(shader.loc("uToneMappingExposure"), exposure)
+    val uPlayerPos = shader.loc("uPlayerPos")
+    if (uPlayerPos >= 0) {
+      GLES20.glUniform3f(uPlayerPos, playerX, playerY, playerZ)
+    }
+    val uCloseFog = shader.loc("uCloseFogActive")
+    if (uCloseFog >= 0) {
+      GLES20.glUniform1f(uCloseFog, closeFogActive)
+    }
     val logLoc = shader.loc("uLogDepthBufFC")
     if (logLoc >= 0) {
       GLES20.glUniform1f(logLoc, logDepthBufFc)

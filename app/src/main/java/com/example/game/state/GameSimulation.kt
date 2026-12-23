@@ -58,6 +58,7 @@ const val DRAG_HEADSHOT_MIN_STEP_PX: Float = 2.6f
 const val DRAG_HEADSHOT_THRESHOLD: Float = 0.55f
 const val MIN_PLAYER_HEADSHOT_DAMAGE: Float = 105f
 const val FRAG_GRENADE_MAX_RANGE_M: Float = 30.0f
+const val MAX_COMBAT_RANGE_M: Float = 50.0f
 const val FRAG_GRENADE_GRAVITY: Float = 14.5f
 const val FRAG_GRENADE_THROW_ANIM_SEC: Float = 1.78f
 
@@ -1686,6 +1687,10 @@ class GameSimulation(var world: WorldData) {
 
       val stepDist = hypot(hypot(b.x - b.prevX, b.z - b.prevZ), b.y - b.prevY)
       b.remainingDist -= stepDist
+      if (hypot(b.prevX - b.startX, b.prevZ - b.startZ) > MAX_COMBAT_RANGE_M) {
+        iter.remove()
+        continue
+      }
 
       // 1. Defer ground impact check until AFTER enemy & wall segment tests so fast bullets
       // that pass through an enemy early in the frame don't vanish if the far endpoint hits terrain.
@@ -1793,7 +1798,9 @@ class GameSimulation(var world: WorldData) {
         var bestBot: PedestrianRuntimeState? = null
         var bestBotHitY = b.y
 
-        if (isPlaying && dropPhase == DropPhase.GROUND && activeVehicle == null && activeBoat == null && !isSwimming) {
+        if (isPlaying && dropPhase == DropPhase.GROUND && activeVehicle == null && activeBoat == null && !isSwimming &&
+          hypot(playerX - b.startX, playerZ - b.startZ) <= MAX_COMBAT_RANGE_M
+        ) {
           val tHit = intersectSegmentCircleXZ(b.prevX, b.prevZ, b.x, b.z, playerX, playerZ, 0.52f)
           if (tHit != null) {
             val distAlong = tHit * segLenXZ
@@ -1810,6 +1817,7 @@ class GameSimulation(var world: WorldData) {
         for (ped in pedestrians) {
           if (ped.reactionState == NpcReactionState.KNOCKED_DOWN || ped.id == b.attackerId) continue
           if (attackerIsFriend && ped.isFriend) continue
+          if (hypot(ped.x - b.startX, ped.z - b.startZ) > MAX_COMBAT_RANGE_M) continue
           val tHit = intersectSegmentCircleXZ(b.prevX, b.prevZ, b.x, b.z, ped.x, ped.z, 0.54f)
           if (tHit != null) {
             val distAlong = tHit * segLenXZ
@@ -1895,6 +1903,7 @@ class GameSimulation(var world: WorldData) {
 
         for (ped in pedestrians) {
           if (ped.reactionState == NpcReactionState.KNOCKED_DOWN || ped.isFriend) continue
+          if (hypot(ped.x - b.startX, ped.z - b.startZ) > MAX_COMBAT_RANGE_M) continue
           val tHit = intersectSegmentCircleXZ(b.prevX, b.prevZ, b.x, b.z, ped.x, ped.z, 0.56f)
           if (tHit != null) {
             val distAlong = tHit * segLenXZ
@@ -1909,6 +1918,7 @@ class GameSimulation(var world: WorldData) {
         }
         for (ped in policeOfficers) {
           if (ped.reactionState == NpcReactionState.KNOCKED_DOWN || ped.isFriend) continue
+          if (hypot(ped.x - b.startX, ped.z - b.startZ) > MAX_COMBAT_RANGE_M) continue
           val tHit = intersectSegmentCircleXZ(b.prevX, b.prevZ, b.x, b.z, ped.x, ped.z, 0.56f)
           if (tHit != null) {
             val distAlong = tHit * segLenXZ
@@ -1924,6 +1934,7 @@ class GameSimulation(var world: WorldData) {
 
         for (npc in ejectedNpcs) {
           if (npc.isDead || npc.inWater || npc.fallProgress > 0.6f) continue
+          if (hypot(npc.x - b.startX, npc.z - b.startZ) > MAX_COMBAT_RANGE_M) continue
           val tHit = intersectSegmentCircleXZ(b.prevX, b.prevZ, b.x, b.z, npc.x, npc.z, 0.56f)
           if (tHit != null) {
             val distAlong = tHit * segLenXZ
@@ -2011,7 +2022,7 @@ class GameSimulation(var world: WorldData) {
         continue
       }
 
-      if (b.remainingDist <= 0f || b.ageSec > 2.2f) {
+      if (b.remainingDist <= 0f || b.ageSec > 2.2f || hypot(b.x - b.startX, b.z - b.startZ) > MAX_COMBAT_RANGE_M) {
         iter.remove()
       }
     }
@@ -3999,7 +4010,7 @@ class GameSimulation(var world: WorldData) {
       }
     )
 
-    val effectiveRange = weapon.range * activeArmoryModifiers.rangeMult
+    val effectiveRange = min(weapon.range * activeArmoryModifiers.rangeMult, MAX_COMBAT_RANGE_M)
     val precisionMode = input.aimPrecisionMode
     val aimResult = resolveCrosshairWorldTarget(maxRange = effectiveRange, enemyRadius = 0.52f)
     val lockTarget = aimResult.hitEnemy
@@ -4710,8 +4721,10 @@ class GameSimulation(var world: WorldData) {
       val dx = tx - playerX
       val dy = (ty + ENEMY_CHEST_AIM_Y) - eyeY
       val dz = tz - playerZ
-      val d3 = hypot(hypot(dx, dz), dy)
-      if (d3 > maxDist) return
+      val dXZ = hypot(dx, dz)
+      if (dXZ > MAX_COMBAT_RANGE_M) return
+      val d3 = hypot(dXZ, dy)
+      if (d3 > min(maxDist, MAX_COMBAT_RANGE_M)) return
       val dot =
         if (d3 > 0.2f) (dx / d3) * aimX + (dy / d3) * aimY + (dz / d3) * aimZ
         else 1f
@@ -4870,7 +4883,7 @@ class GameSimulation(var world: WorldData) {
         (playerY + 1.10f - origin.y) * dir.y +
         (playerZ - origin.z) * dir.z
     val tMin = max(0.75f, camToPlayerProj + 0.40f)
-    val maxRayT = tMin + maxRange
+    val maxRayT = tMin + min(maxRange, MAX_COMBAT_RANGE_M)
     var bestT = maxRayT
 
     val horizLen = hypot(dir.x, dir.z)
@@ -9020,6 +9033,7 @@ class GameSimulation(var world: WorldData) {
     val dy = y2 - y1
     val dz = z2 - z1
     val distXZ = hypot(dx, dz).coerceAtLeast(1e-4f)
+    if (distXZ > MAX_COMBAT_RANGE_M) return false
     val dist3D = hypot(distXZ, dy).coerceAtLeast(1e-4f)
     val rdx3 = dx / dist3D
     val rdy3 = dy / dist3D

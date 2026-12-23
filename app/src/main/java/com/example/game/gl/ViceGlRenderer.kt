@@ -202,6 +202,8 @@ class ViceGlRenderer(
   private val weaponGlbModels = ConcurrentHashMap<String, WeaponGlbGpuModel>()
   private val buildingGlbModels = ConcurrentHashMap<String, BuildingGlbGpuModel>()
   private val grassGlbModels = ConcurrentHashMap<String, GrassGlbGpuModel>()
+  private val modularHouseBatches = HashMap<String, ModularHouseGpuBatch>()
+  private var modularHouseBatchWorldVersion = -1
   private var treeGlbModel: TreeGlbGpuModel? = null
   private var treeInstancedShader: ShaderProgram? = null
   private var airForceOneModel: BuildingGlbGpuModel? = null
@@ -417,6 +419,9 @@ class ViceGlRenderer(
     preloadedBuildingModels.clear()
     grassGlbModels.values.forEach { it.release() }
     grassGlbModels.clear()
+    modularHouseBatches.values.forEach { it.release() }
+    modularHouseBatches.clear()
+    modularHouseBatchWorldVersion = -1
     preloadedGrassModels.values.forEach { it.recycleBitmaps() }
     preloadedGrassModels.clear()
     treeGlbModel?.release()
@@ -1779,18 +1784,22 @@ class ViceGlRenderer(
       GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
     }
 
+    val inAirView = sim.camPos.y >= 60f
     val lodScale = adaptiveLodScale
-    val smallPropMaxDistSq = (210f * lodScale) * (210f * lodScale)
-    val farStaticMaxDistSq = (520f * lodScale) * (520f * lodScale)
+    val smallPropMaxDistSq =
+      if (inAirView) (210f * lodScale) * (210f * lodScale) else 74f * 74f
+    val farStaticMaxDistSq =
+      if (inAirView) (520f * lodScale) * (520f * lodScale) else 132f * 132f
+    val houseOpaqueMaxDistSq = if (inAirView) 260f * 260f else 72f * 72f
 
     // 1. Static Boxes & Static Cylinders (Frustum + Adaptive Distance Culled)
     for (box in sim.world.staticBoxes) {
       if (box.surface == MaterialSurface.WATER) continue
       val boundR = maxOf(box.sx, maxOf(box.sy, box.sz)) * 0.72f + 1.5f
-      if (!isSphereInFrustum(box.cx, box.cy, box.cz, boundR)) continue
       val dSq = distSqToCam(box.cx, box.cz)
       if (boundR < 4.5f && dSq > smallPropMaxDistSq) continue
       if (boundR < 18f && dSq > farStaticMaxDistSq) continue
+      if (!isSphereInFrustum(box.cx, box.cy, box.cz, boundR)) continue
       setBoxModel(box.cx, box.cy, box.cz, box.sx, box.sy, box.sz, box.yawDeg)
       GLES20.glUniformMatrix4fv(uModel, 1, false, modelMat, 0)
       GLES20.glUniform3fv(uBaseColor, 1, box.color, 0)
@@ -1802,8 +1811,9 @@ class ViceGlRenderer(
     }
     for (cyl in sim.world.staticCylinders) {
       val boundR = maxOf(cyl.radius, cyl.height * 0.5f) * 1.25f + 1.2f
-      if (!isSphereInFrustum(cyl.cx, cyl.cy, cyl.cz, boundR)) continue
+      if (!inAirView && distSqToCam(cyl.cx, cyl.cz) > 76f * 76f) continue
       if (boundR < 4.5f && distSqToCam(cyl.cx, cyl.cz) > smallPropMaxDistSq) continue
+      if (!isSphereInFrustum(cyl.cx, cyl.cy, cyl.cz, boundR)) continue
       setBoxModel(cyl.cx, cyl.cy, cyl.cz, cyl.radius * 2f, cyl.height, cyl.radius * 2f, 0f)
       GLES20.glUniformMatrix4fv(uModel, 1, false, modelMat, 0)
       GLES20.glUniform3fv(uBaseColor, 1, cyl.color, 0)
@@ -1814,9 +1824,10 @@ class ViceGlRenderer(
       cylinderMesh.draw()
     }
 
-    // 1B. Pitched Gabled Roofs (Frustum Culled)
+    // 1B. Pitched Gabled Roofs (Frustum + Fog-Wall Culled)
     GLES20.glUniform1f(uEmissive, 0f)
     for (roof in sim.world.gabledRoofs) {
+      if (!inAirView && distSqToCam(roof.cx, roof.cz) > 76f * 76f) continue
       val boundR = maxOf(roof.width, maxOf(roof.height, roof.length)) * 0.72f + 1.5f
       if (!isSphereInFrustum(roof.cx, roof.cy, roof.cz, boundR)) continue
       val isMetalRoof = (roof.surface == MaterialSurface.SLATE)
@@ -1829,26 +1840,35 @@ class ViceGlRenderer(
       gabledRoofMesh.draw()
     }
 
-    // 1B-1b. Streamed Modular Houses (200 m add / 300 m remove hysteresis)
+    // 1B-1b. Streamed Modular Houses (Static Batched VBOs: ~6-8 draw calls/house, hard-culled beyond 72m on ground)
+    if (modularHouseBatchWorldVersion != sim.worldVersion) {
+      modularHouseBatches.values.forEach { it.release() }
+      modularHouseBatches.clear()
+      modularHouseBatchWorldVersion = sim.worldVersion
+    }
+    Matrix.setIdentityM(modelMat, 0)
+    GLES20.glUniformMatrix4fv(uModel, 1, false, modelMat, 0)
     for (mh in sim.activeModularHouses) {
+      val pdx = mh.centerX - sim.playerX
+      val pdz = mh.centerZ - sim.playerZ
+      val pDistSq = pdx * pdx + pdz * pdz
+      if (!inAirView && pDistSq > houseOpaqueMaxDistSq) continue
       val boundR = maxOf(mh.width, maxOf(mh.height, mh.depth)) * 0.78f + 2.5f
       if (!isSphereInFrustum(mh.centerX, mh.baseY + mh.height * 0.5f, mh.centerZ, boundR)) continue
-      for (box in mh.opaqueBoxes) {
-        val boxR = maxOf(box.sx, maxOf(box.sy, box.sz)) * 0.72f + 1.0f
-        if (!isSphereInFrustum(box.cx, box.cy, box.cz, boxR)) continue
-        setBoxModel(box.cx, box.cy, box.cz, box.sx, box.sy, box.sz, box.yawDeg)
-        GLES20.glUniformMatrix4fv(uModel, 1, false, modelMat, 0)
-        GLES20.glUniform3fv(uBaseColor, 1, box.color, 0)
-        GLES20.glUniform1i(uMaterialType, box.surface.id)
-        GLES20.glUniform1f(uEmissive, box.emissive)
-        GLES20.glUniform1f(uMetallic, box.metallic)
-        GLES20.glUniform1f(uRoughness, box.roughness)
-        boxMesh.draw()
+
+      val batch = modularHouseBatches.getOrPut(mh.instanceId) { ModularHouseGpuBatch.build(mh) }
+      Matrix.setIdentityM(modelMat, 0)
+      GLES20.glUniformMatrix4fv(uModel, 1, false, modelMat, 0)
+      for (g in batch.opaqueGroups) {
+        GLES20.glUniform3fv(uBaseColor, 1, g.color, 0)
+        GLES20.glUniform1i(uMaterialType, g.surfaceId)
+        GLES20.glUniform1f(uEmissive, g.emissive)
+        GLES20.glUniform1f(uMetallic, g.metallic)
+        GLES20.glUniform1f(uRoughness, g.roughness)
+        g.mesh.draw()
       }
       GLES20.glUniform1f(uEmissive, 0f)
       for (roof in mh.gabledRoofs) {
-        val roofR = maxOf(roof.width, maxOf(roof.height, roof.length)) * 0.72f + 1.5f
-        if (!isSphereInFrustum(roof.cx, roof.cy, roof.cz, roofR)) continue
         val isMetalRoof = (roof.surface == MaterialSurface.SLATE)
         GLES20.glUniform1f(uMetallic, if (isMetalRoof) 0.28f else 0.02f)
         GLES20.glUniform1f(uRoughness, if (isMetalRoof) 0.44f else 0.66f)
@@ -1859,9 +1879,7 @@ class ViceGlRenderer(
         gabledRoofMesh.draw()
       }
       // Subtle warm ceiling light fixture markers (no shadows) when player is within 25 m
-      val hdx = mh.centerX - sim.playerX
-      val hdz = mh.centerZ - sim.playerZ
-      if (hdx * hdx + hdz * hdz <=
+      if (pDistSq <=
         com.example.game.world.ModularHouseSystem.INTERIOR_LIGHT_ACTIVATION_M *
           com.example.game.world.ModularHouseSystem.INTERIOR_LIGHT_ACTIVATION_M
       ) {
@@ -1884,7 +1902,6 @@ class ViceGlRenderer(
     val bCamZ = sim.camPos.z
     val uUseBaseTexCached = worldShader.loc("uUseBaseTex")
     val uBaseTexCached = worldShader.loc("uBaseTex")
-    val inAirView = sim.camPos.y > 70f
     for (b in sim.world.glbBuildings) {
       if (b.id in sim.replacedGlbHouseIds) continue
       val dx = b.x - bCamX
@@ -1892,9 +1909,9 @@ class ViceGlRenderer(
       val dSq = dx * dx + dz * dz
       val maxDrawDist =
         if (b.id.startsWith("glb_house_")) {
-          if (inAirView) 295f else 195f * lodScale
+          if (inAirView) 295f else 90f
         } else {
-          kotlin.math.max(235f, b.targetMaxHorizontalMeters + 320f)
+          if (inAirView) kotlin.math.max(235f, b.targetMaxHorizontalMeters + 320f) else 115f
         }
       if (dSq > maxDrawDist * maxDrawDist) continue
       val nearBypassRadius = kotlin.math.max(46f, b.targetMaxHorizontalMeters * 0.80f)
@@ -1924,14 +1941,14 @@ class ViceGlRenderer(
     // Interactive factory doorways use the real GLB architectural openings directly (no extra procedural door boxes drawn).
 
     // 1C. Rugged Rocky Boulder Outcrops (Frustum + Distance Culled)
-    val boulderMaxDistSq = (255f * lodScale) * (255f * lodScale)
+    val boulderMaxDistSq = if (inAirView) (255f * lodScale) * (255f * lodScale) else 76f * 76f
     GLES20.glUniform1i(uMaterialType, MaterialSurface.SLATE.id)
     GLES20.glUniform1f(uMetallic, 0.02f)
     GLES20.glUniform1f(uRoughness, 0.92f)
     for (boulder in sim.world.boulders) {
       val boundR = maxOf(boulder.rx, maxOf(boulder.ry, boulder.rz)) * 1.4f + 1.0f
-      if (!isSphereInFrustum(boulder.x, boulder.y, boulder.z, boundR)) continue
       if (boundR < 6f && distSqToCam(boulder.x, boulder.z) > boulderMaxDistSq) continue
+      if (!isSphereInFrustum(boulder.x, boulder.y, boulder.z, boundR)) continue
       Matrix.setIdentityM(modelMat, 0)
       Matrix.translateM(modelMat, 0, boulder.x, boulder.y, boulder.z)
       Matrix.rotateM(modelMat, 0, boulder.yawDeg, 0f, 1f, 0f)
@@ -1985,7 +2002,7 @@ class ViceGlRenderer(
           camY = sim.camPos.y,
           camZ = sim.camPos.z,
           frustumPlanes = frustumPlanes,
-          maxDistance = TreeGlbGpuModel.DEFAULT_CULL_DISTANCE_UNITS,
+          maxDistance = if (inAirView) TreeGlbGpuModel.DEFAULT_CULL_DISTANCE_UNITS else 72f,
         )
       if (visibleTrees > 0) {
         val instShader = treeInstancedShader
@@ -2003,6 +2020,10 @@ class ViceGlRenderer(
             nightFactor = nightFactor,
             exposure = toneMappingExposure,
             logDepthBufFc = if (worldLogDepthActive) logDepthBufFC else 0f,
+            playerX = sim.playerX,
+            playerY = sim.playerY,
+            playerZ = sim.playerZ,
+            closeFogActive = if (inAirView) 0f else 1f,
           )
           worldShader.use()
           if (uUseBaseTexCached >= 0) GLES20.glUniform1f(uUseBaseTexCached, 0f)
@@ -4609,6 +4630,14 @@ class ViceGlRenderer(
     GLES20.glUniformMatrix4fv(waterShader.loc("uViewProj"), 1, false, viewProjMat, 0)
     GLES20.glUniform1f(waterShader.loc("uTime"), sim.worldTimeSec)
     GLES20.glUniform3f(waterShader.loc("uCamPos"), sim.camPos.x, sim.camPos.y, sim.camPos.z)
+    val uWaterPlayerPos = waterShader.loc("uPlayerPos")
+    if (uWaterPlayerPos >= 0) {
+      GLES20.glUniform3f(uWaterPlayerPos, sim.playerX, sim.playerY, sim.playerZ)
+    }
+    val uWaterCloseFog = waterShader.loc("uCloseFogActive")
+    if (uWaterCloseFog >= 0) {
+      GLES20.glUniform1f(uWaterCloseFog, if (sim.camPos.y < 60f) 1f else 0f)
+    }
     GLES20.glUniform3fv(waterShader.loc("uSunDir"), 1, sunDir, 0)
     GLES20.glUniform3fv(waterShader.loc("uSunColor"), 1, sunColor, 0)
     GLES20.glUniform3fv(waterShader.loc("uSkyZenith"), 1, skyZenith, 0)
@@ -4686,20 +4715,21 @@ class ViceGlRenderer(
       boxMesh.draw()
     }
 
-    // Streamed Modular House glass windows (no colliders; alpha 0.35)
+    // Streamed Modular House glass windows (batched 1 VBO per house; no colliders; alpha 0.35)
+    val mhGlassMaxDistSq = if (sim.camPos.y >= 60f) glassMaxDistSq else 66f * 66f
     GLES20.glUniform1f(uAlpha, 0.35f)
+    Matrix.setIdentityM(modelMat, 0)
+    GLES20.glUniformMatrix4fv(uModel, 1, false, modelMat, 0)
     for (mh in sim.activeModularHouses) {
+      val pdx = mh.centerX - sim.playerX
+      val pdz = mh.centerZ - sim.playerZ
+      if (pdx * pdx + pdz * pdz > mhGlassMaxDistSq) continue
       val boundR = maxOf(mh.width, maxOf(mh.height, mh.depth)) * 0.78f + 2.5f
       if (!isSphereInFrustum(mh.centerX, mh.baseY + mh.height * 0.5f, mh.centerZ, boundR)) continue
-      for (g in mh.glassBoxes) {
-        if (distSqToCam(g.cx, g.cz) > glassMaxDistSq) continue
-        val gR = maxOf(g.sx, maxOf(g.sy, g.sz)) * 0.72f + 1.0f
-        if (!isSphereInFrustum(g.cx, g.cy, g.cz, gR)) continue
-        setBoxModel(g.cx, g.cy, g.cz, g.sx, g.sy, g.sz, g.yawDeg)
-        GLES20.glUniformMatrix4fv(uModel, 1, false, modelMat, 0)
-        GLES20.glUniform3fv(uBaseColor, 1, g.color, 0)
-        boxMesh.draw()
-      }
+      val batch = modularHouseBatches.getOrPut(mh.instanceId) { ModularHouseGpuBatch.build(mh) }
+      val gMesh = batch.glassMesh ?: continue
+      GLES20.glUniform3fv(uBaseColor, 1, batch.glassColor, 0)
+      gMesh.draw()
     }
     GLES20.glUniform1f(uAlpha, 0.34f)
 
@@ -5036,6 +5066,14 @@ class ViceGlRenderer(
     GLES20.glUniformMatrix4fv(worldShader.loc("uLightViewProj"), 1, false, lightViewProjMat, 0)
     GLES20.glUniform1f(worldShader.loc("uTime"), sim.worldTimeSec)
     GLES20.glUniform3f(worldShader.loc("uCamPos"), sim.camPos.x, sim.camPos.y, sim.camPos.z)
+    val uPlayerPos = worldShader.loc("uPlayerPos")
+    if (uPlayerPos >= 0) {
+      GLES20.glUniform3f(uPlayerPos, sim.playerX, sim.playerY, sim.playerZ)
+    }
+    val uCloseFog = worldShader.loc("uCloseFogActive")
+    if (uCloseFog >= 0) {
+      GLES20.glUniform1f(uCloseFog, if (sim.camPos.y < 60f) 1f else 0f)
+    }
     GLES20.glUniform3fv(worldShader.loc("uSunDir"), 1, sunDir, 0)
     GLES20.glUniform3fv(worldShader.loc("uSunColor"), 1, sunColor, 0)
     GLES20.glUniform3fv(worldShader.loc("uSkyZenith"), 1, skyZenith, 0)
