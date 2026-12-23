@@ -1667,6 +1667,7 @@ class ViceGlRenderer(
     }
     val houseShadowDistSq = if (adaptiveLodScale < 0.85f || isEmulator) 62f * 62f else 78f * 78f
     for (b in sim.world.glbBuildings) {
+      if (b.id in sim.replacedGlbHouseIds) continue
       // Skip shadow-map re-draw for massive city-scale GLB packs to keep FPS silky smooth
       if (b.targetMaxHorizontalMeters > 65f) continue
       val bdx = b.x - focusX
@@ -1885,6 +1886,7 @@ class ViceGlRenderer(
     val uBaseTexCached = worldShader.loc("uBaseTex")
     val inAirView = sim.camPos.y > 70f
     for (b in sim.world.glbBuildings) {
+      if (b.id in sim.replacedGlbHouseIds) continue
       val dx = b.x - bCamX
       val dz = b.z - bCamZ
       val dSq = dx * dx + dz * dz
@@ -4743,6 +4745,7 @@ class ViceGlRenderer(
     val uUseBaseTexGlass = worldShader.loc("uUseBaseTex")
     val uBaseTexGlass = worldShader.loc("uBaseTex")
     for (b in sim.world.glbBuildings) {
+      if (b.id in sim.replacedGlbHouseIds) continue
       val buildingModel = resolveBuildingGlbModel(b.assetPath) ?: continue
       if (!buildingModel.hasTranslucentParts) continue
       val dSq = distSqToCam(b.x, b.z)
@@ -5068,7 +5071,7 @@ class ViceGlRenderer(
         houseLightPosScratch[i * 3 + 1] = lp.y
         houseLightPosScratch[i * 3 + 2] = lp.z
       }
-      GLES20.glUniform1i(uHouseLightCount, count)
+      GLES20.glUniform1f(uHouseLightCount, count.toFloat())
       if (count > 0) {
         GLES20.glUniform3fv(uHouseLightPos, count, houseLightPosScratch, 0)
       }

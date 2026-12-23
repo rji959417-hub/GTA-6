@@ -176,15 +176,35 @@ class ModularHouseSystemTest {
   @Test
   fun simulationSpawnsHouseLootMinimapPinsAndGlassAllowsLos() {
     val sim = GameSimulation(WorldBuilder.buildKeyBayside())
-    assertEquals(15, sim.modularHouses.size)
+    val dedicated = sim.modularHouses.filter { it.instanceId.startsWith("mh_") }
+    val upgraded = sim.modularHouses.filter { it.instanceId.startsWith("glb_house_") }
+    assertEquals("Expected 15 dedicated houses.js houses", 15, dedicated.size)
+    assertEquals("Expected all 57 existing Nextera GLB houses upgraded", 57, upgraded.size)
+    assertEquals(57, sim.replacedGlbHouseIds.size)
+    assertEquals(72, sim.modularHouses.size)
+
+    // Verify multiple dedicated modular houses are right around player spawn so they are immediately visible!
+    val nearSpawn =
+      dedicated.count {
+        kotlin.math.hypot(it.centerX - sim.world.playerSpawnX, it.centerZ - sim.world.playerSpawnZ) <= 170f
+      }
+    assertTrue("Expected at least 5 dedicated houses.js houses within 170 m of Nextera spawn, got $nearSpawn", nearSpawn >= 5)
+
+    // Verify every upgraded existing house has interior walls, open doors, props, and loot
+    for (uh in upgraded) {
+      assertTrue("${uh.instanceId} must have door waypoints", uh.doorWaypoints.isNotEmpty())
+      assertTrue("${uh.instanceId} must have furniture props", uh.colliders.any { it.tag.endsWith("_prop") })
+      assertTrue("${uh.instanceId} must spawn loot pickups", sim.worldLootItems.any { it.houseId == uh.instanceId })
+    }
 
     val hud = sim.snapshotHud(isMuted = false)
-    assertEquals(15, hud.modularHousesMapPos.size)
+    assertEquals(72, hud.modularHousesMapPos.size)
     assertTrue(hud.modularHousesMapPos.all { it.name.isNotBlank() })
 
     // Verify loot spawned for every loot point of every house and covers all 4 kinds
     val expectedLootPoints = sim.modularHouses.sumOf { it.lootPoints.size }
-    val houseLootItems = sim.worldLootItems.filter { it.houseId?.startsWith("mh_") == true }
+    val modularIds = sim.modularHouses.mapTo(HashSet()) { it.instanceId }
+    val houseLootItems = sim.worldLootItems.filter { it.houseId in modularIds }
     assertEquals("Expected one spawned pickup per house loot point", expectedLootPoints, houseLootItems.size)
     val categories = houseLootItems.map { it.kind.category }.toSet()
     assertTrue("Expected weapon loot", LootCategory.WEAPON in categories)

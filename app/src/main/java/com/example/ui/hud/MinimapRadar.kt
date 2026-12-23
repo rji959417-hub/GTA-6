@@ -450,9 +450,10 @@ fun MinimapRadar(
             }
           }
 
-          // All 25 Scattered Real File-Based GLB Houses on Radar (Center, Sides & Corners)
+          // Legacy scattered GLB houses (skip ones already upgraded to modular house icons below)
+          val modIds = hud.modularHousesMapPos.mapTo(HashSet(hud.modularHousesMapPos.size)) { it.id }
           for (b in glbBuildings) {
-            if (!b.id.startsWith("glb_house_")) continue
+            if (!b.id.startsWith("glb_house_") || b.id in modIds) continue
             val half = b.targetMaxHorizontalMeters * 0.42f
             val tl = toRadar(b.x - half, b.z - half)
             val side = (half * 2f * scale).coerceAtLeast(3.5f)
@@ -695,13 +696,29 @@ fun MinimapRadar(
               color = android.graphics.Color.argb(220, 10, 14, 24)
             }
           val canvas = drawContext.canvas.nativeCanvas
-          for (mh in hud.modularHousesMapPos) {
-            val raw = toRadar(mh.x, mh.z)
+          val placedLabels = ArrayList<Pair<Float, Float>>(10)
+          val nearbySorted =
+            hud.modularHousesMapPos
+              .map { mh ->
+                val dxW = mh.x - hud.playerX
+                val dzW = mh.z - hud.playerZ
+                Triple(dxW * dxW + dzW * dzW, mh, toRadar(mh.x, mh.z))
+              }
+              .filter { it.first <= 145f * 145f }
+              .sortedBy { it.first }
+          for ((_, mh, raw) in nearbySorted) {
+            if (placedLabels.size >= 10) break
             val dx = raw.x - cx
             val dy = raw.y - cy
             val sx = cx + dx * cosR - dy * sinR
             val sy = cy + dx * sinR + dy * cosR
-            if (sx in 6f..(size.width - 6f) && sy in 10f..(size.height - 6f)) {
+            if (sx in 14f..(size.width - 14f) && sy in 10f..(size.height - 16f)) {
+              val overlaps =
+                placedLabels.any { (lx, ly) ->
+                  kotlin.math.abs(sx - lx) < 42f && kotlin.math.abs(sy - ly) < 16f
+                }
+              if (overlaps) continue
+              placedLabels.add(sx to sy)
               canvas.drawText(mh.name, sx, sy + 13.5f, strokePaint)
               canvas.drawText(mh.name, sx, sy + 13.5f, labelPaint)
             }

@@ -74,6 +74,9 @@ class GameSimulation(var world: WorldData) {
   @Volatile
   var modularHouses: List<ModularHouseSystem.PlacedModularHouse> = emptyList()
     private set
+  @Volatile
+  var replacedGlbHouseIds: Set<String> = emptySet()
+    private set
   private val activeModularHouseIds = LinkedHashSet<String>()
   @Volatile
   var activeModularHouses: List<ModularHouseSystem.PlacedModularHouse> = emptyList()
@@ -8443,7 +8446,7 @@ class GameSimulation(var world: WorldData) {
           spawnLootSafely(LootItemKind.COIN, cx + 24f, cz - 60f, 0.35f, b.id)
         }
         else -> {
-          if (b.id.startsWith("glb_house_")) {
+          if (b.id.startsWith("glb_house_") && b.id !in replacedGlbHouseIds) {
             val hIdx = (b.id.hashCode() and 0x7fffffff)
             val cx = b.x
             val cz = b.z
@@ -8480,7 +8483,16 @@ class GameSimulation(var world: WorldData) {
   }
 
   private fun initModularHousesForMap() {
-    modularHouses = ModularHouseSystem.placeHousesForWorld(world, activeMapId)
+    val dedicated = ModularHouseSystem.placeHousesForWorld(world, activeMapId)
+    val upgraded =
+      ModularHouseSystem.upgradeExistingGlbHousesToModular(
+        world = world,
+        mapId = activeMapId,
+        existingModularHouses = dedicated,
+        lootSeqStart = 500,
+      )
+    replacedGlbHouseIds = upgraded.mapTo(HashSet(upgraded.size)) { it.instanceId }
+    modularHouses = if (upgraded.isEmpty()) dedicated else dedicated + upgraded
     activeModularHouseIds.clear()
     spawnedModularLootIds.clear()
     rebuildActiveModularState()

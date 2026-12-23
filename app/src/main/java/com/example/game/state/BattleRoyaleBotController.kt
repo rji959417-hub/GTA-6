@@ -942,7 +942,7 @@ class BattleRoyaleBotController(private val sim: GameSimulation) {
     for (item in sim.worldLootItems) {
       if (item.pickupCooldownSec > 0f) continue
       val sameModHouse =
-        item.houseId?.startsWith("mh_") == true &&
+        item.houseId?.let { it.startsWith("mh_") || it in sim.replacedGlbHouseIds } == true &&
           sim.modularHouseContaining(ped.x, ped.z, ped.y)?.instanceId == item.houseId
       if (!sameModHouse && abs(item.y - ped.y) > 1.8f && item.y > 2.0f) continue
       val d = CollisionSolver.distXZ(ped.x, ped.z, item.x, item.z)

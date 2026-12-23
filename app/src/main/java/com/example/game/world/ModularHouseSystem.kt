@@ -1206,6 +1206,7 @@ object ModularHouseSystem {
     pz: Float,
     quarters: Int,
     lootSeqStart: Int,
+    displayNameOverride: String? = null,
   ): PlacedModularHouse {
     val q = ((quarters % 4) + 4) % 4
     val (worldW, worldD) = rotateSizeXZ(built.width, built.depth, q)
@@ -1333,7 +1334,7 @@ object ModularHouseSystem {
     return PlacedModularHouse(
       instanceId = instanceId,
       specId = built.id,
-      name = built.name,
+      name = displayNameOverride ?: built.name,
       centerX = px,
       baseY = py,
       centerZ = pz,
@@ -1487,10 +1488,20 @@ object ModularHouseSystem {
       candidates.add(Candidate(cx, cz, avgY, spread, roadDist, toRoadX, toRoadZ, rng.nextInt()))
     }
 
-    // Prefer flat ground near roads with varied positions across all 4 quadrants
+    // Prefer flat ground near roads AND close to central player spawn so houses are immediately visible
+    val spawnX = world.playerSpawnX
+    val spawnZ = world.playerSpawnZ
     val sortedCandidates =
       candidates.sortedWith(
         compareBy<Candidate>(
+          {
+            val ds = hypot(it.x - spawnX, it.z - spawnZ)
+            when {
+              ds <= 165f -> 0
+              ds <= 255f -> 1
+              else -> 2
+            }
+          },
           {
             when {
               it.spread <= 0.75f -> 0
@@ -1519,7 +1530,7 @@ object ModularHouseSystem {
       // Multi-pass: strict flatness & clear of existing props/houses (>= 12m gap)
       for (pass in 0..3) {
         val maxAllowedSpread = when (pass) { 0 -> 1.15f; 1 -> 1.85f; 2 -> 2.8f; else -> 4.2f }
-        val existingGap = when (pass) { 0 -> 4.0f; 1 -> 1.5f; 2 -> 0.0f; else -> -2.0f }
+        val existingGap = when (pass) { 0 -> 4.0f; 1 -> 2.0f; 2 -> 1.0f; else -> 0.5f }
         for (c in sortedCandidates) {
           if (c.spread > maxAllowedSpread) continue
           val q = quarterTurnFacing(c.toRoadX, c.toRoadZ)
@@ -1631,6 +1642,95 @@ object ModularHouseSystem {
     // Level the terrain under each placed house
     TerrainHeightfield.setModularHousePads(mapId, pads)
     return placed
+  }
+
+  /**
+   * Upgrades every empty `glb_house_*` static shell in [world.glbBuildings] into a full,
+   * enterable modular house built from `/houses.js` (rooms, inner doorways, staircases to upper
+   * floors/roof, balconies, open front doors, glass windows without colliders, furniture props,
+   * loot points, and warm interior lights), keeping each house's original id, name, and location.
+   */
+  fun upgradeExistingGlbHousesToModular(
+    world: WorldData,
+    mapId: GameMapId,
+    existingModularHouses: List<PlacedModularHouse>,
+    lootSeqStart: Int = 500,
+  ): List<PlacedModularHouse> {
+    val glbHouses = world.glbBuildings.filter { it.id.startsWith("glb_house_") }
+    if (glbHouses.isEmpty()) return emptyList()
+
+    val roads =
+      when (mapId) {
+        GameMapId.INDIA -> TerrainHeightfield.indiaRoadSegments
+        GameMapId.NEXTERA -> TerrainHeightfield.nexteraRoadSegments
+      }
+
+    // Preserve pads for already-placed modular houses and append pads for all upgraded houses
+    val allPads = ArrayList<TerrainHeightfield.FlatHousePad>(existingModularHouses.size + glbHouses.size)
+    for (p in existingModularHouses) {
+      allPads.add(
+        TerrainHeightfield.FlatHousePad(
+          cx = p.centerX,
+          cz = p.centerZ,
+          halfW = p.halfW + 2.0f,
+          halfD = p.halfD + 2.0f,
+          elevationY = p.baseY,
+        )
+      )
+    }
+
+    val upgraded = ArrayList<PlacedModularHouse>(glbHouses.size)
+    var lootSeq = lootSeqStart
+    val packCycle = arrayOf("townhouse", "apartment", "townhouse", "farmhouse")
+
+    for ((idx, b) in glbHouses.withIndex()) {
+      val specId =
+        when (b.id) {
+          "glb_house_center_farm" -> "townhouse"
+          "glb_house_center_sw_a" -> "apartment"
+          "glb_house_center_sw_b" -> "farmhouse"
+          "glb_house_center_east_a" -> "townhouse"
+          "glb_house_center_east_b" -> "apartment"
+          else ->
+            when {
+              b.assetPath.startsWith("cityv2_house_") && b.targetMaxHorizontalMeters >= 34f -> "apartment"
+              b.assetPath.startsWith("cityv2_house_") -> "townhouse"
+              else -> packCycle[(idx + abs(b.id.hashCode())) % packCycle.size]
+            }
+        }
+      val built = getBuiltHouse(specId)
+      val (_, toRoadX, toRoadZ) = nearestRoadInfo(b.x, b.z, roads)
+      val q = quarterTurnFacing(toRoadX, toRoadZ)
+      val (ww, wd) = rotateSizeXZ(built.width, built.depth, q)
+      val hw = ww * 0.5f
+      val hd = wd * 0.5f
+      val baseY = max(0.25f, round3(max(b.y + 0.04f, TerrainHeightfield.elevationAt(b.x, b.z, mapId))))
+      val placed =
+        instantiatePlacedHouse(
+          instanceId = b.id,
+          built = built,
+          px = round3(b.x),
+          py = baseY,
+          pz = round3(b.z),
+          quarters = q,
+          lootSeqStart = lootSeq,
+          displayNameOverride = b.name,
+        )
+      lootSeq += built.loot.size
+      upgraded.add(placed)
+      allPads.add(
+        TerrainHeightfield.FlatHousePad(
+          cx = placed.centerX,
+          cz = placed.centerZ,
+          halfW = hw + 2.0f,
+          halfD = hd + 2.0f,
+          elevationY = baseY,
+        )
+      )
+    }
+
+    TerrainHeightfield.setModularHousePads(mapId, allPads)
+    return upgraded
   }
 
   /**

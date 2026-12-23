@@ -297,7 +297,7 @@ uniform vec3 uHeadlightPos;
 uniform vec3 uHeadlightDir;
 uniform float uHeadlightOn;
 
-uniform int uHouseLightCount;
+uniform float uHouseLightCount;
 uniform vec3 uHouseLightPos[8];
 
 uniform sampler2D uShadowMap;
@@ -762,10 +762,10 @@ void main() {
   }
 
   vec3 houseLightAdd = vec3(0.0);
-  if (uHouseLightCount > 0) {
+  if (uHouseLightCount > 0.5) {
     vec3 warmTint = vec3(1.0, 0.85, 0.63);
     for (int i = 0; i < 8; i++) {
-      if (i >= uHouseLightCount) break;
+      if (float(i) >= uHouseLightCount) break;
       vec3 toLight = uHouseLightPos[i] - vWorldPos;
       float dSq = dot(toLight, toLight);
       if (dSq < 120.0) {
