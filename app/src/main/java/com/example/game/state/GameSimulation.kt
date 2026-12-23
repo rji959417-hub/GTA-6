@@ -364,6 +364,12 @@ class GameSimulation(var world: WorldData) {
   private val planeCruiseSpeed: Float = 14.5f
   private var horizVelX: Float = 0f
   private var horizVelZ: Float = 0f
+  var stillInCabinCount: Int = 0
+  private var planeFlightElapsedSec: Float = 0f
+  private var cabinEjectAccumSec: Float = 0f
+  var activeLaunchEvent: MatchLaunchEvent? = null
+  var launchEventTimerSec: Float = 0f
+  val planeEjectedDivers: MutableList<PlaneEjectedDiver> = mutableListOf()
 
   var vehicles: List<VehicleRuntimeState> = createVehiclesFromWorld(world)
     private set
@@ -934,8 +940,18 @@ class GameSimulation(var world: WorldData) {
     val effFireDragX = if (canUseFireDrag) fDragX else 0f
     val effFireDragY = if (canUseFireDrag) fDragY else 0f
 
-    val maxPitch = if (isScoped) 0.48f else 1.08f
-    val minPitch = if (isScoped) -1.08f else -1.20f
+    val maxPitch =
+      when {
+        isScoped -> 0.48f
+        dropPhase == DropPhase.AIRPLANE -> 1.32f
+        else -> 1.08f
+      }
+    val minPitch =
+      when {
+        isScoped -> -1.08f
+        dropPhase == DropPhase.AIRPLANE -> -1.10f
+        else -> -1.20f
+      }
 
     if (
       abs(dYaw) > 0.0005f ||
@@ -1030,6 +1046,12 @@ class GameSimulation(var world: WorldData) {
       if (dropPhase != DropPhase.AIRPLANE && hypot(planeX, planeZ) > 540f) {
         planeActiveInSky = false
       }
+    }
+    if (planeEjectedDivers.isNotEmpty()) {
+      stepPlaneEjectedDivers(dt)
+    }
+    if (launchEventTimerSec > 0f) {
+      launchEventTimerSec = max(0f, launchEventTimerSec - dt)
     }
 
     stepCombatEffects(dt)
@@ -1263,6 +1285,22 @@ class GameSimulation(var world: WorldData) {
     planeY = 255f
     planeZ = anchorZ - cos(nextYaw) * spawnDist
     planeActiveInSky = true
+    planeFlightElapsedSec = 0f
+    cabinEjectAccumSec = 0f
+    planeEjectedDivers.clear()
+    stillInCabinCount = (pedestrians.size + 1).coerceAtLeast(1)
+    activeLaunchEvent = MatchLaunchEvent.entries.random()
+    launchEventTimerSec = 9.0f
+    if (activeLaunchEvent == MatchLaunchEvent.SUPPLY_RUSH) {
+      playerReserveAmmo += 40
+      if (bagItems.size < MAX_BAG_SLOTS) {
+        bagItems +=
+          BagItem(
+            uid = "launch_medkit_${++lootUidSeq}",
+            kind = LootItemKind.MEDKIT,
+          )
+      }
+    }
     activateLobbyAiSquadmatesInWorld()
     playerX = planeX
     playerY = planeY
@@ -1352,10 +1390,64 @@ class GameSimulation(var world: WorldData) {
     playerY = planeY
     playerZ = planeZ
     playerYawRad = planeYawRad
+    planeFlightElapsedSec += dt
     planeTimerSec -= dt
+    // After a brief fly-in (2.0s), bots progressively eject beneath the plane down to 1 (the player).
+    if (planeFlightElapsedSec > 2.0f && stillInCabinCount > 1) {
+      val remainingBots = stillInCabinCount - 1
+      val remainingJumpWindow = (planeTimerSec - 0.8f).coerceAtLeast(0.4f)
+      val targetInterval = (remainingJumpWindow / remainingBots.coerceAtLeast(1)).coerceIn(0.22f, 0.95f)
+      cabinEjectAccumSec += dt
+      if (cabinEjectAccumSec >= targetInterval) {
+        cabinEjectAccumSec = 0f
+        stillInCabinCount = (stillInCabinCount - 1).coerceAtLeast(1)
+        spawnPlaneEjectedDiver()
+      }
+    }
     if (planeTimerSec <= 0f) {
       planeTimerSec = 0f
+      stillInCabinCount = 1
       jumpFromAirplane()
+    }
+  }
+
+  private fun spawnPlaneEjectedDiver() {
+    val side = if (Random.nextBoolean()) 1f else -1f
+    val rightX = cos(planeYawRad)
+    val rightZ = -sin(planeYawRad)
+    val spreadSide = (1.6f + Random.nextFloat() * 3.8f) * side
+    val spreadBack = 2.5f + Random.nextFloat() * 3.0f
+    val diverYaw = normalizeAngleRad(planeYawRad + side * (0.45f + Random.nextFloat() * 0.95f))
+    planeEjectedDivers +=
+      PlaneEjectedDiver(
+        x = planeX - sin(planeYawRad) * spreadBack + rightX * (side * 1.1f),
+        y = planeY - 2.3f - Random.nextFloat() * 0.6f,
+        z = planeZ - cos(planeYawRad) * spreadBack + rightZ * (side * 1.1f),
+        vx = rightX * spreadSide + sin(planeYawRad) * (3.5f + Random.nextFloat() * 4.0f),
+        vy = -(9.5f + Random.nextFloat() * 4.5f),
+        vz = rightZ * spreadSide + cos(planeYawRad) * (3.5f + Random.nextFloat() * 4.0f),
+        yawRad = diverYaw,
+        maxAgeSec = 7.0f + Random.nextFloat() * 2.5f,
+      )
+    if (planeEjectedDivers.size > 24) {
+      planeEjectedDivers.removeAt(0)
+    }
+  }
+
+  private fun stepPlaneEjectedDivers(dt: Float) {
+    val it = planeEjectedDivers.iterator()
+    while (it.hasNext()) {
+      val d = it.next()
+      d.ageSec += dt
+      if (d.ageSec > 2.8f) d.chuteOpen = true
+      val fallTarget = if (d.chuteOpen) -5.8f else -16.5f
+      d.vy += (fallTarget - d.vy) * (dt * 2.4f).coerceAtMost(1f)
+      d.x += d.vx * dt
+      d.y += d.vy * dt
+      d.z += d.vz * dt
+      if (d.ageSec >= d.maxAgeSec || d.y < 12f) {
+        it.remove()
+      }
     }
   }
 
@@ -3508,7 +3600,8 @@ class GameSimulation(var world: WorldData) {
     isReloading = true
     reloadElapsedSec = 0f
     val attachSpeedMult = (1f - 0.14f * playerAttachmentTier.coerceIn(0, 3)).coerceIn(0.55f, 1f)
-    reloadTotalSec = (w.reloadDurationSec * attachSpeedMult * activeArmoryModifiers.reloadIntervalMult).coerceAtLeast(0.28f)
+    val eventReloadMult = if (activeLaunchEvent == MatchLaunchEvent.BACK_TO_THE_FRAY) 0.80f else 1.0f
+    reloadTotalSec = (w.reloadDurationSec * attachSpeedMult * activeArmoryModifiers.reloadIntervalMult * eventReloadMult).coerceAtLeast(0.28f)
     onCombatSfx?.invoke(CombatSfxEvent.KICK)
     return true
   }
@@ -4128,7 +4221,7 @@ class GameSimulation(var world: WorldData) {
           vx = dirX * weapon.bulletSpeed,
           vy = dirY * weapon.bulletSpeed,
           vz = dirZ * weapon.bulletSpeed,
-          damage = weapon.damage * activeArmoryModifiers.damageMult,
+          damage = weapon.damage * activeArmoryModifiers.damageMult * (if (activeLaunchEvent == MatchLaunchEvent.WEAPON_SURGE) 1.15f else 1.0f),
           knockback = if (weapon.isHeavyMg || weapon.isMarksman) 5.2f else 2.8f,
           remainingDist = effectiveRange,
           attackerWeapon = weapon,
@@ -7365,10 +7458,10 @@ class GameSimulation(var world: WorldData) {
       dropPhase == DropPhase.AIRPLANE -> {
         val dist = 32.0f
         val targetLook = Vec3(planeX + sin(planeYawRad) * 3.5f, planeY + 0.4f, planeZ + cos(planeYawRad) * 3.5f)
-        val pitch = camPitchRad.coerceIn(0.10f, 1.28f)
+        val pitch = camPitchRad.coerceIn(-1.10f, 1.32f)
         val camX = planeX + sin(camYawRad) * cos(pitch) * dist
         val camZ = planeZ + cos(camYawRad) * cos(pitch) * dist
-        val camY = planeY + sin(pitch) * dist + 3.8f
+        val camY = planeY + sin(pitch) * dist + 2.8f
         val smooth = (dt * 10f).coerceAtMost(1f)
         camPos = Vec3.lerp(camPos, Vec3(camX, camY, camZ), smooth)
         camLookAt = Vec3.lerp(camLookAt, targetLook, smooth)
@@ -9441,6 +9534,16 @@ class GameSimulation(var world: WorldData) {
       maxSprintSpeedMps = currentBaseSprintSpeedMps(),
       distanceRunMeters = distanceRunMeters,
       gridCoordLabel = "${currentGridCellLabel()} · $districtName",
+      stillInCabinCount = stillInCabinCount.coerceAtLeast(if (dropPhase == DropPhase.AIRPLANE) 1 else 0),
+      camPosX = camPos.x,
+      camPosY = camPos.y,
+      camPosZ = camPos.z,
+      camLookAtX = camLookAt.x,
+      camLookAtY = camLookAt.y,
+      camLookAtZ = camLookAt.z,
+      camFovDeg = camFovDeg,
+      activeLaunchEvent = activeLaunchEvent,
+      launchEventTimerSec = launchEventTimerSec,
       skillKellyEnabled = skillKellyEnabled,
       skillAlokEnabled = skillAlokEnabled,
       skillJosephEnabled = skillJosephEnabled,

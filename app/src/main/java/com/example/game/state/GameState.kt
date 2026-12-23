@@ -35,6 +35,41 @@ enum class DropPhase {
   PARACHUTE,
 }
 
+enum class MatchLaunchEvent(
+  val title: String,
+  val subtitle: String,
+  val accentColorHex: Long,
+) {
+  WEAPON_SURGE(
+    title = "Weapon Surge",
+    subtitle = "Higher weapon damage (+15%)",
+    accentColorHex = 0xFF37C7FF,
+  ),
+  SUPPLY_RUSH(
+    title = "Supply Rush",
+    subtitle = "Bonus medkit & extra reserve ammo",
+    accentColorHex = 0xFFF6C23A,
+  ),
+  BACK_TO_THE_FRAY(
+    title = "Back to the Fray",
+    subtitle = "Faster reload speed (+20%)",
+    accentColorHex = 0xFF2FE6A6,
+  ),
+}
+
+data class PlaneEjectedDiver(
+  var x: Float,
+  var y: Float,
+  var z: Float,
+  var vx: Float,
+  var vy: Float,
+  var vz: Float,
+  var yawRad: Float,
+  var ageSec: Float = 0f,
+  val maxAgeSec: Float = 7.5f,
+  var chuteOpen: Boolean = false,
+)
+
 enum class ParkourActionType {
   VAULT_OVER,
   CLIMB_LEDGE,
@@ -885,6 +920,16 @@ data class HudSnapshot(
   val activeEmoteType: EmoteType = EmoteType.NONE,
   val selectedEmoteType: EmoteType = EmoteType.SALUTE,
   val equippedWeaponModelAsset: String? = null,
+  val stillInCabinCount: Int = 0,
+  val camPosX: Float = 0f,
+  val camPosY: Float = 0f,
+  val camPosZ: Float = 0f,
+  val camLookAtX: Float = 0f,
+  val camLookAtY: Float = 0f,
+  val camLookAtZ: Float = 0f,
+  val camFovDeg: Float = 60f,
+  val activeLaunchEvent: MatchLaunchEvent? = null,
+  val launchEventTimerSec: Float = 0f,
 )
 
 class InputState {

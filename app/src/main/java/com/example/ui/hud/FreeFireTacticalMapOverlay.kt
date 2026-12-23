@@ -110,7 +110,7 @@ private val FfPanelBorder = Color(0x66FFFFFF)
 private const val FF_MAP_MIN_ZOOM = 1.0f
 private const val FF_MAP_MAX_ZOOM = 4.0f
 
-private data class FfMapPoi(
+internal data class FfMapPoi(
   val label: String,
   val x: Float,
   val z: Float,
@@ -118,6 +118,46 @@ private data class FfMapPoi(
   val accentColor: Color = Color(0xFF94A3B8),
   val hasShop: Boolean = false,
 )
+
+internal fun getFfMapPois(mapId: GameMapId): List<FfMapPoi> =
+  when (mapId) {
+    GameMapId.INDIA ->
+      listOf(
+        FfMapPoi("Taj Mahal", -48f, -118f, 1, FfGoldTrail, hasShop = true),
+        FfMapPoi("Delhi", 18f, -88f, 1, FfZoneCyan),
+        FfMapPoi("Mumbai", -114f, 10f, 1, FfZoneCyan, hasShop = true),
+        FfMapPoi("Factory", 88f, 108f, 1, FfGoldTrail),
+        FfMapPoi("Kashmir", -52f, -196f, 2, Color(0xFF60A5FA)),
+        FfMapPoi("Low Poly City", -490f, -218f, 2, Color(0xFFA78BFA)),
+        FfMapPoi("15 Bldg Town", 390f, -124f, 2, Color(0xFFF59E0B)),
+        FfMapPoi("Meenakshi", -44f, 128f, 2, Color(0xFFF472B6)),
+        FfMapPoi("City Area", 82f, 44f, 2, FfZoneCyan, hasShop = true),
+        FfMapPoi("Jaisalmer", -118f, -112f, 3),
+        FfMapPoi("Unity", -146f, -42f, 3),
+        FfMapPoi("Konark", 58f, -34f, 3),
+        FfMapPoi("Assam", 184f, -84f, 3),
+        FfMapPoi("Andaman", 174f, 148f, 3),
+        FfMapPoi("Cape", -54f, 200f, 3),
+      )
+    GameMapId.NEXTERA ->
+      listOf(
+        FfMapPoi("Intellect", -18f, -180f, 1, FfZoneCyan, hasShop = true),
+        FfMapPoi("Farmtopia", -72f, 6f, 1, FfGoldTrail, hasShop = true),
+        FfMapPoi("Factory", 132f, -26f, 1, FfGoldTrail),
+        FfMapPoi("Turbine", -214f, 6f, 1, FfZoneCyan),
+        FfMapPoi("Rust Town", 188f, 22f, 2, FfGoldTrail, hasShop = true),
+        FfMapPoi("Museum", -178f, -80f, 2, Color(0xFFA78BFA)),
+        FfMapPoi("City Area", 68f, 90f, 2, FfZoneCyan),
+        FfMapPoi("Mortar", 148f, -112f, 2, Color(0xFFF87171)),
+        FfMapPoi("Plazaria", -66f, 152f, 3),
+        FfMapPoi("Grav Labs", -158f, 168f, 3),
+        FfMapPoi("Deca", 24f, 172f, 3),
+        FfMapPoi("North Ridge", 0f, -335f, 3),
+        FfMapPoi("South Coast", 0f, 332f, 3),
+        FfMapPoi("West Hills", -312f, -148f, 3),
+        FfMapPoi("East Plains", 308f, -72f, 3),
+      )
+  }.sortedBy { it.priority }
 
 private class FfMapViewport(
   val widthPx: Float,
@@ -769,45 +809,7 @@ private fun DrawScope.drawFfLandmarkLabels(
   widthPx: Float,
   heightPx: Float,
 ) {
-  val pois =
-    when (mapId) {
-      GameMapId.INDIA ->
-        listOf(
-          FfMapPoi("Taj Mahal", -48f, -118f, 1, FfGoldTrail, hasShop = true),
-          FfMapPoi("Delhi", 18f, -88f, 1, FfZoneCyan),
-          FfMapPoi("Mumbai", -114f, 10f, 1, FfZoneCyan, hasShop = true),
-          FfMapPoi("Factory", 88f, 108f, 1, FfGoldTrail),
-          FfMapPoi("Kashmir", -52f, -196f, 2),
-          FfMapPoi("Low Poly City", -490f, -218f, 2),
-          FfMapPoi("15 Bldg Town", 390f, -124f, 2),
-          FfMapPoi("Meenakshi", -44f, 128f, 2),
-          FfMapPoi("City Area", 82f, 44f, 2, hasShop = true),
-          FfMapPoi("Jaisalmer", -118f, -112f, 3),
-          FfMapPoi("Unity", -146f, -42f, 3),
-          FfMapPoi("Konark", 58f, -34f, 3),
-          FfMapPoi("Assam", 184f, -84f, 3),
-          FfMapPoi("Andaman", 174f, 148f, 3),
-          FfMapPoi("Cape", -54f, 200f, 3),
-        )
-      GameMapId.NEXTERA ->
-        listOf(
-          FfMapPoi("Intellect", -18f, -180f, 1, FfZoneCyan, hasShop = true),
-          FfMapPoi("Farmtopia", -72f, 6f, 1, FfGoldTrail, hasShop = true),
-          FfMapPoi("Factory", 132f, -26f, 1, FfGoldTrail),
-          FfMapPoi("Turbine", -214f, 6f, 1, FfZoneCyan),
-          FfMapPoi("Rust Town", 188f, 22f, 2, hasShop = true),
-          FfMapPoi("Museum", -178f, -80f, 2),
-          FfMapPoi("City Area", 68f, 90f, 2),
-          FfMapPoi("Mortar", 148f, -112f, 2),
-          FfMapPoi("Plazaria", -66f, 152f, 3),
-          FfMapPoi("Grav Labs", -158f, 168f, 3),
-          FfMapPoi("Deca", 24f, 172f, 3),
-          FfMapPoi("North Ridge", 0f, -335f, 3),
-          FfMapPoi("South Coast", 0f, 332f, 3),
-          FfMapPoi("West Hills", -312f, -148f, 3),
-          FfMapPoi("East Plains", 308f, -72f, 3),
-        )
-    }.sortedBy { it.priority }
+  val pois = getFfMapPois(mapId)
 
   val placedRects = mutableListOf<Rect>()
   val labelStyle =

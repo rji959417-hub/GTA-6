@@ -1320,7 +1320,7 @@ fun ViceHorizonScreen(
         }
 
         // Skill Cooldown Badges (anchored with baseRadarSize so resizing Minimap never shifts Skill Bar)
-        if (settingsData.skillCooldownHud && !hud.isPaused && !hud.isGunShopOpen && !hud.isBagOpen) {
+        if (settingsData.skillCooldownHud && hud.dropPhase != DropPhase.AIRPLANE && !hud.isPaused && !hud.isGunShopOpen && !hud.isBagOpen) {
           SkillCooldownHudStrip(
             hud = hud,
             onActivateAlok = {
@@ -1338,8 +1338,7 @@ fun ViceHorizonScreen(
         // Bottom-Center Context Prompt (non-critical hints gated by HUD Tips toggle)
         val promptText =
           when {
-            hud.dropPhase == DropPhase.AIRPLANE ->
-              "AIR FORCE ONE · ${hud.planeCountdownSec}s · TAP JUMP OR DRAG CAMERA"
+            hud.dropPhase == DropPhase.AIRPLANE -> null
             hud.dropPhase == DropPhase.FREEFALL ->
               if (hud.isSkydiveDiving) {
                 "HEAD-FIRST DIVE · ALT ${hud.altitudeMeters}m · TAP DIVE TO GLIDE"
@@ -1456,6 +1455,17 @@ fun ViceHorizonScreen(
         // Bottom Controls: Airborne Plane/Parachute Drop vs On Foot vs Driving Car / Boat
         if (!hud.isPaused && !hud.isGunShopOpen && !hud.isBagOpen && !hud.isCarjacking && !isSettingsOpen && !isHudCustomizeOpen && !isTacticalMapOpen) {
           when {
+            hud.dropPhase == DropPhase.AIRPLANE -> {
+              DropFlightHudOverlay(
+                hud = hud,
+                compactLandscape = compactLandscape,
+                onEjectTap = {
+                  haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                  sim.jumpFromAirplane()
+                  onHudForceRefresh()
+                },
+              )
+            }
             hud.dropPhase != DropPhase.GROUND -> {
               if (hud.dropPhase == DropPhase.FREEFALL || hud.dropPhase == DropPhase.PARACHUTE) {
                 VirtualJoystick(

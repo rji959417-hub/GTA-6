@@ -3014,6 +3014,7 @@ class ViceGlRenderer(
         uUseBaseTex = worldShader.loc("uUseBaseTex"),
         uBaseTex = worldShader.loc("uBaseTex"),
       )
+      drawPlaneEjectedDivers(uModel, uBaseColor, uMaterialType, uEmissive, uMetallic, uRoughness)
     }
 
     // 8D. Living World: Clouds, Express Train, Helicopters, Ambient Airplanes, Birds & Market AI Bots
@@ -5393,6 +5394,67 @@ class ViceGlRenderer(
       boxMesh.draw()
     }
     GLES20.glUniform1f(uEmissive, 0f)
+  }
+
+  private val diverScratchMat = FloatArray(16)
+  private val diverBodyColor = floatArrayOf(0.11f, 0.14f, 0.18f)
+  private val diverChuteColor = floatArrayOf(0.95f, 0.96f, 0.98f)
+  private val diverTrailColor = floatArrayOf(0.55f, 0.88f, 1.0f)
+
+  private fun drawPlaneEjectedDivers(
+    uModel: Int,
+    uBaseColor: Int,
+    uMaterialType: Int,
+    uEmissive: Int,
+    uMetallic: Int,
+    uRoughness: Int,
+  ) {
+    val snapshot =
+      synchronized(sim) {
+        if (sim.planeEjectedDivers.isEmpty()) return
+        sim.planeEjectedDivers.toList()
+      }
+    GLES20.glUniform1i(uMaterialType, MaterialSurface.STUCCO.id)
+    GLES20.glUniform1f(uMetallic, 0f)
+    GLES20.glUniform1f(uRoughness, 0.72f)
+    GLES20.glUniform1f(uEmissive, 0f)
+
+    val mat = diverScratchMat
+    for (d in snapshot) {
+      val yawDeg = Math.toDegrees(d.yawRad.toDouble()).toFloat()
+      // Tiny skydiver silhouette
+      Matrix.setIdentityM(mat, 0)
+      Matrix.translateM(mat, 0, d.x, d.y, d.z)
+      Matrix.rotateM(mat, 0, yawDeg, 0f, 1f, 0f)
+      if (!d.chuteOpen) {
+        Matrix.rotateM(mat, 0, 52f, 1f, 0f, 0f)
+      }
+      Matrix.scaleM(mat, 0, 0.52f, 1.35f, 0.42f)
+      GLES20.glUniformMatrix4fv(uModel, 1, false, mat, 0)
+      GLES20.glUniform3fv(uBaseColor, 1, diverBodyColor, 0)
+      boxMesh.draw()
+
+      if (d.chuteOpen) {
+        // Canopy dome floating above the diver
+        Matrix.setIdentityM(mat, 0)
+        Matrix.translateM(mat, 0, d.x, d.y + 2.15f, d.z)
+        Matrix.rotateM(mat, 0, yawDeg, 0f, 1f, 0f)
+        Matrix.scaleM(mat, 0, 2.4f, 0.65f, 1.35f)
+        GLES20.glUniformMatrix4fv(uModel, 1, false, mat, 0)
+        GLES20.glUniform3fv(uBaseColor, 1, diverChuteColor, 0)
+        sphereMesh.draw()
+      } else {
+        // Subtle blue-white slipstream streak above falling diver
+        GLES20.glUniform1f(uEmissive, 0.55f)
+        Matrix.setIdentityM(mat, 0)
+        Matrix.translateM(mat, 0, d.x, d.y + 1.8f, d.z)
+        Matrix.scaleM(mat, 0, 0.14f, 2.4f, 0.14f)
+        GLES20.glUniformMatrix4fv(uModel, 1, false, mat, 0)
+        GLES20.glUniform3fv(uBaseColor, 1, diverTrailColor, 0)
+        boxMesh.draw()
+        GLES20.glUniform1f(uEmissive, 0f)
+      }
+    }
   }
 
   private fun drawWorldLootItems(
