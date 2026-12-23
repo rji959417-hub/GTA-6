@@ -561,14 +561,14 @@ void computeSurfacePbr(
       grassRough = 0.90;
     }
 
-    float grassBlend = smoothstep(0.16, 0.80, alt);
+    float grassBlend = smoothstep(-0.85, 0.12, alt);
     vec3 col = mix(sandCol, grassCol, grassBlend);
     float terrainRough = mix(0.86, grassRough, grassBlend);
 
-    // Damp tidal edge sand
-    float dryFactor = smoothstep(-0.32, 0.24, alt);
-    col = mix(vec3(0.40, 0.42, 0.34), col, dryFactor);
-    terrainRough = mix(0.32, terrainRough, dryFactor);
+    // Coastal cliff/beach rising boldly above the -2.4m ocean waterline
+    float dryFactor = smoothstep(-2.45, -1.65, alt);
+    col = mix(vec3(0.32, 0.36, 0.31), col, dryFactor);
+    terrainRough = mix(0.36, terrainRough, dryFactor);
 
     // Weathered grey-tan hillside rock streaks & rocky ridges (matching coastal hillside photo)
     float rockMask = clamp(smoothstep(0.82, 0.50, slope) + smoothstep(10.5, 22.0, alt) * 0.65, 0.0, 1.0);
@@ -636,10 +636,13 @@ void main() {
     }
     vec3 surfaceCol = mix(grassTone, soilTone, soilMix);
 
-    float rockMask = clamp(smoothstep(0.80, 0.48, slope) + smoothstep(10.5, 22.0, alt) * 0.55, 0.0, 1.0);
-    surfaceCol = mix(surfaceCol, realPhoto * vec3(0.96, 0.93, 0.86), rockMask * 0.72);
-    float dryFactor = smoothstep(-0.28, 0.24, alt);
-    surfaceCol = mix(realPhoto * vec3(0.74, 0.72, 0.62), surfaceCol, dryFactor);
+    float rockMask = clamp(smoothstep(0.82, 0.48, slope) + smoothstep(10.5, 22.0, alt) * 0.55, 0.0, 1.0);
+    surfaceCol = mix(surfaceCol, realPhoto * vec3(0.95, 0.92, 0.85), rockMask * 0.72);
+    // Warm beach lip (-2.4m .. -0.3m) and damp shoreline edge below -2.0m
+    float beachBand = (1.0 - smoothstep(-0.65, 0.15, alt)) * smoothstep(-2.65, -1.85, alt);
+    surfaceCol = mix(surfaceCol, vec3(0.74, 0.67, 0.50), beachBand * 0.65);
+    float dryFactor = smoothstep(-2.45, -1.65, alt);
+    surfaceCol = mix(realPhoto * vec3(0.56, 0.60, 0.56), surfaceCol, dryFactor);
 
     albedoSrgb = clamp(surfaceCol, vec3(0.04), vec3(1.0));
     roughness = clamp(mix(0.42, mix(0.84, 0.94, 1.0 - photoLum * 0.5), dryFactor), 0.28, 0.96);
@@ -815,11 +818,10 @@ varying vec2 vUv;
 
 void main() {
   vec4 wp = uModel * vec4(aPos, 1.0);
-  float amp = uWaveAmp * (1.0 + uWeatherStorm * 0.95);
-  float w1 = sin(wp.x * 0.22 + uTime * 1.9) * cos(wp.z * 0.18 + uTime * 1.5);
-  float w2 = sin((wp.x + wp.z) * 0.45 - uTime * 2.5);
-  float w3 = cos((wp.x * 0.7 - wp.z * 0.5) * 0.36 + uTime * 3.1);
-  wp.y += (w1 * 0.16 + w2 * 0.08 + w3 * 0.05) * amp;
+  float amp = uWaveAmp * (1.0 + uWeatherStorm * 0.65) * 0.45;
+  float w1 = sin(wp.x * 0.09 + uTime * 1.4) * cos(wp.z * 0.08 + uTime * 1.1);
+  float w2 = sin((wp.x + wp.z) * 0.18 - uTime * 1.8);
+  wp.y += (w1 * 0.14 + w2 * 0.06) * amp;
   vWorldPos = wp.xyz;
   vUv = aUv;
   gl_Position = uViewProj * wp;
@@ -885,13 +887,18 @@ float boxEdgeDist(vec2 p, vec2 c, vec2 halfExt) {
 }
 
 void main() {
-  float stormMul = 1.0 + uWeatherStorm * 0.65;
-  float nx = (cos(vWorldPos.x * 0.55 + uTime * 2.1) * 0.15 + sin((vWorldPos.x - vWorldPos.z) * 1.2 + uTime * 2.9) * 0.09) * stormMul;
-  float nz = (sin(vWorldPos.z * 0.48 + uTime * 1.8) * 0.15 + cos((vWorldPos.x + vWorldPos.z) * 1.1 - uTime * 2.4) * 0.09) * stormMul;
+  float distCam = length(uCamPos - vWorldPos);
+  // Smoothly fade high-frequency ripple normals at aerial altitude to eliminate moire stripes/grids
+  float waveDetail = (1.0 - smoothstep(65.0, 260.0, distCam)) * (1.0 + uWeatherStorm * 0.55);
+  float broadWave = (1.0 - smoothstep(180.0, 720.0, distCam));
+  float nx = (cos(vWorldPos.x * 0.16 + uTime * 1.3) * 0.055 * broadWave) +
+    (sin((vWorldPos.x - vWorldPos.z) * 0.75 + uTime * 2.2) * 0.065 * waveDetail);
+  float nz = (sin(vWorldPos.z * 0.14 + uTime * 1.1) * 0.055 * broadWave) +
+    (cos((vWorldPos.x + vWorldPos.z) * 0.72 - uTime * 1.9) * 0.065 * waveDetail);
 
   float rip = rippleRing(vWorldPos.xz, uRipple0) + rippleRing(vWorldPos.xz, uRipple1) + rippleRing(vWorldPos.xz, uRipple2);
-  nx += rip * 0.22 * sin(vWorldPos.x * 2.4 + uTime * 6.0);
-  nz += rip * 0.22 * cos(vWorldPos.z * 2.4 + uTime * 6.0);
+  nx += rip * 0.18 * sin(vWorldPos.x * 1.8 + uTime * 5.0);
+  nz += rip * 0.18 * cos(vWorldPos.z * 1.8 + uTime * 5.0);
 
   vec3 N = normalize(vec3(nx, 1.0, nz));
   vec3 V = normalize(uCamPos - vWorldPos);
@@ -903,8 +910,8 @@ void main() {
   vec3 sunLin = toLinear(uSunColor);
 
   float NdotV = max(dot(N, V), 0.001);
-  float fresnel = 0.02 + 0.98 * pow(1.0 - NdotV, 5.0);
-  vec3 skyReflect = mix(skyHLin, skyZLin, pow(clamp(R.y, 0.0, 1.0), 0.55)) + vec3(uLightning * 0.65);
+  float fresnel = 0.03 + 0.92 * pow(1.0 - NdotV, 4.2);
+  vec3 skyReflect = mix(skyHLin, skyZLin, pow(clamp(R.y, 0.0, 1.0), 0.60)) + vec3(uLightning * 0.65);
 
   vec3 baseWater = toLinear(uWaterTint);
   if (uIsOcean > 0.5) {
@@ -918,35 +925,32 @@ void main() {
       float dAnd = boxEdgeDist(vWorldPos.xz, vec2(178.0, 154.0), vec2(22.0, 48.0));
       distIsland = min(min(dMain, dGuj), min(min(dSouth, dAssam), min(dLak, dAnd)));
     } else {
-      float dBay = boxEdgeDist(vWorldPos.xz, vec2(0.0, 0.0), vec2(64.0, 65.0));
-      float dEast = boxEdgeDist(vWorldPos.xz, vec2(148.0, 0.0), vec2(64.0, 65.0));
-      float dWest = boxEdgeDist(vWorldPos.xz, vec2(-148.0, 0.0), vec2(64.0, 65.0));
-      float dMarket = boxEdgeDist(vWorldPos.xz, vec2(265.0, -1.0), vec2(43.0, 58.0));
-      float dCanyon = boxEdgeDist(vWorldPos.xz, vec2(-265.0, -3.0), vec2(43.0, 59.0));
-      float dNorth = boxEdgeDist(vWorldPos.xz, vec2(0.0, -144.0), vec2(296.0, 68.0));
-      float dAtoll = boxEdgeDist(vWorldPos.xz, vec2(0.0, 178.0), vec2(36.0, 32.0));
-      distIsland = min(min(min(dBay, dEast), min(dWest, dMarket)), min(min(dCanyon, dNorth), dAtoll));
+      // Smooth organic radial coastal distance for Nextera (zero rectangular box lagoons inside the island!)
+      float ang = atan(vWorldPos.z, vWorldPos.x);
+      float coastR = 548.0 + sin(ang * 3.0 + 0.6) * 24.0 + cos(ang * 4.0 - 0.9) * 18.0;
+      distIsland = length(vWorldPos.xz) - coastR;
     }
-    float shallow = 1.0 - smoothstep(0.0, 26.0, max(distIsland, 0.0));
-    float shoreFoam = (1.0 - smoothstep(0.0, 3.2, abs(distIsland))) * (0.45 + 0.35 * sin(uTime * 3.0 + vWorldPos.x * 0.25));
-    baseWater = mix(vec3(0.006, 0.032, 0.11), vec3(0.014, 0.36, 0.49), shallow);
-    baseWater += vec3(0.65, 0.85, 0.95) * clamp(shoreFoam, 0.0, 0.45);
+    float shallow = 1.0 - smoothstep(-10.0, 115.0, distIsland);
+    float shoreFoam = (1.0 - smoothstep(0.0, 5.5, abs(distIsland))) * (0.35 + 0.25 * sin(uTime * 2.1 + vWorldPos.x * 0.08));
+    // Rich deep-sea blue transitioning smoothly into calm coastal turquoise near the island cliffs
+    baseWater = mix(vec3(0.012, 0.075, 0.165), vec3(0.028, 0.30, 0.42), shallow);
+    baseWater += vec3(0.55, 0.78, 0.88) * clamp(shoreFoam * 0.55, 0.0, 0.28);
   }
 
   vec3 H = normalize(L + V);
-  float sparkle = pow(max(dot(N, H), 0.0001), 180.0) * (2.6 - uWeatherStorm * 1.1);
-  vec3 colorLin = mix(baseWater, skyReflect, clamp(fresnel * 0.90 + 0.12, 0.0, 0.95));
+  float sparkle = pow(max(dot(N, H), 0.0001), 160.0) * (1.25 - uWeatherStorm * 0.65) * (0.25 + 0.75 * waveDetail);
+  vec3 colorLin = mix(baseWater, skyReflect, clamp(fresnel * 0.68 + 0.08, 0.0, 0.82));
   colorLin += sunLin * sparkle;
-  colorLin += vec3(0.62, 0.86, 1.0) * clamp(rip * 0.55, 0.0, 0.65);
+  colorLin += vec3(0.62, 0.86, 1.0) * clamp(rip * 0.45, 0.0, 0.55);
 
-  float distCam = length(uCamPos - vWorldPos);
-  float fogD = distCam * 0.00080;
-  float fog = 1.0 - exp(-(fogD * fogD));
-  vec3 fogColorLin = mix(skyHLin * 0.88, skyZLin * 0.78, 0.24);
-  colorLin = mix(colorLin, fogColorLin, clamp(fog, 0.0, 0.62));
+  // Seamless atmospheric horizon mist starting well outside the island edge
+  float fogD = distCam * 0.00078;
+  float fog = smoothstep(380.0, 1480.0, distCam) * 0.72 + (1.0 - exp(-(fogD * fogD))) * 0.28;
+  vec3 fogColorLin = mix(skyHLin * 0.92, skyZLin * 0.82, 0.22);
+  colorLin = mix(colorLin, fogColorLin, clamp(fog, 0.0, 0.86));
 
-  vec3 mapped = acesFilmicToneMap(colorLin * 0.84);
-  gl_FragColor = vec4(toSrgb(mapped), uIsOcean > 0.5 ? 0.93 : 0.84);
+  vec3 mapped = acesFilmicToneMap(colorLin * 0.88);
+  gl_FragColor = vec4(toSrgb(mapped), uIsOcean > 0.5 ? 0.98 : 0.84);
 }
 """
 
@@ -1007,8 +1011,8 @@ void main() {
             "varying vec2 vUv;\nvarying float vFragDepth;\nuniform float uLogDepthBufFC;",
           )
           .replace(
-            "  gl_FragColor = vec4(toSrgb(mapped), uIsOcean > 0.5 ? 0.93 : 0.84);\n}",
-            "  gl_FragColor = vec4(toSrgb(mapped), uIsOcean > 0.5 ? 0.93 : 0.84);\n  if (uLogDepthBufFC > 0.0) {\n    gl_FragDepthEXT = log2(max(1e-6, vFragDepth)) * uLogDepthBufFC * 0.5;\n  }\n}",
+            "  gl_FragColor = vec4(toSrgb(mapped), uIsOcean > 0.5 ? 0.98 : 0.84);\n}",
+            "  gl_FragColor = vec4(toSrgb(mapped), uIsOcean > 0.5 ? 0.98 : 0.84);\n  if (uLogDepthBufFC > 0.0) {\n    gl_FragDepthEXT = log2(max(1e-6, vFragDepth)) * uLogDepthBufFC * 0.5;\n  }\n}",
           )
     }
 

@@ -21,6 +21,9 @@ import kotlin.math.sqrt
  *    Kanyakumari cape, plus Lakshadweep & Andaman-Nicobar island chains.
  */
 object TerrainHeightfield {
+  const val WATER_SURFACE_Y: Float = -2.4f
+  const val SEA_BED_Y: Float = -8.5f
+
   data class RoadSeg(val x1: Float, val z1: Float, val x2: Float, val z2: Float, val halfWidth: Float = 4.6f) {
     val minX: Float = min(x1, x2)
     val maxX: Float = max(x1, x2)
@@ -319,10 +322,16 @@ object TerrainHeightfield {
     }
 
   private fun signedCoastDistanceNextera(x: Float, z: Float): Float {
-    val warp = (valueNoise(x * 0.036f + 2.3f, z * 0.036f - 1.7f) - 0.5f) * 11.5f
+    val warp = (valueNoise(x * 0.018f + 2.3f, z * 0.018f - 1.7f) - 0.5f) * 28.0f +
+      (valueNoise(x * 0.045f - 1.1f, z * 0.045f + 3.4f) - 0.5f) * 11.0f
+    val theta = atan2(z, x)
+    val lobeWave =
+      sin(theta * 3f + 0.6f) * 22f +
+        cos(theta * 4f - 0.9f) * 16f +
+        sin(theta * 7f + 1.4f) * 9f
 
-    // Continuous expanded 4-sided plain island (~1080m x 1080m), filling all surrounding ocean gaps
-    var mainland = sdRoundBox(x, z, 0f, 0f, 540f, 540f, 64f)
+    // Sweeping organic rounded island (encloses all roads & 57 GLB houses comfortably with curved bays/headlands)
+    var mainland = sdRoundBox(x, z, 0f, 0f, 560f, 560f, 165f) - lobeWave
 
     // Keep only compact scenic landmark water right under the Turbine Red Bridge & Marina Pier dock
     val dTurbineCove = sdEllipse(x, z, -162f, 6f, 26f, 38f)
@@ -600,31 +609,36 @@ object TerrainHeightfield {
   private fun elevationAtNextera(x: Float, z: Float): Float {
     val coast = signedCoastDistanceNextera(x, z)
     val outerDist = max(abs(x), abs(z))
-    if (coast > 8.5f) {
-      if (outerDist <= 560f) {
-        return -1.18f
+    if (coast > 18.0f) {
+      if (outerDist <= 660f) {
+        return SEA_BED_Y
       }
-      val ringMask = smoothstep(565f, 660f, outerDist) * (1f - smoothstep(1060f, 1140f, outerDist) * 0.45f)
+      val ringMask = smoothstep(665f, 760f, outerDist) * (1f - smoothstep(1060f, 1140f, outerDist) * 0.45f)
       val archNoise = fbm(x * 0.0068f + 1.9f, z * 0.0068f - 4.3f)
-      val islandBand = smoothstep(0.38f, 0.72f, archNoise)
+      val islandBand = smoothstep(0.46f, 0.78f, archNoise)
       val ridge = ridged(x * 0.015f - 3.1f, z * 0.015f + 2.7f)
       val volcanoMask =
-        smoothstep(0.56f, 0.86f, valueNoise(x * 0.0042f + 9.2f, z * 0.0042f + 1.4f))
-      return (-1.18f + (2.4f + ridge * 26.5f + volcanoMask * 24.0f) * islandBand) * ringMask +
-        (-1.18f) * (1f - ringMask)
+        smoothstep(0.58f, 0.88f, valueNoise(x * 0.0042f + 9.2f, z * 0.0042f + 1.4f))
+      return SEA_BED_Y + (4.8f + ridge * 24.5f + volcanoMask * 22.0f) * islandBand * ringMask
     }
 
-    val landBlend = 1f - smoothstep(-6.0f, 3.2f, coast)
-    val coastalLip = -1.18f + 1.42f * landBlend
+    // Bold elevated island bluff rising from -8.5m seabed through -2.4m shoreline up to +0.32m land rim
+    val landBlend = 1f - smoothstep(-9.0f, 16.0f, coast)
+    val coastalLip = SEA_BED_Y + (0.32f - SEA_BED_Y) * landBlend
 
-    val macroHills = (fbm(x * 0.018f + 3.7f, z * 0.018f - 1.9f) - 0.32f) * 7.8f
-    val ridgeDetail = ridged(x * 0.042f - 2.1f, z * 0.042f + 4.4f) * 3.2f
+    val macroHills = (fbm(x * 0.018f + 3.7f, z * 0.018f - 1.9f) - 0.30f) * 8.4f
+    val ridgeDetail = ridged(x * 0.042f - 2.1f, z * 0.042f + 4.4f) * 3.8f
     val microUneven = (valueNoise(x * 0.14f, z * 0.14f) - 0.5f) * 0.62f
     val coreHill = max(0f, macroHills + ridgeDetail + microUneven)
-    // Smooth flat plain surface across all 4 newly expanded sides (beyond ~205..255m)
-    val outerPlainBlend = smoothstep(205f, 255f, outerDist)
-    val outerFlatHill = max(0f, (fbm(x * 0.012f + 1.1f, z * 0.012f - 2.3f) - 0.35f) * 1.15f)
-    var hillHeight = (coreHill * (1f - outerPlainBlend) + outerFlatHill * outerPlainBlend) * smoothstep(-1.5f, -12.0f, coast)
+    // Gentle lush undulating hills across the outer island rings so landmass rises proudly above water
+    val outerPlainBlend = smoothstep(225f, 310f, outerDist)
+    val outerRollHill =
+      max(
+        0f,
+        (fbm(x * 0.010f + 1.1f, z * 0.010f - 2.3f) - 0.28f) * 5.8f +
+          ridged(x * 0.022f + 0.7f, z * 0.022f - 1.4f) * 2.4f,
+      )
+    var hillHeight = (coreHill * (1f - outerPlainBlend) + outerRollHill * outerPlainBlend) * smoothstep(-2.0f, -18.0f, coast)
 
     hillHeight += gaussianPeak(x, z, -18f, -226f, 36f, 13.5f)
     hillHeight += gaussianPeak(x, z, -56f, -196f, 24f, 6.2f)
@@ -671,32 +685,32 @@ object TerrainHeightfield {
 
   private fun elevationAtIndia(x: Float, z: Float): Float {
     val coast = signedCoastDistanceIndia(x, z)
-    if (coast > 8.5f) {
+    if (coast > 16.0f) {
       val outerDist = max(abs(x), abs(z))
-      if (outerDist <= 325f) {
-        return -1.18f
+      if (outerDist <= 340f) {
+        return SEA_BED_Y
       }
-      val ringMask = smoothstep(326f, 382f, outerDist)
+      val ringMask = smoothstep(342f, 396f, outerDist)
       val himalayaNorth = smoothstep(-320f, -430f, z)
       val ridge = ridged(x * 0.014f + 2.2f, z * 0.014f - 5.1f)
       val macro = fbm(x * 0.0065f - 1.3f, z * 0.0065f + 6.4f)
       if (himalayaNorth > 0.01f) {
-        val alpine = (10.5f + macro * 36f + ridge * 38f) * himalayaNorth * ringMask
-        return -1.18f + alpine
+        val alpine = (16.5f + macro * 38f + ridge * 40f) * himalayaNorth * ringMask
+        return SEA_BED_Y + alpine
       }
       val eastArakan = smoothstep(332f, 445f, x) * (1f - smoothstep(140f, 360f, z))
       val westAtoll = smoothstep(-338f, -460f, x) * smoothstep(0.45f, 0.75f, macro)
       val southCeylon = smoothstep(336f, 445f, z) * smoothstep(0.42f, 0.74f, macro)
       val distantLand =
         max(
-          eastArakan * (8f + ridge * 26f + macro * 14f),
-          max(westAtoll * (4.5f + ridge * 16f), southCeylon * (5.5f + ridge * 19f)),
+          eastArakan * (12f + ridge * 28f + macro * 14f),
+          max(westAtoll * (8.5f + ridge * 16f), southCeylon * (9.5f + ridge * 19f)),
         ) * ringMask
-      return -1.18f + distantLand
+      return SEA_BED_Y + distantLand
     }
 
-    val landBlend = 1f - smoothstep(-5.5f, 3.0f, coast)
-    val coastalLip = -1.18f + 1.46f * landBlend
+    val landBlend = 1f - smoothstep(-8.0f, 14.0f, coast)
+    val coastalLip = SEA_BED_Y + (0.36f - SEA_BED_Y) * landBlend
 
     val macroHills = (fbm(x * 0.020f + 5.1f, z * 0.020f - 2.7f) - 0.30f) * 6.4f
     val ridgeDetail = ridged(x * 0.048f + 1.7f, z * 0.048f - 4.2f) * 2.8f

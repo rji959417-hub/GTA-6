@@ -1580,8 +1580,8 @@ class GameSimulation(var world: WorldData) {
       }
       onCombatSfx?.invoke(CombatSfxEvent.LAND_ROLL)
       showBanner("TOUCHDOWN! WELCOME TO NS ARENA")
-    } else if (deepWater && playerY <= 0.1f) {
-      playerY = -0.78f
+    } else if (deepWater && playerY <= TerrainHeightfield.WATER_SURFACE_Y + 0.5f) {
+      playerY = TerrainHeightfield.WATER_SURFACE_Y - 0.36f
       playerVelY = 0f
       isGrounded = true
       isSwimming = true
@@ -5297,7 +5297,7 @@ class GameSimulation(var world: WorldData) {
         npc.z += npc.vz * dt
         npc.vx *= 0.92f
         npc.vz *= 0.92f
-        npc.y = -0.78f + sin(worldTimeSec * 2.4f + npc.x) * 0.04f
+        npc.y = (TerrainHeightfield.WATER_SURFACE_Y - 0.36f) + sin(worldTimeSec * 2.4f + npc.x) * 0.04f
         npc.fallProgress = 0.2f
         npc.walkCycle += dt * 4f
         if (npc.ageSec > 12f) iter.remove()
@@ -6599,7 +6599,7 @@ class GameSimulation(var world: WorldData) {
     }
 
     if (inWater) {
-      val swimY = -0.78f + sin(worldTimeSec * 2.4f) * 0.04f
+      val swimY = (TerrainHeightfield.WATER_SURFACE_Y - 0.36f) + sin(worldTimeSec * 2.4f) * 0.04f
       playerY += (swimY - playerY) * (dt * 8f).coerceAtMost(1f)
       playerVelY = 0f
       isGrounded = true
@@ -7703,7 +7703,7 @@ class GameSimulation(var world: WorldData) {
         val leftZ = sin(currentBoat.yawRad)
         playerX = currentBoat.x + leftX * 2.5f
         playerZ = currentBoat.z + leftZ * 2.5f
-        playerY = -0.78f
+        playerY = TerrainHeightfield.WATER_SURFACE_Y - 0.36f
         isSwimming = CollisionSolver.isInDeepWater(playerX, playerZ)
       }
       currentBoat.forwardSpeed *= 0.25f

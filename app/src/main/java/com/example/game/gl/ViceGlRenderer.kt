@@ -313,7 +313,7 @@ class ViceGlRenderer(
   private val shadowSize = 1024
   private val toneMappingExposure = 0.82f
   private val nearPlane = 0.45f
-  private val farPlane = 1500f
+  private val farPlane = 1850f
   private val logDepthBufFC = (2.0 / kotlin.math.log2((farPlane + 1f).toDouble())).toFloat()
 
   private val surfaceGeneration = AtomicInteger(0)
@@ -954,7 +954,7 @@ class ViceGlRenderer(
     boatHullMesh = MeshBuilder.createBoatHull()
     leftWingMesh = MeshBuilder.createSweptWing(rightSide = false)
     rightWingMesh = MeshBuilder.createSweptWing(rightSide = true)
-    waterOceanMesh = MeshBuilder.createWaterPlane(size = 2400f, grid = if (isEmulator) 56 else 84)
+    waterOceanMesh = MeshBuilder.createWaterPlane(size = 3600f, grid = if (isEmulator) 64 else 92)
     gabledRoofMesh = MeshBuilder.createGabledRoofMesh()
     coneMesh = MeshBuilder.createConeMesh(segments = 12)
     boulderMesh = MeshBuilder.createRuggedBoulderMesh()
@@ -1384,7 +1384,13 @@ class ViceGlRenderer(
 
       val aspect = (viewWidth.toFloat() / viewHeight.coerceAtLeast(1).toFloat()).coerceIn(0.25f, 4.0f)
       val fov = sim.camFovDeg.coerceIn(15f, 110f)
-      Matrix.perspectiveM(projMat, 0, fov, aspect, nearPlane, farPlane)
+      val activeNear =
+        when {
+          sim.dropPhase == DropPhase.AIRPLANE -> 2.2f
+          sim.camPos.y >= 45f -> 1.15f
+          else -> nearPlane
+        }
+      Matrix.perspectiveM(projMat, 0, fov, aspect, activeNear, farPlane)
       Matrix.setLookAtM(
         viewMat,
         0,
@@ -1773,7 +1779,7 @@ class ViceGlRenderer(
     GLES20.glUniform1f(uRoughness, 0.86f)
     // Slight polygon depth offset keeps flat roads/plazas/foundations crisp above terrain triangles
     GLES20.glEnable(GLES20.GL_POLYGON_OFFSET_FILL)
-    GLES20.glPolygonOffset(1.5f, 2.0f)
+    GLES20.glPolygonOffset(0.75f, 1.0f)
     for (chunk in terrainChunks) {
       if (!isSphereInFrustum(chunk.centerX, chunk.centerY, chunk.centerZ, chunk.boundRadius)) continue
       chunk.mesh.draw()
@@ -4516,7 +4522,7 @@ class ViceGlRenderer(
 
     val base = scratchBoatBaseMat
     Matrix.setIdentityM(base, 0)
-    Matrix.translateM(base, 0, boat.x, -0.34f + boat.bobY, boat.z)
+    Matrix.translateM(base, 0, boat.x, TerrainHeightfield.WATER_SURFACE_Y + 0.08f + boat.bobY, boat.z)
     Matrix.rotateM(base, 0, yawDeg, 0f, 1f, 0f)
     Matrix.rotateM(base, 0, pitchDeg, 1f, 0f, 0f)
     Matrix.rotateM(base, 0, rollDeg, 0f, 0f, 1f)
@@ -4675,10 +4681,10 @@ class ViceGlRenderer(
     }
 
     Matrix.setIdentityM(modelMat, 0)
-    Matrix.translateM(modelMat, 0, 0f, -0.42f, 0f)
+    Matrix.translateM(modelMat, 0, 0f, TerrainHeightfield.WATER_SURFACE_Y, 0f)
     GLES20.glUniformMatrix4fv(waterShader.loc("uModel"), 1, false, modelMat, 0)
-    GLES20.glUniform3f(waterShader.loc("uWaterTint"), 0.06f, 0.42f, 0.56f)
-    GLES20.glUniform1f(waterShader.loc("uWaveAmp"), 1.0f)
+    GLES20.glUniform3f(waterShader.loc("uWaterTint"), 0.04f, 0.28f, 0.42f)
+    GLES20.glUniform1f(waterShader.loc("uWaveAmp"), if (sim.camPos.y >= 40f) 0.14f else 0.75f)
     GLES20.glUniform1f(waterShader.loc("uIsOcean"), 1.0f)
     waterOceanMesh.draw()
 
@@ -4823,7 +4829,7 @@ class ViceGlRenderer(
       }
       val yawDeg = Math.toDegrees(boat.yawRad.toDouble()).toFloat()
       Matrix.setIdentityM(tmpMat, 0)
-      Matrix.translateM(tmpMat, 0, boat.x, -0.34f + boat.bobY, boat.z)
+      Matrix.translateM(tmpMat, 0, boat.x, TerrainHeightfield.WATER_SURFACE_Y + 0.08f + boat.bobY, boat.z)
       Matrix.rotateM(tmpMat, 0, yawDeg, 0f, 1f, 0f)
       Matrix.translateM(tmpMat, 0, 0f, 0.96f, 0.42f)
       Matrix.rotateM(tmpMat, 0, -40f, 1f, 0f, 0f)
