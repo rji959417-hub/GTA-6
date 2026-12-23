@@ -204,9 +204,6 @@ class ViceGlRenderer(
   private val grassGlbModels = ConcurrentHashMap<String, GrassGlbGpuModel>()
   private val modularHouseBatches = HashMap<String, ModularHouseGpuBatch>()
   private var modularHouseBatchWorldVersion = -1
-  private val distanceBlurPass = DistanceBlurPass()
-  private var supportsDepthTexCached = false
-  private var isEs3Cached = false
   private var treeGlbModel: TreeGlbGpuModel? = null
   private var treeInstancedShader: ShaderProgram? = null
   private var airForceOneModel: BuildingGlbGpuModel? = null
@@ -425,7 +422,6 @@ class ViceGlRenderer(
     modularHouseBatches.values.forEach { it.release() }
     modularHouseBatches.clear()
     modularHouseBatchWorldVersion = -1
-    distanceBlurPass.release()
     preloadedGrassModels.values.forEach { it.recycleBitmaps() }
     preloadedGrassModels.clear()
     treeGlbModel?.release()
@@ -462,11 +458,6 @@ class ViceGlRenderer(
       glVersionCached = GLES20.glGetString(GLES20.GL_VERSION).orEmpty()
       val extensions = GLES20.glGetString(GLES20.GL_EXTENSIONS).orEmpty()
       supportsFragDepth = extensions.contains("GL_EXT_frag_depth")
-      isEs3Cached = glVersionCached.contains("ES 3.")
-      supportsDepthTexCached =
-        extensions.contains("OES_depth_texture") ||
-          extensions.contains("ANGLE_depth_texture") ||
-          isEs3Cached
       val renderer = GLES20.glGetString(GLES20.GL_RENDERER).orEmpty()
       configureAdaptiveTierForHardware(renderer)
       Log.i(
@@ -1516,19 +1507,10 @@ class ViceGlRenderer(
           shadowRenderedOnce = true
         }
 
+        GLES20.glViewport(0, 0, viewWidth, viewHeight)
         if (useHangarLobby) {
-          GLES20.glViewport(0, 0, viewWidth, viewHeight)
           drawHangarLobbyFrame()
         } else {
-          val useDistanceBlur =
-            sim.isPlaying &&
-              sim.camPos.y < 60f &&
-              distanceBlurPass.ensureReady(viewWidth, viewHeight, supportsDepthTexCached, isEs3Cached)
-          if (useDistanceBlur) {
-            distanceBlurPass.beginSceneCapture()
-          } else {
-            GLES20.glViewport(0, 0, viewWidth, viewHeight)
-          }
           GLES20.glClearColor(skyHorizon[0], skyHorizon[1], skyHorizon[2], 1f)
           GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT or GLES20.GL_DEPTH_BUFFER_BIT)
 
@@ -1536,26 +1518,6 @@ class ViceGlRenderer(
           drawWorldOpaque()
           drawWater()
           drawGlassWindowsAndWindshields()
-
-          if (useDistanceBlur) {
-            distanceBlurPass.compositeToScreen(
-              viewProjMat = viewProjMat,
-              camX = sim.camPos.x,
-              camY = sim.camPos.y,
-              camZ = sim.camPos.z,
-              lookX = sim.camLookAt.x,
-              lookY = sim.camLookAt.y,
-              lookZ = sim.camLookAt.z,
-              playerX = sim.playerX,
-              playerY = sim.playerY,
-              playerZ = sim.playerZ,
-              nearPlane = nearPlane,
-              farPlane = farPlane,
-              logDepthBufFC = if (worldLogDepthActive) logDepthBufFC else 0f,
-              blurStartMeters = com.example.game.state.MAX_COMBAT_RANGE_M,
-              blurFullMeters = com.example.game.state.MAX_COMBAT_RANGE_M + 26f,
-            )
-          }
         }
       }
 
