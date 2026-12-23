@@ -297,6 +297,9 @@ uniform vec3 uHeadlightPos;
 uniform vec3 uHeadlightDir;
 uniform float uHeadlightOn;
 
+uniform int uHouseLightCount;
+uniform vec3 uHouseLightPos[8];
+
 uniform sampler2D uShadowMap;
 uniform float uHasShadowMap;
 uniform float uShadowTexelSize;
@@ -758,8 +761,24 @@ void main() {
     }
   }
 
+  vec3 houseLightAdd = vec3(0.0);
+  if (uHouseLightCount > 0) {
+    vec3 warmTint = vec3(1.0, 0.85, 0.63);
+    for (int i = 0; i < 8; i++) {
+      if (i >= uHouseLightCount) break;
+      vec3 toLight = uHouseLightPos[i] - vWorldPos;
+      float dSq = dot(toLight, toLight);
+      if (dSq < 120.0) {
+        float dist = sqrt(max(dSq, 0.04));
+        float atten = 1.0 / (1.0 + 0.14 * dist + 0.065 * dSq);
+        float ndl = max(dot(N, toLight / dist), 0.25);
+        houseLightAdd += albedoLin * warmTint * atten * ndl * (0.95 + uNightFactor * 1.15);
+      }
+    }
+  }
+
   vec3 emissiveAdd = (uEmissive > 0.01) ? albedoLin * (1.1 + uEmissive * 2.2) : vec3(0.0);
-  vec3 colorLin = ambientDiffuse + ambientSpec + directLight + rimAdd + headlightAdd + emissiveAdd;
+  vec3 colorLin = ambientDiffuse + ambientSpec + directLight + rimAdd + headlightAdd + houseLightAdd + emissiveAdd;
 
   // Clear Panoramic Coastal Horizon Aerial Perspective
   float distCam = length(uCamPos - vWorldPos);

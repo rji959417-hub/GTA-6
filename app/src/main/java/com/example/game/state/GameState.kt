@@ -665,6 +665,17 @@ data class ScoreboardRow(
   val isAlive: Boolean,
 )
 
+data class ModularHouseMapPin(
+  val id: String,
+  val name: String,
+  val x: Float,
+  val z: Float,
+  val width: Float,
+  val depth: Float,
+  val quarters: Int,
+  val floors: Int,
+)
+
 data class HudSnapshot(
   val isPlaying: Boolean = false,
   val isPaused: Boolean = false,
@@ -764,6 +775,7 @@ data class HudSnapshot(
   val nearbyDoorLabel: String? = null,
   val nearbyDoorIsOpen: Boolean = false,
   val lootMapPos: List<Triple<Float, Float, LootCategory>> = emptyList(),
+  val modularHousesMapPos: List<ModularHouseMapPin> = emptyList(),
   val rivalsMapPos: List<Pair<Float, Float>> = emptyList(),
   val isPlayerEliminated: Boolean = false,
   val isMatchWon: Boolean = false,

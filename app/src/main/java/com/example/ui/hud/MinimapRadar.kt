@@ -20,8 +20,10 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
+import android.graphics.Paint
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
@@ -77,12 +79,13 @@ fun MinimapRadar(
         val camYawDeg = Math.toDegrees(hud.cameraYawRad.toDouble()).toFloat()
         val mapRotationDeg = if (isRotatingMinimap) -camYawDeg else 0f
 
+        fun toRadar(wx: Float, wz: Float): Offset {
+          val dx = (wx - hud.playerX) * scale
+          val dz = (wz - hud.playerZ) * scale
+          return Offset(cx + dx, cy + dz)
+        }
+
         rotate(degrees = mapRotationDeg, pivot = Offset(cx, cy)) {
-          fun toRadar(wx: Float, wz: Float): Offset {
-            val dx = (wx - hud.playerX) * scale
-            val dz = (wz - hud.playerZ) * scale
-            return Offset(cx + dx, cy + dz)
-          }
 
           val deepWater = Color(0xFF0A243D)
           val shallowReef = Color(0xFF155E75)
@@ -458,6 +461,35 @@ fun MinimapRadar(
             drawRect(color = ViceVoid, topLeft = tl, size = Size(side, side), style = Stroke(width = 1.0f))
           }
 
+          // Modular Houses (houses.js): crisp pitched-roof house icon
+          for (mh in hud.modularHousesMapPos) {
+            val pos = toRadar(mh.x, mh.z)
+            val iconHalf = 3.8f
+            val baseColor = if (mh.floors >= 2) Color(0xFFFFB74D) else Color(0xFF90CAF9)
+            // Small house body
+            drawRect(
+              color = baseColor,
+              topLeft = Offset(pos.x - iconHalf, pos.y - iconHalf * 0.35f),
+              size = Size(iconHalf * 2f, iconHalf * 1.45f),
+            )
+            // Pitched roof triangle
+            val roof =
+              Path().apply {
+                moveTo(pos.x - iconHalf - 1.2f, pos.y - iconHalf * 0.35f)
+                lineTo(pos.x, pos.y - iconHalf * 1.45f)
+                lineTo(pos.x + iconHalf + 1.2f, pos.y - iconHalf * 0.35f)
+                close()
+              }
+            drawPath(path = roof, color = baseColor)
+            drawPath(path = roof, color = ViceVoid, style = Stroke(width = 1.0f))
+            drawRect(
+              color = ViceVoid,
+              topLeft = Offset(pos.x - iconHalf, pos.y - iconHalf * 0.35f),
+              size = Size(iconHalf * 2f, iconHalf * 1.45f),
+              style = Stroke(width = 0.9f),
+            )
+          }
+
           // Vice Arms Gun Shop Beacon on Radar (only on maps that include the Gun Shop)
           if (hud.gunShopMapPos.first in -1000f..1000f && hud.gunShopMapPos.second in -1000f..1000f) {
             val gunShopPos = toRadar(hud.gunShopMapPos.first, hud.gunShopMapPos.second)
@@ -639,6 +671,41 @@ fun MinimapRadar(
               pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 4f)),
             ),
           )
+        }
+
+        // Upright name labels for modular houses inside the radar viewport
+        if (hud.modularHousesMapPos.isNotEmpty()) {
+          val radRot = Math.toRadians(mapRotationDeg.toDouble())
+          val cosR = cos(radRot).toFloat()
+          val sinR = sin(radRot).toFloat()
+          val labelPaint =
+            Paint(Paint.ANTI_ALIAS_FLAG).apply {
+              textAlign = Paint.Align.CENTER
+              textSize = 16.5f
+              isFakeBoldText = true
+              color = android.graphics.Color.WHITE
+            }
+          val strokePaint =
+            Paint(Paint.ANTI_ALIAS_FLAG).apply {
+              textAlign = Paint.Align.CENTER
+              textSize = 16.5f
+              isFakeBoldText = true
+              style = Paint.Style.STROKE
+              strokeWidth = 3.2f
+              color = android.graphics.Color.argb(220, 10, 14, 24)
+            }
+          val canvas = drawContext.canvas.nativeCanvas
+          for (mh in hud.modularHousesMapPos) {
+            val raw = toRadar(mh.x, mh.z)
+            val dx = raw.x - cx
+            val dy = raw.y - cy
+            val sx = cx + dx * cosR - dy * sinR
+            val sy = cy + dx * sinR + dy * cosR
+            if (sx in 6f..(size.width - 6f) && sy in 10f..(size.height - 6f)) {
+              canvas.drawText(mh.name, sx, sy + 13.5f, strokePaint)
+              canvas.drawText(mh.name, sx, sy + 13.5f, labelPaint)
+            }
+          }
         }
 
         // Live Camera Wide-View / Panorama FOV Cone

@@ -247,7 +247,8 @@ object CollisionSolver {
     var hit = false
     repeat(iterations) {
       for (box in aabbs) {
-        if (box.maxY <= entityMinY + 0.38f || box.minY >= entityMaxY) continue
+        val stepUp = if (box.tag.startsWith("MH_")) 0.35f else 0.38f
+        if (box.maxY <= entityMinY + stepUp || box.minY >= entityMaxY) continue
         val push = resolveCircleVsAabb(rx, rz, radius, box)
         if (push != null) {
           rx += push.first

@@ -28,7 +28,39 @@ object TerrainHeightfield {
     val maxZ: Float = max(z1, z2)
   }
 
+  data class FlatHousePad(
+    val cx: Float,
+    val cz: Float,
+    val halfW: Float,
+    val halfD: Float,
+    val elevationY: Float,
+  )
+
   @Volatile var activeMap: GameMapId = GameMapId.NEXTERA
+  @Volatile private var nexteraModularHousePads: List<FlatHousePad> = emptyList()
+  @Volatile private var indiaModularHousePads: List<FlatHousePad> = emptyList()
+
+  fun setModularHousePads(mapId: GameMapId, pads: List<FlatHousePad>) {
+    when (mapId) {
+      GameMapId.NEXTERA -> nexteraModularHousePads = pads.toList()
+      GameMapId.INDIA -> indiaModularHousePads = pads.toList()
+    }
+  }
+
+  private fun applyModularHousePads(currentY: Float, x: Float, z: Float, pads: List<FlatHousePad>): Float {
+    var elev = currentY
+    for (pad in pads) {
+      val d = sdBox(x, z, pad.cx, pad.cz, pad.halfW, pad.halfD)
+      if (d <= 0f) {
+        return pad.elevationY
+      }
+      if (d < 6.5f) {
+        val blend = 1f - smoothstep(0f, 6.5f, d)
+        elev += (pad.elevationY - elev) * blend
+      }
+    }
+    return elev
+  }
 
   val nexteraRoadSegments: List<RoadSeg> =
     listOf(
@@ -634,7 +666,7 @@ object TerrainHeightfield {
       elev = applyPoiTerrace(elev, x, z, cx = -72f, cz = 6f, radius = 13f, targetY = 0.8f, poiWeight)
     }
 
-    return elev
+    return applyModularHousePads(elev, x, z, nexteraModularHousePads)
   }
 
   private fun elevationAtIndia(x: Float, z: Float): Float {
@@ -713,7 +745,7 @@ object TerrainHeightfield {
       elev = applyPoiTerrace(elev, x, z, cx = -44f, cz = 128f, radius = 14f, targetY = 0.6f, poiWeight)   // Meenakshi
       elev = applyPoiTerrace(elev, x, z, cx = -54f, cz = 198f, radius = 12f, targetY = 0.8f, poiWeight)   // Kanyakumari
     }
-    return elev
+    return applyModularHousePads(elev, x, z, indiaModularHousePads)
   }
 
   private fun applyPoiTerrace(

@@ -163,6 +163,8 @@ class ViceGlRenderer(
   private val fragArcCoreColor = floatArrayOf(1.0f, 0.38f, 0.26f)
   private val fragHandLocalVec = FloatArray(4)
   private val fragHandWorldVec = FloatArray(4)
+  private val houseLightPosScratch = FloatArray(8 * 3)
+  private val warmBulbColor = floatArrayOf(1.0f, 0.85f, 0.63f)
 
   private lateinit var worldShader: ShaderProgram
   private lateinit var shadowShader: ShaderProgram
@@ -1824,6 +1826,56 @@ class ViceGlRenderer(
       GLES20.glUniform3fv(uBaseColor, 1, roof.color, 0)
       GLES20.glUniform1i(uMaterialType, roof.surface.id)
       gabledRoofMesh.draw()
+    }
+
+    // 1B-1b. Streamed Modular Houses (200 m add / 300 m remove hysteresis)
+    for (mh in sim.activeModularHouses) {
+      val boundR = maxOf(mh.width, maxOf(mh.height, mh.depth)) * 0.78f + 2.5f
+      if (!isSphereInFrustum(mh.centerX, mh.baseY + mh.height * 0.5f, mh.centerZ, boundR)) continue
+      for (box in mh.opaqueBoxes) {
+        val boxR = maxOf(box.sx, maxOf(box.sy, box.sz)) * 0.72f + 1.0f
+        if (!isSphereInFrustum(box.cx, box.cy, box.cz, boxR)) continue
+        setBoxModel(box.cx, box.cy, box.cz, box.sx, box.sy, box.sz, box.yawDeg)
+        GLES20.glUniformMatrix4fv(uModel, 1, false, modelMat, 0)
+        GLES20.glUniform3fv(uBaseColor, 1, box.color, 0)
+        GLES20.glUniform1i(uMaterialType, box.surface.id)
+        GLES20.glUniform1f(uEmissive, box.emissive)
+        GLES20.glUniform1f(uMetallic, box.metallic)
+        GLES20.glUniform1f(uRoughness, box.roughness)
+        boxMesh.draw()
+      }
+      GLES20.glUniform1f(uEmissive, 0f)
+      for (roof in mh.gabledRoofs) {
+        val roofR = maxOf(roof.width, maxOf(roof.height, roof.length)) * 0.72f + 1.5f
+        if (!isSphereInFrustum(roof.cx, roof.cy, roof.cz, roofR)) continue
+        val isMetalRoof = (roof.surface == MaterialSurface.SLATE)
+        GLES20.glUniform1f(uMetallic, if (isMetalRoof) 0.28f else 0.02f)
+        GLES20.glUniform1f(uRoughness, if (isMetalRoof) 0.44f else 0.66f)
+        setBoxModel(roof.cx, roof.cy, roof.cz, roof.width, roof.height, roof.length, roof.yawDeg)
+        GLES20.glUniformMatrix4fv(uModel, 1, false, modelMat, 0)
+        GLES20.glUniform3fv(uBaseColor, 1, roof.color, 0)
+        GLES20.glUniform1i(uMaterialType, roof.surface.id)
+        gabledRoofMesh.draw()
+      }
+      // Subtle warm ceiling light fixture markers (no shadows) when player is within 25 m
+      val hdx = mh.centerX - sim.playerX
+      val hdz = mh.centerZ - sim.playerZ
+      if (hdx * hdx + hdz * hdz <=
+        com.example.game.world.ModularHouseSystem.INTERIOR_LIGHT_ACTIVATION_M *
+          com.example.game.world.ModularHouseSystem.INTERIOR_LIGHT_ACTIVATION_M
+      ) {
+        GLES20.glUniform3fv(uBaseColor, 1, warmBulbColor, 0)
+        GLES20.glUniform1i(uMaterialType, MaterialSurface.STUCCO.id)
+        GLES20.glUniform1f(uEmissive, 1.15f)
+        GLES20.glUniform1f(uMetallic, 0f)
+        GLES20.glUniform1f(uRoughness, 0.25f)
+        for (lp in mh.interiorLights.take(com.example.game.world.ModularHouseSystem.MAX_LIGHTS_PER_HOUSE)) {
+          setBoxModel(lp.x, lp.y, lp.z, 0.22f, 0.08f, 0.22f, 0f)
+          GLES20.glUniformMatrix4fv(uModel, 1, false, modelMat, 0)
+          boxMesh.draw()
+        }
+        GLES20.glUniform1f(uEmissive, 0f)
+      }
     }
 
     // 1B-2. Real 3D .GLB Architectural Complexes (Factories & Low Poly Cities) with 6-plane frustum + distance culling
@@ -4632,6 +4684,23 @@ class ViceGlRenderer(
       boxMesh.draw()
     }
 
+    // Streamed Modular House glass windows (no colliders; alpha 0.35)
+    GLES20.glUniform1f(uAlpha, 0.35f)
+    for (mh in sim.activeModularHouses) {
+      val boundR = maxOf(mh.width, maxOf(mh.height, mh.depth)) * 0.78f + 2.5f
+      if (!isSphereInFrustum(mh.centerX, mh.baseY + mh.height * 0.5f, mh.centerZ, boundR)) continue
+      for (g in mh.glassBoxes) {
+        if (distSqToCam(g.cx, g.cz) > glassMaxDistSq) continue
+        val gR = maxOf(g.sx, maxOf(g.sy, g.sz)) * 0.72f + 1.0f
+        if (!isSphereInFrustum(g.cx, g.cy, g.cz, gR)) continue
+        setBoxModel(g.cx, g.cy, g.cz, g.sx, g.sy, g.sz, g.yawDeg)
+        GLES20.glUniformMatrix4fv(uModel, 1, false, modelMat, 0)
+        GLES20.glUniform3fv(uBaseColor, 1, g.color, 0)
+        boxMesh.draw()
+      }
+    }
+    GLES20.glUniform1f(uAlpha, 0.34f)
+
     // Translucent angled car windshields (Frustum + Distance Culled)
     GLES20.glUniform3fv(uBaseColor, 1, windshieldTintColor, 0)
     val carGlassMaxDistSq = (145f * adaptiveLodScale) * (145f * adaptiveLodScale)
@@ -4979,6 +5048,30 @@ class ViceGlRenderer(
       GLES20.glUniform1f(worldShader.loc("uHeadlightOn"), 1f)
     } else {
       GLES20.glUniform1f(worldShader.loc("uHeadlightOn"), 0f)
+    }
+
+    // Warm interior point lights (<= 2 per modular house, no shadows, active only within 25 m)
+    val uHouseLightCount = worldShader.loc("uHouseLightCount")
+    val uHouseLightPos = worldShader.loc("uHouseLightPos")
+    if (uHouseLightCount >= 0 && uHouseLightPos >= 0) {
+      val warmLights =
+        com.example.game.world.ModularHouseSystem.collectActiveWarmLights(
+          sim.activeModularHouses,
+          sim.playerX,
+          sim.playerZ,
+          maxLightsTotal = 8,
+        )
+      val count = warmLights.size.coerceAtMost(8)
+      for (i in 0 until count) {
+        val lp = warmLights[i]
+        houseLightPosScratch[i * 3] = lp.x
+        houseLightPosScratch[i * 3 + 1] = lp.y
+        houseLightPosScratch[i * 3 + 2] = lp.z
+      }
+      GLES20.glUniform1i(uHouseLightCount, count)
+      if (count > 0) {
+        GLES20.glUniform3fv(uHouseLightPos, count, houseLightPosScratch, 0)
+      }
     }
 
     if (hasShadowMap && sim.input.graphicsQualityLevel >= 1) {

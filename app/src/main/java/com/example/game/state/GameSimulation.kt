@@ -9,6 +9,7 @@ import com.example.game.math.angleBetweenXZ
 import com.example.game.math.lerpAngleRad
 import com.example.game.math.normalizeAngleRad
 import com.example.game.world.HouseSpec
+import com.example.game.world.ModularHouseSystem
 import com.example.game.world.RampAxis
 import com.example.game.world.TerrainHeightfield
 import com.example.game.world.WorldBuilder
@@ -70,6 +71,17 @@ class GameSimulation(var world: WorldData) {
       else -> GameMapId.NEXTERA
     }
   @Volatile var worldVersion: Int = 0
+  @Volatile
+  var modularHouses: List<ModularHouseSystem.PlacedModularHouse> = emptyList()
+    private set
+  private val activeModularHouseIds = LinkedHashSet<String>()
+  @Volatile
+  var activeModularHouses: List<ModularHouseSystem.PlacedModularHouse> = emptyList()
+    private set
+  @Volatile
+  var activeAabbColliders: List<AabbCollider> = world.aabbColliders
+    private set
+  private val spawnedModularLootIds = HashSet<String>()
 
   @Volatile var isPlaying: Boolean = false
   @Volatile var isPaused: Boolean = false
@@ -401,6 +413,7 @@ class GameSimulation(var world: WorldData) {
 
   init {
     TerrainHeightfield.activeMap = activeMapId
+    initModularHousesForMap()
     populateHouseLoot()
     resetPoliceSystem()
     playerTrailHistory += Pair(playerX, playerZ)
@@ -645,6 +658,7 @@ class GameSimulation(var world: WorldData) {
         GameMapId.NEXTERA -> WorldBuilder.buildKeyBayside()
       }
     world = nextWorld
+    initModularHousesForMap()
     vehicles = createVehiclesFromWorld(nextWorld)
     boats = createBoatsFromWorld(nextWorld)
     pedestrians = createPedestriansFromWorld(nextWorld)
@@ -694,6 +708,7 @@ class GameSimulation(var world: WorldData) {
     if (!(isPlaying && isMatchWon)) {
       worldTimeSec += dt
     }
+    updateModularHouseStreaming()
 
     if (!isPlaying) {
       stepAiRoadTraffic(dt)
@@ -1435,7 +1450,7 @@ class GameSimulation(var world: WorldData) {
           playerX,
           playerZ,
           0.44f,
-          world.aabbColliders,
+          activeAabbColliders,
           world.circleColliders,
           entityMinY = groundH,
           entityMaxY = groundH + 1.8f,
@@ -1674,23 +1689,45 @@ class GameSimulation(var world: WorldData) {
       val groundY = computeGroundHeight(b.x, b.z, b.y)
       val hitGroundAtEnd = b.y <= groundY + 0.04f
 
-      // 2. Check wall / building AABB occlusion along segment (height-aware!)
+      // 2. Check wall / building / modular house AABB occlusion along 3D segment (glass has no collider)
       val segDx = b.x - b.prevX
+      val segDy = b.y - b.prevY
       val segDz = b.z - b.prevZ
       val segLenXZ = hypot(segDx, segDz).coerceAtLeast(1e-4f)
+      val segLen3D = hypot(segLenXZ, segDy).coerceAtLeast(1e-4f)
       val rdx = segDx / segLenXZ
       val rdz = segDz / segLenXZ
+      val rdx3 = segDx / segLen3D
+      val rdy3 = segDy / segLen3D
+      val rdz3 = segDz / segLen3D
 
       var earliestWallT = segLenXZ + 0.01f
       var hitWall = false
-      for (box in world.aabbColliders) {
+      for (box in activeAabbColliders) {
         if (box.tag.contains("Sofa") || box.tag.contains("Table") || box.tag.contains("Bench")) {
           continue
         }
-        val tWall = intersectRayAabbXZ(b.prevX, b.prevZ, rdx, rdz, box.minX, box.minZ, box.maxX, box.maxZ)
-        if (tWall != null && tWall in 0f..segLenXZ && b.y in box.minY..box.maxY) {
-          if (tWall < earliestWallT) {
-            earliestWallT = tWall
+        val t3d =
+          intersectRayAabb3D(
+            b.prevX,
+            b.prevY,
+            b.prevZ,
+            rdx3,
+            rdy3,
+            rdz3,
+            box.minX,
+            box.minY,
+            box.minZ,
+            box.maxX,
+            box.maxY,
+            box.maxZ,
+            0f,
+            segLen3D,
+          )
+        if (t3d != null) {
+          val tWallXZ = (t3d / segLen3D) * segLenXZ
+          if (tWallXZ < earliestWallT) {
+            earliestWallT = tWallXZ
             hitWall = true
           }
         }
@@ -1991,13 +2028,6 @@ class GameSimulation(var world: WorldData) {
     if (isSitting) {
       isProne = false
       isHoldingGlooWall = false
-    isHoldingFragGrenade = false
-    grenadeThrowAnimTimerSec = 0f
-    isHoldingFragGrenade = false
-    isHoldingFragGrenade = false
-    isHoldingFragGrenade = false
-    isHoldingFragGrenade = false
-    grenadeThrowAnimTimerSec = 0f
       isHoldingFragGrenade = false
       input.autoSprint = false
       isScoped = false
@@ -2445,7 +2475,7 @@ class GameSimulation(var world: WorldData) {
       val rdx = segDx / segLenXZ
       val rdz = segDz / segLenXZ
       var wallHitT: Float? = null
-      for (box in world.aabbColliders) {
+      for (box in activeAabbColliders) {
         if (box.tag.contains("Sofa") || box.tag.contains("Table") || box.tag.contains("Bench")) continue
         val tWall = intersectRayAabbXZ(curX, curZ, rdx, rdz, box.minX, box.minZ, box.maxX, box.maxZ)
         if (tWall != null && tWall in 0f..segLenXZ && ny in box.minY..box.maxY) {
@@ -2573,7 +2603,7 @@ class GameSimulation(var world: WorldData) {
       if (segLenXZ > 1e-4f) {
         val rdx = segDx / segLenXZ
         val rdz = segDz / segLenXZ
-        for (box in world.aabbColliders) {
+        for (box in activeAabbColliders) {
           if (box.tag.contains("Sofa") || box.tag.contains("Table") || box.tag.contains("Bench")) continue
           val tWall = intersectRayAabbXZ(prevX, prevZ, rdx, rdz, box.minX, box.minZ, box.maxX, box.maxZ)
           if (tWall != null && tWall in 0f..segLenXZ && nextY in box.minY..box.maxY) {
@@ -3868,7 +3898,7 @@ class GameSimulation(var world: WorldData) {
               candX,
               candZ,
               0.44f,
-              world.aabbColliders,
+              activeAabbColliders,
               world.circleColliders,
               orientedBoxes = world.orientedBoxColliders,
               entityMinY = playerY,
@@ -4619,7 +4649,7 @@ class GameSimulation(var world: WorldData) {
     val dirZ = dz / dist
     val tMin = 0.20f
     val tMax = (dist - 0.30f).coerceAtLeast(tMin)
-    for (box in world.aabbColliders) {
+    for (box in activeAabbColliders) {
       if (box.tag.contains("Sofa") || box.tag.contains("Table") || box.tag.contains("Bench")) continue
       if (intersectRayAabb3D(startX, startY, startZ, dirX, dirY, dirZ, box.minX, box.minY, box.minZ, box.maxX, box.maxY, box.maxZ, tMin, tMax) != null) {
         return false
@@ -4843,7 +4873,7 @@ class GameSimulation(var world: WorldData) {
     val horizLen = hypot(dir.x, dir.z)
 
     // 1. Solid building AABBs
-    for (box in world.aabbColliders) {
+    for (box in activeAabbColliders) {
       if (box.tag.contains("Sofa") || box.tag.contains("Table") || box.tag.contains("Bench")) continue
       val tHit = intersectRayAabb3D(origin.x, origin.y, origin.z, dir.x, dir.y, dir.z, box.minX, box.minY, box.minZ, box.maxX, box.maxY, box.maxZ, tMin, bestT)
       if (tHit != null && tHit < bestT) {
@@ -5211,7 +5241,7 @@ class GameSimulation(var world: WorldData) {
                 nx,
                 nz,
                 0.42f,
-                world.aabbColliders,
+                activeAabbColliders,
                 world.circleColliders,
                 entityMinY = npc.y,
                 entityMaxY = npc.y + 1.75f,
@@ -5359,7 +5389,7 @@ class GameSimulation(var world: WorldData) {
             friend.x + nx * stepMove,
             friend.z + nz * stepMove,
             0.38f,
-            world.aabbColliders,
+            activeAabbColliders,
             world.circleColliders,
             entityMinY = friend.y,
             entityMaxY = friend.y + 1.75f,
@@ -5491,7 +5521,7 @@ class GameSimulation(var world: WorldData) {
             nextX,
             nextZ,
             0.40f,
-            world.aabbColliders,
+            activeAabbColliders,
             world.circleColliders,
             entityMinY = friend.y,
             entityMaxY = friend.y + 1.75f,
@@ -5549,7 +5579,7 @@ class GameSimulation(var world: WorldData) {
             nextX,
             nextZ,
             0.38f,
-            world.aabbColliders,
+            activeAabbColliders,
             world.circleColliders,
             entityMinY = friend.y,
             entityMaxY = friend.y + 1.75f,
@@ -5665,7 +5695,7 @@ class GameSimulation(var world: WorldData) {
     radius: Float = 0.34f,
     ignoreBox: AabbCollider? = null,
   ): Boolean {
-    for (box in world.aabbColliders) {
+    for (box in activeAabbColliders) {
       if (box === ignoreBox) continue
       if (box.maxY <= minCheckY || box.minY >= maxCheckY) continue
       if (CollisionSolver.resolveCircleVsAabb(px, pz, radius, box) != null) return true
@@ -5699,7 +5729,7 @@ class GameSimulation(var world: WorldData) {
     var bestScore = Float.MAX_VALUE
 
     // 1. Scan Thin Barriers / Railings / Rooftop Parapets / Yard & Enclave Walls for VAULT_OVER
-    for (box in world.aabbColliders) {
+    for (box in activeAabbColliders) {
       if (isFactoryTag(box.tag)) continue
       val topDelta = box.maxY - playerY
       if (topDelta < 0.38f || topDelta > 2.35f) continue
@@ -5846,7 +5876,7 @@ class GameSimulation(var world: WorldData) {
       }
 
       // 2B. Wide AabbColliders (Tables, Sofas, Enclave Gate Piers, Water Tanks, etc.)
-      for (box in world.aabbColliders) {
+      for (box in activeAabbColliders) {
         if (isFactoryTag(box.tag)) continue
         val bw = box.maxX - box.minX
         val bd = box.maxZ - box.minZ
@@ -6360,7 +6390,7 @@ class GameSimulation(var world: WorldData) {
         candX,
         candZ,
         0.44f,
-        world.aabbColliders,
+        activeAabbColliders,
         allObstacleCircles,
         orientedBoxes = world.orientedBoxColliders,
         entityMinY = playerY,
@@ -6482,7 +6512,7 @@ class GameSimulation(var world: WorldData) {
             airCandX,
             airCandZ,
             0.44f,
-            world.aabbColliders,
+            activeAabbColliders,
             allObstacleCircles,
             orientedBoxes = world.orientedBoxColliders,
             entityMinY = playerY,
@@ -6501,7 +6531,22 @@ class GameSimulation(var world: WorldData) {
       }
 
       val floorHeight = computeGroundHeight(playerX, playerZ, playerY)
-      if (prevGrounded && playerVelY <= 0f && playerY - floorHeight in 0f..0.48f) {
+      val stepDelta = floorHeight - playerY
+      if (prevGrounded && playerVelY <= 0f && abs(stepDelta) <= 0.36f) {
+        // Keep character planted smoothly onto ascending/descending 0.2 m stairs and slight floor transitions
+        if (abs(stepDelta) > 0.004f) {
+          val stepAlpha = (1f - exp(-26f * dt)).coerceIn(0f, 1f)
+          playerY += stepDelta * stepAlpha
+        } else {
+          playerY = floorHeight
+        }
+        playerVelY = 0f
+        isGrounded = true
+        airPeakY = playerY
+        airborneFallNorm = 0f
+        jumpAnimNorm = 0f
+        jumpVelYNorm = 0f
+      } else if (prevGrounded && playerVelY <= 0f && playerY - floorHeight in 0.36f..0.48f) {
         // Keep character planted smoothly onto descending stairs and slight floor transitions
         playerY = floorHeight
         playerVelY = 0f
@@ -6565,7 +6610,7 @@ class GameSimulation(var world: WorldData) {
         playerX,
         playerZ,
         0.44f,
-        world.aabbColliders,
+        activeAabbColliders,
         allObstacleCircles,
         entityMinY = playerY,
         entityMaxY = playerY + 1.98f,
@@ -6753,7 +6798,7 @@ class GameSimulation(var world: WorldData) {
         car.x + fwdX * frontOffset,
         car.z + fwdZ * frontOffset,
         1.05f,
-        world.aabbColliders,
+        activeAabbColliders,
         allCircles,
         orientedBoxes = world.orientedBoxColliders,
       )
@@ -6768,7 +6813,7 @@ class GameSimulation(var world: WorldData) {
         car.x + fwdX * rearOffset,
         car.z + fwdZ * rearOffset,
         1.05f,
-        world.aabbColliders,
+        activeAabbColliders,
         allCircles,
         orientedBoxes = world.orientedBoxColliders,
       )
@@ -6913,8 +6958,20 @@ class GameSimulation(var world: WorldData) {
       }
     }
 
+    // Downward raycast against streamed modular house colliders (includes 0.28 m stair treads, step-up 0.35 m)
+    ModularHouseSystem.downwardRaycastGroundY(
+      activeModularHouses,
+      x,
+      z,
+      curY,
+      ModularHouseSystem.CHARACTER_STEP_UP,
+    )?.let { mhElev ->
+      if (mhElev > bestHeight) bestHeight = mhElev
+    }
+
     // Check climbable solid obstacle tops (tables, sofas, wide walls, piers, water tanks)
-    for (box in world.aabbColliders) {
+    for (box in activeAabbColliders) {
+      if (box.tag.startsWith(ModularHouseSystem.HOUSE_COLLIDER_TAG_PREFIX)) continue
       if ((box.maxX - box.minX) < 0.65f || (box.maxZ - box.minZ) < 0.65f) continue
       if (x in box.minX..box.maxX && z in box.minZ..box.maxZ) {
         if (box.maxY <= curY + 0.45f && box.maxY > bestHeight) {
@@ -7557,7 +7614,7 @@ class GameSimulation(var world: WorldData) {
           exitCandidateX,
           exitCandidateZ,
           0.45f,
-          world.aabbColliders,
+          activeAabbColliders,
           world.circleColliders,
           entityMinY = currentCar.y,
           entityMaxY = currentCar.y + 1.98f,
@@ -7702,7 +7759,7 @@ class GameSimulation(var world: WorldData) {
         spawnX,
         spawnZ,
         1.5f,
-        world.aabbColliders,
+        activeAabbColliders,
         world.circleColliders,
         orientedBoxes = world.orientedBoxColliders,
       )
@@ -7735,7 +7792,7 @@ class GameSimulation(var world: WorldData) {
         spawnX,
         spawnZ,
         1.65f,
-        world.aabbColliders,
+        activeAabbColliders,
         world.circleColliders,
         orientedBoxes = world.orientedBoxColliders,
       )
@@ -7812,7 +7869,7 @@ class GameSimulation(var world: WorldData) {
         spawnX,
         spawnZ,
         1.65f,
-        world.aabbColliders,
+        activeAabbColliders,
         world.circleColliders,
         orientedBoxes = world.orientedBoxColliders,
       )
@@ -8237,6 +8294,7 @@ class GameSimulation(var world: WorldData) {
 
   private fun populateHouseLoot() {
     worldLootItems.clear()
+    spawnedModularLootIds.clear()
     val gunCycle =
       listOf(
         LootItemKind.GUN_AK47,
@@ -8417,6 +8475,78 @@ class GameSimulation(var world: WorldData) {
     spawnLootSafely(LootItemKind.GUN_TOMMY_GUN, 0f, 16f, 0.5f, null)
     spawnLootSafely(LootItemKind.GUN_TACTICAL_TOMMY, 4f, 16f, 0.5f, null)
     spawnLootSafely(LootItemKind.GUN_CLASSIC, 8f, 16f, 0.5f, null)
+
+    spawnModularHouseLoot()
+  }
+
+  private fun initModularHousesForMap() {
+    modularHouses = ModularHouseSystem.placeHousesForWorld(world, activeMapId)
+    activeModularHouseIds.clear()
+    spawnedModularLootIds.clear()
+    rebuildActiveModularState()
+    updateModularHouseStreaming()
+  }
+
+  private fun updateModularHouseStreaming() {
+    if (modularHouses.isEmpty()) return
+    if (ModularHouseSystem.updateStreaming(modularHouses, activeModularHouseIds, playerX, playerZ)) {
+      rebuildActiveModularState()
+    }
+  }
+
+  private fun rebuildActiveModularState() {
+    val activeList =
+      if (activeModularHouseIds.isEmpty()) emptyList()
+      else modularHouses.filter { it.instanceId in activeModularHouseIds }
+    activeModularHouses = activeList
+    if (activeList.isEmpty()) {
+      activeAabbColliders = world.aabbColliders
+    } else {
+      val extraCount = activeList.sumOf { it.colliders.size }
+      val merged = ArrayList<AabbCollider>(world.aabbColliders.size + extraCount)
+      merged.addAll(world.aabbColliders)
+      for (h in activeList) {
+        merged.addAll(h.colliders)
+      }
+      activeAabbColliders = merged
+    }
+  }
+
+  internal fun modularHouseContaining(
+    x: Float,
+    z: Float,
+    y: Float? = null,
+  ): ModularHouseSystem.PlacedModularHouse? {
+    for (h in modularHouses) {
+      if (x in (h.centerX - h.halfW)..(h.centerX + h.halfW) &&
+        z in (h.centerZ - h.halfD)..(h.centerZ + h.halfD)
+      ) {
+        if (y == null || y in (h.baseY - 0.5f)..(h.baseY + h.height + 1.5f)) {
+          return h
+        }
+      }
+    }
+    return null
+  }
+
+  private fun spawnModularHouseLoot() {
+    for (h in modularHouses) {
+      for (lp in h.lootPoints) {
+        if (!spawnedModularLootIds.add(lp.uid)) continue
+        val floorY =
+          ModularHouseSystem.downwardRaycastGroundY(listOf(h), lp.x, lp.z, lp.y + 0.35f)
+            ?: computeGroundHeight(lp.x, lp.z, lp.y + 0.35f)
+        worldLootItems +=
+          WorldLootItem(
+            uid = "loot_${++lootUidSeq}",
+            kind = lp.lootKind,
+            x = lp.x,
+            y = max(lp.y, floorY),
+            z = lp.z,
+            houseId = h.instanceId,
+          )
+      }
+    }
   }
 
   private fun spawnLootSafely(
@@ -8875,15 +9005,35 @@ class GameSimulation(var world: WorldData) {
     z2: Float,
   ): Boolean {
     val dx = x2 - x1
+    val dy = y2 - y1
     val dz = z2 - z1
     val distXZ = hypot(dx, dz).coerceAtLeast(1e-4f)
-    val rdx = dx / distXZ
-    val rdz = dz / distXZ
+    val dist3D = hypot(distXZ, dy).coerceAtLeast(1e-4f)
+    val rdx3 = dx / dist3D
+    val rdy3 = dy / dist3D
+    val rdz3 = dz / dist3D
     val midY = (y1 + y2) * 0.5f
-    for (box in world.aabbColliders) {
+    val tMin = 0.1f.coerceAtMost(dist3D * 0.5f)
+    for (box in activeAabbColliders) {
       if (box.tag.contains("Sofa") || box.tag.contains("Table") || box.tag.contains("Bench")) continue
-      val t = intersectRayAabbXZ(x1, z1, rdx, rdz, box.minX, box.minZ, box.maxX, box.maxZ)
-      if (t != null && t in 0.1f..distXZ && midY in box.minY..box.maxY) {
+      val t =
+        intersectRayAabb3D(
+          x1,
+          y1,
+          z1,
+          rdx3,
+          rdy3,
+          rdz3,
+          box.minX,
+          box.minY,
+          box.minZ,
+          box.maxX,
+          box.maxY,
+          box.maxZ,
+          tMin,
+          dist3D,
+        )
+      if (t != null) {
         return false
       }
     }
@@ -9187,6 +9337,19 @@ class GameSimulation(var world: WorldData) {
       nearbyDoorLabel = nearbyDoor?.label,
       nearbyDoorIsOpen = nearbyDoor?.isOpen ?: false,
       lootMapPos = worldLootItems.map { Triple(it.x, it.z, it.kind.category) },
+      modularHousesMapPos =
+        modularHouses.map {
+          ModularHouseMapPin(
+            id = it.instanceId,
+            name = it.name,
+            x = it.centerX,
+            z = it.centerZ,
+            width = it.width,
+            depth = it.depth,
+            quarters = it.quarters,
+            floors = it.floors,
+          )
+        },
       rivalsMapPos =
         pedestrians
           .filter { (it.isRivalFighter || it.weapon != WeaponType.FISTS) && it.reactionState != NpcReactionState.KNOCKED_DOWN && !it.isFriend }
@@ -9432,7 +9595,7 @@ class GameSimulation(var world: WorldData) {
           clamped.first,
           clamped.second,
           1.55f,
-          world.aabbColliders,
+          activeAabbColliders,
           world.circleColliders,
           orientedBoxes = world.orientedBoxColliders,
         )
@@ -9640,7 +9803,7 @@ class GameSimulation(var world: WorldData) {
           nextX,
           nextZ,
           1.45f,
-          world.aabbColliders,
+          activeAabbColliders,
           world.circleColliders,
           orientedBoxes = world.orientedBoxColliders,
         )
@@ -9788,7 +9951,7 @@ class GameSimulation(var world: WorldData) {
           candX,
           candZ,
           0.42f,
-          world.aabbColliders,
+          activeAabbColliders,
           world.circleColliders,
           entityMinY = officer.y,
           entityMaxY = officer.y + 1.98f,

@@ -257,7 +257,7 @@ class BattleRoyaleBotController(private val sim: GameSimulation) {
         nextX,
         nextZ,
         0.40f,
-        sim.world.aabbColliders,
+        sim.activeAabbColliders,
         sim.world.circleColliders,
         entityMinY = ped.y,
         entityMaxY = ped.y + 1.75f,
@@ -274,7 +274,7 @@ class BattleRoyaleBotController(private val sim: GameSimulation) {
           sideX,
           sideZ,
           0.40f,
-          sim.world.aabbColliders,
+          sim.activeAabbColliders,
           sim.world.circleColliders,
           entityMinY = ped.y,
           entityMaxY = ped.y + 1.75f,
@@ -941,7 +941,10 @@ class BattleRoyaleBotController(private val sim: GameSimulation) {
 
     for (item in sim.worldLootItems) {
       if (item.pickupCooldownSec > 0f) continue
-      if (abs(item.y - ped.y) > 1.8f && item.y > 2.0f) continue
+      val sameModHouse =
+        item.houseId?.startsWith("mh_") == true &&
+          sim.modularHouseContaining(ped.x, ped.z, ped.y)?.instanceId == item.houseId
+      if (!sameModHouse && abs(item.y - ped.y) > 1.8f && item.y > 2.0f) continue
       val d = CollisionSolver.distXZ(ped.x, ped.z, item.x, item.z)
       if (d > 42f) continue
 
@@ -1118,7 +1121,7 @@ class BattleRoyaleBotController(private val sim: GameSimulation) {
         car.x,
         car.z,
         1.45f,
-        sim.world.aabbColliders,
+        sim.activeAabbColliders,
         sim.world.circleColliders,
         orientedBoxes = sim.world.orientedBoxColliders,
       )
@@ -1200,7 +1203,7 @@ class BattleRoyaleBotController(private val sim: GameSimulation) {
     speed: Float,
     dt: Float,
   ) {
-    // Route through house doorway if target is inside a different HouseSpec
+    // Route through house doorway & modular house doors/staircases when applicable
     var targetX = destX
     var targetZ = destZ
     val destHouse = houseContaining(destX, destZ)
@@ -1210,6 +1213,100 @@ class BattleRoyaleBotController(private val sim: GameSimulation) {
       if (CollisionSolver.distXZ(ped.x, ped.z, door.first, door.second) > 1.7f) {
         targetX = door.first
         targetZ = door.second
+      }
+    } else {
+      val destMod = sim.modularHouseContaining(destX, destZ)
+      val pedMod = sim.modularHouseContaining(ped.x, ped.z, ped.y)
+      when {
+        // Entering a modular house from outside -> go through nearest outer door waypoint
+        destMod != null && pedMod?.instanceId != destMod.instanceId -> {
+          val outerDoor =
+            destMod.doorWaypoints
+              .filter { it.isOuter && it.floor == 0 }
+              .minByOrNull { CollisionSolver.distXZ(ped.x, ped.z, it.approachX, it.approachZ) }
+          if (outerDoor != null) {
+            val distApproach = CollisionSolver.distXZ(ped.x, ped.z, outerDoor.approachX, outerDoor.approachZ)
+            val distDoor = CollisionSolver.distXZ(ped.x, ped.z, outerDoor.x, outerDoor.z)
+            if (distApproach > 1.2f && distDoor > 1.6f) {
+              targetX = outerDoor.approachX
+              targetZ = outerDoor.approachZ
+            } else if (distDoor > 0.75f) {
+              targetX = outerDoor.x
+              targetZ = outerDoor.z
+            }
+          }
+        }
+        // Leaving a modular house -> descend stairs to floor 0, then exit through outer door
+        pedMod != null && destMod?.instanceId != pedMod.instanceId -> {
+          val pedFloor = ((ped.y - pedMod.baseY + 0.5f) / 3.0f).toInt().coerceIn(0, pedMod.floors)
+          if (pedFloor > 0) {
+            val stairDown =
+              pedMod.stairWaypoints.firstOrNull { it.toLevel == pedFloor }
+                ?: pedMod.stairWaypoints.minByOrNull { abs(it.toLevel - pedFloor) }
+            if (stairDown != null) {
+              val distTop = CollisionSolver.distXZ(ped.x, ped.z, stairDown.topX, stairDown.topZ)
+              val distBot = CollisionSolver.distXZ(ped.x, ped.z, stairDown.bottomX, stairDown.bottomZ)
+              if (distTop > 1.15f && ped.y > stairDown.bottomY + 1.5f) {
+                targetX = stairDown.topX
+                targetZ = stairDown.topZ
+              } else if (distBot > 0.75f) {
+                targetX = stairDown.bottomX
+                targetZ = stairDown.bottomZ
+              }
+            }
+          } else {
+            val outerDoor =
+              pedMod.doorWaypoints
+                .filter { it.isOuter && it.floor == 0 }
+                .minByOrNull { CollisionSolver.distXZ(ped.x, ped.z, it.x, it.z) }
+            if (outerDoor != null) {
+              val distDoor = CollisionSolver.distXZ(ped.x, ped.z, outerDoor.x, outerDoor.z)
+              if (distDoor > 0.9f && CollisionSolver.distXZ(ped.x, ped.z, outerDoor.approachX, outerDoor.approachZ) > 1.4f) {
+                targetX = outerDoor.x
+                targetZ = outerDoor.z
+              } else {
+                targetX = outerDoor.approachX
+                targetZ = outerDoor.approachZ
+              }
+            }
+          }
+        }
+        // Navigating inside the same modular house between floors -> use staircase waypoints
+        pedMod != null && destMod != null && pedMod.instanceId == destMod.instanceId -> {
+          val pedFloor = ((ped.y - pedMod.baseY + 0.5f) / 3.0f).toInt().coerceIn(0, pedMod.floors)
+          val destItemY =
+            sim.worldLootItems
+              .firstOrNull { CollisionSolver.distXZ(it.x, it.z, destX, destZ) < 0.8f && it.houseId == pedMod.instanceId }
+              ?.y
+          val destFloor =
+            if (destItemY != null) ((destItemY - pedMod.baseY + 0.5f) / 3.0f).toInt().coerceIn(0, pedMod.floors)
+            else pedFloor
+          if (pedFloor < destFloor) {
+            val stairUp = pedMod.stairWaypoints.firstOrNull { it.fromLevel == pedFloor }
+            if (stairUp != null) {
+              val distBot = CollisionSolver.distXZ(ped.x, ped.z, stairUp.bottomX, stairUp.bottomZ)
+              if (distBot > 1.0f && ped.y < stairUp.bottomY + 0.6f) {
+                targetX = stairUp.bottomX
+                targetZ = stairUp.bottomZ
+              } else {
+                targetX = stairUp.topX
+                targetZ = stairUp.topZ
+              }
+            }
+          } else if (pedFloor > destFloor) {
+            val stairDown = pedMod.stairWaypoints.firstOrNull { it.toLevel == pedFloor }
+            if (stairDown != null) {
+              val distTop = CollisionSolver.distXZ(ped.x, ped.z, stairDown.topX, stairDown.topZ)
+              if (distTop > 1.0f && ped.y > stairDown.topY - 0.6f) {
+                targetX = stairDown.topX
+                targetZ = stairDown.topZ
+              } else {
+                targetX = stairDown.bottomX
+                targetZ = stairDown.bottomZ
+              }
+            }
+          }
+        }
       }
     }
 
@@ -1232,7 +1329,7 @@ class BattleRoyaleBotController(private val sim: GameSimulation) {
         nextX,
         nextZ,
         0.38f,
-        sim.world.aabbColliders,
+        sim.activeAabbColliders,
         sim.world.circleColliders,
         entityMinY = ped.y,
         entityMaxY = ped.y + 1.75f,
@@ -1250,7 +1347,7 @@ class BattleRoyaleBotController(private val sim: GameSimulation) {
           sx,
           sz,
           0.38f,
-          sim.world.aabbColliders,
+          sim.activeAabbColliders,
           sim.world.circleColliders,
           entityMinY = ped.y,
           entityMaxY = ped.y + 1.75f,
@@ -1275,7 +1372,7 @@ class BattleRoyaleBotController(private val sim: GameSimulation) {
         x,
         z,
         0.38f,
-        sim.world.aabbColliders,
+        sim.activeAabbColliders,
         sim.world.circleColliders,
         entityMinY = y,
         entityMaxY = y + 1.75f,
