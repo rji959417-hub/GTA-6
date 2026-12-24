@@ -73,6 +73,24 @@ class ViceGameViewModel(
 
   init {
     simulation.onCombatSfx = { event -> soundEngine.playCombatSfx(event) }
+    simulation.onGunshotAudio = { weapon, isPlayer, x, y, z ->
+      soundEngine.playGunshot(weapon, isPlayer, x, y, z)
+    }
+    simulation.onReloadStartAudio = { weapon, reloadSec ->
+      soundEngine.startReload(weapon, reloadSec)
+    }
+    simulation.onReloadStopAudio = {
+      soundEngine.stopReload()
+    }
+    simulation.onWaterSplashAudio = { fallSpeed, isPlayer, x, y, z ->
+      soundEngine.playWaterSplash(fallSpeed, isPlayer, x, y, z)
+    }
+    simulation.onEngineRevAudio = { isPlayer, x, y, z, bypassCooldown ->
+      soundEngine.playEngineRev(isPlayer, x, y, z, bypassCooldown)
+    }
+    simulation.onCarHornAudio = { isPlayer, x, y, z ->
+      soundEngine.playCarHorn(isPlayer, x, y, z)
+    }
     simulation.onEconomyChanged = {
       val snap = simulation.snapshotHud(isMuted = soundEngine.isMuted)
       lastSavedCash = snap.playerCash
@@ -504,6 +522,7 @@ class ViceGameViewModel(
       drifting = snap.isDrifting,
     )
     soundEngine.updateAmbient(simulation.computeAmbientAudioSnapshot())
+    soundEngine.updateFrame(simulation.computeAudioFrameState())
     if (snap.isPlaying && !snap.isPaused && !snap.isPlayerEliminated) {
       voiceChatManager.sendInGamePoseIfReady(
         nowMs = System.currentTimeMillis(),
@@ -812,6 +831,9 @@ class ViceGameViewModel(
     characterVoices: Boolean,
     playMyEmoteSoundsOnly: Boolean,
     activeInBackground: Boolean,
+    masterVol: Int = soundEngine.masterVolume,
+    effectsVol: Int = soundEngine.effectsVolume,
+    ambientVol: Int = soundEngine.ambientVolume,
   ) {
     soundEngine.updateMixSettings(
       musicVol = musicVol,
@@ -820,9 +842,18 @@ class ViceGameViewModel(
       voicesEnabled = characterVoices,
       myEmoteSoundsOnly = playMyEmoteSoundsOnly,
       activeInBackground = activeInBackground,
+      masterVol = masterVol,
+      effectsVol = effectsVol,
+      ambientVol = ambientVol,
     )
     simulation.input.characterVoicesEnabled = characterVoices
     simulation.input.playMyEmoteSoundsOnly = playMyEmoteSoundsOnly
+  }
+
+  val audioLoadProgress: Float get() = soundEngine.audioLoadProgress
+
+  fun onUserTouch() {
+    soundEngine.onUserTouch()
   }
 
   fun playSoundPreview(event: CombatSfxEvent) {
@@ -845,6 +876,12 @@ class ViceGameViewModel(
     squadMembersJob?.cancel()
     voiceSignalsJob?.cancel()
     simulation.onCombatSfx = null
+    simulation.onGunshotAudio = null
+    simulation.onReloadStartAudio = null
+    simulation.onReloadStopAudio = null
+    simulation.onWaterSplashAudio = null
+    simulation.onEngineRevAudio = null
+    simulation.onCarHornAudio = null
     simulation.onEconomyChanged = null
     simulation.onReviveRemotePeer = null
     voiceChatManager.onRemoteSquadChanged = null

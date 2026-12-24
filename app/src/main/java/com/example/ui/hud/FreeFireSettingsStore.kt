@@ -138,6 +138,9 @@ data class FreeFireSettingsData(
   val networkOptimization: Boolean = false,
   val playGamesConnected: Boolean = false,
   // SOUND -> GAME AUDIO
+  val masterVolume: Int = 100,
+  val effectsVolume: Int = 100,
+  val ambientVolume: Int = 100,
   val musicVolume: Int = 25,
   val sfxVolume: Int = 22,
   val eliminationStreakVolume: Int = 24,
@@ -276,6 +279,9 @@ data class FreeFireSettingsData(
 
   fun resetSoundToDefaults(): FreeFireSettingsData =
     copy(
+      masterVolume = 100,
+      effectsVolume = 100,
+      ambientVolume = 100,
       musicVolume = 25,
       sfxVolume = 22,
       eliminationStreakVolume = 24,
@@ -485,6 +491,9 @@ object FreeFireSettingsStore {
   private const val K_ACC_PLAY_GAMES = "ff_set_acc_play_games"
   private const val K_ACC_SYNC_BACKUP = "ff_cloud_sync_snapshot"
   private const val K_ACC_LOGIN_HISTORY = "ff_acc_login_history"
+  private const val K_SND_MASTER = "ff_set_snd_master"
+  private const val K_SND_EFFECTS = "ff_set_snd_effects"
+  private const val K_SND_AMBIENT = "ff_set_snd_ambient"
   private const val K_SND_MUSIC = "ff_set_snd_music"
   private const val K_SND_SFX = "ff_set_snd_sfx"
   private const val K_SND_STREAK = "ff_set_snd_streak"
@@ -650,6 +659,9 @@ object FreeFireSettingsStore {
         },
       networkOptimization = prefs.getBoolean(K_ACC_NET_OPT, false),
       playGamesConnected = prefs.getBoolean(K_ACC_PLAY_GAMES, false),
+      masterVolume = prefs.getInt(K_SND_MASTER, 100).coerceIn(0, 100),
+      effectsVolume = prefs.getInt(K_SND_EFFECTS, 100).coerceIn(0, 100),
+      ambientVolume = prefs.getInt(K_SND_AMBIENT, 100).coerceIn(0, 100),
       musicVolume = prefs.getInt(K_SND_MUSIC, 25).coerceIn(0, 100),
       sfxVolume = prefs.getInt(K_SND_SFX, 22).coerceIn(0, 100),
       eliminationStreakVolume = prefs.getInt(K_SND_STREAK, 24).coerceIn(0, 100),
@@ -767,6 +779,9 @@ object FreeFireSettingsStore {
       putString(K_ACC_FOLLOW_IN_MATCH, data.allowPlayersToFollowInMatch)
       putBoolean(K_ACC_NET_OPT, data.networkOptimization)
       putBoolean(K_ACC_PLAY_GAMES, data.playGamesConnected)
+      putInt(K_SND_MASTER, data.masterVolume.coerceIn(0, 100))
+      putInt(K_SND_EFFECTS, data.effectsVolume.coerceIn(0, 100))
+      putInt(K_SND_AMBIENT, data.ambientVolume.coerceIn(0, 100))
       putInt(K_SND_MUSIC, data.musicVolume.coerceIn(0, 100))
       putInt(K_SND_SFX, data.sfxVolume.coerceIn(0, 100))
       putInt(K_SND_STREAK, data.eliminationStreakVolume.coerceIn(0, 100))
@@ -797,6 +812,9 @@ object FreeFireSettingsStore {
         data.selectedHudSlot.toString(),
         data.generalSens.toString(),
         data.graphicsQuality,
+        data.masterVolume.toString(),
+        data.effectsVolume.toString(),
+        data.ambientVolume.toString(),
         data.musicVolume.toString(),
         data.sfxVolume.toString(),
         data.voiceVolume.toString(),

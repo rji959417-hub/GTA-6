@@ -6,6 +6,7 @@ import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
 import android.view.KeyEvent
+import android.view.MotionEvent
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -46,6 +47,7 @@ private fun getOrCreateLocalPlayerUid(context: Context): String {
 class MainActivity : ComponentActivity() {
   private var activeSimulation: GameSimulation? = null
   private var hudRefreshCallback: (() -> Unit)? = null
+  private var userTouchAudioCallback: (() -> Unit)? = null
   private val keyboardController = com.example.game.state.KeyboardInputController()
 
   override fun onCreate(savedInstanceState: Bundle?) {
@@ -97,6 +99,7 @@ class MainActivity : ComponentActivity() {
         SideEffect {
           activeSimulation = vm.simulation
           hudRefreshCallback = { vm.refreshHudFromGlThread() }
+          userTouchAudioCallback = { vm.onUserTouch() }
         }
         val renderer = remember(vm, context) {
           ViceGlRenderer(
@@ -104,6 +107,7 @@ class MainActivity : ComponentActivity() {
             onHudTick = { vm.refreshHudFromGlThread() },
             appContext = context.applicationContext,
           ).apply {
+            audioLoadProgressProvider = { vm.audioLoadProgress }
             startupSequenceActive = !vm.hasCompletedStartupSequence
             if (vm.hasCompletedStartupSequence) {
               startupPhase = com.example.game.gl.StartupPhase.DONE
@@ -143,7 +147,7 @@ class MainActivity : ComponentActivity() {
           onRemoveRemoteSquadMember = { id -> vm.removeRemoteSquadMember(id) },
           onSyncLobbyState = { vm.syncLobbyStateToPeers() },
           onToggleMute = { vm.toggleMute() },
-          onUpdateSoundSettings = { musicVol, sfxVol, streakVol, charVoices, myEmoteOnly, activeInBg ->
+          onUpdateSoundSettings = { musicVol, sfxVol, streakVol, charVoices, myEmoteOnly, activeInBg, masterVol, effectsVol, ambientVol ->
             vm.updateSoundSettings(
               musicVol = musicVol,
               sfxVol = sfxVol,
@@ -151,6 +155,9 @@ class MainActivity : ComponentActivity() {
               characterVoices = charVoices,
               playMyEmoteSoundsOnly = myEmoteOnly,
               activeInBackground = activeInBg,
+              masterVol = masterVol,
+              effectsVol = effectsVol,
+              ambientVol = ambientVol,
             )
           },
           onPlaySoundPreview = { event -> vm.playSoundPreview(event) },
@@ -163,6 +170,13 @@ class MainActivity : ComponentActivity() {
         )
       }
     }
+  }
+
+  override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+    if (ev.actionMasked == MotionEvent.ACTION_DOWN) {
+      userTouchAudioCallback?.invoke()
+    }
+    return super.dispatchTouchEvent(ev)
   }
 
   override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {

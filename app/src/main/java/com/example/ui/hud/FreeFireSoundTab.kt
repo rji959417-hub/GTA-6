@@ -78,6 +78,30 @@ internal fun FreeFireSoundTab(
         CyberSectionHeader("Audio")
 
         CyberHexSliderRow(
+          title = "Master",
+          value = data.masterVolume,
+          maxValue = 100,
+          testTagPrefix = "snd_master",
+          onValueChange = { next -> onUpdate(data.copy(masterVolume = next.coerceIn(0, 100))) },
+        )
+
+        CyberHexSliderRow(
+          title = "Effects",
+          value = data.effectsVolume,
+          maxValue = 100,
+          testTagPrefix = "snd_effects",
+          onValueChange = { next -> onUpdate(data.copy(effectsVolume = next.coerceIn(0, 100))) },
+        )
+
+        CyberHexSliderRow(
+          title = "Ambient",
+          value = data.ambientVolume,
+          maxValue = 100,
+          testTagPrefix = "snd_ambient",
+          onValueChange = { next -> onUpdate(data.copy(ambientVolume = next.coerceIn(0, 100))) },
+        )
+
+        CyberHexSliderRow(
           title = "Music",
           value = data.musicVolume,
           maxValue = 100,

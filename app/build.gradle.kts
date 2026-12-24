@@ -162,12 +162,25 @@ val syncPublicGlbAssets =
           "submachine_gun.glb",
           "tommy_gun.glb",
           "mp_40_submachine_gun.glb",
+          "audio.json",
+          "Ambient birds loop.mpeg",
+          "ambient nature loop.mpeg",
+          "car horn.mpeg",
+          "Engine loop.mpeg",
+          "engine rev.mpeg",
+          "Footsteps run loop.mpeg",
+          "gunshot auto.mpeg",
+          "gunshot single.mpeg",
+          "Reload rifle.mpeg",
+          "reload smg.mpeg",
+          "water splash a.mpeg",
+          "water splash b.mpeg",
         )
       },
     )
     mainAssetFiles.from(
       fileTree("src/main/assets") {
-        include("**/*.glb", "**/*.gltf", "**/*.fbx", "**/*.mp3", "**/*.mpeg", "**/*.wav", "**/*.ogg", "**/*.m4a", "**/*.aac")
+        include("**/*.glb", "**/*.gltf", "**/*.fbx", "**/*.json", "**/*.mp3", "**/*.mpeg", "**/*.wav", "**/*.ogg", "**/*.m4a", "**/*.aac")
       },
     )
   }

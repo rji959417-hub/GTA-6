@@ -87,6 +87,7 @@ class ViceGlRenderer(
   @Volatile var startupBurstProgress: Float = 0f
   @Volatile var startupAssetsReady: Boolean = false
     private set
+  @Volatile var audioLoadProgressProvider: (() -> Float)? = null
   private var startupArenaRenderer: StartupArenaRenderer? = null
   private val startupCamPos = FloatArray(3)
   private val startupHeroMat = FloatArray(16)
@@ -3618,13 +3619,16 @@ class ViceGlRenderer(
     val gearFrac = ((weaponCount.toFloat() / 3f) * 0.75f + planeReady * 0.25f).coerceIn(0f, 1f)
     // 5. Lobby hangar backdrop texture ready (0.88 -> 1.00)
     val hangarReady = if (lobbyHangarTexId != 0 || lobbyHangarLoadAttempted) 1f else 0f
+    // 6. Audio samples decoded into memory (weighted smoothly into startup progress)
+    val audioFrac = (audioLoadProgressProvider?.invoke() ?: 1f).coerceIn(0f, 1f)
 
     val rawProgress =
-      stageFrac * 0.28f +
-        terrainFrac * 0.17f +
-        heroFrac * 0.29f +
-        gearFrac * 0.14f +
-        hangarReady * 0.12f
+      stageFrac * 0.24f +
+        terrainFrac * 0.14f +
+        heroFrac * 0.25f +
+        gearFrac * 0.12f +
+        hangarReady * 0.10f +
+        audioFrac * 0.15f
 
     val status =
       when {
@@ -3633,6 +3637,7 @@ class ViceGlRenderer(
         !isSceneReady -> "Building terrain chunks…"
         classicHero == null -> "Loading cyber_male_charector.glb…"
         weaponCount < 3 -> "Loading weapon models & FBX clips…"
+        audioFrac < 0.999f -> "Decoding audio samples (${(audioFrac * 100f).toInt()}%)…"
         hangarReady < 1f -> "Loading hangar bay…"
         else -> "Arena ready"
       }
@@ -3643,8 +3648,8 @@ class ViceGlRenderer(
       startupLoadingProgress = clamped
     }
     startupLoadingStatus = status
-    // Mark assets genuinely ready once core world + primary hero GLB + hangar backdrop are loaded
-    if (isSceneReady && classicHero != null && hangarReady >= 1f) {
+    // Mark assets genuinely ready once core world + primary hero GLB + hangar backdrop + audio decode finish
+    if (isSceneReady && classicHero != null && hangarReady >= 1f && audioFrac >= 0.999f) {
       startupLoadingProgress = 1f
       startupLoadingStatus = "Arena ready"
       startupAssetsReady = true

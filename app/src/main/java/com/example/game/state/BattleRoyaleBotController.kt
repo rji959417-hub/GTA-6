@@ -872,6 +872,7 @@ class BattleRoyaleBotController(private val sim: GameSimulation) {
         tracerWidthM = weapon.tracerWidthM,
         isFromBot = true,
       )
+    sim.onGunshotAudio?.invoke(weapon, false, muzzleX, muzzleY, muzzleZ)
     sim.onCombatSfx?.invoke(CombatSfxEvent.GUN_LIGHT)
     sim.recordGunshotAlert(ped.x, ped.z)
   }

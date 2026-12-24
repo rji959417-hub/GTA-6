@@ -1,6 +1,9 @@
 package com.example.game.state
 
+import com.example.game.audio.AudioFrameState
 import com.example.game.audio.CombatSfxEvent
+import com.example.game.audio.PositionalFootstepActor
+import com.example.game.audio.PositionalVehicleActor
 import com.example.game.math.AabbCollider
 import com.example.game.math.CircleCollider
 import com.example.game.math.CollisionSolver
@@ -97,6 +100,15 @@ class GameSimulation(var world: WorldData) {
 
   var onCombatSfx: ((CombatSfxEvent) -> Unit)? = null
   var onEconomyChanged: (() -> Unit)? = null
+  var onGunshotAudio: ((weapon: WeaponType, isPlayer: Boolean, x: Float, y: Float, z: Float) -> Unit)? = null
+  var onReloadStartAudio: ((weapon: WeaponType, reloadDurationSec: Float) -> Unit)? = null
+  var onReloadStopAudio: (() -> Unit)? = null
+  var onWaterSplashAudio: ((fallSpeed: Float, isPlayer: Boolean, x: Float, y: Float, z: Float) -> Unit)? = null
+  var onEngineRevAudio: ((isPlayer: Boolean, x: Float, y: Float, z: Float, bypassCooldown: Boolean) -> Unit)? = null
+  var onCarHornAudio: ((isPlayer: Boolean, x: Float, y: Float, z: Float) -> Unit)? = null
+  private var prevPlayerInWaterForAudio: Boolean = false
+  private var prevVehicleInWaterId: String? = null
+  private var prevAccelHeldForRev: Boolean = false
 
   // Player kinematic & survival state
   var playerX: Float = world.playerSpawnX
@@ -1212,6 +1224,7 @@ class GameSimulation(var world: WorldData) {
     weaponMagAmmo.clear()
     isReloading = false
     reloadElapsedSec = 0f
+    onReloadStopAudio?.invoke()
     sniperHoldScoping = false
     playerReserveAmmo = 60
     playerAttachmentTier = 0
@@ -1645,14 +1658,17 @@ class GameSimulation(var world: WorldData) {
       onCombatSfx?.invoke(CombatSfxEvent.LAND_ROLL)
       showBanner("TOUCHDOWN! WELCOME TO NS ARENA")
     } else if (deepWater && playerY <= TerrainHeightfield.WATER_SURFACE_Y + 0.5f) {
+      val impactFallSpeed = abs(playerVelY).coerceAtLeast(3.5f)
       playerY = TerrainHeightfield.WATER_SURFACE_Y - 0.36f
       playerVelY = 0f
       isGrounded = true
       isSwimming = true
+      prevPlayerInWaterForAudio = true
       airPeakY = playerY
       airStartY = playerY
       dropPhase = DropPhase.GROUND
       camPitchRad = CAM_THIRD_PERSON_DEFAULT_PITCH_RAD
+      onWaterSplashAudio?.invoke(impactFallSpeed, true, playerX, TerrainHeightfield.WATER_SURFACE_Y, playerZ)
       showBanner("SPLASH LANDING! SWIM TO SHORE OR BOATS")
     }
   }
@@ -1738,12 +1754,14 @@ class GameSimulation(var world: WorldData) {
       if (equippedWeapon == WeaponType.FISTS || isPlayerEliminated) {
         isReloading = false
         reloadElapsedSec = 0f
+        onReloadStopAudio?.invoke()
       } else {
         reloadElapsedSec += dt
         if (reloadElapsedSec >= reloadTotalSec) {
           weaponMagAmmo[equippedWeapon] = effectiveMagazineSize(equippedWeapon)
           isReloading = false
           reloadElapsedSec = 0f
+          onReloadStopAudio?.invoke()
           onCombatSfx?.invoke(CombatSfxEvent.CASH)
         }
       }
@@ -2443,6 +2461,7 @@ class GameSimulation(var world: WorldData) {
     sniperHoldScoping = false
     isReloading = false
     reloadElapsedSec = 0f
+    onReloadStopAudio?.invoke()
     activeEmoteType = EmoteType.NONE
     activeEmoteTimerSec = 0f
     activeAttackMove = null
@@ -2539,6 +2558,7 @@ class GameSimulation(var world: WorldData) {
     sniperHoldScoping = false
     isReloading = false
     reloadElapsedSec = 0f
+    onReloadStopAudio?.invoke()
     activeEmoteType = EmoteType.NONE
     activeEmoteTimerSec = 0f
     activeAttackMove = null
@@ -3310,6 +3330,7 @@ class GameSimulation(var world: WorldData) {
     weaponMagAmmo[weaponDef.weaponType] = effectiveMagazineSize(weaponDef.weaponType)
     isReloading = false
     reloadElapsedSec = 0f
+    onReloadStopAudio?.invoke()
     sniperHoldScoping = false
     isScoped = false
     onCombatSfx?.invoke(CombatSfxEvent.CASH)
@@ -3666,6 +3687,7 @@ class GameSimulation(var world: WorldData) {
     val attachSpeedMult = (1f - 0.14f * playerAttachmentTier.coerceIn(0, 3)).coerceIn(0.55f, 1f)
     val eventReloadMult = if (activeLaunchEvent == MatchLaunchEvent.BACK_TO_THE_FRAY) 0.80f else 1.0f
     reloadTotalSec = (w.reloadDurationSec * attachSpeedMult * activeArmoryModifiers.reloadIntervalMult * eventReloadMult).coerceAtLeast(0.28f)
+    onReloadStartAudio?.invoke(w, reloadTotalSec)
     onCombatSfx?.invoke(CombatSfxEvent.KICK)
     return true
   }
@@ -3677,6 +3699,7 @@ class GameSimulation(var world: WorldData) {
       syncWeaponSlots(weapon)
       isReloading = false
       reloadElapsedSec = 0f
+      onReloadStopAudio?.invoke()
       sniperHoldScoping = false
       if (weapon == WeaponType.FISTS) isScoped = false
       onCombatSfx?.invoke(CombatSfxEvent.CASH)
@@ -3692,6 +3715,7 @@ class GameSimulation(var world: WorldData) {
       weaponMagAmmo[weapon] = effectiveMagazineSize(weapon)
       isReloading = false
       reloadElapsedSec = 0f
+      onReloadStopAudio?.invoke()
       sniperHoldScoping = false
       onCombatSfx?.invoke(CombatSfxEvent.CASH)
       onEconomyChanged?.invoke()
@@ -3711,6 +3735,7 @@ class GameSimulation(var world: WorldData) {
       equippedWeapon = ownedWeapons.lastOrNull() ?: WeaponType.FISTS
       isReloading = false
       reloadElapsedSec = 0f
+      onReloadStopAudio?.invoke()
       sniperHoldScoping = false
       if (equippedWeapon == WeaponType.FISTS) {
         isScoped = false
@@ -3822,6 +3847,7 @@ class GameSimulation(var world: WorldData) {
     isHoldingFragGrenade = false
     isReloading = false
     reloadElapsedSec = 0f
+    onReloadStopAudio?.invoke()
     sniperHoldScoping = false
     isScoped = false
     weaponAimTimerSec = 0.9f
@@ -3839,6 +3865,7 @@ class GameSimulation(var world: WorldData) {
     isHoldingFragGrenade = false
     isReloading = false
     reloadElapsedSec = 0f
+    onReloadStopAudio?.invoke()
     sniperHoldScoping = false
     isScoped = false
     weaponAimTimerSec = 0f
@@ -3860,6 +3887,7 @@ class GameSimulation(var world: WorldData) {
     isHoldingFragGrenade = false
     isReloading = false
     reloadElapsedSec = 0f
+    onReloadStopAudio?.invoke()
     sniperHoldScoping = false
     if (equippedWeapon == WeaponType.FISTS) {
       isScoped = false
@@ -4159,6 +4187,7 @@ class GameSimulation(var world: WorldData) {
     muzzleFlashTimerSec = 0.08f
     magLeft = max(0, magLeft - 1)
     weaponMagAmmo[weapon] = magLeft
+    onGunshotAudio?.invoke(weapon, true, playerX, playerY + 1.25f, playerZ)
     onCombatSfx?.invoke(
       if (weapon.isHeavyMg || weapon.isRifle) {
         CombatSfxEvent.GUN_HEAVY
@@ -5658,6 +5687,7 @@ class GameSimulation(var world: WorldData) {
               isFromBot = true,
             )
           friend.attackCooldownSec = max(0.50f, friend.weapon.fireIntervalSec * 2.2f)
+          onGunshotAudio?.invoke(friend.weapon, false, muzzleX, muzzleY, muzzleZ)
           onCombatSfx?.invoke(CombatSfxEvent.GUN_LIGHT)
         }
         return
@@ -6247,6 +6277,11 @@ class GameSimulation(var world: WorldData) {
 
     // Deep water only applies near ocean level (not while skydiving/on upper balconies)
     val inWater = playerY < 1.0f && CollisionSolver.isInDeepWater(playerX, playerZ)
+    if (inWater && !prevPlayerInWaterForAudio) {
+      val fallSpeed = max(abs(playerVelY), playerSpeedNorm * 4.2f)
+      onWaterSplashAudio?.invoke(fallSpeed, true, playerX, TerrainHeightfield.WATER_SURFACE_Y, playerZ)
+    }
+    prevPlayerInWaterForAudio = inWater
     isSwimming = inWater
 
     if (inWater || input.jumpQueued || input.climbQueued || input.punchQueued || input.kickQueued || input.autoSprint || input.sprintHeld || hasMapSteerDir) {
@@ -6901,8 +6936,21 @@ class GameSimulation(var world: WorldData) {
     car.x += (fwdX * car.forwardSpeed + rightX * car.lateralSpeed) * dt
     car.z += (fwdZ * car.forwardSpeed + rightZ * car.lateralSpeed) * dt
 
+    val hardAccelNow = (wantBoost || throttle > 0.72f) && abs(car.forwardSpeed) < car.maxSpeed * 0.72f
+    if (hardAccelNow && !prevAccelHeldForRev) {
+      onEngineRevAudio?.invoke(true, car.x, car.y, car.z, false)
+    }
+    prevAccelHeldForRev = hardAccelNow
+
     val targetTerrainY = computeGroundHeight(car.x, car.z, car.y + 0.55f)
     car.y += (targetTerrainY - car.y) * (dt * 14f).coerceAtMost(1f)
+    val carInWaterNow = CollisionSolver.isInDeepWater(car.x, car.z) && car.y <= TerrainHeightfield.WATER_SURFACE_Y + 0.65f
+    if (carInWaterNow && prevVehicleInWaterId != car.id) {
+      prevVehicleInWaterId = car.id
+      onWaterSplashAudio?.invoke(max(abs(car.forwardSpeed) * 0.65f, 4f), true, car.x, TerrainHeightfield.WATER_SURFACE_Y, car.z)
+    } else if (!carInWaterNow && prevVehicleInWaterId == car.id) {
+      prevVehicleInWaterId = null
+    }
     val (slopePitch, slopeRoll) = TerrainHeightfield.computeSlopeAngles(car.x, car.z, car.yawRad)
     val boostSquat = if (wantBoost) -0.028f else 0f
     val targetPitch = (slopePitch - longAccel * 0.0032f + boostSquat).coerceIn(-0.46f, 0.46f)
@@ -7788,6 +7836,7 @@ class GameSimulation(var world: WorldData) {
   fun triggerVehicleHorn(): Boolean {
     val car = activeVehicle ?: return false
     car.hornTimerSec = 0.35f
+    onCarHornAudio?.invoke(true, car.x, car.y, car.z)
     onCombatSfx?.invoke(CombatSfxEvent.HORN)
     return true
   }
@@ -7914,6 +7963,7 @@ class GameSimulation(var world: WorldData) {
         activeVehicle = targetCar
         camYawRad = normalizeAngleRad(targetCar.yawRad + PI.toFloat())
         camPitchRad = 0.24f
+        onEngineRevAudio?.invoke(true, targetCar.x, targetCar.y, targetCar.z, true)
         triggerPoliceDispatch(targetCar.x, targetCar.z, "POLICE CAR HIJACK")
         return true
       }
@@ -7954,6 +8004,7 @@ class GameSimulation(var world: WorldData) {
       activeVehicle = targetCar
       camYawRad = normalizeAngleRad(targetCar.yawRad + PI.toFloat())
       camPitchRad = 0.24f
+      onEngineRevAudio?.invoke(true, targetCar.x, targetCar.y, targetCar.z, true)
       return true
     }
 
@@ -8325,6 +8376,85 @@ class GameSimulation(var world: WorldData) {
       vehicles = vehicles,
       isPlaying = isPlaying && !isPaused && !isPlayerEliminated,
     )
+
+  @Synchronized
+  fun computeAudioFrameState(): AudioFrameState {
+    val fwdX = camLookAt.x - camPos.x
+    val fwdZ = camLookAt.z - camPos.z
+    val fwdLen = hypot(fwdX, fwdZ).coerceAtLeast(1e-4f)
+    val nFwdX = fwdX / fwdLen
+    val nFwdZ = fwdZ / fwdLen
+    // Right vector in right-handed Y-up: fwd x up(0,1,0) = (-fwdZ, fwdX)
+    val rightX = -nFwdZ
+    val rightZ = nFwdX
+
+    val activeCar = activeVehicle
+    val activePlay = isPlaying && !isPaused && !isPlayerEliminated && !isGunShopOpen && !isStyleShopOpen
+    val runSpeedMps = 4.2f * equippedWeapon.moveSpeedMult
+    val playerSpeedMps =
+      when {
+        isSitting -> playerSpeedNorm * runSpeedMps * 0.62f
+        else -> playerSpeedNorm * runSpeedMps
+      }
+
+    val nearBots = ArrayList<PositionalFootstepActor>(4)
+    for (ped in pedestrians) {
+      if (ped.reactionState == NpcReactionState.KNOCKED_DOWN || ped.drivingVehicleId != null) continue
+      val dSq = (ped.x - camPos.x) * (ped.x - camPos.x) + (ped.z - camPos.z) * (ped.z - camPos.z)
+      if (dSq > 32f * 32f) continue
+      val spd = hypot(ped.vx, ped.vz)
+      if (spd < 0.25f) continue
+      nearBots +=
+        PositionalFootstepActor(
+          id = ped.id,
+          x = ped.x,
+          y = ped.y,
+          z = ped.z,
+          speed = spd,
+          runSpeed = 4.0f,
+          isCrouching = ped.sitProgress > 0.35f,
+        )
+    }
+
+    val nearVehs = ArrayList<PositionalVehicleActor>(4)
+    for (car in vehicles) {
+      if (car === activeCar) continue
+      val spd = abs(car.forwardSpeed)
+      if (spd < 0.8f) continue
+      val dSq = (car.x - camPos.x) * (car.x - camPos.x) + (car.z - camPos.z) * (car.z - camPos.z)
+      if (dSq > 82f * 82f) continue
+      nearVehs +=
+        PositionalVehicleActor(
+          id = car.id,
+          x = car.x,
+          y = car.y,
+          z = car.z,
+          speed = spd,
+          maxSpeed = car.maxSpeed.coerceAtLeast(10f),
+        )
+    }
+
+    return AudioFrameState(
+      isPlaying = activePlay,
+      listenerX = camPos.x,
+      listenerY = camPos.y,
+      listenerZ = camPos.z,
+      listenerRightX = rightX,
+      listenerRightZ = rightZ,
+      playerOnGround = isGrounded && dropPhase == DropPhase.GROUND && activeParkour == null,
+      playerInWater = isSwimming,
+      playerInVehicle = activeCar != null,
+      playerCrouching = isSitting,
+      playerSpeed = playerSpeedMps,
+      playerRunSpeed = runSpeedMps,
+      activeVehicleSpeed = if (activeCar != null) abs(activeCar.forwardSpeed) else 0f,
+      activeVehicleMaxSpeed = activeCar?.maxSpeed?.coerceAtLeast(10f) ?: 24f,
+      insideHouse = currentInsideHouse != null,
+      isDaytime = timePreset == TimeOfDayPreset.DAYLIGHT || timePreset == TimeOfDayPreset.SUNSET,
+      nearbyBots = nearBots,
+      nearbyVehicles = nearVehs,
+    )
+  }
 
   @Synchronized
   fun resetToSpawn() {
@@ -10332,6 +10462,7 @@ class GameSimulation(var world: WorldData) {
         attackerName = "VICE POLICE OFFICER",
         attackerWeapon = WeaponType.CLASSIC_GUN,
       )
+    onGunshotAudio?.invoke(WeaponType.CLASSIC_GUN, false, muzzleX, muzzleY, muzzleZ)
     onCombatSfx?.invoke(CombatSfxEvent.GUN_LIGHT)
   }
 
@@ -10387,6 +10518,7 @@ class GameSimulation(var world: WorldData) {
       officer.weapon = WeaponType.CLASSIC_GUN
       hitSparks += HitSparkState(playerX, playerY + 1.25f, playerZ, floatArrayOf(1.0f, 0.24f, 0.16f), durationSec = 0.35f)
       hitSparks += HitSparkState(officer.x - nx * 0.45f, officer.y + 1.32f, officer.z - nz * 0.45f, floatArrayOf(1.0f, 0.85f, 0.25f), durationSec = 0.22f)
+      onGunshotAudio?.invoke(WeaponType.CLASSIC_GUN, false, officer.x - nx * 0.45f, officer.y + 1.32f, officer.z - nz * 0.45f)
       onCombatSfx?.invoke(CombatSfxEvent.GUN_HEAVY)
       lastAttackerPedId = officer.id
       lastAttackerName = "VICE POLICE OFFICER"

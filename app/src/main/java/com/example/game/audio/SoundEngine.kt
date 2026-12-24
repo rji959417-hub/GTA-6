@@ -6,6 +6,7 @@ import android.media.AudioFormat
 import android.media.AudioTrack
 import android.media.MediaPlayer
 import com.example.game.state.AmbientAudioSnapshot
+import com.example.game.state.WeaponType
 import java.util.Locale
 import kotlin.concurrent.thread
 import kotlin.math.PI
@@ -39,9 +40,12 @@ enum class CombatSfxEvent {
 class SoundEngine(
   appContext: Context? = null,
 ) {
+  val sampleAudio: SampleAudioEngine = SampleAudioEngine(appContext)
+
   @Volatile var isMuted: Boolean = false
     set(value) {
       field = value
+      sampleAudio.isMuted = value
       refreshBgmPlayback()
     }
 
@@ -51,6 +55,25 @@ class SoundEngine(
   @Volatile private var isDrifting: Boolean = false
   @Volatile private var isPlaying: Boolean = false
   @Volatile private var ambientSnapshot: AmbientAudioSnapshot = AmbientAudioSnapshot()
+
+  @Volatile var masterVolume: Int = 100
+    set(value) {
+      field = value.coerceIn(0, 100)
+      sampleAudio.setBusVolumes(field, effectsVolume, ambientVolume)
+      refreshBgmPlayback()
+    }
+
+  @Volatile var effectsVolume: Int = 100
+    set(value) {
+      field = value.coerceIn(0, 100)
+      sampleAudio.setBusVolumes(masterVolume, field, ambientVolume)
+    }
+
+  @Volatile var ambientVolume: Int = 100
+    set(value) {
+      field = value.coerceIn(0, 100)
+      sampleAudio.setBusVolumes(masterVolume, effectsVolume, field)
+    }
 
   @Volatile var musicVolume: Int = 25
     set(value) {
@@ -63,11 +86,19 @@ class SoundEngine(
   @Volatile var characterVoicesEnabled: Boolean = true
   @Volatile var playMyEmoteSoundsOnly: Boolean = false
   @Volatile var activeInDeviceBackground: Boolean = false
+    set(value) {
+      field = value
+      sampleAudio.activeInDeviceBackground = value
+    }
   @Volatile var appInBackground: Boolean = false
     set(value) {
       field = value
+      sampleAudio.appInBackground = value
       refreshBgmPlayback()
     }
+
+  val audioLoadProgress: Float get() = sampleAudio.loadProgress
+  val audioReady: Boolean get() = sampleAudio.isLoaded
 
   private val bgmLock = Any()
   @Volatile private var hostContext: Context? = appContext?.applicationContext
@@ -100,10 +131,23 @@ class SoundEngine(
 
   fun setAppContext(context: Context?) {
     hostContext = context?.applicationContext
+    sampleAudio.setAppContext(context)
     if (running) {
       ensureExternalBgmPrepared()
       refreshBgmPlayback()
     }
+  }
+
+  fun onUserTouch() {
+    sampleAudio.unlockFromUserTouch()
+  }
+
+  fun setBusVolumes(masterVol: Int, effectsVol: Int, ambientVol: Int) {
+    masterVolume = masterVol.coerceIn(0, 100)
+    effectsVolume = effectsVol.coerceIn(0, 100)
+    ambientVolume = ambientVol.coerceIn(0, 100)
+    sampleAudio.setBusVolumes(masterVolume, effectsVolume, ambientVolume)
+    refreshBgmPlayback()
   }
 
   fun updateMixSettings(
@@ -113,14 +157,49 @@ class SoundEngine(
     voicesEnabled: Boolean,
     myEmoteSoundsOnly: Boolean,
     activeInBackground: Boolean = activeInDeviceBackground,
+    masterVol: Int = masterVolume,
+    effectsVol: Int = effectsVolume,
+    ambientVol: Int = ambientVolume,
   ) {
+    masterVolume = masterVol.coerceIn(0, 100)
+    effectsVolume = effectsVol.coerceIn(0, 100)
+    ambientVolume = ambientVol.coerceIn(0, 100)
     musicVolume = musicVol.coerceIn(0, 100)
     sfxVolume = sfxVol.coerceIn(0, 100)
     eliminationStreakVolume = streakVol.coerceIn(0, 100)
     characterVoicesEnabled = voicesEnabled
     playMyEmoteSoundsOnly = myEmoteSoundsOnly
     activeInDeviceBackground = activeInBackground
+    sampleAudio.setBusVolumes(masterVolume, effectsVolume, ambientVolume)
     refreshBgmPlayback()
+  }
+
+  fun playGunshot(weapon: WeaponType, isPlayer: Boolean, x: Float, y: Float, z: Float) {
+    sampleAudio.playGunshot(weapon, isPlayer, x, y, z)
+  }
+
+  fun startReload(weapon: WeaponType, reloadDurationSec: Float) {
+    sampleAudio.startReload(weapon, reloadDurationSec)
+  }
+
+  fun stopReload() {
+    sampleAudio.stopReload()
+  }
+
+  fun playWaterSplash(fallSpeed: Float, isPlayer: Boolean, x: Float, y: Float, z: Float) {
+    sampleAudio.playWaterSplash(fallSpeed, isPlayer, x, y, z)
+  }
+
+  fun playEngineRev(isPlayer: Boolean, x: Float, y: Float, z: Float, bypassCooldown: Boolean = false) {
+    sampleAudio.playEngineRev(isPlayer, x, y, z, bypassCooldown)
+  }
+
+  fun playCarHorn(isPlayer: Boolean, x: Float, y: Float, z: Float) {
+    sampleAudio.playCarHorn(isPlayer, x, y, z)
+  }
+
+  fun updateFrame(frame: AudioFrameState) {
+    sampleAudio.updateFrame(frame)
   }
 
   fun playCombatSfx(event: CombatSfxEvent) {
@@ -138,12 +217,16 @@ class SoundEngine(
           punchPhase = 0.0
         }
         CombatSfxEvent.GUN_LIGHT -> {
-          gunTime = 0.0
-          gunHeavy = false
+          if (!sampleAudio.hasSample("gunshot_auto")) {
+            gunTime = 0.0
+            gunHeavy = false
+          }
         }
         CombatSfxEvent.GUN_HEAVY -> {
-          gunTime = 0.0
-          gunHeavy = true
+          if (!sampleAudio.hasSample("gunshot_auto") && !sampleAudio.hasSample("gunshot_single")) {
+            gunTime = 0.0
+            gunHeavy = true
+          }
         }
         CombatSfxEvent.HIT -> hitTime = 0.0
         CombatSfxEvent.HEADSHOT -> {
@@ -178,8 +261,10 @@ class SoundEngine(
           emotePhase = 0.0
         }
         CombatSfxEvent.HORN -> {
-          hornTime = 0.0
-          hornPhase = 0.0
+          if (!sampleAudio.hasSample("car_horn")) {
+            hornTime = 0.0
+            hornPhase = 0.0
+          }
         }
       }
     }
@@ -188,6 +273,11 @@ class SoundEngine(
   fun start() {
     if (running) return
     running = true
+    sampleAudio.setBusVolumes(masterVolume, effectsVolume, ambientVolume)
+    sampleAudio.isMuted = isMuted
+    sampleAudio.appInBackground = appInBackground
+    sampleAudio.activeInDeviceBackground = activeInDeviceBackground
+    sampleAudio.start()
     audioThread =
       thread(start = true, isDaemon = true, name = "ViceAudioSynth") {
         // Let Activity startup and initial GL surface sync commit before probing MediaPlayer/AudioTrack
@@ -247,10 +337,12 @@ class SoundEngine(
 
           while (running) {
             val pausedInBg = appInBackground && !activeInDeviceBackground
-            val musicGain = if (isMuted || pausedInBg) 0.0 else (musicVolume.coerceIn(0, 100) / 100.0)
-            val sfxGain = if (isMuted || pausedInBg) 0.0 else (sfxVolume.coerceIn(0, 100) / 100.0)
+            val masterMult = masterVolume.coerceIn(0, 100) / 100.0
+            val effectsMult = effectsVolume.coerceIn(0, 100) / 100.0
+            val musicGain = if (isMuted || pausedInBg) 0.0 else (musicVolume.coerceIn(0, 100) / 100.0) * masterMult
+            val sfxGain = if (isMuted || pausedInBg) 0.0 else (sfxVolume.coerceIn(0, 100) / 100.0) * effectsMult * masterMult
             val streakGain =
-              if (isMuted || pausedInBg) 0.0 else (eliminationStreakVolume.coerceIn(0, 100) / 100.0)
+              if (isMuted || pausedInBg) 0.0 else (eliminationStreakVolume.coerceIn(0, 100) / 100.0) * masterMult
 
             var localPunchT: Double
             var localKickT: Double
@@ -342,7 +434,7 @@ class SoundEngine(
               }
 
               if (playing) {
-                if (driving) {
+                if (driving && !sampleAudio.hasSample("engine_loop")) {
                   phase1 += twoPi * baseFreq * dt
                   phase2 += twoPi * (baseFreq * 1.98) * dt
                   if (phase1 > twoPi) phase1 -= twoPi
@@ -351,8 +443,8 @@ class SoundEngine(
                   val rumble = engine * (0.14 + spd * 0.16)
                   val tireScreech = if (drifting) white * 0.12 else 0.0
                   sfxSample = rumble + tireScreech
-                } else {
-                  sfxSample = white * 0.008
+                } else if (driving && drifting) {
+                  sfxSample = white * 0.08
                 }
               }
 
@@ -394,7 +486,7 @@ class SoundEngine(
                 val bladeThump = maxOf(0.0, sin(phaseChopper))
                 sample += (bladeThump * 0.65 + surfFilter * 0.45) * 0.12 * amb.helicopterLevel
               }
-              if (amb.birdLevel > 0.02f) {
+              if (amb.birdLevel > 0.02f && !sampleAudio.hasSample("ambient_birds_loop")) {
                 val chirpCycle = ambientClock % 2.4
                 if (chirpCycle < 0.24) {
                   val f = 1550.0 + sin(chirpCycle * 46.0) * 480.0
@@ -560,6 +652,7 @@ class SoundEngine(
   fun stop() {
     running = false
     audioThread = null
+    sampleAudio.stop()
     releaseExternalBgm()
   }
 
@@ -635,7 +728,7 @@ class SoundEngine(
           isMuted = isMuted,
           appInBackground = appInBackground,
           activeInDeviceBackground = activeInDeviceBackground,
-        )
+        ) * (masterVolume.coerceIn(0, 100) / 100f)
       runCatching {
         if (!running || gain <= 0f) {
           player.setVolume(0f, 0f)
@@ -671,12 +764,13 @@ class SoundEngine(
 
   companion object {
     private val AUDIO_EXTENSIONS = setOf("mp3", "mpeg", "ogg", "m4a", "wav", "aac")
+    private val NON_BGM_SAMPLE_KEYS = AudioConfig.ALL_SOUND_IDS.toSet()
 
     fun resolveBackgroundMusicAssetName(assetNames: Array<String>): String? {
       val audioFiles =
         assetNames.filter { name ->
           val ext = name.substringAfterLast('.', "").lowercase(Locale.ROOT)
-          ext in AUDIO_EXTENSIONS
+          ext in AUDIO_EXTENSIONS && AudioRuleMath.normalizeAudioKey(name) !in NON_BGM_SAMPLE_KEYS
         }
       if (audioFiles.isEmpty()) return null
 

@@ -144,7 +144,7 @@ fun ViceHorizonScreen(
   onRemoveRemoteSquadMember: (String) -> Unit = { voiceManager.removeRemoteSquadMember(it) },
   onSyncLobbyState: () -> Unit,
   onToggleMute: () -> Unit,
-  onUpdateSoundSettings: (Int, Int, Int, Boolean, Boolean, Boolean) -> Unit = { _, _, _, _, _, _ -> },
+  onUpdateSoundSettings: (Int, Int, Int, Boolean, Boolean, Boolean, Int, Int, Int) -> Unit = { _, _, _, _, _, _, _, _, _ -> },
   onPlaySoundPreview: (CombatSfxEvent) -> Unit = {},
   onHudForceRefresh: () -> Unit,
   showStartupSequence: Boolean = false,
@@ -253,6 +253,9 @@ fun ViceHorizonScreen(
       settingsData.characterVoicesEnabled,
       settingsData.playMyEmoteSoundsOnly,
       settingsData.activeInDeviceBackground,
+      settingsData.masterVolume,
+      settingsData.effectsVolume,
+      settingsData.ambientVolume,
     )
     voiceManager.setVoiceVolume(settingsData.voiceVolume)
     voiceManager.setPushToTalkEnabled(settingsData.pushToTalkEnabled)
