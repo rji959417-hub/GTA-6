@@ -520,6 +520,7 @@ class ViceGameViewModel(
       driving = snap.isDriving,
       speedKmh = snap.speedKmh,
       drifting = snap.isDrifting,
+      inMatch = snap.isPlaying,
     )
     soundEngine.updateAmbient(simulation.computeAmbientAudioSnapshot())
     soundEngine.updateFrame(simulation.computeAudioFrameState())

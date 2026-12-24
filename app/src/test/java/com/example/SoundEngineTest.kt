@@ -61,6 +61,8 @@ class SoundEngineTest {
   fun computeEffectiveBgmVolumeRespectsMuteSettingsAndBackgroundPolicy() {
     assertEquals(0f, SoundEngine.computeEffectiveBgmVolume(60, isMuted = true, appInBackground = false, activeInDeviceBackground = false), 0.0001f)
     assertEquals(0f, SoundEngine.computeEffectiveBgmVolume(60, isMuted = false, appInBackground = true, activeInDeviceBackground = false), 0.0001f)
+    assertEquals(0f, SoundEngine.computeEffectiveBgmVolume(60, isMuted = false, appInBackground = false, activeInDeviceBackground = false, inMatch = true), 0.0001f)
+    assertEquals(0f, SoundEngine.computeEffectiveBgmVolume(100, isMuted = false, appInBackground = false, activeInDeviceBackground = true, inMatch = true), 0.0001f)
     assertTrue(
       "Background playback must stay audible when activeInDeviceBackground is enabled",
       SoundEngine.computeEffectiveBgmVolume(60, isMuted = false, appInBackground = true, activeInDeviceBackground = true) > 0.25f,

@@ -54,6 +54,7 @@ class SoundEngine(
   @Volatile private var speedRatio: Float = 0f
   @Volatile private var isDrifting: Boolean = false
   @Volatile private var isPlaying: Boolean = false
+  @Volatile private var inMatch: Boolean = false
   @Volatile private var ambientSnapshot: AmbientAudioSnapshot = AmbientAudioSnapshot()
 
   @Volatile var masterVolume: Int = 100
@@ -339,7 +340,7 @@ class SoundEngine(
             val pausedInBg = appInBackground && !activeInDeviceBackground
             val masterMult = masterVolume.coerceIn(0, 100) / 100.0
             val effectsMult = effectsVolume.coerceIn(0, 100) / 100.0
-            val musicGain = if (isMuted || pausedInBg) 0.0 else (musicVolume.coerceIn(0, 100) / 100.0) * masterMult
+            val musicGain = if (isMuted || pausedInBg || inMatch) 0.0 else (musicVolume.coerceIn(0, 100) / 100.0) * masterMult
             val sfxGain = if (isMuted || pausedInBg) 0.0 else (sfxVolume.coerceIn(0, 100) / 100.0) * effectsMult * masterMult
             val streakGain =
               if (isMuted || pausedInBg) 0.0 else (eliminationStreakVolume.coerceIn(0, 100) / 100.0) * masterMult
@@ -638,11 +639,22 @@ class SoundEngine(
       }
   }
 
-  fun update(playing: Boolean, driving: Boolean, speedKmh: Int, drifting: Boolean) {
+  fun update(
+    playing: Boolean,
+    driving: Boolean,
+    speedKmh: Int,
+    drifting: Boolean,
+    inMatch: Boolean = playing,
+  ) {
+    val matchStateChanged = this.inMatch != inMatch
+    this.inMatch = inMatch
     isPlaying = playing
     isDriving = driving
     speedRatio = (speedKmh / 120f).coerceIn(0f, 1f)
     isDrifting = drifting
+    if (matchStateChanged) {
+      refreshBgmPlayback()
+    }
   }
 
   fun updateAmbient(snapshot: AmbientAudioSnapshot) {
@@ -728,6 +740,7 @@ class SoundEngine(
           isMuted = isMuted,
           appInBackground = appInBackground,
           activeInDeviceBackground = activeInDeviceBackground,
+          inMatch = inMatch,
         ) * (masterVolume.coerceIn(0, 100) / 100f)
       runCatching {
         if (!running || gain <= 0f) {
@@ -798,9 +811,10 @@ class SoundEngine(
       isMuted: Boolean,
       appInBackground: Boolean,
       activeInDeviceBackground: Boolean,
+      inMatch: Boolean = false,
     ): Float {
       val pausedInBg = appInBackground && !activeInDeviceBackground
-      if (isMuted || pausedInBg) return 0f
+      if (isMuted || pausedInBg || inMatch) return 0f
       val norm = (musicVolume.coerceIn(0, 100) / 100f)
       if (norm <= 0f) return 0f
       return norm.toDouble().pow(1.1).toFloat().coerceIn(0f, 1f)
