@@ -35,6 +35,13 @@ enum class DropPhase {
   PARACHUTE,
 }
 
+enum class DropIntroPhase {
+  NONE,
+  FRONT_APPROACH,
+  CABIN_SQUAD,
+  REAR_RAMP_EXIT,
+}
+
 enum class MatchLaunchEvent(
   val title: String,
   val subtitle: String,
@@ -930,6 +937,13 @@ data class HudSnapshot(
   val camFovDeg: Float = 60f,
   val activeLaunchEvent: MatchLaunchEvent? = null,
   val launchEventTimerSec: Float = 0f,
+  val dropIntroPhase: DropIntroPhase = DropIntroPhase.NONE,
+  val dropIntroProgress: Float = 1f,
+  val dropIntroElapsedSec: Float = 0f,
+  val planeRouteStartX: Float = 0f,
+  val planeRouteStartZ: Float = 0f,
+  val planeRouteEndX: Float = 0f,
+  val planeRouteEndZ: Float = 0f,
 )
 
 class InputState {

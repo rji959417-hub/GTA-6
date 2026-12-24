@@ -352,16 +352,24 @@ class GameSimulation(var world: WorldData) {
         0f
       }
 
-  // PUBG-style Airplane Drop & Parachute State
+  // PUBG/CODM-style Airplane Drop, Intro Cutscene & Parachute State
   var dropPhase: DropPhase = DropPhase.GROUND
+  var dropIntroPhase: DropIntroPhase = DropIntroPhase.NONE
+  var dropIntroProgress: Float = 1f
+  var dropIntroElapsedSec: Float = 0f
+  private var dropIntroSkipped: Boolean = false
   var planeTimerSec: Float = 0f
   var planeX: Float = -52f
-  var planeY: Float = 255f
+  var planeY: Float = 300f
   var planeZ: Float = -20f
   var planeYawRad: Float = 1.42f
+  var planeRouteStartX: Float = 0f
+  var planeRouteStartZ: Float = 0f
+  var planeRouteEndX: Float = 0f
+  var planeRouteEndZ: Float = 0f
   var planeActiveInSky: Boolean = false
   private var lastPlaneYawRad: Float? = null
-  private val planeCruiseSpeed: Float = 14.5f
+  private var planeCruiseSpeed: Float = 36.0f
   private var horizVelX: Float = 0f
   private var horizVelZ: Float = 0f
   var stillInCabinCount: Int = 0
@@ -886,7 +894,7 @@ class GameSimulation(var world: WorldData) {
       if (planeActiveInSky) {
         planeX += sin(planeYawRad) * planeCruiseSpeed * dt
         planeZ += cos(planeYawRad) * planeCruiseSpeed * dt
-        if (hypot(planeX, planeZ) > 540f) {
+        if (hypot(planeX, planeZ) > 760f) {
           planeActiveInSky = false
         }
       }
@@ -1043,7 +1051,7 @@ class GameSimulation(var world: WorldData) {
     if (planeActiveInSky) {
       planeX += sin(planeYawRad) * planeCruiseSpeed * dt
       planeZ += cos(planeYawRad) * planeCruiseSpeed * dt
-      if (dropPhase != DropPhase.AIRPLANE && hypot(planeX, planeZ) > 540f) {
+      if (dropPhase != DropPhase.AIRPLANE && hypot(planeX, planeZ) > 760f) {
         planeActiveInSky = false
       }
     }
@@ -1252,7 +1260,10 @@ class GameSimulation(var world: WorldData) {
     resetRivalFightersForMatch()
     resetPoliceSystem()
     dropPhase = DropPhase.AIRPLANE
-    planeTimerSec = 16.0f
+    dropIntroPhase = DropIntroPhase.FRONT_APPROACH
+    dropIntroProgress = 0f
+    dropIntroElapsedSec = 0f
+    dropIntroSkipped = false
     val twoPi = (PI * 2.0).toFloat()
     val prevYaw = lastPlaneYawRad
     val nextYaw =
@@ -1269,28 +1280,37 @@ class GameSimulation(var world: WorldData) {
           if (indiaDropZone == IndiaDropZone.INDIA_FULL) {
             0f to 0f
           } else {
-            (indiaDropZone.spawnPlaneX * 0.35f) to (indiaDropZone.spawnPlaneZ * 0.35f)
+            (indiaDropZone.spawnPlaneX * 0.25f) to (indiaDropZone.spawnPlaneZ * 0.25f)
           }
         GameMapId.NEXTERA ->
           if (lobbyDropZone == LobbyDropZone.FULL_WORLD) {
             0f to 0f
           } else {
-            (lobbyDropZone.spawnPlaneX * 0.35f) to (lobbyDropZone.spawnPlaneZ * 0.35f)
+            (lobbyDropZone.spawnPlaneX * 0.25f) to (lobbyDropZone.spawnPlaneZ * 0.25f)
           }
       }
-    val spawnDist = 128f
+    // Start far behind the map edge over open ocean and fly straight past the opposite far edge
+    val spawnDist = if (activeMapId == GameMapId.NEXTERA) 680f else 560f
+    planeCruiseSpeed = if (activeMapId == GameMapId.NEXTERA) 36.0f else 31.0f
+    planeTimerSec = if (activeMapId == GameMapId.NEXTERA) 38.0f else 36.0f
     planeYawRad = nextYaw
     lastPlaneYawRad = nextYaw
-    planeX = anchorX - sin(nextYaw) * spawnDist
-    planeY = 255f
-    planeZ = anchorZ - cos(nextYaw) * spawnDist
+    val fx = sin(nextYaw)
+    val fz = cos(nextYaw)
+    planeRouteStartX = anchorX - fx * spawnDist
+    planeRouteStartZ = anchorZ - fz * spawnDist
+    planeRouteEndX = anchorX + fx * (spawnDist + 30f)
+    planeRouteEndZ = anchorZ + fz * (spawnDist + 30f)
+    planeX = planeRouteStartX
+    planeY = if (activeMapId == GameMapId.NEXTERA) 300f else 290f
+    planeZ = planeRouteStartZ
     planeActiveInSky = true
     planeFlightElapsedSec = 0f
     cabinEjectAccumSec = 0f
     planeEjectedDivers.clear()
     stillInCabinCount = (pedestrians.size + 1).coerceAtLeast(1)
     activeLaunchEvent = MatchLaunchEvent.entries.random()
-    launchEventTimerSec = 9.0f
+    launchEventTimerSec = 10.0f
     if (activeLaunchEvent == MatchLaunchEvent.SUPPLY_RUSH) {
       playerReserveAmmo += 40
       if (bagItems.size < MAX_BAG_SLOTS) {
@@ -1313,7 +1333,7 @@ class GameSimulation(var world: WorldData) {
     airPeakY = playerY
     airStartY = playerY
     camYawRad = normalizeAngleRad(planeYawRad + PI.toFloat())
-    camPitchRad = 0.52f
+    camPitchRad = 0.44f
     distanceRunMeters = 0
     distanceRunAccum = 0f
     safeZoneCenterX = 0f
@@ -1328,13 +1348,27 @@ class GameSimulation(var world: WorldData) {
         GameMapId.INDIA -> indiaDropZone.title
         GameMapId.NEXTERA -> lobbyDropZone.title
       }
-    showBanner("$dropTitle · TAP JUMP & EXPLORE!")
+    showBanner("$dropTitle · FULL MAP FLIGHT")
+  }
+
+  @Synchronized
+  fun skipDropIntro() {
+    if (dropPhase != DropPhase.AIRPLANE || dropIntroPhase == DropIntroPhase.NONE) return
+    dropIntroSkipped = true
+    dropIntroPhase = DropIntroPhase.NONE
+    dropIntroProgress = 1f
+    dropIntroElapsedSec = PLANE_INTRO_TOTAL_SEC
+    camYawRad = normalizeAngleRad(planeYawRad + PI.toFloat())
+    camPitchRad = 0.44f
   }
 
   @Synchronized
   fun jumpFromAirplane(): Boolean {
     if (!isPlaying || dropPhase != DropPhase.AIRPLANE) return false
     dropPhase = DropPhase.FREEFALL
+    dropIntroPhase = DropIntroPhase.NONE
+    dropIntroProgress = 1f
+    dropIntroSkipped = true
     isSkydiveDiving = false
     skydiveDiveBlend = 0f
     skydiveSmokePuffs.clear()
@@ -1392,11 +1426,41 @@ class GameSimulation(var world: WorldData) {
     playerYawRad = planeYawRad
     planeFlightElapsedSec += dt
     planeTimerSec -= dt
-    // After a brief fly-in (2.0s), bots progressively eject beneath the plane down to 1 (the player).
-    if (planeFlightElapsedSec > 2.0f && stillInCabinCount > 1) {
+    if (!dropIntroSkipped) {
+      dropIntroElapsedSec = (dropIntroElapsedSec + dt).coerceAtMost(PLANE_INTRO_TOTAL_SEC)
+      when {
+        dropIntroElapsedSec < PLANE_INTRO_FRONT_END_SEC -> {
+          dropIntroPhase = DropIntroPhase.FRONT_APPROACH
+          dropIntroProgress = (dropIntroElapsedSec / PLANE_INTRO_FRONT_END_SEC).coerceIn(0f, 1f)
+        }
+        dropIntroElapsedSec < PLANE_INTRO_CABIN_END_SEC -> {
+          dropIntroPhase = DropIntroPhase.CABIN_SQUAD
+          dropIntroProgress =
+            ((dropIntroElapsedSec - PLANE_INTRO_FRONT_END_SEC) /
+              (PLANE_INTRO_CABIN_END_SEC - PLANE_INTRO_FRONT_END_SEC))
+              .coerceIn(0f, 1f)
+        }
+        dropIntroElapsedSec < PLANE_INTRO_TOTAL_SEC -> {
+          dropIntroPhase = DropIntroPhase.REAR_RAMP_EXIT
+          dropIntroProgress =
+            ((dropIntroElapsedSec - PLANE_INTRO_CABIN_END_SEC) /
+              (PLANE_INTRO_TOTAL_SEC - PLANE_INTRO_CABIN_END_SEC))
+              .coerceIn(0f, 1f)
+        }
+        else -> {
+          dropIntroPhase = DropIntroPhase.NONE
+          dropIntroProgress = 1f
+        }
+      }
+    } else {
+      dropIntroPhase = DropIntroPhase.NONE
+      dropIntroProgress = 1f
+    }
+    // Start progressive bot ejections once the dropship ramp opens & crosses the entry shore
+    if (planeFlightElapsedSec > PLANE_INTRO_TOTAL_SEC + 1.0f && stillInCabinCount > 1) {
       val remainingBots = stillInCabinCount - 1
-      val remainingJumpWindow = (planeTimerSec - 0.8f).coerceAtLeast(0.4f)
-      val targetInterval = (remainingJumpWindow / remainingBots.coerceAtLeast(1)).coerceIn(0.22f, 0.95f)
+      val remainingJumpWindow = (planeTimerSec - 2.0f).coerceAtLeast(0.6f)
+      val targetInterval = (remainingJumpWindow / remainingBots.coerceAtLeast(1)).coerceIn(0.28f, 1.35f)
       cabinEjectAccumSec += dt
       if (cabinEjectAccumSec >= targetInterval) {
         cabinEjectAccumSec = 0f
@@ -7456,17 +7520,59 @@ class GameSimulation(var world: WorldData) {
         camFovDeg += (64f - camFovDeg) * (dt * 8f).coerceAtMost(1f)
       }
       dropPhase == DropPhase.AIRPLANE -> {
-        val dist = 32.0f
-        val targetLook = Vec3(planeX + sin(planeYawRad) * 3.5f, planeY + 0.4f, planeZ + cos(planeYawRad) * 3.5f)
-        val pitch = camPitchRad.coerceIn(-1.10f, 1.32f)
-        val camX = planeX + sin(camYawRad) * cos(pitch) * dist
-        val camZ = planeZ + cos(camYawRad) * cos(pitch) * dist
-        val camY = planeY + sin(pitch) * dist + 2.8f
-        val smooth = (dt * 10f).coerceAtMost(1f)
-        camPos = Vec3.lerp(camPos, Vec3(camX, camY, camZ), smooth)
-        camLookAt = Vec3.lerp(camLookAt, targetLook, smooth)
-        val planeFov = (cameraMode.baseFovDeg + 18f).coerceIn(76f, 92f)
-        camFovDeg += (planeFov - camFovDeg) * (dt * 8f).coerceAtMost(1f)
+        val fx = sin(planeYawRad)
+        val fz = cos(planeYawRad)
+        when (dropIntroPhase) {
+          DropIntroPhase.FRONT_APPROACH -> {
+            // Video 0:00 — dramatic head-on low front hero shot with escort choppers flanking wings
+            val p = dropIntroProgress.coerceIn(0f, 1f)
+            val frontDist = 30.0f - p * 4.5f
+            val liftY = -1.6f + p * 0.9f
+            camPos = Vec3(planeX + fx * frontDist, planeY + liftY, planeZ + fz * frontDist)
+            camLookAt = Vec3(planeX, planeY + 0.6f, planeZ)
+            camFovDeg = 55f - p * 6f
+          }
+          DropIntroPhase.CABIN_SQUAD -> {
+            // Video 0:01-0:08 — inside cargo bay looking forward at hero + squadmates as rear ramp opens
+            val p = dropIntroProgress.coerceIn(0f, 1f)
+            val smoothP = p * p * (3f - 2f * p)
+            camPos = Vec3(0f, 1.38f + smoothP * 0.14f, 4.9f + smoothP * 3.2f)
+            camLookAt = Vec3(0f, 1.30f, -0.8f)
+            camFovDeg = 46f + smoothP * 8f
+          }
+          DropIntroPhase.REAR_RAMP_EXIT -> {
+            // Video 0:09-0:11 — pull out cleanly from the open rear ramp into wide full-map aerial vista
+            val p = dropIntroProgress.coerceIn(0f, 1f)
+            val ease = p * p * (3f - 2f * p)
+            val dist = 21.0f + ease * 23.0f
+            val heightOff = -0.8f + ease * 20.5f
+            val lookAhead = 2.0f + ease * 62.0f
+            camPos = Vec3(planeX - fx * dist, planeY + heightOff, planeZ - fz * dist)
+            camLookAt = Vec3(planeX + fx * lookAhead, planeY - ease * 18.0f, planeZ + fz * lookAhead)
+            camFovDeg = 60f + ease * 24f
+          }
+          DropIntroPhase.NONE -> {
+            // Wide high trailing flight camera showcasing the entire island ahead from coast to coast
+            val dist = 44.0f
+            val pitch = camPitchRad.coerceIn(-1.10f, 1.32f)
+            val camX = planeX + sin(camYawRad) * cos(pitch) * dist
+            val camZ = planeZ + cos(camYawRad) * cos(pitch) * dist
+            val camY = planeY + sin(pitch) * dist + 3.2f
+            val lookFwdX = -sin(camYawRad)
+            val lookFwdZ = -cos(camYawRad)
+            val targetLook =
+              Vec3(
+                planeX + lookFwdX * 14f + fx * 6f,
+                planeY - 4.2f,
+                planeZ + lookFwdZ * 14f + fz * 6f,
+              )
+            val smooth = (dt * 10f).coerceAtMost(1f)
+            camPos = Vec3.lerp(camPos, Vec3(camX, camY, camZ), smooth)
+            camLookAt = Vec3.lerp(camLookAt, targetLook, smooth)
+            val planeFov = (cameraMode.baseFovDeg + 24f).coerceIn(80f, 94f)
+            camFovDeg += (planeFov - camFovDeg) * (dt * 8f).coerceAtMost(1f)
+          }
+        }
       }
       dropPhase == DropPhase.FREEFALL || dropPhase == DropPhase.PARACHUTE -> {
         val diveP = if (dropPhase == DropPhase.FREEFALL) skydiveDiveBlend.coerceIn(0f, 1f) else 0f
@@ -9544,6 +9650,13 @@ class GameSimulation(var world: WorldData) {
       camFovDeg = camFovDeg,
       activeLaunchEvent = activeLaunchEvent,
       launchEventTimerSec = launchEventTimerSec,
+      dropIntroPhase = dropIntroPhase,
+      dropIntroProgress = dropIntroProgress,
+      dropIntroElapsedSec = dropIntroElapsedSec,
+      planeRouteStartX = planeRouteStartX,
+      planeRouteStartZ = planeRouteStartZ,
+      planeRouteEndX = planeRouteEndX,
+      planeRouteEndZ = planeRouteEndZ,
       skillKellyEnabled = skillKellyEnabled,
       skillAlokEnabled = skillAlokEnabled,
       skillJosephEnabled = skillJosephEnabled,
@@ -10650,6 +10763,9 @@ class GameSimulation(var world: WorldData) {
     const val MAX_BAG_SLOTS = 8
     const val PLAYTIME_COIN_INTERVAL_SEC = 60f
     const val PLAYTIME_COINS_PER_MINUTE = 50
+    const val PLANE_INTRO_FRONT_END_SEC = 1.40f
+    const val PLANE_INTRO_CABIN_END_SEC = 3.65f
+    const val PLANE_INTRO_TOTAL_SEC = 4.85f
 
     val HERO_PRESETS: List<Pair<String, com.example.game.world.CharacterAppearance>> =
       listOf(

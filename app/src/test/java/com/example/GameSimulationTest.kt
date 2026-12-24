@@ -6,6 +6,7 @@ import com.example.game.state.BotTacticalMode
 import com.example.game.state.CarSkin
 import com.example.game.state.ClothStyle
 import com.example.game.state.CombatMoveType
+import com.example.game.state.DropIntroPhase
 import com.example.game.state.DropPhase
 import com.example.game.state.GameMapId
 import com.example.game.state.GameSimulation
@@ -638,12 +639,14 @@ class GameSimulationTest {
     repeat(80) { sim.step(0.05f) } // 4.0s
     assertEquals(DropPhase.AIRPLANE, sim.dropPhase)
     val planeDist = kotlin.math.hypot(sim.planeX - startPlaneX, sim.planeZ - startPlaneZ)
-    assertTrue("Plane should advance across the map along its heading (dist=$planeDist)", planeDist > 40f)
-    assertTrue("Countdown should tick down", sim.snapshotHud(isMuted = false).planeCountdownSec in 11..13)
+    assertTrue("Plane should advance across the map along its heading (dist=$planeDist)", planeDist > 100f)
+    assertTrue("Countdown should tick down", sim.snapshotHud(isMuted = false).planeCountdownSec in 33..35)
+    assertEquals("Intro should enter REAR_RAMP_EXIT near 4.0s", DropIntroPhase.REAR_RAMP_EXIT, sim.dropIntroPhase)
 
-    // Wait remaining >12s without tapping JUMP -> automatic ejection at 0s!
-    repeat(260) { sim.step(0.05f) } // +13.0s -> past 16s total
-    assertEquals("Should auto-eject from plane when 16s timer ends", DropPhase.FREEFALL, sim.dropPhase)
+    // Finish intro and wait remaining ~35s without tapping JUMP -> automatic ejection at 0s!
+    repeat(700) { sim.step(0.05f) } // +35.0s -> past 38s total
+    assertEquals("Should auto-eject from plane when full-map flight timer ends", DropPhase.FREEFALL, sim.dropPhase)
+    assertEquals(DropIntroPhase.NONE, sim.dropIntroPhase)
 
     // Test manual parachute deploy
     assertTrue("Should open parachute manually during freefall", sim.deployParachute())
@@ -656,7 +659,7 @@ class GameSimulationTest {
       if (sim.dropPhase != DropPhase.GROUND) sim.step(0.05f)
     }
     assertEquals("Parachute should touch down and return to GROUND phase", DropPhase.GROUND, sim.dropPhase)
-    assertTrue("Landed player should have valid ground/water elevation", sim.playerY >= -1.0f && sim.playerY < 4.0f)
+    assertTrue("Landed player should have valid ground/water elevation (y=${sim.playerY})", sim.playerY >= com.example.game.world.TerrainHeightfield.WATER_SURFACE_Y - 0.8f && sim.playerY < 18.0f)
   }
 
   @Test
@@ -2038,7 +2041,7 @@ class GameSimulationTest {
     assertTrue(sim.isPlaying)
     assertEquals(DropPhase.AIRPLANE, sim.dropPhase)
     assertTrue("India map airplane should fly at high altitude (>= 240m)", sim.planeY >= 240f)
-    assertTrue("India map airplane should spawn over/near the island", kotlin.math.hypot(sim.planeX, sim.planeZ) < 260f)
+    assertTrue("India map airplane should start behind outer island edge (>= 500m)", kotlin.math.hypot(sim.planeX, sim.planeZ) >= 480f)
 
     // Solid collision check against Taj Mahal monument walls
     val tajWall = indiaWorld.aabbColliders.first { it.tag.contains("Taj Mahal") }
@@ -4103,7 +4106,7 @@ class GameSimulationTest {
       val startZ = sim.planeZ
       sim.step(1.0f)
       val planeTravelPerSec = kotlin.math.hypot(sim.planeX - startX, sim.planeZ - startZ)
-      assertTrue("Airplane speed must be positive and slow (< 17f m/s, got $planeTravelPerSec)", planeTravelPerSec > 0.1f && planeTravelPerSec < 17f)
+      assertTrue("Airplane speed must smoothly traverse full map (25..45 m/s, got $planeTravelPerSec)", planeTravelPerSec in 25f..45f)
       val hud = sim.snapshotHud(isMuted = false)
       assertEquals("HUD must report 20 total match players", 20, hud.totalMatchPlayers)
       assertEquals("HUD must report 19 alive bots at start (ALIVE 20)", 19, hud.aliveBotsCount)

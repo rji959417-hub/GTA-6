@@ -47,6 +47,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.material3.minimumInteractiveComponentSize
+import com.example.game.state.DropIntroPhase
 import com.example.game.state.HudSnapshot
 import com.example.game.state.MatchLaunchEvent
 import kotlin.math.PI
@@ -70,12 +72,93 @@ fun DropFlightHudOverlay(
   hud: HudSnapshot,
   compactLandscape: Boolean,
   onEjectTap: () -> Unit,
+  onSkipIntro: () -> Unit = {},
   modifier: Modifier = Modifier,
 ) {
   val textMeasurer = rememberTextMeasurer()
   val pois = remember(hud.activeMapId) { getFfMapPois(hud.activeMapId) }
+  val isIntroActive = hud.dropIntroPhase != DropIntroPhase.NONE
 
   BoxWithConstraints(modifier = modifier.fillMaxSize()) {
+    if (isIntroActive) {
+      // Smooth cinema cut fades between Front Approach -> Cabin Squad -> Rear Ramp Exit
+      val blackFadeAlpha =
+        when (hud.dropIntroPhase) {
+          DropIntroPhase.FRONT_APPROACH -> ((hud.dropIntroProgress - 0.80f) / 0.20f).coerceIn(0f, 1f)
+          DropIntroPhase.CABIN_SQUAD -> (1f - (hud.dropIntroProgress / 0.14f)).coerceIn(0f, 1f) * 0.90f
+          else -> 0f
+        }
+      val brightFlashAlpha =
+        when (hud.dropIntroPhase) {
+          DropIntroPhase.CABIN_SQUAD -> ((hud.dropIntroProgress - 0.84f) / 0.16f).coerceIn(0f, 1f) * 0.85f
+          DropIntroPhase.REAR_RAMP_EXIT -> (1f - (hud.dropIntroProgress / 0.28f)).coerceIn(0f, 1f) * 0.92f
+          else -> 0f
+        }
+      if (blackFadeAlpha > 0.01f) {
+        Box(modifier = Modifier.fillMaxSize().background(Color.Black.copy(alpha = blackFadeAlpha)))
+      }
+      if (brightFlashAlpha > 0.01f) {
+        Box(
+          modifier =
+            Modifier.fillMaxSize()
+              .background(Color(0xFFFFF4DC).copy(alpha = brightFlashAlpha)),
+        )
+      }
+
+      // Subtle bottom caption during cabin squad reveal
+      if (hud.dropIntroPhase == DropIntroPhase.CABIN_SQUAD) {
+        Row(
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+          modifier =
+            Modifier.align(Alignment.BottomCenter)
+              .padding(bottom = if (compactLandscape) 20.dp else 30.dp)
+              .clip(RoundedCornerShape(6.dp))
+              .background(Color(0xB809121B))
+              .border(1.dp, Color(0xFF39E888).copy(alpha = 0.65f), RoundedCornerShape(6.dp))
+              .padding(horizontal = 14.dp, vertical = 6.dp),
+        ) {
+          Box(
+            modifier =
+              Modifier.size(8.dp)
+                .clip(CircleShape)
+                .background(Color(0xFF39E888)),
+          )
+          Text(
+            text = "SQUAD READY · RAMP OPENING",
+            color = Color.White,
+            fontSize = if (compactLandscape) 10.5.sp else 11.5.sp,
+            fontWeight = FontWeight.ExtraBold,
+            letterSpacing = 1.0.sp,
+          )
+        }
+      }
+
+      // Accessible skip pill so player can jump straight to the full-map flight anytime
+      Box(
+        contentAlignment = Alignment.Center,
+        modifier =
+          Modifier.align(Alignment.TopEnd)
+            .padding(top = if (compactLandscape) 10.dp else 16.dp, end = if (compactLandscape) 16.dp else 24.dp)
+            .minimumInteractiveComponentSize()
+            .clip(RoundedCornerShape(18.dp))
+            .background(Color(0xB30B141E))
+            .border(1.dp, Color.White.copy(alpha = 0.45f), RoundedCornerShape(18.dp))
+            .clickable(onClick = onSkipIntro)
+            .padding(horizontal = 14.dp, vertical = 6.dp)
+            .testTag("skip_drop_intro_button"),
+      ) {
+        Text(
+          text = "SKIP",
+          color = Color.White,
+          fontSize = 11.sp,
+          fontWeight = FontWeight.ExtraBold,
+          letterSpacing = 1.2.sp,
+        )
+      }
+      return@BoxWithConstraints
+    }
+
     // 1. 3D World-Projected Floating POI Location Banners over the island
     Canvas(modifier = Modifier.fillMaxSize()) {
       val w = size.width
@@ -116,7 +199,7 @@ fun DropFlightHudOverlay(
       val cyScreen = h * 0.5f
 
       val placedRects = ArrayList<Rect>(16)
-      val maxDistSq = 660f * 660f
+      val maxDistSq = 1500f * 1500f
 
       for (poi in pois) {
         val wx = poi.x
@@ -142,9 +225,9 @@ fun DropFlightHudOverlay(
         if (sx < 88f || sx > w - 106f || sy < 68f || sy > h - 72f) continue
 
         val dist = sqrt(distSq)
-        val distNorm = ((dist - 190f) / 360f).coerceIn(0f, 1f)
-        val fontSizeSp = (if (poi.priority == 1) 12.5f else if (poi.priority == 2) 10.8f else 9.6f) - distNorm * 1.4f
-        val alpha = (0.94f - distNorm * 0.28f).coerceIn(0.62f, 0.96f)
+        val distNorm = ((dist - 260f) / 760f).coerceIn(0f, 1f)
+        val fontSizeSp = (if (poi.priority == 1) 12.2f else if (poi.priority == 2) 10.6f else 9.4f) - distNorm * 1.4f
+        val alpha = (0.94f - distNorm * 0.28f).coerceIn(0.60f, 0.96f)
 
         val style =
           TextStyle(
@@ -288,9 +371,9 @@ fun DropFlightHudOverlay(
       }
     }
 
-    // 4. Match Launch Event Banner Card (appears cleanly near bottom-center shortly after launch)
+    // 4. Match Launch Event Banner Card (appears cleanly near bottom-center once flight view opens)
     val event = hud.activeLaunchEvent
-    val showEvent = event != null && hud.launchEventTimerSec > 0.25f && hud.planeCountdownSec <= 15
+    val showEvent = event != null && hud.launchEventTimerSec > 0.25f
     AnimatedVisibility(
       visible = showEvent,
       enter = fadeIn() + slideInVertically { it / 2 },

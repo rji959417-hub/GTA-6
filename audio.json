@@ -1,0 +1,207 @@
+{
+  "_notes": "Gains were set so all sounds sit at a similar loudness; tune gain per sound here. File names are in /sounds. Missing files must not crash the game.",
+  "sounds": {
+    "footsteps_run_loop": {
+      "file": "footsteps_run_loop.mp3",
+      "kind": "loop",
+      "bus": "effects",
+      "gain": 0.7,
+      "use": "player running (3 steps/s at normal run speed)"
+    },
+    "engine_loop": {
+      "file": "engine_loop.mp3",
+      "kind": "loop",
+      "bus": "effects",
+      "gain": 0.3,
+      "use": "vehicle driving, playbackRate follows speed"
+    },
+    "engine_rev": {
+      "file": "engine_rev.mp3",
+      "kind": "oneshot",
+      "bus": "effects",
+      "gain": 0.65,
+      "use": "vehicle start and hard acceleration"
+    },
+    "car_horn": {
+      "file": "car_horn.mp3",
+      "kind": "oneshot",
+      "bus": "effects",
+      "gain": 0.75,
+      "use": "horn button in a vehicle"
+    },
+    "reload_rifle": {
+      "file": "reload_rifle.mp3",
+      "kind": "oneshot",
+      "bus": "effects",
+      "gain": 0.65,
+      "use": "reload for rifle and machinegun class"
+    },
+    "reload_smg": {
+      "file": "reload_smg.mp3",
+      "kind": "oneshot",
+      "bus": "effects",
+      "gain": 1.35,
+      "use": "reload for smg class"
+    },
+    "gunshot_auto": {
+      "file": "gunshot_auto.mp3",
+      "kind": "oneshot",
+      "bus": "effects",
+      "gain": 0.7,
+      "use": "one shot of a full-auto weapon, played at the weapon's rpm"
+    },
+    "gunshot_single": {
+      "file": "gunshot_single.mp3",
+      "kind": "oneshot",
+      "bus": "effects",
+      "gain": 1.45,
+      "use": "one shot with a natural tail for bolt and pump weapons"
+    },
+    "water_splash_a": {
+      "file": "water_splash_a.mp3",
+      "kind": "oneshot",
+      "bus": "effects",
+      "gain": 1.45,
+      "use": "entering water (variant a)"
+    },
+    "water_splash_b": {
+      "file": "water_splash_b.mp3",
+      "kind": "oneshot",
+      "bus": "effects",
+      "gain": 1.45,
+      "use": "entering water (variant b)"
+    },
+    "ambient_nature_loop": {
+      "file": "ambient_nature_loop.mp3",
+      "kind": "loop",
+      "bus": "ambient",
+      "gain": 1.2,
+      "use": "constant outdoor background, seamless loop"
+    },
+    "ambient_birds_loop": {
+      "file": "ambient_birds_loop.mp3",
+      "kind": "loop",
+      "bus": "ambient",
+      "gain": 1.1,
+      "use": "birds layer on top of the nature loop"
+    }
+  },
+  "weaponAudio": {
+    "AK47": {
+      "sample": "gunshot_auto",
+      "pitch": 1.0,
+      "gain": 1.0
+    },
+    "HK_G3": {
+      "sample": "gunshot_auto",
+      "pitch": 0.88,
+      "gain": 1.05
+    },
+    "M60": {
+      "sample": "gunshot_auto",
+      "pitch": 0.78,
+      "gain": 1.15
+    },
+    "RPK16": {
+      "sample": "gunshot_auto",
+      "pitch": 0.92,
+      "gain": 1.0
+    },
+    "GUN": {
+      "sample": "gunshot_auto",
+      "pitch": 1.05,
+      "gain": 0.9
+    },
+    "TOMMY_GUN": {
+      "sample": "gunshot_auto",
+      "pitch": 0.95,
+      "gain": 0.95
+    },
+    "MP5": {
+      "sample": "gunshot_auto",
+      "pitch": 1.2,
+      "gain": 0.8
+    },
+    "MP40": {
+      "sample": "gunshot_auto",
+      "pitch": 1.12,
+      "gain": 0.85
+    },
+    "BIZON": {
+      "sample": "gunshot_auto",
+      "pitch": 1.15,
+      "gain": 0.8
+    },
+    "TACTICAL_TOMMY": {
+      "sample": "gunshot_auto",
+      "pitch": 1.18,
+      "gain": 0.8
+    },
+    "SUBMACHINE_GUN": {
+      "sample": "gunshot_auto",
+      "pitch": 1.3,
+      "gain": 0.75
+    },
+    "AWM": {
+      "sample": "gunshot_single",
+      "pitch": 0.7,
+      "gain": 1.3
+    },
+    "M1887": {
+      "sample": "gunshot_single",
+      "pitch": 0.75,
+      "gain": 1.3
+    }
+  },
+  "rules": {
+    "reload": {
+      "smg": "reload_smg",
+      "rifle": "reload_rifle",
+      "machinegun": "reload_rifle",
+      "sniper": "reload_rifle",
+      "shotgun": "reload_rifle",
+      "playbackRate": "clamp(soundDuration / weapon.reloadSec, 0.8, 1.3)"
+    },
+    "footsteps": {
+      "rate": "clamp(speed / runSpeed, 0.6, 1.2)",
+      "crouchGainMult": 0.4,
+      "crouchRateMult": 0.75,
+      "fadeOutMs": 80
+    },
+    "vehicle": {
+      "engineRate": "0.8 + 0.9 * (speed / maxSpeed)",
+      "engineGain": "0.4 + 0.6 * (speed / maxSpeed)",
+      "revCooldownSec": 6
+    },
+    "water": {
+      "pick": "random a or b",
+      "gain": "0.5 + 0.5 * min(fallSpeed / 12, 1)"
+    },
+    "ambient": {
+      "insideHouseGainMult": 0.4,
+      "insideHouseLowpassHz": 600,
+      "duckAfterNearbyGunfire": {
+        "gainMult": 0.5,
+        "seconds": 1.5
+      },
+      "fadeSeconds": 1.0
+    },
+    "positional": {
+      "refDistance": 5,
+      "maxDistance": 150,
+      "rolloff": 1.2,
+      "lowpassBeyondMeters": 60,
+      "lowpassHz": 2500
+    },
+    "mix": {
+      "maxGunshotVoices": 10,
+      "compressor": {
+        "threshold": -12,
+        "knee": 24,
+        "ratio": 6,
+        "attack": 0.003,
+        "release": 0.15
+      }
+    }
+  }
+}

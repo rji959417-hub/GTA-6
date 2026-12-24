@@ -15,6 +15,7 @@ import com.example.game.state.ArmoryPreviewMode
 import com.example.game.state.BoatRuntimeState
 import com.example.game.state.ClothStyle
 import com.example.game.state.CombatMoveType
+import com.example.game.state.DropIntroPhase
 import com.example.game.state.DropPhase
 import com.example.game.state.GameMapId
 import com.example.game.state.GameSimulation
@@ -313,7 +314,7 @@ class ViceGlRenderer(
   private val shadowSize = 1024
   private val toneMappingExposure = 0.82f
   private val nearPlane = 0.45f
-  private val farPlane = 1850f
+  private val farPlane = 2200f
   private val logDepthBufFC = (2.0 / kotlin.math.log2((farPlane + 1f).toDouble())).toFloat()
 
   private val surfaceGeneration = AtomicInteger(0)
@@ -1488,8 +1489,12 @@ class ViceGlRenderer(
           StartupPhase.DONE -> Unit
         }
       } else {
+        val useCabinIntro =
+          sim.isPlaying &&
+            sim.dropPhase == DropPhase.AIRPLANE &&
+            sim.dropIntroPhase == DropIntroPhase.CABIN_SQUAD
         val useHangarLobby = !sim.isPlaying && ensureLobbyHangarResources()
-        val shadowsEnabled = !useHangarLobby && hasShadowMap && sim.input.graphicsQualityLevel >= 1
+        val shadowsEnabled = !useHangarLobby && !useCabinIntro && hasShadowMap && sim.input.graphicsQualityLevel >= 1
         val shouldRenderShadowsThisFrame =
           shadowsEnabled &&
             (!shadowRenderedOnce || sim.isScoped || (frameCounter % shadowUpdateIntervalFrames == 0))
@@ -1514,16 +1519,18 @@ class ViceGlRenderer(
         }
 
         GLES20.glViewport(0, 0, viewWidth, viewHeight)
-        if (useHangarLobby) {
-          drawHangarLobbyFrame()
-        } else {
-          GLES20.glClearColor(skyHorizon[0], skyHorizon[1], skyHorizon[2], 1f)
-          GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT or GLES20.GL_DEPTH_BUFFER_BIT)
+        when {
+          useHangarLobby -> drawHangarLobbyFrame()
+          useCabinIntro -> drawDropshipCabinIntroFrame()
+          else -> {
+            GLES20.glClearColor(skyHorizon[0], skyHorizon[1], skyHorizon[2], 1f)
+            GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT or GLES20.GL_DEPTH_BUFFER_BIT)
 
-          drawSkyDome()
-          drawWorldOpaque()
-          drawWater()
-          drawGlassWindowsAndWindshields()
+            drawSkyDome()
+            drawWorldOpaque()
+            drawWater()
+            drawGlassWindowsAndWindshields()
+          }
         }
       }
 
@@ -3003,9 +3010,24 @@ class ViceGlRenderer(
       )
     }
 
-    // 8C. Air Force One 3D GLB Drop Jet Flying Over Dual Islands
+    // 8C. Air Force One 3D GLB Drop Jet + Flanking Escort Choppers & Rival Dropships
     if (sim.planeActiveInSky) {
       drawTransportAirplane(
+        ax = sim.planeX,
+        ay = sim.planeY,
+        az = sim.planeZ,
+        yawRad = sim.planeYawRad,
+        uModel = uModel,
+        uBaseColor = uBaseColor,
+        uMaterialType = uMaterialType,
+        uEmissive = uEmissive,
+        uMetallic = uMetallic,
+        uRoughness = uRoughness,
+        uAlpha = uAlpha,
+        uUseBaseTex = worldShader.loc("uUseBaseTex"),
+        uBaseTex = worldShader.loc("uBaseTex"),
+      )
+      drawDropshipEscortFormation(
         ax = sim.planeX,
         ay = sim.planeY,
         az = sim.planeZ,
@@ -5394,12 +5416,483 @@ class ViceGlRenderer(
     sphereMesh.draw()
 
     if (sim.dropPhase == DropPhase.AIRPLANE) {
-      GLES20.glUniform1f(uEmissive, if (strobeOn) 1.45f else 0.75f)
+      // Animated rear cargo ramp plate & glowing green drop bay beacon
+      val rampOpen =
+        when (sim.dropIntroPhase) {
+          DropIntroPhase.FRONT_APPROACH -> 0f
+          DropIntroPhase.CABIN_SQUAD -> sim.dropIntroProgress.coerceIn(0f, 1f)
+          DropIntroPhase.REAR_RAMP_EXIT, DropIntroPhase.NONE -> 1f
+        }
+      GLES20.glUniform1i(uMaterialType, MaterialSurface.SLATE.id)
+      GLES20.glUniform1f(uEmissive, 0f)
+      GLES20.glUniform1f(uMetallic, 0.72f)
+      GLES20.glUniform1f(uRoughness, 0.36f)
+      GLES20.glUniform3fv(uBaseColor, 1, escortHullColor, 0)
+      Matrix.setIdentityM(tmpMat, 0)
+      Matrix.translateM(tmpMat, 0, 0f, -1.55f - rampOpen * 0.75f, -4.1f - rampOpen * 0.9f)
+      Matrix.rotateM(tmpMat, 0, -rampOpen * 38f, 1f, 0f, 0f)
+      Matrix.scaleM(tmpMat, 0, 2.25f, 0.16f, 2.65f)
+      Matrix.multiplyMM(modelMat, 0, base, 0, tmpMat, 0)
+      GLES20.glUniformMatrix4fv(uModel, 1, false, modelMat, 0)
+      boxMesh.draw()
+
+      GLES20.glUniform1i(uMaterialType, MaterialSurface.EMISSIVE.id)
+      GLES20.glUniform1f(uEmissive, if (strobeOn) 1.65f else 0.90f)
       GLES20.glUniform3fv(uBaseColor, 1, floatArrayOf(0.24f, 0.98f, 0.56f), 0)
-      drawChildBox(base, 0f, -1.65f, -3.5f, 0.95f, 0.22f, 0.45f, uModel)
+      drawChildBox(base, 0f, -1.35f, -3.35f, 1.35f, 0.24f, 0.45f, uModel)
       boxMesh.draw()
     }
     GLES20.glUniform1f(uEmissive, 0f)
+  }
+
+  private val escortHullColor = floatArrayOf(0.24f, 0.27f, 0.30f)
+  private val escortAccentColor = floatArrayOf(0.45f, 0.42f, 0.36f)
+  private val escortGlassColor = floatArrayOf(0.32f, 0.62f, 0.80f)
+  private val escortRotorColor = floatArrayOf(0.10f, 0.12f, 0.14f)
+  private val flareOrangeColor = floatArrayOf(1.0f, 0.52f, 0.12f)
+  private val flareCoreColor = floatArrayOf(1.0f, 0.92f, 0.60f)
+  private val escortHeliMat = FloatArray(16)
+  private val escortRivalMat = FloatArray(16)
+
+  private fun drawDropshipEscortFormation(
+    ax: Float,
+    ay: Float,
+    az: Float,
+    yawRad: Float,
+    uModel: Int,
+    uBaseColor: Int,
+    uMaterialType: Int,
+    uEmissive: Int,
+    uMetallic: Int,
+    uRoughness: Int,
+    uAlpha: Int,
+    uUseBaseTex: Int,
+    uBaseTex: Int,
+  ) {
+    val fx = sin(yawRad)
+    val fz = cos(yawRad)
+    val rx = cos(yawRad)
+    val rz = -sin(yawRad)
+    val yawDeg = Math.toDegrees(yawRad.toDouble()).toFloat()
+    val rotorDeg = (sim.worldTimeSec * 980f) % 360f
+
+    // 2 tight wing escort helicopters (visible right in the 0:00 front hero shot + full-map flight)
+    // + 2 wider outer escort choppers during exterior flight
+    val showWideFormation =
+      sim.dropIntroPhase == DropIntroPhase.REAR_RAMP_EXIT || sim.dropIntroPhase == DropIntroPhase.NONE
+    val heliOffsets =
+      if (showWideFormation) {
+        arrayOf(
+          floatArrayOf(-18.5f, 1.8f, -5.0f, 1.0f),
+          floatArrayOf(19.0f, 1.2f, -3.5f, -1.0f),
+          floatArrayOf(-38.0f, 7.5f, 22.0f, 0.8f),
+          floatArrayOf(40.0f, 6.2f, 18.0f, -0.8f),
+        )
+      } else {
+        arrayOf(
+          floatArrayOf(-14.5f, 1.6f, -6.0f, 1.0f),
+          floatArrayOf(15.2f, -0.2f, -4.5f, -1.0f),
+        )
+      }
+
+    for (h in heliOffsets) {
+      val bob = sin(sim.worldTimeSec * 1.6f + h[3] * 1.9f) * 0.75f
+      val hx = ax + rx * h[0] + fx * h[2]
+      val hy = ay + h[1] + bob
+      val hz = az + rz * h[0] + fz * h[2]
+
+      Matrix.setIdentityM(escortHeliMat, 0)
+      Matrix.translateM(escortHeliMat, 0, hx, hy, hz)
+      Matrix.rotateM(escortHeliMat, 0, yawDeg, 0f, 1f, 0f)
+      Matrix.rotateM(escortHeliMat, 0, 5.5f, 1f, 0f, 0f)
+      Matrix.rotateM(escortHeliMat, 0, h[3] * 3.8f, 0f, 0f, 1f)
+
+      GLES20.glUniform1f(uUseBaseTex, 0f)
+      GLES20.glUniform1i(uMaterialType, MaterialSurface.SLATE.id)
+      GLES20.glUniform1f(uEmissive, 0f)
+      GLES20.glUniform1f(uMetallic, 0.62f)
+      GLES20.glUniform1f(uRoughness, 0.34f)
+      GLES20.glUniform3fv(uBaseColor, 1, escortHullColor, 0)
+      drawChildBox(escortHeliMat, 0f, 0f, 0.2f, 2.2f, 1.65f, 4.8f, uModel)
+      sphereMesh.draw()
+      drawChildBox(escortHeliMat, 0f, 0.25f, -4.1f, 0.42f, 0.48f, 5.4f, uModel)
+      boxMesh.draw()
+      GLES20.glUniform3fv(uBaseColor, 1, escortAccentColor, 0)
+      drawChildBox(escortHeliMat, 0f, 0.85f, -6.5f, 0.20f, 1.45f, 0.90f, uModel)
+      boxMesh.draw()
+      // Stub weapon wings
+      drawChildBox(escortHeliMat, 0f, -0.05f, 0.45f, 4.2f, 0.22f, 0.85f, uModel)
+      boxMesh.draw()
+      // Cockpit canopy
+      GLES20.glUniform3fv(uBaseColor, 1, escortGlassColor, 0)
+      drawChildBox(escortHeliMat, 0f, 0.16f, 1.9f, 1.55f, 0.95f, 1.6f, uModel)
+      sphereMesh.draw()
+      // Main spinning rotor blades
+      GLES20.glUniform3fv(uBaseColor, 1, escortRotorColor, 0)
+      for (bYaw in floatArrayOf(rotorDeg + h[3] * 35f, rotorDeg + h[3] * 35f + 90f)) {
+        Matrix.setIdentityM(tmpMat, 0)
+        Matrix.translateM(tmpMat, 0, 0f, 1.25f, 0.15f)
+        Matrix.rotateM(tmpMat, 0, bYaw, 0f, 1f, 0f)
+        Matrix.scaleM(tmpMat, 0, 9.2f, 0.08f, 0.30f)
+        Matrix.multiplyMM(modelMat, 0, escortHeliMat, 0, tmpMat, 0)
+        GLES20.glUniformMatrix4fv(uModel, 1, false, modelMat, 0)
+        boxMesh.draw()
+      }
+      // Subtle red tail beacon
+      GLES20.glUniform1i(uMaterialType, MaterialSurface.EMISSIVE.id)
+      GLES20.glUniform1f(uEmissive, 1.3f)
+      GLES20.glUniform3fv(uBaseColor, 1, floatArrayOf(1f, 0.25f, 0.18f), 0)
+      drawChildBox(escortHeliMat, 0f, 1.45f, -6.5f, 0.25f, 0.25f, 0.25f, uModel)
+      sphereMesh.draw()
+    }
+
+    // Rival dropships flying ahead left & right with glowing orange drop-flare plumes (video 0:16-0:22)
+    val jetModel = airForceOneModel
+    if (showWideFormation && jetModel != null) {
+      val rivalSpecs =
+        arrayOf(
+          floatArrayOf(-56f, 14f, 64f, 0.66f, 1f),
+          floatArrayOf(62f, 11f, 52f, 0.62f, -1f),
+        )
+      val bounds = jetModel.stats.normalizedBounds
+      val fuselageOffsetY = -(bounds.minY + bounds.height * 0.30f)
+      val showFlares = sim.dropIntroPhase == DropIntroPhase.NONE && sim.dropPhase == DropPhase.AIRPLANE
+      for (rs in rivalSpecs) {
+        val bob = sin(sim.worldTimeSec * 0.9f + rs[4] * 1.4f) * 1.1f
+        val rpx = ax + rx * rs[0] + fx * rs[2]
+        val rpy = ay + rs[1] + bob
+        val rpz = az + rz * rs[0] + fz * rs[2]
+        Matrix.setIdentityM(escortRivalMat, 0)
+        Matrix.translateM(escortRivalMat, 0, rpx, rpy, rpz)
+        Matrix.rotateM(escortRivalMat, 0, yawDeg, 0f, 1f, 0f)
+        Matrix.rotateM(escortRivalMat, 0, rs[4] * 3.2f, 0f, 0f, 1f)
+        Matrix.scaleM(escortRivalMat, 0, rs[3], rs[3], rs[3])
+        Matrix.translateM(escortRivalMat, 0, 0f, fuselageOffsetY, 0f)
+        jetModel.drawLit(
+          modelMatrix = escortRivalMat,
+          uModel = uModel,
+          uBaseColor = uBaseColor,
+          uMaterialType = uMaterialType,
+          uEmissive = uEmissive,
+          uMetallic = uMetallic,
+          uRoughness = uRoughness,
+          uAlpha = uAlpha,
+          uUseBaseTex = uUseBaseTex,
+          uBaseTex = uBaseTex,
+          isAircraft = true,
+        )
+        if (showFlares) {
+          val pulse = 0.85f + 0.25f * sin(sim.worldTimeSec * 12f + rs[4])
+          GLES20.glUniform1f(uUseBaseTex, 0f)
+          GLES20.glUniform1i(uMaterialType, MaterialSurface.EMISSIVE.id)
+          GLES20.glUniform1f(uEmissive, 2.4f)
+          GLES20.glUniform3fv(uBaseColor, 1, flareOrangeColor, 0)
+          for (flIdx in 0..1) {
+            val dropOff = ((sim.worldTimeSec * 4.2f + flIdx * 0.5f + if (rs[4] > 0f) 0f else 0.25f) % 1f)
+            val fxOff = (if (flIdx == 0) -2.4f else 2.4f)
+            val fyOff = -3.8f - dropOff * 16.0f
+            val fScale = (1.15f - dropOff * 0.65f) * pulse
+            drawChildBox(escortRivalMat, fxOff, fyOff, -2.5f - dropOff * 5f, fScale * 1.4f, fScale * 2.2f, fScale * 1.4f, uModel)
+            sphereMesh.draw()
+            GLES20.glUniform3fv(uBaseColor, 1, flareCoreColor, 0)
+            drawChildBox(escortRivalMat, fxOff, fyOff + 0.4f, -2.5f - dropOff * 5f, fScale * 0.65f, fScale * 0.9f, fScale * 0.65f, uModel)
+            sphereMesh.draw()
+            GLES20.glUniform3fv(uBaseColor, 1, flareOrangeColor, 0)
+          }
+        }
+      }
+    }
+    GLES20.glUniform1f(uEmissive, 0f)
+  }
+
+  private fun drawDropshipCabinIntroFrame() {
+    val p = sim.dropIntroProgress.coerceIn(0f, 1f)
+    val smoothP = p * p * (3f - 2f * p)
+    val rampLight = (0.14f + smoothP * 0.86f).coerceIn(0.10f, 1.0f)
+
+    // Subtle engine vibration shake inside cargo hold
+    val shakeX = sin(sim.worldTimeSec * 29.0f) * 0.018f
+    val shakeY = cos(sim.worldTimeSec * 37.0f) * 0.016f
+    val camX = sim.camPos.x + shakeX
+    val camY = sim.camPos.y + shakeY
+    val camZ = sim.camPos.z
+    Matrix.setLookAtM(
+      viewMat,
+      0,
+      camX,
+      camY,
+      camZ,
+      sim.camLookAt.x,
+      sim.camLookAt.y,
+      sim.camLookAt.z,
+      0f,
+      1f,
+      0f,
+    )
+    Matrix.multiplyMM(viewProjMat, 0, projMat, 0, viewMat, 0)
+
+    // Bright daylight sky flooding in as the rear cargo ramp lowers open
+    GLES20.glClearColor(
+      0.04f + rampLight * 0.56f,
+      0.05f + rampLight * 0.72f,
+      0.07f + rampLight * 0.84f,
+      1f,
+    )
+    GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT or GLES20.GL_DEPTH_BUFFER_BIT)
+    GLES20.glEnable(GLES20.GL_DEPTH_TEST)
+    GLES20.glEnable(GLES20.GL_CULL_FACE)
+    GLES20.glCullFace(GLES20.GL_BACK)
+
+    // Interior lighting ramps smoothly from moody dark hold -> sunlit open ramp bounce
+    sunDir[0] = 0.12f; sunDir[1] = 0.42f; sunDir[2] = 0.90f
+    sunColor[0] = 0.28f + rampLight * 0.96f
+    sunColor[1] = 0.30f + rampLight * 0.94f
+    sunColor[2] = 0.36f + rampLight * 0.90f
+    skyZenith[0] = 0.08f + rampLight * 0.34f
+    skyZenith[1] = 0.10f + rampLight * 0.46f
+    skyZenith[2] = 0.14f + rampLight * 0.62f
+    skyHorizon[0] = 0.14f + rampLight * 0.52f
+    skyHorizon[1] = 0.16f + rampLight * 0.58f
+    skyHorizon[2] = 0.20f + rampLight * 0.64f
+    nightFactor = (0.72f - rampLight * 0.64f).coerceIn(0.06f, 0.75f)
+
+    worldShader.use()
+    bindCommonWorldUniforms()
+    val uModel = worldShader.loc("uModel")
+    val uBaseColor = worldShader.loc("uBaseColor")
+    val uMaterialType = worldShader.loc("uMaterialType")
+    val uEmissive = worldShader.loc("uEmissive")
+    val uMetallic = worldShader.loc("uMetallic")
+    val uRoughness = worldShader.loc("uRoughness")
+    val uAlpha = worldShader.loc("uAlpha")
+    val uWind = worldShader.loc("uWind")
+    val uUseBaseTex = worldShader.loc("uUseBaseTex")
+    val uBaseTex = worldShader.loc("uBaseTex")
+    val uHasShadowMap = worldShader.loc("uHasShadowMap")
+    val uHeadlightOn = worldShader.loc("uHeadlightOn")
+
+    GLES20.glUniform1f(uWind, 0f)
+    GLES20.glUniform1f(uHasShadowMap, 0f)
+    GLES20.glUniform1f(uHeadlightOn, 0f)
+    GLES20.glUniform1f(uUseBaseTex, 0f)
+    GLES20.glUniform1f(uEmissive, 0f)
+    GLES20.glUniform1f(uAlpha, 1f)
+
+    // 1. Cargo bay shell (floor deck, ceiling, left/right armored walls, front bulkhead)
+    GLES20.glUniform1i(uMaterialType, MaterialSurface.SLATE.id)
+    GLES20.glUniform1f(uMetallic, 0.68f)
+    GLES20.glUniform1f(uRoughness, 0.42f)
+    GLES20.glUniform3f(uBaseColor, 0.16f, 0.18f, 0.21f)
+    setBoxModel(0f, -0.06f, -0.8f, 5.8f, 0.12f, 9.6f, 0f)
+    GLES20.glUniformMatrix4fv(uModel, 1, false, modelMat, 0)
+    boxMesh.draw()
+    // Ceiling
+    GLES20.glUniform3f(uBaseColor, 0.12f, 0.14f, 0.17f)
+    setBoxModel(0f, 3.65f, -0.8f, 5.8f, 0.16f, 9.6f, 0f)
+    GLES20.glUniformMatrix4fv(uModel, 1, false, modelMat, 0)
+    boxMesh.draw()
+    // Side walls
+    GLES20.glUniform3f(uBaseColor, 0.19f, 0.21f, 0.24f)
+    setBoxModel(-2.85f, 1.8f, -0.8f, 0.18f, 3.7f, 9.6f, 0f)
+    GLES20.glUniformMatrix4fv(uModel, 1, false, modelMat, 0)
+    boxMesh.draw()
+    setBoxModel(2.85f, 1.8f, -0.8f, 0.18f, 3.7f, 9.6f, 0f)
+    GLES20.glUniformMatrix4fv(uModel, 1, false, modelMat, 0)
+    boxMesh.draw()
+    // Forward bulkhead behind squad
+    GLES20.glUniform3f(uBaseColor, 0.14f, 0.15f, 0.18f)
+    setBoxModel(0f, 1.8f, -5.2f, 5.8f, 3.7f, 0.24f, 0f)
+    GLES20.glUniformMatrix4fv(uModel, 1, false, modelMat, 0)
+    boxMesh.draw()
+    // Subtle central floor walkway strip
+    GLES20.glUniform3f(uBaseColor, 0.30f, 0.32f, 0.34f)
+    setBoxModel(0f, 0.006f, -0.4f, 1.55f, 0.012f, 8.2f, 0f)
+    GLES20.glUniformMatrix4fv(uModel, 1, false, modelMat, 0)
+    boxMesh.draw()
+
+    // Structural ribs & side troop bench racks (matching CODM video interior depth)
+    GLES20.glUniform3f(uBaseColor, 0.11f, 0.12f, 0.15f)
+    for (rz in floatArrayOf(-4.2f, -2.8f, -1.4f, 0.0f, 1.4f, 2.8f)) {
+      setBoxModel(-2.62f, 1.8f, rz, 0.32f, 3.55f, 0.28f, 0f)
+      GLES20.glUniformMatrix4fv(uModel, 1, false, modelMat, 0)
+      boxMesh.draw()
+      setBoxModel(2.62f, 1.8f, rz, 0.32f, 3.55f, 0.28f, 0f)
+      GLES20.glUniformMatrix4fv(uModel, 1, false, modelMat, 0)
+      boxMesh.draw()
+      setBoxModel(0f, 3.42f, rz, 5.5f, 0.28f, 0.28f, 0f)
+      GLES20.glUniformMatrix4fv(uModel, 1, false, modelMat, 0)
+      boxMesh.draw()
+    }
+    // Folded side benches
+    GLES20.glUniform3f(uBaseColor, 0.24f, 0.22f, 0.20f)
+    setBoxModel(-2.35f, 0.56f, -1.0f, 0.65f, 0.12f, 7.6f, 0f)
+    GLES20.glUniformMatrix4fv(uModel, 1, false, modelMat, 0)
+    boxMesh.draw()
+    setBoxModel(2.35f, 0.56f, -1.0f, 0.65f, 0.12f, 7.6f, 0f)
+    GLES20.glUniformMatrix4fv(uModel, 1, false, modelMat, 0)
+    boxMesh.draw()
+
+    // Hinged rear cargo ramp lowering down in front of the camera (0 deg -> 48 deg)
+    GLES20.glUniform3f(uBaseColor, 0.25f, 0.28f, 0.31f)
+    Matrix.setIdentityM(tmpMat, 0)
+    Matrix.translateM(tmpMat, 0, 0f, 0.0f, 3.9f)
+    Matrix.rotateM(tmpMat, 0, smoothP * 48f, 1f, 0f, 0f)
+    Matrix.translateM(tmpMat, 0, 0f, 0.02f, 2.1f)
+    Matrix.scaleM(tmpMat, 0, 4.9f, 0.14f, 4.2f)
+    GLES20.glUniformMatrix4fv(uModel, 1, false, tmpMat, 0)
+    boxMesh.draw()
+
+    // Tactical deck lights: red/amber floor rails + overhead green GO ramp indicator
+    GLES20.glUniform1i(uMaterialType, MaterialSurface.EMISSIVE.id)
+    GLES20.glUniform1f(uEmissive, 1.45f)
+    GLES20.glUniform3f(uBaseColor, 1.0f, 0.26f, 0.16f)
+    for (lz in floatArrayOf(-3.4f, -1.8f, -0.2f, 1.4f, 2.9f)) {
+      setBoxModel(-2.68f, 0.20f, lz, 0.08f, 0.09f, 0.45f, 0f)
+      GLES20.glUniformMatrix4fv(uModel, 1, false, modelMat, 0)
+      boxMesh.draw()
+      setBoxModel(2.68f, 0.20f, lz, 0.08f, 0.09f, 0.45f, 0f)
+      GLES20.glUniformMatrix4fv(uModel, 1, false, modelMat, 0)
+      boxMesh.draw()
+    }
+    // Overhead green GO bar (turns bright green as ramp opens!)
+    val goFlash = 0.55f + smoothP * 1.4f + (if (sin(sim.worldTimeSec * 8f) > 0f) 0.25f else 0f)
+    GLES20.glUniform1f(uEmissive, goFlash)
+    GLES20.glUniform3f(uBaseColor, 0.18f, 1.0f, 0.44f)
+    setBoxModel(0f, 3.24f, 2.65f, 1.65f, 0.12f, 0.22f, 0f)
+    GLES20.glUniformMatrix4fv(uModel, 1, false, modelMat, 0)
+    boxMesh.draw()
+    GLES20.glUniform3f(uBaseColor, 1.0f, 0.72f, 0.25f)
+    GLES20.glUniform1f(uEmissive, 0.95f)
+    setBoxModel(0f, 3.26f, -1.2f, 0.95f, 0.08f, 0.18f, 0f)
+    GLES20.glUniformMatrix4fv(uModel, 1, false, modelMat, 0)
+    boxMesh.draw()
+    GLES20.glUniform1f(uEmissive, 0f)
+
+    // 2. Squad Formation inside the cabin (3 flanking squadmates + player hero leading front-center!)
+    val squadMembers = sim.lobbySquadSnapshot()
+    val squadPos =
+      arrayOf(
+        Triple(-1.05f, 0f, -0.85f),
+        Triple(1.05f, 0f, -0.85f),
+        Triple(-0.22f, 0f, -2.05f),
+      )
+    val squadYaws = floatArrayOf(0.14f, -0.14f, 0.04f)
+    for (idx in squadPos.indices) {
+      val (sx, sy, sz) = squadPos[idx]
+      val member = squadMembers.getOrNull(idx)
+      val presetIdx = member?.heroIndex ?: ((sim.heroPresetIndex + idx + 1) % GameSimulation.HERO_PRESETS.size)
+      val app = GameSimulation.HERO_PRESETS.getOrElse(presetIdx) { "MATE" to CartoonPresets.LEAN_BUDDY_BLUE }.second
+      val rendered =
+        drawGlbNpc(
+          poolKey = "cabin_squad:$idx",
+          x = sx,
+          y = sy,
+          z = sz,
+          yawRad = squadYaws[idx],
+          walkCycle = 0f,
+          speedNorm = 0f,
+          isSprinting = false,
+          isSwimming = false,
+          fallProgress = 0f,
+          worldTimeSec = sim.worldTimeSec + idx * 1.1f,
+          appearance = app,
+          uModel = uModel,
+          uBaseColor = uBaseColor,
+          uMaterialType = uMaterialType,
+          uEmissive = uEmissive,
+          uMetallic = uMetallic,
+          uRoughness = uRoughness,
+          uAlpha = uAlpha,
+          equippedWeapon = member?.weapon ?: WeaponType.FISTS,
+          inLobby = true,
+        )
+      if (!rendered) {
+        characterRenderer.drawWalkingCharacter(
+          x = sx,
+          y = sy,
+          z = sz,
+          yawRad = squadYaws[idx],
+          walkCycle = 0f,
+          speedNorm = 0f,
+          isSprinting = false,
+          isSwimming = false,
+          armReachNorm = 0f,
+          fallProgress = 0f,
+          worldTimeSec = sim.worldTimeSec + idx * 1.1f,
+          appearance = app,
+          uModel = uModel,
+          uBaseColor = uBaseColor,
+          uMaterialType = uMaterialType,
+          uEmissive = uEmissive,
+          uMetallic = uMetallic,
+          uRoughness = uRoughness,
+          equippedWeapon = member?.weapon ?: WeaponType.FISTS,
+        )
+      }
+    }
+
+    // Playable Hero standing dead-center in front of the squad facing the opening ramp
+    val heroAppearance = currentPlayerAppearance()
+    val glbHero = heroGlbModel
+    if (glbHero != null) {
+      Matrix.setIdentityM(glbPlayerMat, 0)
+      Matrix.translateM(glbPlayerMat, 0, 0f, 0f, 0.35f)
+      val useCustomClothAppearance =
+        sim.equippedCloth != ClothStyle.PRESET_DEFAULT ||
+          sim.equippedHair != HairCustomization.PRESET_DEFAULT ||
+          sim.equippedPants != PantsStyle.PRESET_DEFAULT ||
+          sim.heroPresetIndex != 0
+      if (useCustomClothAppearance) {
+        glbHero.drawLitWithAppearance(
+          baseMatrix = glbPlayerMat,
+          appearance = heroAppearance,
+          uModel = uModel,
+          uBaseColor = uBaseColor,
+          uMaterialType = uMaterialType,
+          uEmissive = uEmissive,
+          uMetallic = uMetallic,
+          uRoughness = uRoughness,
+          uAlpha = uAlpha,
+          uUseBaseTex = uUseBaseTex,
+          uBaseTex = uBaseTex,
+        )
+      } else {
+        glbHero.drawLit(
+          baseMatrix = glbPlayerMat,
+          uModel = uModel,
+          uBaseColor = uBaseColor,
+          uMaterialType = uMaterialType,
+          uEmissive = uEmissive,
+          uMetallic = uMetallic,
+          uRoughness = uRoughness,
+          uAlpha = uAlpha,
+          uUseBaseTex = uUseBaseTex,
+          uBaseTex = uBaseTex,
+        )
+      }
+    } else {
+      characterRenderer.drawWalkingCharacter(
+        x = 0f,
+        y = 0f,
+        z = 0.35f,
+        yawRad = 0f,
+        walkCycle = 0f,
+        speedNorm = 0f,
+        isSprinting = false,
+        isSwimming = false,
+        armReachNorm = 0f,
+        fallProgress = 0f,
+        worldTimeSec = sim.worldTimeSec,
+        appearance = heroAppearance,
+        uModel = uModel,
+        uBaseColor = uBaseColor,
+        uMaterialType = uMaterialType,
+        uEmissive = uEmissive,
+        uMetallic = uMetallic,
+        uRoughness = uRoughness,
+        equippedWeapon = WeaponType.FISTS,
+      )
+    }
   }
 
   private val diverScratchMat = FloatArray(16)

@@ -599,12 +599,23 @@ fun MinimapRadar(
             drawCircle(color = ElectricCyan, radius = 3.5f, center = hPos)
           }
 
-          // Aerial Drop Flight Path & Airplane Silhouette
-          if (hud.dropPhase == DropPhase.AIRPLANE || hud.planeCountdownSec > 0) {
-            val pathStart = toRadar(-230f, -18f)
-            val pathEnd = toRadar(230f, 14f)
+          // Aerial Drop Flight Path & Airplane Silhouette (edge to far edge of map)
+          if (hud.dropPhase == DropPhase.AIRPLANE || hud.planeCountdownSec > 0 || hud.planeActiveInSky) {
+            val fx = sin(hud.planeYawRad)
+            val fz = cos(hud.planeYawRad)
+            val hasRoute =
+              kotlin.math.hypot(
+                hud.planeRouteEndX - hud.planeRouteStartX,
+                hud.planeRouteEndZ - hud.planeRouteStartZ,
+              ) > 50f
+            val pathStart =
+              if (hasRoute) toRadar(hud.planeRouteStartX, hud.planeRouteStartZ)
+              else toRadar(hud.planeX - fx * 680f, hud.planeZ - fz * 680f)
+            val pathEnd =
+              if (hasRoute) toRadar(hud.planeRouteEndX, hud.planeRouteEndZ)
+              else toRadar(hud.planeX + fx * 680f, hud.planeZ + fz * 680f)
             drawLine(
-              color = ElectricCyan.copy(alpha = 0.7f),
+              color = ElectricCyan.copy(alpha = 0.78f),
               start = pathStart,
               end = pathEnd,
               strokeWidth = 2.0f,
@@ -612,8 +623,6 @@ fun MinimapRadar(
             )
 
             val planePos = toRadar(hud.planeX, hud.planeZ)
-            val fx = sin(hud.planeYawRad)
-            val fz = cos(hud.planeYawRad)
             val rx = fz
             val rz = -fx
             val planePath =

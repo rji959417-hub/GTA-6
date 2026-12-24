@@ -1464,6 +1464,10 @@ fun ViceHorizonScreen(
                   sim.jumpFromAirplane()
                   onHudForceRefresh()
                 },
+                onSkipIntro = {
+                  sim.skipDropIntro()
+                  onHudForceRefresh()
+                },
               )
             }
             hud.dropPhase != DropPhase.GROUND -> {
