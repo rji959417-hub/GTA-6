@@ -28,6 +28,7 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.CenterFocusStrong
 import androidx.compose.material.icons.filled.DirectionsBoat
 import androidx.compose.material.icons.filled.DirectionsCar
@@ -1471,6 +1472,8 @@ fun DrivingControlsRight(
   vehicleHp: Int = 100,
   onBoostChange: (Boolean) -> Unit = {},
   onHornTap: () -> Unit = {},
+  vehicleCameraMode: com.example.game.state.VehicleCameraMode = com.example.game.state.VehicleCameraMode.EXTERIOR,
+  onCycleCameraModeTap: () -> Unit = {},
   compactScale: Float = 1f,
   hudConfig: HudLayoutConfig = HudLayoutConfig.DEFAULT,
   containerWidthPx: Float = 0f,
@@ -1613,6 +1616,17 @@ fun DrivingControlsRight(
       }
 
       if (!isBoat) {
+        TapControlButton(
+          label = vehicleCameraMode.shortTag,
+          icon = Icons.Filled.CameraAlt,
+          accentColor =
+            if (vehicleCameraMode == com.example.game.state.VehicleCameraMode.EXTERIOR) ElectricCyan
+            else GoldenHour,
+          onClick = onCycleCameraModeTap,
+          width = (56f * driveScale).coerceAtLeast(48f).dp,
+          height = (52f * driveScale).coerceAtLeast(48f).dp,
+          testTagName = "vehicle_camera_toggle_button",
+        )
         TapControlButton(
           label = "HORN",
           icon = Icons.Filled.NotificationsActive,

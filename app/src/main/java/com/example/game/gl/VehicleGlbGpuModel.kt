@@ -54,12 +54,15 @@ class VehicleGlbGpuModel private constructor(
     uAlpha: Int,
     uUseBaseTex: Int,
     uBaseTex: Int,
+    hideShellForInterior: Boolean = false,
   ) {
     val hasCustomSkin = carSkin != CarSkin.FACTORY_DEFAULT
     val customBody = carSkin.bodyColor
     val customTrim = carSkin.trimColor
 
-    for (part in gpuParts) {
+    var hasDeferredGlass = false
+
+    fun renderPart(part: GpuVehiclePart, isGlassPass: Boolean) {
       val role = part.role
       if (role.isWheel) {
         Matrix.setIdentityM(localWheelMat, 0)
@@ -111,7 +114,7 @@ class VehicleGlbGpuModel private constructor(
           matType = MaterialSurface.WATER.id
           metallicVal = 0.72f
           roughnessVal = 0.08f
-          alphaVal = 0.88f
+          alphaVal = 0.36f
         }
         VehiclePartRole.TRIM_CARBON -> {
           matType = MaterialSurface.SLATE.id
@@ -139,7 +142,7 @@ class VehicleGlbGpuModel private constructor(
         }
       }
 
-      val hasTex = part.textureId != 0 && !overridePaint && !overrideTrim
+      val hasTex = part.textureId != 0 && !overridePaint && !overrideTrim && !isGlassPass
       if (uUseBaseTex >= 0 && uBaseTex >= 0) {
         if (hasTex) {
           GLES20.glActiveTexture(GLES20.GL_TEXTURE1)
@@ -151,6 +154,13 @@ class VehicleGlbGpuModel private constructor(
         }
       }
 
+      if (isGlassPass) {
+        // Subtle cool-tinted smoked glass so the seated driver & dashboard read clearly from outside
+        colorBuf[0] = 0.08f
+        colorBuf[1] = 0.13f
+        colorBuf[2] = 0.19f
+      }
+
       GLES20.glUniform3fv(uBaseColor, 1, colorBuf, 0)
       GLES20.glUniform1i(uMaterialType, matType)
       GLES20.glUniform1f(uEmissive, emissiveVal)
@@ -160,13 +170,36 @@ class VehicleGlbGpuModel private constructor(
         GLES20.glUniform1f(uAlpha, alphaVal)
       }
 
-      if (mat.doubleSided) {
+      if (mat.doubleSided || isGlassPass) {
         GLES20.glDisable(GLES20.GL_CULL_FACE)
       }
       part.mesh.draw()
-      if (mat.doubleSided) {
+      if (mat.doubleSided || isGlassPass) {
         GLES20.glEnable(GLES20.GL_CULL_FACE)
       }
+    }
+
+    for (part in gpuParts) {
+      val role = part.role
+      if (hideShellForInterior && !role.isWheel) continue
+      if (role == VehiclePartRole.GLASS) {
+        hasDeferredGlass = true
+        continue
+      }
+      renderPart(part, isGlassPass = false)
+    }
+
+    if (hasDeferredGlass && !hideShellForInterior) {
+      GLES20.glEnable(GLES20.GL_BLEND)
+      GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA)
+      GLES20.glDepthMask(false)
+      for (part in gpuParts) {
+        if (part.role == VehiclePartRole.GLASS) {
+          renderPart(part, isGlassPass = true)
+        }
+      }
+      GLES20.glDepthMask(true)
+      GLES20.glDisable(GLES20.GL_BLEND)
     }
 
     if (uUseBaseTex >= 0) {

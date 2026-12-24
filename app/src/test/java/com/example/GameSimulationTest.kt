@@ -137,6 +137,41 @@ class GameSimulationTest {
   }
 
   @Test
+  fun playerCanCycleCarInteriorViewsAndResetOnExit() {
+    val sim = GameSimulation(WorldBuilder.buildKeyBayside())
+    sim.isPlaying = true
+
+    val car = sim.vehicles.first()
+    sim.playerX = car.x - 1.5f
+    sim.playerZ = car.z
+    sim.step(0.02f)
+
+    assertTrue("Should enter car", sim.toggleEnterExitVehicleOrBoat())
+    assertEquals(com.example.game.state.VehicleCameraMode.EXTERIOR, sim.vehicleCameraMode)
+
+    // Cycle to COCKPIT (driver eye-level inside cabin)
+    assertEquals(com.example.game.state.VehicleCameraMode.COCKPIT, sim.cycleVehicleCameraMode())
+    sim.step(0.02f)
+    val cockpitDistToCar = kotlin.math.hypot(sim.camPos.x - car.x, sim.camPos.z - car.z)
+    assertTrue("Cockpit camera should sit inside car footprint (dist=$cockpitDistToCar)", cockpitDistToCar < 1.2f)
+    assertTrue("Cockpit camera height should be driver eye level inside roof", sim.camPos.y in (car.y + 0.7f)..(car.y + 1.15f))
+
+    // Cycle to CABIN (inside diagonal showing full seated driver + wheel + road)
+    assertEquals(com.example.game.state.VehicleCameraMode.CABIN, sim.cycleVehicleCameraMode())
+    sim.step(0.02f)
+    val cabinDistToCar = kotlin.math.hypot(sim.camPos.x - car.x, sim.camPos.z - car.z)
+    assertTrue("Cabin camera should sit inside car cabin (dist=$cabinDistToCar)", cabinDistToCar < 1.4f)
+    assertTrue("Cabin camera height should sit below roofline", sim.camPos.y in (car.y + 0.75f)..(car.y + 1.22f))
+
+    // Verify HUD snapshot reflects active mode
+    assertEquals(com.example.game.state.VehicleCameraMode.CABIN, sim.snapshotHud(isMuted = false).vehicleCameraMode)
+
+    // Exiting car must reset camera mode back to EXTERIOR
+    assertFalse("Should exit car", sim.toggleEnterExitVehicleOrBoat())
+    assertEquals(com.example.game.state.VehicleCameraMode.EXTERIOR, sim.vehicleCameraMode)
+  }
+
+  @Test
   fun playerCanBoardAndDriveBoatInOcean() {
     val sim = GameSimulation(WorldBuilder.buildKeyBayside())
     sim.isPlaying = true

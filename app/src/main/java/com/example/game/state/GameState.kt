@@ -21,6 +21,23 @@ enum class CameraDistanceMode(
   PANORAMA("PANORAMA", 3.85f, 10.4f, 70f),
 }
 
+enum class VehicleCameraMode(
+  val label: String,
+  val shortTag: String,
+) {
+  EXTERIOR("EXTERIOR", "EXT"),
+  COCKPIT("COCKPIT", "IN"),
+  CABIN("CABIN", "CABIN"),
+  ;
+
+  fun next(): VehicleCameraMode =
+    when (this) {
+      EXTERIOR -> COCKPIT
+      COCKPIT -> CABIN
+      CABIN -> EXTERIOR
+    }
+}
+
 enum class HitZone {
   NONE,
   HEAD,
@@ -944,6 +961,7 @@ data class HudSnapshot(
   val planeRouteStartZ: Float = 0f,
   val planeRouteEndX: Float = 0f,
   val planeRouteEndZ: Float = 0f,
+  val vehicleCameraMode: VehicleCameraMode = VehicleCameraMode.EXTERIOR,
 )
 
 class InputState {

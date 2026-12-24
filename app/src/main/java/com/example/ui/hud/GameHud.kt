@@ -1565,6 +1565,12 @@ fun ViceHorizonScreen(
                   sim.triggerVehicleHorn()
                   onHudForceRefresh()
                 },
+                vehicleCameraMode = hud.vehicleCameraMode,
+                onCycleCameraModeTap = {
+                  haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                  sim.cycleVehicleCameraMode()
+                  onHudForceRefresh()
+                },
                 compactScale = controlScale,
                 hudConfig = hudConfig,
                 containerWidthPx = containerWidthPx,

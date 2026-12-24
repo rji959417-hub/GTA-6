@@ -27,6 +27,7 @@ import com.example.game.state.NpcReactionState
 import com.example.game.state.PantsStyle
 import com.example.game.state.PedestrianRuntimeState
 import com.example.game.state.TimeOfDayPreset
+import com.example.game.state.VehicleCameraMode
 import com.example.game.state.VehicleRuntimeState
 import com.example.game.state.WeaponType
 import com.example.game.state.WorldLootItem
@@ -192,6 +193,7 @@ class ViceGlRenderer(
   private lateinit var domeMesh: Mesh
   private lateinit var characterRenderer: CartoonCharacterRenderer
   private lateinit var expandedRenderer: ExpandedWorldRenderer
+  private lateinit var carInteriorRenderer: CarInteriorRenderer
   private val heroModels = EnumMap<HeroCharacterModel, GlbGpuModel>(HeroCharacterModel::class.java)
   private val heroGlbModel: GlbGpuModel?
     get() =
@@ -972,6 +974,7 @@ class ViceGlRenderer(
         rightWingMesh = rightWingMesh,
         characterRenderer = characterRenderer,
       )
+    carInteriorRenderer = CarInteriorRenderer(boxMesh = boxMesh, cylinderMesh = cylinderMesh)
   }
 
   private fun initShadowFbo(glVersion: String) {
@@ -1389,6 +1392,7 @@ class ViceGlRenderer(
       val activeNear =
         when {
           sim.dropPhase == DropPhase.AIRPLANE -> 2.2f
+          sim.activeVehicle != null && sim.vehicleCameraMode != VehicleCameraMode.EXTERIOR -> 0.08f
           sim.camPos.y >= 45f -> 1.15f
           else -> nearPlane
         }
@@ -2702,7 +2706,8 @@ class ViceGlRenderer(
       }
     }
 
-    if (sim.activeBoat == null && sim.dropPhase != DropPhase.AIRPLANE) {
+    val skipHeroForCockpit = sim.activeVehicle != null && sim.vehicleCameraMode == VehicleCameraMode.COCKPIT
+    if (sim.activeBoat == null && sim.dropPhase != DropPhase.AIRPLANE && !skipHeroForCockpit) {
       val glbHero = heroGlbModel
       if (glbHero != null) {
         val useCustomClothAppearance =
@@ -3244,6 +3249,7 @@ class ViceGlRenderer(
         else -> 92f
       } * adaptiveLodScale
     val glbLodDistSq = baseGlbDist * baseGlbDist
+    val hideShellForInterior = isPlayerInside && sim.vehicleCameraMode != VehicleCameraMode.EXTERIOR
     val loadedVehicleGlb = if (isPlayerInside || cDistSq <= glbLodDistSq) resolveVehicleGlbModel(car.modelAssetPath) else null
     if (loadedVehicleGlb != null) {
       loadedVehicleGlb.drawLit(
@@ -3262,9 +3268,50 @@ class ViceGlRenderer(
         uAlpha = worldShader.loc("uAlpha"),
         uUseBaseTex = worldShader.loc("uUseBaseTex"),
         uBaseTex = worldShader.loc("uBaseTex"),
+        hideShellForInterior = hideShellForInterior,
       )
-      drawVehicleIndianFlagPennant(car, base, uModel, uBaseColor, uMaterialType, uEmissive, uMetallic, uRoughness)
-      drawVehicleBoostFlamesAndUnderglow(car, base, uModel, uBaseColor, uMaterialType, uEmissive)
+      if (isPlayerInside) {
+        carInteriorRenderer.draw(
+          car = car,
+          baseMatrix = base,
+          bodyColor = effectiveBodyColor,
+          trimColor = effectiveTrimColor,
+          cameraMode = sim.vehicleCameraMode,
+          playerAppearance = currentPlayerAppearance(),
+          isAccelerating = sim.input.gasHeld,
+          uModel = uModel,
+          uBaseColor = uBaseColor,
+          uMaterialType = uMaterialType,
+          uEmissive = uEmissive,
+          uMetallic = uMetallic,
+          uRoughness = uRoughness,
+          uUseBaseTex = worldShader.loc("uUseBaseTex"),
+        )
+      }
+      if (!hideShellForInterior) {
+        drawVehicleIndianFlagPennant(car, base, uModel, uBaseColor, uMaterialType, uEmissive, uMetallic, uRoughness)
+        drawVehicleBoostFlamesAndUnderglow(car, base, uModel, uBaseColor, uMaterialType, uEmissive)
+      }
+      return
+    }
+
+    if (hideShellForInterior) {
+      carInteriorRenderer.draw(
+        car = car,
+        baseMatrix = base,
+        bodyColor = effectiveBodyColor,
+        trimColor = effectiveTrimColor,
+        cameraMode = sim.vehicleCameraMode,
+        playerAppearance = currentPlayerAppearance(),
+        isAccelerating = sim.input.gasHeld,
+        uModel = uModel,
+        uBaseColor = uBaseColor,
+        uMaterialType = uMaterialType,
+        uEmissive = uEmissive,
+        uMetallic = uMetallic,
+        uRoughness = uRoughness,
+        uUseBaseTex = worldShader.loc("uUseBaseTex"),
+      )
       return
     }
 

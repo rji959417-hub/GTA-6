@@ -1652,30 +1652,30 @@ class GlbGpuModel private constructor(
     ): GlbCharacterPose {
       val steerDeg = Math.toDegrees(steerAngleRad.toDouble()).toFloat().coerceIn(-35f, 35f)
       val subtleBreath = sin(worldTimeSec * 2.1f)
-      val roadVibration = sin(worldTimeSec * 16f) * 0.6f * speedNorm.coerceIn(0f, 1f)
+      val roadVibration = sin(worldTimeSec * 16f) * 0.55f * speedNorm.coerceIn(0f, 1f)
       return GlbCharacterPose(
         pelvisBounceY = 0f,
         pelvisSwayX = 0f,
         pelvisYawDeg = 0f,
         pelvisRollDeg = 0f,
         rootPitchDeg = 0f,
-        torsoYawDeg = steerDeg * 0.14f,
-        torsoLeanDeg = -7f + subtleBreath * 0.8f + roadVibration,
-        headPitchDeg = 3.5f + subtleBreath * 0.9f,
-        headYawDeg = steerDeg * 0.35f,
-        leftThighPitchDeg = -82f,
-        leftKneeBendDeg = 84f,
-        leftAnklePitchDeg = 6f,
-        rightThighPitchDeg = -82f,
-        rightThighOutDeg = 2f,
-        rightKneeBendDeg = 84f,
+        torsoYawDeg = steerDeg * 0.16f,
+        torsoLeanDeg = -18f + subtleBreath * 0.6f + roadVibration,
+        headPitchDeg = 14.5f + subtleBreath * 0.7f,
+        headYawDeg = steerDeg * 0.42f,
+        leftThighPitchDeg = -86f,
+        leftKneeBendDeg = 82f,
+        leftAnklePitchDeg = 8f,
+        rightThighPitchDeg = -86f,
+        rightThighOutDeg = 3f,
+        rightKneeBendDeg = 82f,
         rightAnklePitchDeg = 10f,
-        leftArmPitchDeg = -64f + steerDeg * 0.28f,
-        leftArmOutDeg = 11f,
-        leftForearmBendDeg = -28f,
-        rightArmPitchDeg = -64f - steerDeg * 0.28f,
-        rightArmOutDeg = 11f,
-        rightForearmBendDeg = -28f,
+        leftArmPitchDeg = -50f + steerDeg * 0.50f,
+        leftArmOutDeg = 10f,
+        leftForearmBendDeg = -36f,
+        rightArmPitchDeg = -50f - steerDeg * 0.50f,
+        rightArmOutDeg = 10f,
+        rightForearmBendDeg = -36f,
       )
     }
 
@@ -1815,12 +1815,12 @@ class GlbGpuModel private constructor(
       Matrix.rotateM(outMatrix, 0, pitchDeg, 1f, 0f, 0f)
       Matrix.rotateM(outMatrix, 0, rollDeg, 0f, 0f, 1f)
       if (hasSkeletalRig) {
-        // Bucket seat cushion top is at local (-0.35f, 0.88f, -0.18f); scale driver up slightly for compact 1.52m heroes
-        Matrix.translateM(outMatrix, 0, -0.35f, 0.16f, -0.18f)
-        Matrix.scaleM(outMatrix, 0, 0.98f, 0.98f, 0.98f)
-      } else {
-        Matrix.translateM(outMatrix, 0, -0.35f, 0.28f, -0.18f)
+        // Seat cushion top sits around local y=0.36m; lower & scale hero so head stays safely below the ~1.22m GT roof
+        Matrix.translateM(outMatrix, 0, -0.35f, -0.17f, -0.22f)
         Matrix.scaleM(outMatrix, 0, 0.80f, 0.80f, 0.80f)
+      } else {
+        Matrix.translateM(outMatrix, 0, -0.35f, -0.08f, -0.22f)
+        Matrix.scaleM(outMatrix, 0, 0.70f, 0.70f, 0.70f)
       }
     }
 

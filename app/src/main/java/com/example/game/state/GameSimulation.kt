@@ -97,6 +97,8 @@ class GameSimulation(var world: WorldData) {
   @Volatile var isProfileScreenOpen: Boolean = false
   @Volatile var timePreset: TimeOfDayPreset = TimeOfDayPreset.DAYLIGHT
   @Volatile var cameraMode: CameraDistanceMode = CameraDistanceMode.STANDARD
+  @Volatile var vehicleCameraMode: VehicleCameraMode = VehicleCameraMode.EXTERIOR
+  @Volatile private var snapVehicleCamera: Boolean = false
 
   var onCombatSfx: ((CombatSfxEvent) -> Unit)? = null
   var onEconomyChanged: (() -> Unit)? = null
@@ -7694,30 +7696,64 @@ class GameSimulation(var world: WorldData) {
         camFovDeg += (boatFov - camFovDeg) * (dt * 6f).coerceAtMost(1f)
       }
       car != null -> {
-        if (userLookCooldown <= 0f && !input.freeLookActive) {
-          val desiredCamYaw =
-            if (car.forwardSpeed >= -0.4f) normalizeAngleRad(car.yawRad + PI.toFloat())
-            else car.yawRad
-          val followRate = if (abs(car.forwardSpeed) > 1.2f) 4.6f else 1.4f
-          camYawRad = lerpAngleRad(camYawRad, desiredCamYaw, (dt * followRate).coerceAtMost(1f))
-        }
         val speedRatio = (abs(car.forwardSpeed) / (car.maxSpeed * 1.35f)).coerceIn(0f, 1.2f)
-        val boostPull = if (car.isBoosting) 0.75f else 0f
-        val dist = cameraMode.carDist + speedRatio * 1.6f + boostPull
-        val viewYaw = camYawRad + freeLookOffsetYawRad
-        val viewPitch = (camPitchRad + freeLookOffsetPitchRad).coerceIn(-0.42f, 1.05f)
-        val targetLook = Vec3(car.x, car.y + 1.18f, car.z)
-        val camX = targetLook.x + sin(viewYaw) * cos(viewPitch) * dist
-        val camZ = targetLook.z + cos(viewYaw) * cos(viewPitch) * dist
-        val terrainClearY = TerrainHeightfield.elevationAt(camX, camZ) + 0.85f
-        val camY = (targetLook.y + sin(viewPitch) * dist + 0.62f).coerceAtLeast(max(car.y + 0.95f, terrainClearY))
-
-        val smooth = (dt * 13f).coerceAtMost(1f)
-        camPos = Vec3.lerp(camPos, Vec3(camX, camY, camZ), smooth)
-        camLookAt = Vec3.lerp(camLookAt, targetLook, smooth)
         val boostFov = if (car.isBoosting) 6.5f else 0f
-        val carFov = (cameraMode.baseFovDeg + 5f + speedRatio * 10f + boostFov).coerceIn(58f, 92f)
-        camFovDeg += (carFov - camFovDeg) * (dt * 7f).coerceAtMost(1f)
+        when (vehicleCameraMode) {
+          VehicleCameraMode.COCKPIT -> {
+            // Driver eye-level cockpit camera: frames steering wheel, hands, live gauges, hood, and road ahead
+            val roadVib = sin(worldTimeSec * 24f) * 0.003f * speedRatio.coerceIn(0f, 1f)
+            val goalPos = carLocalToWorld(car, -0.35f, 0.91f + roadVib, -0.10f)
+            val glanceX = car.steerAngle * 1.15f + sin(freeLookOffsetYawRad) * 6.0f
+            val glanceY = -sin(freeLookOffsetPitchRad) * 2.8f
+            val goalLook = carLocalToWorld(car, -0.35f + glanceX, 0.78f + glanceY + roadVib, 8.2f)
+            val smooth = if (snapVehicleCamera) 1f else (dt * 24f).coerceAtMost(1f)
+            snapVehicleCamera = false
+            camPos = Vec3.lerp(camPos, goalPos, smooth)
+            camLookAt = Vec3.lerp(camLookAt, goalLook, smooth)
+            val cockpitFov = (72f + speedRatio * 7f + boostFov).coerceIn(68f, 88f)
+            camFovDeg += (cockpitFov - camFovDeg) * (if (smooth >= 0.99f) 1f else (dt * 12f).coerceAtMost(1f))
+            camYawRad = normalizeAngleRad(car.yawRad + PI.toFloat())
+          }
+          VehicleCameraMode.CABIN -> {
+            // Inside-cabin passenger-rear diagonal camera: shows full seated character, rotating wheel, gauges, and road
+            val goalPos = carLocalToWorld(car, 0.49f, 0.99f, -0.58f)
+            val glanceX = sin(freeLookOffsetYawRad) * 1.2f
+            val glanceY = -sin(freeLookOffsetPitchRad) * 0.6f
+            val goalLook = carLocalToWorld(car, -0.31f + glanceX, 0.72f + glanceY, 0.85f)
+            val smooth = if (snapVehicleCamera) 1f else (dt * 20f).coerceAtMost(1f)
+            snapVehicleCamera = false
+            camPos = Vec3.lerp(camPos, goalPos, smooth)
+            camLookAt = Vec3.lerp(camLookAt, goalLook, smooth)
+            val cabinFov = (78f + speedRatio * 5f + boostFov).coerceIn(72f, 92f)
+            camFovDeg += (cabinFov - camFovDeg) * (if (smooth >= 0.99f) 1f else (dt * 12f).coerceAtMost(1f))
+            camYawRad = normalizeAngleRad(car.yawRad + PI.toFloat())
+          }
+          VehicleCameraMode.EXTERIOR -> {
+            if (userLookCooldown <= 0f && !input.freeLookActive) {
+              val desiredCamYaw =
+                if (car.forwardSpeed >= -0.4f) normalizeAngleRad(car.yawRad + PI.toFloat())
+                else car.yawRad
+              val followRate = if (abs(car.forwardSpeed) > 1.2f) 4.6f else 1.4f
+              camYawRad = lerpAngleRad(camYawRad, desiredCamYaw, (dt * followRate).coerceAtMost(1f))
+            }
+            val boostPull = if (car.isBoosting) 0.75f else 0f
+            val dist = cameraMode.carDist + speedRatio * 1.6f + boostPull
+            val viewYaw = camYawRad + freeLookOffsetYawRad
+            val viewPitch = (camPitchRad + freeLookOffsetPitchRad).coerceIn(-0.42f, 1.05f)
+            val targetLook = Vec3(car.x, car.y + 1.18f, car.z)
+            val camX = targetLook.x + sin(viewYaw) * cos(viewPitch) * dist
+            val camZ = targetLook.z + cos(viewYaw) * cos(viewPitch) * dist
+            val terrainClearY = TerrainHeightfield.elevationAt(camX, camZ) + 0.85f
+            val camY = (targetLook.y + sin(viewPitch) * dist + 0.62f).coerceAtLeast(max(car.y + 0.95f, terrainClearY))
+
+            val smooth = if (snapVehicleCamera) 1f else (dt * 13f).coerceAtMost(1f)
+            snapVehicleCamera = false
+            camPos = Vec3.lerp(camPos, Vec3(camX, camY, camZ), smooth)
+            camLookAt = Vec3.lerp(camLookAt, targetLook, smooth)
+            val carFov = (cameraMode.baseFovDeg + 5f + speedRatio * 10f + boostFov).coerceIn(58f, 92f)
+            camFovDeg += (carFov - camFovDeg) * (if (smooth >= 0.99f) 1f else (dt * 7f).coerceAtMost(1f))
+          }
+        }
       }
       isScoped && equippedWeapon != WeaponType.FISTS -> {
         // Right-shoulder eye-level ADS / Scope view aligned directly with the current camera aim yaw
@@ -7895,6 +7931,8 @@ class GameSimulation(var world: WorldData) {
       currentCar.forwardSpeed *= 0.3f
       input.boostHeld = false
       activeVehicle = null
+      vehicleCameraMode = VehicleCameraMode.EXTERIOR
+      snapVehicleCamera = true
       return false
     }
 
@@ -8002,6 +8040,8 @@ class GameSimulation(var world: WorldData) {
       }
 
       activeVehicle = targetCar
+      vehicleCameraMode = VehicleCameraMode.EXTERIOR
+      snapVehicleCamera = true
       camYawRad = normalizeAngleRad(targetCar.yawRad + PI.toFloat())
       camPitchRad = 0.24f
       onEngineRevAudio?.invoke(true, targetCar.x, targetCar.y, targetCar.z, true)
@@ -8009,6 +8049,36 @@ class GameSimulation(var world: WorldData) {
     }
 
     return false
+  }
+
+  private fun carLocalToWorld(car: VehicleRuntimeState, lx: Float, ly: Float, lz: Float): Vec3 {
+    val cosR = cos(car.rollRad)
+    val sinR = sin(car.rollRad)
+    val cosP = cos(car.pitchRad)
+    val sinP = sin(car.pitchRad)
+    val cosY = cos(car.yawRad)
+    val sinY = sin(car.yawRad)
+    // Match OpenGL transform order: translate -> rotateY(yaw) -> rotateX(pitch) -> rotateZ(roll)
+    val rx = lx * cosR - ly * sinR
+    val ry0 = lx * sinR + ly * cosR
+    val ry = ry0 * cosP - lz * sinP
+    val rz0 = ry0 * sinP + lz * cosP
+    val wx = rx * cosY + rz0 * sinY
+    val wz = -rx * sinY + rz0 * cosY
+    return Vec3(car.x + wx, car.y + 0.04f + ry, car.z + wz)
+  }
+
+  @Synchronized
+  fun cycleVehicleCameraMode(): VehicleCameraMode {
+    if (activeVehicle == null) {
+      vehicleCameraMode = VehicleCameraMode.EXTERIOR
+      return vehicleCameraMode
+    }
+    vehicleCameraMode = vehicleCameraMode.next()
+    freeLookOffsetYawRad = 0f
+    freeLookOffsetPitchRad = 0f
+    snapVehicleCamera = true
+    return vehicleCameraMode
   }
 
   @Synchronized
@@ -9787,6 +9857,7 @@ class GameSimulation(var world: WorldData) {
       planeRouteStartZ = planeRouteStartZ,
       planeRouteEndX = planeRouteEndX,
       planeRouteEndZ = planeRouteEndZ,
+      vehicleCameraMode = vehicleCameraMode,
       skillKellyEnabled = skillKellyEnabled,
       skillAlokEnabled = skillAlokEnabled,
       skillJosephEnabled = skillJosephEnabled,
