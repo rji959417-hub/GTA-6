@@ -23,9 +23,9 @@ class ViceGlSurfaceView(
   private val renderer: ViceGlRenderer,
 ) : GLSurfaceView(context) {
   companion object {
-    // Free Fire style mobile GPU cap: equivalent to renderer.setPixelRatio(Math.min(dpr, 1.5))
-    const val MAX_RENDER_PIXEL_RATIO = 1.5f
-    const val MIN_DYNAMIC_RES_SCALE = 0.68f
+    // Performance-tuned mobile GPU cap: crisp visuals without choking OLED/mid-range fillrate
+    const val MAX_RENDER_PIXEL_RATIO = 1.25f
+    const val MIN_DYNAMIC_RES_SCALE = 0.55f
     const val MAX_DYNAMIC_RES_SCALE = 1.0f
   }
 
@@ -202,13 +202,15 @@ private class ResilientEglConfigChooser(
       if (a >= 8) score += 200
 
       if (!isEmulator) {
-        // Prefer fast 2x MSAA on mobile GPUs for smooth 60 FPS with crisp edges; fallback to 4x or coverage
-        if (sampleBuffers >= 1 && samples == 2) {
-          score += 3200
+        // Prefer fast non-MSAA configs on high-DPI / mid-range mobile GPUs to eliminate bandwidth stalls
+        if (sampleBuffers == 0 && samples == 0) {
+          score += 3400
+        } else if (sampleBuffers >= 1 && samples == 2) {
+          score += 2400
         } else if (sampleBuffers >= 1 && samples >= 4) {
-          score += 2600 - (samples - 4) * 50
+          score += 1800 - (samples - 4) * 50
         } else if (nvBuffers >= 1 && nvSamples >= 2) {
-          score += 2000
+          score += 1600
         }
       } else {
         // On emulator GPUs, prefer non-MSAA window configs so eglSwapBuffers completes <16ms

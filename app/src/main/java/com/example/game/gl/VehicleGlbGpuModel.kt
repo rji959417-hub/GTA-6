@@ -55,6 +55,7 @@ class VehicleGlbGpuModel private constructor(
     uUseBaseTex: Int,
     uBaseTex: Int,
     hideShellForInterior: Boolean = false,
+    blendGlass: Boolean = true,
   ) {
     val hasCustomSkin = carSkin != CarSkin.FACTORY_DEFAULT
     val customBody = carSkin.bodyColor
@@ -182,14 +183,14 @@ class VehicleGlbGpuModel private constructor(
     for (part in gpuParts) {
       val role = part.role
       if (hideShellForInterior && !role.isWheel) continue
-      if (role == VehiclePartRole.GLASS) {
+      if (role == VehiclePartRole.GLASS && blendGlass) {
         hasDeferredGlass = true
         continue
       }
       renderPart(part, isGlassPass = false)
     }
 
-    if (hasDeferredGlass && !hideShellForInterior) {
+    if (hasDeferredGlass && !hideShellForInterior && blendGlass) {
       GLES20.glEnable(GLES20.GL_BLEND)
       GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA)
       GLES20.glDepthMask(false)
