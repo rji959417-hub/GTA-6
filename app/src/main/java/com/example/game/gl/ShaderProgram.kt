@@ -1093,7 +1093,7 @@ void main() {
     vec3 grass = (uMapId >= 0.5 && vWorldPos.z < -162.0 && vWorldPos.y > 7.5)
       ? vec3(0.88, 0.92, 0.96)
       : vec3(0.39, 0.45, 0.20);
-    albedo = mix(sand, grass, clamp((vWorldPos.y - 0.15) * 1.4, 0.0, 1.0));
+    albedo = mix(sand, grass, clamp((vWorldPos.y + 0.90) * 1.15, 0.0, 1.0));
   }
 
   float fragAlpha = uAlpha;
@@ -1102,7 +1102,7 @@ void main() {
       vec3 texA = texture2D(uBaseTex, vWorldPos.xz * 0.145).rgb;
       vec3 texB = texture2D(uBaseTex, vec2(vWorldPos.x * 0.036 - vWorldPos.z * 0.021, vWorldPos.x * 0.021 + vWorldPos.z * 0.036)).rgb;
       vec3 realPhoto = clamp(mix(texA, texB, 0.36) * 1.48, vec3(0.06), vec3(0.98));
-      albedo = mix(realPhoto * vec3(1.04, 0.91, 0.72), realPhoto * vec3(0.76, 0.90, 0.52), clamp((vWorldPos.y - 0.10) * 1.2, 0.0, 1.0));
+      albedo = mix(realPhoto * vec3(1.04, 0.91, 0.72), realPhoto * vec3(0.76, 0.90, 0.52), clamp((vWorldPos.y + 0.85) * 1.05, 0.0, 1.0));
     } else {
       vec4 texel = texture2D(uBaseTex, vUv);
       albedo = (uUseBaseTex > 1.5) ? mix(texel.rgb * uBaseColor, uBaseColor, 0.55) : (texel.rgb * uBaseColor);

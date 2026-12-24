@@ -131,7 +131,7 @@ internal class ExpandedWorldRenderer(
         val alpha = (1f - progress) * 0.45f * rip.intensity
         if (alpha > 0.02f) {
           GLES20.glUniform1f(uAlpha, alpha)
-          drawTransformedBox(rip.x, -0.34f, rip.z, rad * 2f, 0.04f, rad * 2f, 0f, uModel)
+          drawTransformedBox(rip.x, com.example.game.world.TerrainHeightfield.WATER_SURFACE_Y + 0.08f, rip.z, rad * 2f, 0.04f, rad * 2f, 0f, uModel)
           cylinderMesh.draw()
         }
       }
