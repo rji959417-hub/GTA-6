@@ -444,23 +444,25 @@ class SampleAudioEngine(
           val soundEntries = loadedConfig.sounds.values.toList()
           val total = max(1, soundEntries.size)
           var completed = 0
-          for (entry in soundEntries) {
-            if (!running) return@thread
-            val assetMatch = AudioRuleMath.resolveAssetName(assetPaths, entry.id, entry.file)
-            if (assetMatch != null) {
-              val decoded = AudioSampleDecoder.decodeAsset(ctx, assetMatch, SAMPLE_RATE)
-              if (decoded != null) {
-                synchronized(stateLock) {
-                  decodedSamples[entry.id] = decoded
+          AudioSampleDecoder.Session().use { session ->
+            for (entry in soundEntries) {
+              if (!running) return@thread
+              val assetMatch = AudioRuleMath.resolveAssetName(assetPaths, entry.id, entry.file)
+              if (assetMatch != null) {
+                val decoded = session.decodeAsset(ctx, assetMatch, SAMPLE_RATE)
+                if (decoded != null) {
+                  synchronized(stateLock) {
+                    decodedSamples[entry.id] = decoded
+                  }
+                } else {
+                  Log.w(TAG, "Failed decoding ${entry.id} from $assetMatch; skipping")
                 }
               } else {
-                Log.w(TAG, "Failed decoding ${entry.id} from $assetMatch; skipping")
+                Log.w(TAG, "Missing audio file for ${entry.id} (${entry.file}); skipping")
               }
-            } else {
-              Log.w(TAG, "Missing audio file for ${entry.id} (${entry.file}); skipping")
+              completed++
+              loadProgress = (completed.toFloat() / total.toFloat()).coerceIn(0f, 1f)
             }
-            completed++
-            loadProgress = (completed.toFloat() / total.toFloat()).coerceIn(0f, 1f)
           }
           initLoopVoicesLocked()
         } catch (t: Throwable) {

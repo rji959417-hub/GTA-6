@@ -288,6 +288,17 @@ class SoundEngine(
           return@thread
         }
         if (!running) return@thread
+        // Wait for one-time sample decode session to release its MediaCodec before preparing MediaPlayer BGM
+        var waitedMs = 0
+        while (running && !sampleAudio.isLoaded && waitedMs < 6000) {
+          try {
+            Thread.sleep(80)
+          } catch (_: InterruptedException) {
+            return@thread
+          }
+          waitedMs += 80
+        }
+        if (!running) return@thread
         ensureExternalBgmPrepared()
         refreshBgmPlayback()
         val sampleRate = 22050
