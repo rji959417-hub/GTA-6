@@ -44,52 +44,17 @@ object IndiaWorldBuilder {
     val roadColor = floatArrayOf(0.24f, 0.25f, 0.28f)
     val stripeColor = floatArrayOf(0.95f, 0.90f, 0.72f)
     for ((segIdx, seg) in TerrainHeightfield.indiaRoadSegments.withIndex()) {
-      val dx = seg.x2 - seg.x1
-      val dz = seg.z2 - seg.z1
-      val len = hypot(dx, dz)
-      val yawDeg = (atan2(dx, dz) * 180.0 / PI).toFloat()
-      val mx = (seg.x1 + seg.x2) * 0.5f
-      val mz = (seg.z1 + seg.z2) * 0.5f
-      val layerOffY = (segIdx % 9) * 0.003f
       val isSiliguriBridge = segIdx == 38
-      if (!isSiliguriBridge) {
-        staticBoxes +=
-          PropBoxSpec(
-            cx = mx,
-            cy = 0.055f + layerOffY,
-            cz = mz,
-            sx = seg.halfWidth * 2.0f,
-            sy = 0.06f,
-            sz = len + 2.4f,
-            color = roadColor,
-            surface = MaterialSurface.ASPHALT,
-            yawDeg = yawDeg,
-            roughness = 0.74f,
-            castShadow = false,
-          )
-      }
-      val dashStep = 7.5f
-      var d = 3.5f
-      while (d < len - 3.0f) {
-        val t = d / len
-        val sx = seg.x1 + dx * t
-        val sz = seg.z1 + dz * t
-        val dashCy = if (isSiliguriBridge) 0.326f else 0.103f + layerOffY
-        staticBoxes +=
-          PropBoxSpec(
-            cx = sx,
-            cy = dashCy,
-            cz = sz,
-            sx = 0.24f,
-            sy = 0.016f,
-            sz = 2.6f,
-            color = stripeColor,
-            surface = MaterialSurface.STUCCO,
-            yawDeg = yawDeg,
-            castShadow = false,
-          )
-        d += dashStep
-      }
+      RoadSlopeBuilder.appendRoadSegment(
+        seg = seg,
+        segIdx = segIdx,
+        mapId = GameMapId.INDIA,
+        roadColor = roadColor,
+        stripeColor = stripeColor,
+        skipRoadBody = isSiliguriBridge,
+        fixedDashCyProvider = { if (isSiliguriBridge) 0.326f else null },
+        staticBoxes = staticBoxes,
+      )
     }
 
     // 2. ALL 10 SIGNATURE 3D INDIAN LANDMARKS + SILIGURI BRIDGE + MUMBAI HARBOR PIER

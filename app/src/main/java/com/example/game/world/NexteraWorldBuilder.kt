@@ -38,61 +38,26 @@ object NexteraWorldBuilder {
     // 1. ROAD NETWORK (matching Nextera winding highways & cross-roads)
     val roadColor = floatArrayOf(0.24f, 0.25f, 0.28f)
     val stripeColor = floatArrayOf(0.92f, 0.88f, 0.72f)
-    for ((segIdx, seg) in TerrainHeightfield.roadSegments.withIndex()) {
-      val dx = seg.x2 - seg.x1
-      val dz = seg.z2 - seg.z1
-      val len = hypot(dx, dz)
-      val yawDeg = (atan2(dx, dz) * 180.0 / PI).toFloat()
-      val mx = (seg.x1 + seg.x2) * 0.5f
-      val mz = (seg.z1 + seg.z2) * 0.5f
-      val layerOffY = (segIdx % 9) * 0.003f
+    for ((segIdx, seg) in TerrainHeightfield.nexteraRoadSegments.withIndex()) {
       val isTurbineBridge = segIdx == 1
       val isIntellectBridge = segIdx in 18..20
-      if (!isTurbineBridge) {
-        staticBoxes +=
-          PropBoxSpec(
-            cx = mx,
-            cy = 0.055f + layerOffY,
-            cz = mz,
-            sx = seg.halfWidth * 2.0f,
-            sy = 0.06f,
-            sz = len + 2.4f,
-            color = roadColor,
-            surface = MaterialSurface.ASPHALT,
-            yawDeg = yawDeg,
-            roughness = 0.74f,
-            castShadow = false,
-          )
-      }
-      // Dashed center lane markers (+0.01f above road segment or bridge deck top)
-      val dashStep = 7.5f
-      var d = 3.5f
-      while (d < len - 3.0f) {
-        val t = d / len
-        val sx = seg.x1 + dx * t
-        val sz = seg.z1 + dz * t
-        val dashCy =
+      RoadSlopeBuilder.appendRoadSegment(
+        seg = seg,
+        segIdx = segIdx,
+        mapId = GameMapId.NEXTERA,
+        roadColor = roadColor,
+        stripeColor = stripeColor,
+        skipRoadBody = isTurbineBridge,
+        fixedDashCyProvider = { sz ->
           when {
             isTurbineBridge -> 0.298f
             isIntellectBridge && sz >= -134f && sz <= -82f -> 0.318f
             segIdx == 19 || segIdx == 20 -> 0.318f
-            else -> 0.103f + layerOffY
+            else -> null
           }
-        staticBoxes +=
-          PropBoxSpec(
-            cx = sx,
-            cy = dashCy,
-            cz = sz,
-            sx = 0.24f,
-            sy = 0.016f,
-            sz = 2.6f,
-            color = stripeColor,
-            surface = MaterialSurface.STUCCO,
-            yawDeg = yawDeg,
-            castShadow = false,
-          )
-        d += dashStep
-      }
+        },
+        staticBoxes = staticBoxes,
+      )
     }
 
     // 2. ICONIC BRIDGES (Turbine Red Suspension Bridge + 3 Intellect Center Moat Bridges)

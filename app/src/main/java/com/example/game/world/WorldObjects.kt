@@ -170,6 +170,7 @@ data class PropBoxSpec(
   val metallic: Float = 0f,
   val roughness: Float = 0.65f,
   val castShadow: Boolean = true,
+  val pitchDeg: Float = 0f,
 )
 
 data class PropCylinderSpec(

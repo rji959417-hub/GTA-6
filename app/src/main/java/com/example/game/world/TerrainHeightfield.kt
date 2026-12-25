@@ -23,6 +23,8 @@ import kotlin.math.sqrt
 object TerrainHeightfield {
   const val WATER_SURFACE_Y: Float = -2.4f
   const val SEA_BED_Y: Float = -8.5f
+  const val FACTORY_PLATEAU_HEIGHT_M: Float = 3.05f // ~10 ft raised plateau around both factories
+  const val FACTORY_SLOPE_WIDTH_M: Float = 32.0f    // gentle smooth "dalan" slope down to ground
 
   data class RoadSeg(val x1: Float, val z1: Float, val x2: Float, val z2: Float, val halfWidth: Float = 4.6f) {
     val minX: Float = min(x1, x2)
@@ -369,7 +371,7 @@ object TerrainHeightfield {
     // 3b. East Bay Metro City Peninsula (supports connected 3D City Area at cx=82, cz=44)
     val dMetroCity = sdRoundBox(x, z, 82f, 44f, 43f, 40f, 14f)
     // 3c. East Bay Industrial Factory Peninsula (2x Sewing Factory + 2x Abandoned Factory at cx=92, cz=112)
-    val dFactoryDistrict = sdRoundBox(x, z, 92f, 112f, 62f, 34f, 14f)
+    val dFactoryDistrict = sdRoundBox(x, z, 92f, 112f, 64f, 48f, 16f)
     // 4. South Indian Taper -> Meenakshi Temple -> Kanyakumari Cape
     val dSouthUpper = sdEllipse(x, z, -54f, 92f, 54f, 66f)
     val dSouthLower = sdEllipse(x, z, -54f, 166f, 32f, 48f)
@@ -680,7 +682,8 @@ object TerrainHeightfield {
       elev = applyPoiTerrace(elev, x, z, cx = -72f, cz = 6f, radius = 13f, targetY = 0.8f, poiWeight)
     }
 
-    return applyModularHousePads(elev, x, z, nexteraModularHousePads)
+    elev = applyModularHousePads(elev, x, z, nexteraModularHousePads)
+    return applyFactoryPlateau(elev, x, z, cx = 136f, cz = -23f, halfW = 54f, halfD = 24f, coast = coast)
   }
 
   private fun elevationAtIndia(x: Float, z: Float): Float {
@@ -759,7 +762,44 @@ object TerrainHeightfield {
       elev = applyPoiTerrace(elev, x, z, cx = -44f, cz = 128f, radius = 14f, targetY = 0.6f, poiWeight)   // Meenakshi
       elev = applyPoiTerrace(elev, x, z, cx = -54f, cz = 198f, radius = 12f, targetY = 0.8f, poiWeight)   // Kanyakumari
     }
-    return applyModularHousePads(elev, x, z, indiaModularHousePads)
+    elev = applyModularHousePads(elev, x, z, indiaModularHousePads)
+    val dMetroCity = sdBox(x, z, 82f, 44f, 34f, 32f)
+    val cityClampMask = smoothstep(0f, 10f, dMetroCity)
+    return applyFactoryPlateau(
+      elev,
+      x,
+      z,
+      cx = 91f,
+      cz = 111f,
+      halfW = 55f,
+      halfD = 24f,
+      coast = coast,
+      extraMask = cityClampMask,
+    )
+  }
+
+  private fun applyFactoryPlateau(
+    currentY: Float,
+    x: Float,
+    z: Float,
+    cx: Float,
+    cz: Float,
+    halfW: Float,
+    halfD: Float,
+    coast: Float,
+    extraMask: Float = 1f,
+  ): Float {
+    val d = sdRoundBox(x, z, cx, cz, halfW, halfD, 10f)
+    if (d >= FACTORY_SLOPE_WIDTH_M) return currentY
+    // Smooth Hermite S-curve ramp ("dalan") from 0m up to 3.05m (10 ft) with zero harsh cliffs
+    val slopeBlend = if (d <= 0f) 1f else (1f - smoothstep(0f, FACTORY_SLOPE_WIDTH_M, d))
+    val landMask = smoothstep(10f, -2f, coast)
+    val mask = (landMask * extraMask).coerceIn(0f, 1f)
+    // Gently damp underlying hill/road-edge steps across the inner slope so driving up/down stays silky smooth
+    val flattenMask = (1f - smoothstep(FACTORY_SLOPE_WIDTH_M * 0.15f, FACTORY_SLOPE_WIDTH_M, d)) * mask
+    val smoothedBase = currentY * (1f - flattenMask)
+    val blend = (slopeBlend * mask).coerceIn(0f, 1f)
+    return smoothedBase + (FACTORY_PLATEAU_HEIGHT_M - smoothedBase) * blend
   }
 
   private fun applyPoiTerrace(

@@ -1806,7 +1806,7 @@ class ViceGlRenderer(
       val dz = box.cz - focusZ
       val reach = 54f + maxOf(box.sx, box.sz) * 0.5f
       if (dx * dx + dz * dz > reach * reach) continue
-      setBoxModel(box.cx, box.cy, box.cz, box.sx, box.sy, box.sz, box.yawDeg)
+      setBoxModel(box.cx, box.cy, box.cz, box.sx, box.sy, box.sz, box.yawDeg, box.pitchDeg)
       Matrix.multiplyMM(mvpMat, 0, lightViewProjMat, 0, modelMat, 0)
       GLES20.glUniformMatrix4fv(uLightMvp, 1, false, mvpMat, 0)
       boxMesh.draw()
@@ -1972,7 +1972,7 @@ class ViceGlRenderer(
       if (boundR < 4.5f && dSq > smallPropMaxDistSq) continue
       if (boundR < 18f && dSq > farStaticMaxDistSq) continue
       if (!isSphereInFrustum(box.cx, box.cy, box.cz, boundR)) continue
-      setBoxModel(box.cx, box.cy, box.cz, box.sx, box.sy, box.sz, box.yawDeg)
+      setBoxModel(box.cx, box.cy, box.cz, box.sx, box.sy, box.sz, box.yawDeg, box.pitchDeg)
       GLES20.glUniformMatrix4fv(uModel, 1, false, modelMat, 0)
       GLES20.glUniform3fv(uBaseColor, 1, box.color, 0)
       GLES20.glUniform1i(uMaterialType, box.surface.id)
@@ -5481,11 +5481,15 @@ class ViceGlRenderer(
     sy: Float,
     sz: Float,
     yawDeg: Float,
+    pitchDeg: Float = 0f,
   ) {
     Matrix.setIdentityM(modelMat, 0)
     Matrix.translateM(modelMat, 0, cx, cy, cz)
     if (abs(yawDeg) > 0.01f) {
       Matrix.rotateM(modelMat, 0, yawDeg, 0f, 1f, 0f)
+    }
+    if (abs(pitchDeg) > 0.01f) {
+      Matrix.rotateM(modelMat, 0, pitchDeg, 1f, 0f, 0f)
     }
     Matrix.scaleM(modelMat, 0, sx, sy, sz)
   }

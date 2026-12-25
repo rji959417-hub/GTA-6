@@ -4721,12 +4721,36 @@ class GameSimulationTest {
 
       for (spec in listOf(sewingSpec!!, abandonedSpec!!)) {
         assertTrue("$mapId ${spec.name} must sit on dry land", CollisionSolver.isOnLand(spec.x, spec.z))
-        assertEquals("$mapId ${spec.name} plateau terrain must be flat", 0f, TerrainHeightfield.elevationAt(spec.x, spec.z), 0.05f)
+        assertEquals(
+          "$mapId ${spec.name} plateau terrain must be raised 10ft (3.05m)",
+          TerrainHeightfield.FACTORY_PLATEAU_HEIGHT_M,
+          TerrainHeightfield.elevationAt(spec.x, spec.z, mapId),
+          0.05f,
+        )
         assertTrue(
           "$mapId ${spec.name} must rest on walkable concrete pad",
-          sim.computeGroundHeight(spec.x, spec.z, 0.2f) >= 0.13f,
+          sim.computeGroundHeight(spec.x, spec.z, spec.y + 0.1f) >= TerrainHeightfield.FACTORY_PLATEAU_HEIGHT_M + 0.13f,
         )
       }
+
+      // Verify gentle smooth slope ("dalan") stepping outward from plateau edge (no vertical cliff)
+      val probeX = if (mapId == GameMapId.INDIA) 91f else 136f
+      val startZ = if (mapId == GameMapId.INDIA) 135f else 1f
+      val checkSteps = if (mapId == GameMapId.INDIA) 19 else 24
+      var prevH = TerrainHeightfield.elevationAt(probeX, startZ, mapId)
+      for (stepM in 1..checkSteps) {
+        val h = TerrainHeightfield.elevationAt(probeX, startZ + stepM, mapId)
+        val dropPerMeter = kotlin.math.abs(h - prevH)
+        assertTrue(
+          "$mapId factory slope must descend smoothly without a cliff at d=$stepM (drop=$dropPerMeter, prev=$prevH, cur=$h)",
+          dropPerMeter < 0.25f,
+        )
+        prevH = h
+      }
+      assertTrue(
+        "$mapId factory slope must descend substantially from 10ft plateau (endH=$prevH)",
+        prevH < TerrainHeightfield.FACTORY_PLATEAU_HEIGHT_M - 1.4f,
+      )
 
       sim.isPlaying = true
       sim.dropPhase = DropPhase.GROUND
@@ -4990,8 +5014,12 @@ class GameSimulationTest {
       // Verify stair-only ascent: jumping & pressing parkour underneath 2F floor must NEVER clip onto 2F!
       val sewingSpec = sim.world.glbBuildings.first { it.id == "factory_sewing" }
       val abandonedSpec = sim.world.glbBuildings.first { it.id == "factory_abandoned" }
+      val baseY = sewingSpec.y - 0.14f
+      val abBaseY = abandonedSpec.y - 0.14f
       assertEquals(44f, sewingSpec.targetMaxHorizontalMeters, 0.1f)
       assertEquals(60f, abandonedSpec.targetMaxHorizontalMeters, 0.1f)
+      assertEquals(TerrainHeightfield.FACTORY_PLATEAU_HEIGHT_M, baseY, 0.05f)
+      assertEquals(TerrainHeightfield.FACTORY_PLATEAU_HEIGHT_M, abBaseY, 0.05f)
       sim.teleportOnFootTo(sewingSpec.x - 1.0f, sewingSpec.z + 3.0f, 0f)
       sim.input.moveX = 0f
       sim.input.moveY = -1f
@@ -5001,11 +5029,11 @@ class GameSimulationTest {
         sim.step(0.03f)
       }
       assertTrue(
-        "$mapId jumping under Sewing Factory 2F ceiling must keep player on 1F (playerY=${sim.playerY})",
-        sim.playerY < 1.5f,
+        "$mapId jumping under Sewing Factory 2F ceiling must keep player on 1F (playerY=${sim.playerY}, baseY=$baseY)",
+        sim.playerY < baseY + 1.5f,
       )
 
-      // Verify walking up the 2x interior staircase DOES smoothly climb to 2F (~5.54m)!
+      // Verify walking up the 2x interior staircase DOES smoothly climb to 2F (baseY + ~5.54m)!
       sim.teleportOnFootTo(sewingSpec.x - 8.95f, sewingSpec.z + 2.6f, 0f)
       sim.input.sprintHeld = true
       repeat(95) {
@@ -5015,26 +5043,26 @@ class GameSimulationTest {
         sim.step(0.03f)
       }
       assertTrue(
-        "$mapId walking up 2x Sewing Factory interior staircase must reach 2F (playerY=${sim.playerY})",
-        sim.playerY >= 5.45f,
+        "$mapId walking up 2x Sewing Factory interior staircase must reach 2F (playerY=${sim.playerY}, baseY=$baseY)",
+        sim.playerY >= baseY + 5.45f,
       )
 
       // Verify walkable 2F & 3F upper floors inside both 2x factories aligned to real GLB heights
       assertTrue(
-        "$mapId Sewing Factory 2F floor must be walkable (~5.54m)",
-        sim.computeGroundHeight(sewingSpec.x - 1.0f, sewingSpec.z + 3.0f, 5.7f) >= 5.50f,
+        "$mapId Sewing Factory 2F floor must be walkable (~baseY+5.54m)",
+        sim.computeGroundHeight(sewingSpec.x - 1.0f, sewingSpec.z + 3.0f, baseY + 5.7f) >= baseY + 5.50f,
       )
       assertTrue(
-        "$mapId Sewing Factory 3F upper deck must be walkable (~10.54m)",
-        sim.computeGroundHeight(sewingSpec.x - 2.0f, sewingSpec.z - 10.4f, 10.7f) >= 10.50f,
+        "$mapId Sewing Factory 3F upper deck must be walkable (~baseY+10.54m)",
+        sim.computeGroundHeight(sewingSpec.x - 2.0f, sewingSpec.z - 10.4f, baseY + 10.7f) >= baseY + 10.50f,
       )
       assertTrue(
-        "$mapId Abandoned Factory 2F gallery must be walkable (~6.64m)",
-        sim.computeGroundHeight(abandonedSpec.x - 4.0f, abandonedSpec.z - 4.0f, 6.8f) >= 6.60f,
+        "$mapId Abandoned Factory 2F gallery must be walkable (~abBaseY+6.64m)",
+        sim.computeGroundHeight(abandonedSpec.x - 4.0f, abandonedSpec.z - 4.0f, abBaseY + 6.8f) >= abBaseY + 6.60f,
       )
       assertTrue(
-        "$mapId Abandoned Factory 2F armory must be walkable (~6.64m)",
-        sim.computeGroundHeight(abandonedSpec.x - 20.0f, abandonedSpec.z + 6.0f, 6.8f) >= 6.60f,
+        "$mapId Abandoned Factory 2F armory must be walkable (~abBaseY+6.64m)",
+        sim.computeGroundHeight(abandonedSpec.x - 20.0f, abandonedSpec.z + 6.0f, abBaseY + 6.8f) >= abBaseY + 6.60f,
       )
 
       // Verify rich multi-floor loot (guns, armor, ammo, medkits) inside both factories on 1F and upper floors
@@ -5046,8 +5074,8 @@ class GameSimulationTest {
         assertTrue("$mapId $name must spawn helmets", loot.any { it.kind.category == LootCategory.HELMET })
         assertTrue("$mapId $name must spawn ammo", loot.any { it.kind.category == LootCategory.AMMO })
         assertTrue("$mapId $name must spawn medkits", loot.any { it.kind.category == LootCategory.MEDICAL })
-        assertTrue("$mapId $name must spawn ground-floor loot", loot.any { it.y < 1.2f })
-        assertTrue("$mapId $name must spawn upper-floor loot (> 5.4m)", loot.any { it.y > 5.4f })
+        assertTrue("$mapId $name must spawn ground-floor loot", loot.any { it.y < baseY + 1.2f })
+        assertTrue("$mapId $name must spawn upper-floor loot (> baseY+5.4m)", loot.any { it.y > baseY + 5.4f })
       }
     }
   }
