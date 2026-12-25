@@ -2478,7 +2478,7 @@ class GameSimulationTest {
     assertEquals("Smooth", defaults.graphicsQuality)
     assertFalse(defaults.collectionSpecialEffects)
     assertEquals("Normal", defaults.highFpsMode)
-    assertEquals("Rotating", defaults.minimapMode)
+    assertEquals("North Up", defaults.minimapMode)
     assertFalse(defaults.hdTextureEnabled)
     assertFalse(defaults.visualEffectsEnabled)
     assertTrue(defaults.notchScreenEnabled)
@@ -2492,7 +2492,7 @@ class GameSimulationTest {
         graphicsQuality = "Max",
         collectionSpecialEffects = true,
         highFpsMode = "High",
-        minimapMode = "North Up",
+        minimapMode = "Rotating",
         hdTextureEnabled = true,
         visualEffectsEnabled = true,
         notchScreenEnabled = false,
@@ -2505,7 +2505,7 @@ class GameSimulationTest {
     assertEquals("Smooth", reset.graphicsQuality)
     assertFalse(reset.collectionSpecialEffects)
     assertEquals("Normal", reset.highFpsMode)
-    assertEquals("Rotating", reset.minimapMode)
+    assertEquals("North Up", reset.minimapMode)
     assertFalse(reset.hdTextureEnabled)
     assertFalse(reset.visualEffectsEnabled)
     assertTrue(reset.notchScreenEnabled)

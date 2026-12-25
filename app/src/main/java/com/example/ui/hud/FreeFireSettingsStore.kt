@@ -96,7 +96,7 @@ data class FreeFireSettingsData(
   val graphicsQuality: String = "Standard",
   val collectionSpecialEffects: Boolean = false,
   val highFpsMode: String = "High",
-  val minimapMode: String = "Rotating",
+  val minimapMode: String = "North Up",
   val hdTextureEnabled: Boolean = true,
   val visualEffectsEnabled: Boolean = false,
   val notchScreenEnabled: Boolean = true,
@@ -267,7 +267,7 @@ data class FreeFireSettingsData(
       graphicsQuality = "Standard",
       collectionSpecialEffects = false,
       highFpsMode = "High",
-      minimapMode = "Rotating",
+      minimapMode = "North Up",
       hdTextureEnabled = true,
       visualEffectsEnabled = false,
       notchScreenEnabled = true,
@@ -615,7 +615,7 @@ object FreeFireSettingsStore {
           else -> "High"
         },
       minimapMode =
-        if (prefs.getString(K_MINIMAP_MODE, "Rotating") == "North Up") "North Up" else "Rotating",
+        if (prefs.getString(K_MINIMAP_MODE, "North Up") == "Rotating") "Rotating" else "North Up",
       hdTextureEnabled = prefs.getBoolean(K_HD_TEXTURE, true),
       visualEffectsEnabled = prefs.getBoolean(K_VISUAL_FX, false),
       notchScreenEnabled = prefs.getBoolean(K_NOTCH_SCREEN, true),
