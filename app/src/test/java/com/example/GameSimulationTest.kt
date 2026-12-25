@@ -2105,19 +2105,19 @@ class GameSimulationTest {
     sim.isPlaying = true
     sim.dropPhase = DropPhase.GROUND
 
-    // Base running speed is 4.20 m/s * Fist moveSpeedMult (1.099) from weapons.json
+    // Base running speed is 3.50 m/s * Fist moveSpeedMult (1.099) from weapons.json
     val baseFistMult = WeaponType.FISTS.moveSpeedMult
-    assertEquals(4.20f * baseFistMult, sim.currentBaseSprintSpeedMps(), 0.01f)
-    assertEquals(2.80f * baseFistMult, sim.currentWalkSpeedMps(), 0.01f)
+    assertEquals(3.50f * baseFistMult, sim.currentBaseSprintSpeedMps(), 0.01f)
+    assertEquals(2.30f * baseFistMult, sim.currentWalkSpeedMps(), 0.01f)
 
     // Kelly (+6%) -> base * 1.06
     sim.toggleSkillKelly()
-    assertEquals(4.20f * (baseFistMult + 0.06f), sim.currentBaseSprintSpeedMps(), 0.02f)
+    assertEquals(3.50f * (baseFistMult + 0.06f), sim.currentBaseSprintSpeedMps(), 0.02f)
 
     // Stack DJ Alok (+15%) and Joseph (+15%) -> base + 0.36
     sim.toggleSkillAlok()
     sim.toggleSkillJoseph()
-    assertEquals(4.20f * (baseFistMult + 0.36f), sim.currentBaseSprintSpeedMps(), 0.02f)
+    assertEquals(3.50f * (baseFistMult + 0.36f), sim.currentBaseSprintSpeedMps(), 0.02f)
 
     // 8x8 Grid coordinates A1..H8
     assertEquals("A1", sim.currentGridCellLabel(-220f, -220f))

@@ -384,8 +384,8 @@ class ViceGlRenderer(
   private val sunColor = FloatArray(3)
   private val skyZenith = FloatArray(3)
   private val skyHorizon = FloatArray(3)
-  private var nightFactor = 0.12f
-  private var sunsetFactor = 1.0f
+  private var nightFactor = 0.0f
+  private var sunsetFactor = 0.0f
   private var sunFlareVisibility = 0.0f
   private val sunProjVec = FloatArray(4)
   private val sunViewVec = FloatArray(4)
@@ -1573,7 +1573,6 @@ class ViceGlRenderer(
             drawWorldOpaque()
             drawWater()
             drawGlassWindowsAndWindshields()
-            drawSunBloomAndLensFlare(dt)
           }
         }
       }
@@ -1612,18 +1611,12 @@ class ViceGlRenderer(
   private fun updateAtmosphere() {
     when (sim.timePreset) {
       TimeOfDayPreset.SUNSET -> {
-        // Subtle dynamic golden-hour solar arc drift so shadows, clouds, and ocean reflections feel alive
-        val arc = sin(sim.worldTimeSec * 0.045f)
-        val sx = -0.78f + arc * 0.14f
-        val sy = 0.21f + (arc * 0.5f + 0.5f) * 0.06f
-        val sz = -0.58f - arc * 0.10f
-        val invLen = 1f / kotlin.math.sqrt(sx * sx + sy * sy + sz * sz).coerceAtLeast(1e-4f)
-        setVec3(sunDir, sx * invLen, sy * invLen, sz * invLen)
-        setVec3(sunColor, 1.00f, 0.62f, 0.30f)
-        setVec3(skyZenith, 0.13f, 0.11f, 0.34f)
-        setVec3(skyHorizon, 0.99f, 0.44f, 0.28f)
-        nightFactor = 0.12f
-        sunsetFactor = 1.0f
+        setVec3(sunDir, -0.72f, 0.34f, -0.60f)
+        setVec3(sunColor, 1.00f, 0.68f, 0.44f)
+        setVec3(skyZenith, 0.16f, 0.10f, 0.36f)
+        setVec3(skyHorizon, 0.96f, 0.43f, 0.38f)
+        nightFactor = 0.18f
+        sunsetFactor = 0.0f
       }
       TimeOfDayPreset.DAYLIGHT -> {
         setVec3(sunDir, -0.34f, 0.86f, -0.36f)

@@ -95,7 +95,7 @@ class GameSimulation(var world: WorldData) {
   @Volatile var isGunShopOpen: Boolean = false
   @Volatile var isStyleShopOpen: Boolean = false
   @Volatile var isProfileScreenOpen: Boolean = false
-  @Volatile var timePreset: TimeOfDayPreset = TimeOfDayPreset.SUNSET
+  @Volatile var timePreset: TimeOfDayPreset = TimeOfDayPreset.DAYLIGHT
   @Volatile var cameraMode: CameraDistanceMode = CameraDistanceMode.STANDARD
   @Volatile var vehicleCameraMode: VehicleCameraMode = VehicleCameraMode.EXTERIOR
   @Volatile private var snapVehicleCamera: Boolean = false
@@ -464,9 +464,9 @@ class GameSimulation(var world: WorldData) {
     return bonus
   }
 
-  fun currentBaseSprintSpeedMps(): Float = 4.2f * currentSpeedBonusMultiplier()
+  fun currentBaseSprintSpeedMps(): Float = 3.5f * currentSpeedBonusMultiplier()
 
-  fun currentWalkSpeedMps(): Float = 2.8f * currentSpeedBonusMultiplier()
+  fun currentWalkSpeedMps(): Float = 2.3f * currentSpeedBonusMultiplier()
 
   fun currentGridCellLabel(wx: Float = playerX, wz: Float = playerZ): String {
     val colIdx = (((wx + 240f) / 480f) * 8f).toInt().coerceIn(0, 7)
@@ -6696,7 +6696,7 @@ class GameSimulation(var world: WorldData) {
         startParkour(jumpParkour)
         return
       } else if (isGrounded && !inWater && !isStaggered) {
-        playerVelY = 3.95f
+        playerVelY = 3.45f
         isGrounded = false
         airPeakY = playerY
         airStartY = playerY
@@ -6706,8 +6706,8 @@ class GameSimulation(var world: WorldData) {
         jumpAnimNorm = 0.36f
         jumpVelYNorm = 1f
         if (mag > 0.14f) {
-          airborneLaunchVx = sin(playerYawRad) * 1.45f
-          airborneLaunchVz = cos(playerYawRad) * 1.45f
+          airborneLaunchVx = sin(playerYawRad) * 1.20f
+          airborneLaunchVz = cos(playerYawRad) * 1.20f
         }
       }
     }
@@ -6798,7 +6798,7 @@ class GameSimulation(var world: WorldData) {
           airStartY = playerY
         }
         val prevPlayerY = playerY
-        playerVelY -= 22.0f * dt
+        playerVelY -= 16.5f * dt
         playerY += playerVelY * dt
         // Overhead ceiling collision under flat factory upper floors so jumping NEVER clips upstairs (stairs only!)
         if (playerVelY > 0f) {

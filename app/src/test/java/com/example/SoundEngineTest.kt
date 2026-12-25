@@ -177,10 +177,10 @@ class SoundEngineTest {
   }
 
   @Test
-  fun playerFootstepsSyncAlternatingLeftRightToWalkCycleAndDefaultIsSunset() {
+  fun playerFootstepsSyncAlternatingLeftRightToWalkCycleAndDefaultIsDaylight() {
     val world = com.example.game.world.WorldBuilder.buildKeyBayside()
     val sim = com.example.game.state.GameSimulation(world)
-    assertEquals(com.example.game.state.TimeOfDayPreset.SUNSET, sim.timePreset)
+    assertEquals(com.example.game.state.TimeOfDayPreset.DAYLIGHT, sim.timePreset)
 
     val steps = mutableListOf<Boolean>()
     sim.resetToSpawn()
