@@ -498,12 +498,12 @@ fun FreeFireSettingsOverlay(
                   onResetSensitivity = {
                     onUpdateSettings(
                       settingsData.copy(
-                        generalSens = 130,
+                        generalSens = 90,
                         redDotSens = 88,
                         scope2xSens = 80,
                         scope4xSens = 72,
                         sniperSens = 60,
-                        freeLookSens = 105,
+                        freeLookSens = 75,
                         gyroscopeSens = 0,
                       )
                     )

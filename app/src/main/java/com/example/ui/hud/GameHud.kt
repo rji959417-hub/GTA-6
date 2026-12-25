@@ -476,8 +476,8 @@ fun ViceHorizonScreen(
       Box(
         modifier =
           Modifier.fillMaxSize().pointerInput(Unit) {
-            val slop = viewConfiguration.touchSlop * 0.25f
-            val dpiLookScale = (2.4f / density.coerceAtLeast(1.0f)).coerceIn(1.0f, 2.2f)
+            val slop = viewConfiguration.touchSlop * 0.35f
+            val dpiLookScale = (1.8f / density.coerceAtLeast(1.0f)).coerceIn(0.70f, 1.35f)
             awaitEachGesture {
               val down = awaitFirstDown(requireUnconsumed = true)
               if (

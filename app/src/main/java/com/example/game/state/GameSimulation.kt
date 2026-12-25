@@ -983,16 +983,14 @@ class GameSimulation(var world: WorldData) {
         abs(effFireDragX) > 0.05f ||
         abs(effFireDragY) > 0.05f
     ) {
-      val swipeMag = hypot(dYaw, dPitch)
-      val swipeAccel = if (isScoped) 1.0f else (1.0f + (swipeMag / 55f).coerceAtMost(0.65f))
-      val yawSensitivity = (if (isScoped) 0.0038f else 0.0115f) * baseSensScale * swipeAccel
-      val pitchSensitivity = (if (isScoped) 0.0030f else 0.0085f) * baseSensScale * swipeAccel
-      val fireYawGain = (if (isScoped) 0.0032f else 0.0062f) * activeSens
+      val yawSensitivity = (if (isScoped) 0.0024f else 0.0052f) * baseSensScale
+      val pitchSensitivity = (if (isScoped) 0.0020f else 0.0045f) * baseSensScale
+      val fireYawGain = (if (isScoped) 0.0022f else 0.0040f) * activeSens
       val firePitchGain =
         (if (effFireDragY < 0f) {
-          if (isScoped) 0.0012f else 0.0018f
+          if (isScoped) 0.0010f else 0.0015f
         } else {
-          if (isScoped) 0.0032f else 0.0068f
+          if (isScoped) 0.0024f else 0.0048f
         }) * activeSens
 
       camYawRad = normalizeAngleRad(camYawRad - dYaw * yawSensitivity - effFireDragX * fireYawGain)
@@ -1040,8 +1038,8 @@ class GameSimulation(var world: WorldData) {
 
     val (flYaw, flPitch) = input.consumeFreeLookDelta()
     if (input.freeLookActive) {
-      freeLookOffsetYawRad = normalizeAngleRad(freeLookOffsetYawRad - flYaw * 0.0105f)
-      freeLookOffsetPitchRad = (freeLookOffsetPitchRad + flPitch * 0.0070f).coerceIn(-0.85f, 0.65f)
+      freeLookOffsetYawRad = normalizeAngleRad(freeLookOffsetYawRad - flYaw * 0.0055f)
+      freeLookOffsetPitchRad = (freeLookOffsetPitchRad + flPitch * 0.0038f).coerceIn(-0.85f, 0.65f)
     } else {
       val springAlpha = (1f - exp(-11f * dt)).coerceIn(0f, 1f)
       freeLookOffsetYawRad = lerpAngleRad(freeLookOffsetYawRad, 0f, springAlpha)
