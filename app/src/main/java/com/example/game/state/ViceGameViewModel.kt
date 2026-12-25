@@ -91,6 +91,9 @@ class ViceGameViewModel(
     simulation.onCarHornAudio = { isPlayer, x, y, z ->
       soundEngine.playCarHorn(isPlayer, x, y, z)
     }
+    simulation.onPlayerFootstepAudio = { _, _, _, isLeftFoot, speedNorm, isSprinting, isCrouching, isProne ->
+      soundEngine.playPlayerFootstep(isLeftFoot, speedNorm, isSprinting, isCrouching, isProne)
+    }
     simulation.onEconomyChanged = {
       val snap = simulation.snapshotHud(isMuted = soundEngine.isMuted)
       lastSavedCash = snap.playerCash

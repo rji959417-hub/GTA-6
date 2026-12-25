@@ -175,4 +175,37 @@ class SoundEngineTest {
     assertEquals(1f, AudioRuleMath.computeCompressorGainLinear(0.01f, comp), 0.001f)
     assertTrue(AudioRuleMath.computeCompressorGainLinear(0.95f, comp) < 0.65f)
   }
+
+  @Test
+  fun playerFootstepsSyncAlternatingLeftRightToWalkCycleAndDefaultIsSunset() {
+    val world = com.example.game.world.WorldBuilder.buildKeyBayside()
+    val sim = com.example.game.state.GameSimulation(world)
+    assertEquals(com.example.game.state.TimeOfDayPreset.SUNSET, sim.timePreset)
+
+    val steps = mutableListOf<Boolean>()
+    sim.resetToSpawn()
+    sim.isPlaying = true
+    sim.onPlayerFootstepAudio = { _, _, _, isLeft, _, _, _, _ -> steps += isLeft }
+
+    // Walk forward steadily for ~2.5s so multiple foot plants trigger
+    sim.input.moveY = 1f
+    sim.input.sprintHeld = true
+    repeat(150) {
+      sim.step(1f / 60f)
+    }
+    assertTrue("Expected multiple synchronized footsteps while running, got ${steps.size}", steps.size >= 4)
+    for (i in 1 until steps.size) {
+      assertTrue("Footsteps should alternate left/right on each stride strike", steps[i] != steps[i - 1])
+    }
+
+    // Stop moving — zero extra phantom footsteps should fire
+    val countAfterStop = steps.size
+    sim.input.moveY = 0f
+    sim.input.sprintHeld = false
+    repeat(30) {
+      sim.step(1f / 60f)
+    }
+    assertEquals("No extra footsteps should fire after stopping", countAfterStop, steps.size)
+  }
 }
+

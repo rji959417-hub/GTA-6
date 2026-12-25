@@ -95,7 +95,7 @@ class GameSimulation(var world: WorldData) {
   @Volatile var isGunShopOpen: Boolean = false
   @Volatile var isStyleShopOpen: Boolean = false
   @Volatile var isProfileScreenOpen: Boolean = false
-  @Volatile var timePreset: TimeOfDayPreset = TimeOfDayPreset.DAYLIGHT
+  @Volatile var timePreset: TimeOfDayPreset = TimeOfDayPreset.SUNSET
   @Volatile var cameraMode: CameraDistanceMode = CameraDistanceMode.STANDARD
   @Volatile var vehicleCameraMode: VehicleCameraMode = VehicleCameraMode.EXTERIOR
   @Volatile private var snapVehicleCamera: Boolean = false
@@ -108,6 +108,8 @@ class GameSimulation(var world: WorldData) {
   var onWaterSplashAudio: ((fallSpeed: Float, isPlayer: Boolean, x: Float, y: Float, z: Float) -> Unit)? = null
   var onEngineRevAudio: ((isPlayer: Boolean, x: Float, y: Float, z: Float, bypassCooldown: Boolean) -> Unit)? = null
   var onCarHornAudio: ((isPlayer: Boolean, x: Float, y: Float, z: Float) -> Unit)? = null
+  var onPlayerFootstepAudio: ((x: Float, y: Float, z: Float, isLeftFoot: Boolean, speedNorm: Float, isSprinting: Boolean, isCrouching: Boolean, isProne: Boolean) -> Unit)? = null
+  private var lastFootstepStrikeIndex: Int = Int.MIN_VALUE
   private var prevPlayerInWaterForAudio: Boolean = false
   private var prevVehicleInWaterId: String? = null
   private var prevAccelHeldForRev: Boolean = false
@@ -6630,6 +6632,7 @@ class GameSimulation(var world: WorldData) {
 
     if (inWater && mag > 0.08f) {
       playerWalkCycle += dt * (4.2f + playerSpeedNorm * 3.8f)
+      lastFootstepStrikeIndex = Int.MIN_VALUE
     } else if (isGrounded && !isRolling && stepMoved > 0.0005f) {
       val sprintBlend =
         if (sprinting) ((playerSpeedNorm - 0.58f) / 0.42f).coerceIn(0f, 1f)
@@ -6643,6 +6646,28 @@ class GameSimulation(var world: WorldData) {
           else -> 1.45f + sprintBlend * 0.75f
         }
       playerWalkCycle += (stepMoved / strideCycleMeters) * (2f * PI.toFloat())
+      // Match GlbGpuModel leg stance contact phase (heel strike at ~0.82*PI for L, ~1.82*PI for R)
+      val strikeIndex = kotlin.math.floor((playerWalkCycle - 0.82f * PI.toFloat()) / PI.toFloat()).toInt()
+      if (lastFootstepStrikeIndex == Int.MIN_VALUE) {
+        lastFootstepStrikeIndex = strikeIndex
+      } else if (strikeIndex > lastFootstepStrikeIndex) {
+        lastFootstepStrikeIndex = strikeIndex
+        if (isPlaying && activeVehicle == null && activeParkour == null && dropPhase == DropPhase.GROUND) {
+          val isLeftFoot = (strikeIndex and 1) == 0
+          onPlayerFootstepAudio?.invoke(
+            playerX,
+            playerY,
+            playerZ,
+            isLeftFoot,
+            playerSpeedNorm,
+            sprinting,
+            isSitting,
+            isCrawlingProne,
+          )
+        }
+      }
+    } else if (!isGrounded || isRolling || inWater || playerSpeedNorm < 0.05f) {
+      lastFootstepStrikeIndex = Int.MIN_VALUE
     }
 
     if (stepMoved > 0.001f) {
@@ -8567,6 +8592,7 @@ class GameSimulation(var world: WorldData) {
     airborneLaunchVz = 0f
     camLandingDipY = 0f
     camImpactShake = 0f
+    lastFootstepStrikeIndex = Int.MIN_VALUE
     playerX = world.playerSpawnX
     playerY = computeGroundHeight(world.playerSpawnX, world.playerSpawnZ, 0f)
     playerZ = world.playerSpawnZ

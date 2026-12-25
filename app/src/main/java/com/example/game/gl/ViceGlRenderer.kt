@@ -173,6 +173,8 @@ class ViceGlRenderer(
   private lateinit var shadowShader: ShaderProgram
   private lateinit var skyShader: ShaderProgram
   private lateinit var waterShader: ShaderProgram
+  private var sunFlareShader: ShaderProgram? = null
+  private var sunFlareQuadMesh: Mesh? = null
 
   private lateinit var boxMesh: Mesh
   private lateinit var cylinderMesh: Mesh
@@ -382,7 +384,11 @@ class ViceGlRenderer(
   private val sunColor = FloatArray(3)
   private val skyZenith = FloatArray(3)
   private val skyHorizon = FloatArray(3)
-  private var nightFactor = 0.15f
+  private var nightFactor = 0.12f
+  private var sunsetFactor = 1.0f
+  private var sunFlareVisibility = 0.0f
+  private val sunProjVec = FloatArray(4)
+  private val sunViewVec = FloatArray(4)
 
   private val playerAppearance = CartoonPresets.PLAYER_HERO
   private val lobbyRingGold = floatArrayOf(1.0f, 0.78f, 0.24f)
@@ -493,6 +499,20 @@ class ViceGlRenderer(
         ShaderProgram(ViceShaders.SKY_VERTEX, ViceShaders.SKY_FRAGMENT_FALLBACK)
       }
     skyMesh = MeshBuilder.createSphere(rings = 16, sectors = 24, inverted = true)
+    sunFlareShader?.release()
+    sunFlareShader = ShaderProgram(ViceShaders.SUN_FLARE_VERTEX, ViceShaders.SUN_FLARE_FRAGMENT).takeIf { it.programId != 0 }
+    sunFlareQuadMesh?.release()
+    sunFlareQuadMesh =
+      Mesh(
+        vertices =
+          floatArrayOf(
+            -1f, -1f, 0f, 0f, 0f, 1f, 0f, 0f,
+             1f, -1f, 0f, 0f, 0f, 1f, 1f, 0f,
+             1f,  1f, 0f, 0f, 0f, 1f, 1f, 1f,
+            -1f,  1f, 0f, 0f, 0f, 1f, 0f, 1f,
+          ),
+        indices = shortArrayOf(0, 1, 2, 0, 2, 3),
+      )
     skyReady = true
   }
 
@@ -1553,6 +1573,7 @@ class ViceGlRenderer(
             drawWorldOpaque()
             drawWater()
             drawGlassWindowsAndWindshields()
+            drawSunBloomAndLensFlare(dt)
           }
         }
       }
@@ -1591,11 +1612,18 @@ class ViceGlRenderer(
   private fun updateAtmosphere() {
     when (sim.timePreset) {
       TimeOfDayPreset.SUNSET -> {
-        setVec3(sunDir, -0.72f, 0.34f, -0.60f)
-        setVec3(sunColor, 1.00f, 0.68f, 0.44f)
-        setVec3(skyZenith, 0.16f, 0.10f, 0.36f)
-        setVec3(skyHorizon, 0.96f, 0.43f, 0.38f)
-        nightFactor = 0.18f
+        // Subtle dynamic golden-hour solar arc drift so shadows, clouds, and ocean reflections feel alive
+        val arc = sin(sim.worldTimeSec * 0.045f)
+        val sx = -0.78f + arc * 0.14f
+        val sy = 0.21f + (arc * 0.5f + 0.5f) * 0.06f
+        val sz = -0.58f - arc * 0.10f
+        val invLen = 1f / kotlin.math.sqrt(sx * sx + sy * sy + sz * sz).coerceAtLeast(1e-4f)
+        setVec3(sunDir, sx * invLen, sy * invLen, sz * invLen)
+        setVec3(sunColor, 1.00f, 0.62f, 0.30f)
+        setVec3(skyZenith, 0.13f, 0.11f, 0.34f)
+        setVec3(skyHorizon, 0.99f, 0.44f, 0.28f)
+        nightFactor = 0.12f
+        sunsetFactor = 1.0f
       }
       TimeOfDayPreset.DAYLIGHT -> {
         setVec3(sunDir, -0.34f, 0.86f, -0.36f)
@@ -1603,6 +1631,7 @@ class ViceGlRenderer(
         setVec3(skyZenith, 0.10f, 0.42f, 0.78f)
         setVec3(skyHorizon, 0.64f, 0.77f, 0.88f)
         nightFactor = 0.0f
+        sunsetFactor = 0.0f
       }
       TimeOfDayPreset.NEON_NIGHT -> {
         setVec3(sunDir, 0.42f, 0.52f, -0.74f)
@@ -1610,6 +1639,7 @@ class ViceGlRenderer(
         setVec3(skyZenith, 0.03f, 0.02f, 0.10f)
         setVec3(skyHorizon, 0.25f, 0.09f, 0.30f)
         nightFactor = 0.90f
+        sunsetFactor = 0.0f
       }
     }
     val storm = sim.livingWorld.weatherMode.stormFactor
@@ -1643,11 +1673,124 @@ class ViceGlRenderer(
     GLES20.glUniform3fv(skyShader.loc("uSunColor"), 1, sunColor, 0)
     GLES20.glUniform1f(skyShader.loc("uTime"), sim.worldTimeSec)
     GLES20.glUniform1f(skyShader.loc("uNightFactor"), nightFactor)
+    val uSkySunset = skyShader.loc("uSunsetFactor")
+    if (uSkySunset >= 0) {
+      GLES20.glUniform1f(uSkySunset, sunsetFactor)
+    }
 
     skyMesh.draw()
 
     GLES20.glDepthFunc(GLES20.GL_LESS)
     GLES20.glDepthMask(true)
+  }
+
+  private fun computeSunOcclusion(): Float {
+    if (sunDir[1] <= 0.015f) return 0f
+    val camX = sim.camPos.x
+    val camY = sim.camPos.y
+    val camZ = sim.camPos.z
+    val dx = sunDir[0]
+    val dy = sunDir[1]
+    val dz = sunDir[2]
+
+    // Fast horizon & terrain ray-march occlusion (6 samples out to 240m)
+    val terrainSteps = floatArrayOf(14f, 34f, 68f, 115f, 175f, 240f)
+    for (dist in terrainSteps) {
+      val sx = camX + dx * dist
+      val sy = camY + dy * dist
+      val sz = camZ + dz * dist
+      if (TerrainHeightfield.elevationAt(sx, sz) > sy + 1.1f) {
+        return 0f
+      }
+    }
+
+    // Check nearby tall static buildings/cover between camera and sun
+    val maxCheckDist = 72f
+    for (box in sim.world.staticBoxes) {
+      if (box.surface == MaterialSurface.WATER || box.sy < 2.2f) continue
+      val toX = box.cx - camX
+      val toY = box.cy - camY
+      val toZ = box.cz - camZ
+      val proj = toX * dx + toY * dy + toZ * dz
+      if (proj < 1.5f || proj > maxCheckDist) continue
+      val px = camX + dx * proj - box.cx
+      val py = camY + dy * proj - box.cy
+      val pz = camZ + dz * proj - box.cz
+      val halfX = box.sx * 0.52f
+      val halfY = box.sy * 0.52f
+      val halfZ = box.sz * 0.52f
+      if (abs(px) <= halfX && abs(py) <= halfY && abs(pz) <= halfZ) {
+        return 0f
+      }
+    }
+    return 1f
+  }
+
+  private fun drawSunBloomAndLensFlare(dt: Float) {
+    val shader = sunFlareShader ?: return
+    val quad = sunFlareQuadMesh ?: return
+    if (shader.programId == 0 || viewWidth <= 0 || viewHeight <= 0) return
+    val stormAtten = (1f - sim.livingWorld.weatherMode.stormFactor * 0.85f).coerceIn(0f, 1f)
+    val baseStrength =
+      when {
+        sunsetFactor > 0.5f -> 0.88f
+        nightFactor > 0.5f -> 0.0f
+        else -> 0.42f
+      } * stormAtten
+
+    var targetVis = 0f
+    var sunUvX = 0.5f
+    var sunUvY = 0.5f
+    if (baseStrength > 0.01f) {
+      System.arraycopy(viewMat, 0, skyViewMat, 0, 16)
+      skyViewMat[12] = 0f
+      skyViewMat[13] = 0f
+      skyViewMat[14] = 0f
+      sunViewVec[0] = sunDir[0]
+      sunViewVec[1] = sunDir[1]
+      sunViewVec[2] = sunDir[2]
+      sunViewVec[3] = 1f
+      Matrix.multiplyMV(sunProjVec, 0, skyViewMat, 0, sunViewVec, 0)
+      val inFront = sunProjVec[2] < -0.05f
+      if (inFront) {
+        Matrix.multiplyMV(sunProjVec, 0, projMat, 0, sunProjVec, 0)
+        val w = sunProjVec[3]
+        if (w > 0.001f) {
+          val ndcX = sunProjVec[0] / w
+          val ndcY = sunProjVec[1] / w
+          sunUvX = ndcX * 0.5f + 0.5f
+          sunUvY = ndcY * 0.5f + 0.5f
+          val edgeDistX = (abs(ndcX) - 1.0f).coerceAtLeast(0f)
+          val edgeDistY = (abs(ndcY) - 1.0f).coerceAtLeast(0f)
+          val frustumFade = (1f - maxOf(edgeDistX, edgeDistY) * 1.4f).coerceIn(0f, 1f)
+          if (frustumFade > 0.01f) {
+            targetVis = frustumFade * computeSunOcclusion()
+          }
+        }
+      }
+    }
+
+    val smoothRate = (1f - kotlin.math.exp(-dt * 9.0f)).coerceIn(0.05f, 1f)
+    sunFlareVisibility += (targetVis - sunFlareVisibility) * smoothRate
+    val intensity = sunFlareVisibility * baseStrength
+    if (intensity <= 0.003f) return
+
+    GLES20.glDisable(GLES20.GL_DEPTH_TEST)
+    GLES20.glDepthMask(false)
+    GLES20.glEnable(GLES20.GL_BLEND)
+    GLES20.glBlendFunc(GLES20.GL_ONE, GLES20.GL_ONE)
+
+    shader.use()
+    GLES20.glUniform2f(shader.loc("uSunScreenPos"), sunUvX, sunUvY)
+    GLES20.glUniform1f(shader.loc("uAspect"), viewWidth.toFloat() / viewHeight.toFloat().coerceAtLeast(1f))
+    GLES20.glUniform1f(shader.loc("uIntensity"), intensity)
+    GLES20.glUniform1f(shader.loc("uSunsetFactor"), sunsetFactor)
+    GLES20.glUniform3fv(shader.loc("uSunColor"), 1, sunColor, 0)
+    quad.draw()
+
+    GLES20.glDisable(GLES20.GL_BLEND)
+    GLES20.glDepthMask(true)
+    GLES20.glEnable(GLES20.GL_DEPTH_TEST)
   }
 
   private fun renderShadowCasters(uLightMvp: Int, uWind: Int) {
@@ -4765,6 +4908,10 @@ class ViceGlRenderer(
     GLES20.glUniform3fv(waterShader.loc("uSunColor"), 1, sunColor, 0)
     GLES20.glUniform3fv(waterShader.loc("uSkyZenith"), 1, skyZenith, 0)
     GLES20.glUniform3fv(waterShader.loc("uSkyHorizon"), 1, skyHorizon, 0)
+    val uWaterSunset = waterShader.loc("uSunsetFactor")
+    if (uWaterSunset >= 0) {
+      GLES20.glUniform1f(uWaterSunset, sunsetFactor)
+    }
     GLES20.glUniform1f(waterShader.loc("uWeatherStorm"), sim.livingWorld.weatherMode.stormFactor)
     GLES20.glUniform1f(waterShader.loc("uLightning"), sim.livingWorld.lightningFlash)
 
@@ -5206,6 +5353,10 @@ class ViceGlRenderer(
     GLES20.glUniform3fv(worldShader.loc("uSkyZenith"), 1, skyZenith, 0)
     GLES20.glUniform3fv(worldShader.loc("uSkyHorizon"), 1, skyHorizon, 0)
     GLES20.glUniform1f(worldShader.loc("uNightFactor"), nightFactor)
+    val uWorldSunset = worldShader.loc("uSunsetFactor")
+    if (uWorldSunset >= 0) {
+      GLES20.glUniform1f(uWorldSunset, sunsetFactor)
+    }
 
     val car = sim.activeVehicle ?: sim.vehicles.firstOrNull()
     if (car != null && (sim.activeVehicle != null || nightFactor > 0.1f)) {

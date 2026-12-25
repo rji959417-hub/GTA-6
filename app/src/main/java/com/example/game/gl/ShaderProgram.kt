@@ -122,6 +122,7 @@ uniform vec3 uSkyHorizon;
 uniform vec3 uSunColor;
 uniform float uTime;
 uniform float uNightFactor;
+uniform float uSunsetFactor;
 
 vec3 toLinear(vec3 c) {
   return pow(max(c, vec3(0.0001)), vec3(2.2));
@@ -158,8 +159,9 @@ float noise2(vec2 p) {
 }
 
 float fbmClouds(vec2 p) {
-  float sum = noise2(p) * 0.62;
-  sum += noise2(p * 2.13 + vec2(7.3, 4.1)) * 0.38;
+  float sum = noise2(p) * 0.56;
+  sum += noise2(p * 2.13 + vec2(7.3, 4.1)) * 0.29;
+  sum += noise2(p * 4.27 - vec2(2.6, 5.4)) * 0.15;
   return sum;
 }
 
@@ -169,49 +171,86 @@ void main() {
   vec3 skyZLin = toLinear(uSkyZenith);
   vec3 skyHLin = toLinear(uSkyHorizon);
   vec3 sunLin = toLinear(uSunColor);
+  float sunsetF = clamp(uSunsetFactor, 0.0, 1.0);
 
   float h = clamp(dir.y, 0.0001, 1.0);
-  // Crisp coastal daytime sky curve + airy bright blue-white horizon haze band
-  vec3 sky = mix(skyHLin, skyZLin, pow(h, 0.54));
+  // Base coastal sky gradient
+  vec3 skyDay = mix(skyHLin, skyZLin, pow(h, 0.54));
   float horizonBand = exp(-abs(dir.y) * 8.2);
-  sky += skyHLin * horizonBand * 0.28;
+  skyDay += skyHLin * horizonBand * 0.28;
 
-  // Mie forward solar halo + HDR solar disc
+  // Dynamic 4-stop golden-hour sunset gradient: molten gold horizon -> coral/rose -> plum/magenta -> deep indigo zenith
+  float sunAzDot = max(dot(normalize(vec2(dir.x, dir.z) + vec2(1e-5)), normalize(vec2(sunDirN.x, sunDirN.z) + vec2(1e-5))), 0.0);
+  vec3 sunsetGold = vec3(1.55, 0.52, 0.10);
+  vec3 sunsetCoral = vec3(0.96, 0.24, 0.16);
+  vec3 sunsetRose = vec3(0.54, 0.14, 0.28);
+  vec3 sunsetIndigo = vec3(0.032, 0.038, 0.155);
+  vec3 horizonTint = mix(sunsetCoral, sunsetGold, pow(sunAzDot, 2.2) * 0.88);
+  vec3 lowToMid = mix(horizonTint, sunsetRose, smoothstep(0.02, 0.28, h));
+  vec3 skySunset = mix(lowToMid, sunsetIndigo, smoothstep(0.18, 0.82, h));
+  // Glowing atmospheric Rayleigh scattering band hugging the sunset horizon
+  float warmRim = exp(-abs(dir.y) * 6.8) * (0.35 + 0.85 * pow(sunAzDot, 2.6));
+  skySunset += vec3(1.35, 0.44, 0.09) * warmRim * 0.58;
+  // Subtle anti-solar Belt of Venus violet-pink band opposite the sun
+  float antiSunDot = max(dot(normalize(vec2(dir.x, dir.z) + vec2(1e-5)), -normalize(vec2(sunDirN.x, sunDirN.z) + vec2(1e-5))), 0.0);
+  skySunset += vec3(0.32, 0.12, 0.34) * exp(-abs(dir.y - 0.08) * 9.0) * pow(antiSunDot, 2.0) * 0.45;
+
+  vec3 sky = mix(skyDay, skySunset, sunsetF);
+
+  // Mie forward solar halo + HDR blooming solar disc
   float sunDot = max(dot(dir, sunDirN), 0.0001);
-  float mieHalo = pow(sunDot, 6.0) * 0.44 + pow(sunDot, 38.0) * 1.05;
-  sky += sunLin * mieHalo * (1.0 - uNightFactor * 0.55);
-  float sunDisc = smoothstep(0.9972, 0.9991, sunDot);
-  sky = mix(sky, sunLin * 4.2 + vec3(1.1), sunDisc * (1.0 - uNightFactor * 0.72));
+  float mieDay = pow(sunDot, 6.0) * 0.44 + pow(sunDot, 38.0) * 1.05;
+  float mieSunset = pow(sunDot, 4.5) * 0.72 + pow(sunDot, 22.0) * 1.35 + pow(sunDot, 110.0) * 2.1;
+  sky += sunLin * mix(mieDay, mieSunset, sunsetF) * (1.0 - uNightFactor * 0.55);
+  float discRadius = mix(0.9972, 0.9958, sunsetF);
+  float discSoft = mix(0.9991, 0.9986, sunsetF);
+  float sunDisc = smoothstep(discRadius, discSoft, sunDot);
+  vec3 coreTint = mix(sunLin * 4.2 + vec3(1.1), vec3(4.8, 2.9, 1.25), sunsetF);
+  sky = mix(sky, coreTint, sunDisc * (1.0 - uNightFactor * 0.72));
 
   // Below horizon ocean/mist bounce matching horizon seamlessly
   if (dir.y < 0.0) {
-    vec3 lowerBounce = mix(skyHLin * 0.72, vec3(0.06, 0.14, 0.22), clamp(-dir.y * 2.4, 0.0, 1.0));
+    vec3 lowerDay = mix(skyHLin * 0.72, vec3(0.06, 0.14, 0.22), clamp(-dir.y * 2.4, 0.0, 1.0));
+    vec3 lowerSunset = mix(horizonTint * 0.62, vec3(0.08, 0.04, 0.11), clamp(-dir.y * 2.2, 0.0, 1.0));
+    vec3 lowerBounce = mix(lowerDay, lowerSunset, sunsetF);
     sky = mix(sky, lowerBounce, clamp(-dir.y * 3.8, 0.0, 1.0));
   }
 
-  // Airy high-altitude white cloud wisps & sunlit cumulus matching daytime coastal sky
+  // Drifting volumetric-style clouds with dramatic golden-orange rims & violet underbellies at sunset
   if (dir.y > 0.015) {
-    vec2 cloudUv = dir.xz / (dir.y + 0.20) * 1.28 + vec2(uTime * 0.0085, uTime * 0.0038);
+    float drift = uTime * 0.0105;
+    vec2 cloudUv = dir.xz / (dir.y + 0.18) * 1.22 + vec2(drift, drift * 0.42);
+    vec2 cloudUvSun = cloudUv + normalize(sunDirN.xz + vec2(1e-5)) * 0.08;
     float density = fbmClouds(cloudUv);
-    float wisp = (density > 0.36) ? noise2(cloudUv * 2.1 + vec2(3.7, -1.9)) : density;
-    float combined = density * 0.72 + wisp * 0.28;
-    float cloudMask = smoothstep(0.51, 0.80, combined) * smoothstep(0.015, 0.18, dir.y);
-    float sunSilver = pow(sunDot, 3.0) * 0.70 + 0.30;
-    vec3 cloudShadow = mix(skyHLin * 0.95, vec3(0.78, 0.86, 0.94), 0.58);
-    vec3 cloudLit = sunLin * (1.42 * sunSilver) + skyHLin * 0.48 + vec3(0.32);
+    float densityToSun = fbmClouds(cloudUvSun);
+    float selfShade = clamp(0.55 + (density - densityToSun) * 2.6, 0.0, 1.0);
+    float cloudMask = smoothstep(0.47, 0.78, density) * smoothstep(0.015, 0.17, dir.y);
+    float sunSilver = pow(sunDot, 3.0) * 0.76 + 0.24;
+
+    vec3 dayShadow = mix(skyHLin * 0.95, vec3(0.78, 0.86, 0.94), 0.58);
+    vec3 dayLit = sunLin * (1.42 * sunSilver) + skyHLin * 0.48 + vec3(0.32);
+    vec3 dayCloud = mix(dayShadow, dayLit, smoothstep(0.46, 0.78, density) * 0.76 + sunSilver * 0.24);
+
+    vec3 sunsetShadow = mix(vec3(0.16, 0.075, 0.22), vec3(0.38, 0.12, 0.20), pow(sunAzDot, 1.5));
+    vec3 sunsetLit = mix(vec3(1.15, 0.36, 0.16), vec3(2.35, 1.15, 0.34), pow(sunDot, 1.8) * 0.85 + 0.15);
+    float rimLight = smoothstep(0.35, 0.85, selfShade) * (0.45 + 0.55 * sunSilver);
+    vec3 sunsetCloud = mix(sunsetShadow, sunsetLit, clamp(rimLight, 0.0, 1.0));
+    sunsetCloud += vec3(1.6, 0.72, 0.20) * (1.0 - smoothstep(0.47, 0.66, density)) * pow(sunDot, 5.0) * 0.95;
+
     vec3 nightCloud = mix(skyZLin * 0.95, skyHLin * 0.75, 0.45);
-    vec3 dayCloud = mix(cloudShadow, cloudLit, smoothstep(0.46, 0.78, combined) * 0.76 + sunSilver * 0.24);
-    vec3 cloudCol = mix(dayCloud, nightCloud, clamp(uNightFactor * 1.1, 0.0, 1.0));
-    sky = mix(sky, cloudCol, cloudMask * mix(0.76, 0.52, uNightFactor));
+    vec3 litCloud = mix(dayCloud, sunsetCloud, sunsetF);
+    vec3 cloudCol = mix(litCloud, nightCloud, clamp(uNightFactor * 1.1, 0.0, 1.0));
+    sky = mix(sky, cloudCol, cloudMask * mix(0.78, 0.52, uNightFactor));
   }
 
-  // Twinkling stars & faint night sky glow
-  if (uNightFactor > 0.12 && dir.y > 0.06) {
-    vec2 starGrid = floor(dir.xz / (dir.y + 0.24) * 105.0);
+  // Twinkling stars (full night sky + faint high-zenith stars emerging at sunset)
+  float starVisibility = max(uNightFactor, sunsetF * 0.42 * smoothstep(0.34, 0.76, dir.y));
+  if (starVisibility > 0.10 && dir.y > 0.06) {
+    vec2 starGrid = floor(dir.xz / (dir.y + 0.24) * 110.0);
     float s = hash21(starGrid);
     if (s > 0.991) {
       float twinkle = 0.60 + 0.40 * sin(uTime * 3.1 + s * 62.0);
-      sky += vec3(0.85, 0.92, 1.0) * (1.45 * uNightFactor * twinkle * smoothstep(0.06, 0.35, dir.y));
+      sky += vec3(0.88, 0.92, 1.0) * (1.45 * starVisibility * twinkle * smoothstep(0.06, 0.35, dir.y));
     }
   }
 
@@ -287,6 +326,7 @@ uniform vec3 uSunColor;
 uniform vec3 uSkyZenith;
 uniform vec3 uSkyHorizon;
 uniform float uNightFactor;
+uniform float uSunsetFactor;
 
 uniform vec3 uHeadlightPos;
 uniform vec3 uHeadlightDir;
@@ -415,16 +455,22 @@ vec3 fresnelSchlickRoughness(float cosTheta, vec3 F0, float roughness) {
   return F0 + (max(vec3(1.0 - roughness), F0) - F0) * pow(clamp(1.0 - cosTheta, 0.0, 1.0), 5.0);
 }
 
-vec3 sampleEnvRadiance(vec3 R, float roughness, vec3 sunDirN, vec3 sunLin, vec3 skyZLin, vec3 skyHLin, float nightF) {
+vec3 sampleEnvRadiance(vec3 R, float roughness, vec3 sunDirN, vec3 sunLin, vec3 skyZLin, vec3 skyHLin, float nightF, float sunsetF) {
   float h = clamp(R.y, -1.0, 1.0);
-  vec3 skyCol = mix(skyHLin, skyZLin, pow(clamp(h, 0.0, 1.0), 0.55));
+  vec3 skyDay = mix(skyHLin, skyZLin, pow(clamp(h, 0.0, 1.0), 0.55));
+  float azDot = max(dot(normalize(vec2(R.x, R.z) + vec2(1e-5)), normalize(vec2(sunDirN.x, sunDirN.z) + vec2(1e-5))), 0.0);
+  vec3 sHor = mix(vec3(0.95, 0.25, 0.16), vec3(1.50, 0.52, 0.12), pow(azDot, 2.2) * 0.85);
+  vec3 sMid = vec3(0.50, 0.14, 0.28);
+  vec3 sZen = vec3(0.04, 0.04, 0.16);
+  vec3 skySunset = mix(mix(sHor, sMid, smoothstep(0.02, 0.30, clamp(h, 0.0, 1.0))), sZen, smoothstep(0.20, 0.82, clamp(h, 0.0, 1.0)));
+  vec3 skyCol = mix(skyDay, skySunset, sunsetF);
   vec3 groundCol = mix(skyHLin * 0.36, vec3(0.07, 0.065, 0.055), clamp(-h * 2.0, 0.0, 1.0));
   vec3 env = (h >= 0.0) ? skyCol : mix(skyHLin * 0.72, groundCol, clamp(-h * 3.0, 0.0, 1.0));
 
   // Roughness-broadened sun reflection lobe from skybox
   float sunCos = max(dot(normalize(R), sunDirN), 0.0);
   float lobeExp = mix(110.0, 4.0, clamp(roughness * roughness, 0.0, 1.0));
-  float lobeEnergy = mix(1.45, 0.14, roughness);
+  float lobeEnergy = mix(1.45, 0.14, roughness) * (1.0 + sunsetF * 0.55);
   env += sunLin * pow(sunCos, lobeExp) * lobeEnergy * (1.0 - nightF * 0.55);
   return env;
 }
@@ -723,8 +769,9 @@ void main() {
   vec3 ambientDiffuse = kD_env * albedoLin * envIrradiance * cavityAO;
 
   vec3 R = reflect(-V, N);
-  vec3 envRad = sampleEnvRadiance(R, roughness, L, sunLin, skyZLin, skyHLin, uNightFactor);
-  float envSpecWeight = (uMaterialType == 10) ? 1.18 : mix(0.76, 0.16, roughness * roughness);
+  float sunsetF = clamp(uSunsetFactor, 0.0, 1.0);
+  vec3 envRad = sampleEnvRadiance(R, roughness, L, sunLin, skyZLin, skyHLin, uNightFactor, sunsetF);
+  float envSpecWeight = (uMaterialType == 10) ? (1.18 + sunsetF * 0.38) : mix(0.76, 0.16, roughness * roughness) * (1.0 + sunsetF * 0.25);
   vec3 ambientSpec = F_env * envRad * envSpecWeight * mix(0.50, 1.0, shadow * 0.4 + 0.6);
 
   // Subtle Free Fire-inspired Fresnel rim highlight for crisp character, weapon, and supercar silhouettes
@@ -836,6 +883,7 @@ uniform vec3 uSunColor;
 uniform vec3 uSkyZenith;
 uniform vec3 uSkyHorizon;
 uniform vec3 uWaterTint;
+uniform float uSunsetFactor;
 uniform float uIsOcean;
 uniform float uMapId;
 uniform float uWeatherStorm;
@@ -901,8 +949,16 @@ void main() {
   vec3 sunLin = toLinear(uSunColor);
 
   float NdotV = max(dot(N, V), 0.001);
-  float fresnel = 0.03 + 0.92 * pow(1.0 - NdotV, 4.2);
-  vec3 skyReflect = mix(skyHLin, skyZLin, pow(clamp(R.y, 0.0, 1.0), 0.60)) + vec3(uLightning * 0.65);
+  float sunsetF = clamp(uSunsetFactor, 0.0, 1.0);
+  float fresnel = 0.03 + 0.92 * pow(1.0 - NdotV, mix(4.2, 3.6, sunsetF));
+  vec3 skyReflectDay = mix(skyHLin, skyZLin, pow(clamp(R.y, 0.0, 1.0), 0.60));
+  float refAzDot = max(dot(normalize(vec2(R.x, R.z) + vec2(1e-5)), normalize(vec2(L.x, L.z) + vec2(1e-5))), 0.0);
+  vec3 refHor = mix(vec3(0.96, 0.26, 0.17), vec3(1.55, 0.56, 0.12), pow(refAzDot, 2.2) * 0.88);
+  vec3 refMid = vec3(0.52, 0.15, 0.29);
+  vec3 refZen = vec3(0.035, 0.04, 0.155);
+  vec3 skyReflectSunset = mix(mix(refHor, refMid, smoothstep(0.02, 0.28, clamp(R.y, 0.0, 1.0))), refZen, smoothstep(0.18, 0.80, clamp(R.y, 0.0, 1.0)));
+  skyReflectSunset += vec3(1.35, 0.52, 0.12) * exp(-abs(R.y) * 5.2) * pow(refAzDot, 3.2) * 0.65;
+  vec3 skyReflect = mix(skyReflectDay, skyReflectSunset, sunsetF) + vec3(uLightning * 0.65);
 
   vec3 baseWater = toLinear(uWaterTint);
   if (uIsOcean > 0.5) {
@@ -925,13 +981,17 @@ void main() {
     float shoreFoam = (1.0 - smoothstep(0.0, 5.5, abs(distIsland))) * (0.35 + 0.25 * sin(uTime * 2.1 + vWorldPos.x * 0.08));
     // Rich deep-sea blue transitioning smoothly into calm coastal turquoise near the island cliffs
     baseWater = mix(vec3(0.012, 0.075, 0.165), vec3(0.028, 0.30, 0.42), shallow);
-    baseWater += vec3(0.55, 0.78, 0.88) * clamp(shoreFoam * 0.55, 0.0, 0.28);
+    vec3 foamTint = mix(vec3(0.55, 0.78, 0.88), vec3(1.05, 0.72, 0.48), sunsetF * 0.72);
+    baseWater += foamTint * clamp(shoreFoam * 0.55, 0.0, 0.30);
   }
 
   vec3 H = normalize(L + V);
-  float sparkle = pow(max(dot(N, H), 0.0001), 160.0) * (1.25 - uWeatherStorm * 0.65) * (0.25 + 0.75 * waveDetail);
-  vec3 colorLin = mix(baseWater, skyReflect, clamp(fresnel * 0.68 + 0.08, 0.0, 0.82));
-  colorLin += sunLin * sparkle;
+  float NdotH = max(dot(N, H), 0.0001);
+  float sparkleTight = pow(NdotH, 210.0) * (1.45 - uWeatherStorm * 0.65) * (0.30 + 0.70 * waveDetail);
+  float glitterPath = pow(NdotH, 28.0) * (0.32 + 0.85 * sunsetF) * (1.0 - uWeatherStorm * 0.70);
+  float sparkle = sparkleTight + glitterPath;
+  vec3 colorLin = mix(baseWater, skyReflect, clamp(fresnel * mix(0.68, 0.82, sunsetF) + 0.08, 0.0, 0.88));
+  colorLin += mix(sunLin, vec3(1.9, 0.88, 0.28), sunsetF * 0.65) * sparkle;
   colorLin += vec3(0.62, 0.86, 1.0) * clamp(rip * 0.45, 0.0, 0.55);
 
   // Seamless atmospheric horizon mist starting well outside the island edge
@@ -1292,6 +1352,113 @@ void main() {
   mapped = clamp(mix(vec3(luma), mapped, 1.08), 0.0, 1.0);
   outColor = vec4(toSrgb(mapped), 1.0);
 ${if (useLogDepth) "  if (uLogDepthBufFC > 0.0) {\n    gl_FragDepth = log2(max(1e-6, vFragDepth)) * uLogDepthBufFC * 0.5;\n  }" else ""}
+}
+"""
+
+  const val SUN_FLARE_VERTEX =
+    """attribute vec3 aPos;
+attribute vec2 aUv;
+varying vec2 vUv;
+void main() {
+  vUv = aUv;
+  gl_Position = vec4(aPos.xy, 0.0, 1.0);
+}
+"""
+
+  const val SUN_FLARE_FRAGMENT =
+    """#ifdef GL_FRAGMENT_PRECISION_HIGH
+precision highp float;
+#else
+precision mediump float;
+#endif
+varying vec2 vUv;
+uniform vec2 uSunScreenPos;
+uniform float uAspect;
+uniform float uIntensity;
+uniform float uSunsetFactor;
+uniform vec3 uSunColor;
+
+float hexBokeh(vec2 p, float r) {
+  p = abs(p);
+  float d = max(dot(p, vec2(0.866025, 0.5)), p.y);
+  return 1.0 - smoothstep(r * 0.72, r, d);
+}
+
+float softGhost(vec2 uv, vec2 pos, float aspect, float radius, float soft) {
+  vec2 d = uv - pos;
+  d.x *= aspect;
+  float len = length(d);
+  return smoothstep(radius + soft, radius * 0.15, len);
+}
+
+float softRing(vec2 uv, vec2 pos, float aspect, float radius, float width) {
+  vec2 d = uv - pos;
+  d.x *= aspect;
+  float band = abs(length(d) - radius);
+  return exp(-(band * band) / max(width * width, 0.00001));
+}
+
+void main() {
+  if (uIntensity <= 0.002) {
+    gl_FragColor = vec4(0.0);
+    return;
+  }
+  vec2 toSun = vUv - uSunScreenPos;
+  vec2 toSunA = vec2(toSun.x * uAspect, toSun.y);
+  float dist = length(toSunA);
+
+  vec3 warmGold = mix(uSunColor, vec3(1.0, 0.56, 0.22), uSunsetFactor * 0.75);
+  vec3 coreGlow = mix(vec3(1.0, 0.96, 0.88), vec3(1.0, 0.82, 0.52), uSunsetFactor * 0.55);
+
+  // 1. Real-time multi-falloff HDR solar bloom (crisp center, dreamy golden outer veil)
+  float bloomTight = exp(-dist * dist * 46.0) * 0.62;
+  float bloomMid = exp(-dist * 5.2) * 0.34;
+  float bloomWide = exp(-dist * 2.1) * mix(0.08, 0.20, uSunsetFactor);
+  vec3 col = coreGlow * bloomTight + warmGold * (bloomMid + bloomWide);
+
+  // 2. Subtle cinema horizontal anamorphic lens streak
+  float streakY = exp(-abs(toSun.y) * mix(52.0, 38.0, uSunsetFactor));
+  float streakX = exp(-abs(toSun.x) * mix(3.8, 2.2, uSunsetFactor));
+  float anamorphic = streakY * streakX * mix(0.20, 0.44, uSunsetFactor);
+  col += mix(vec3(0.72, 0.86, 1.0), vec3(1.0, 0.58, 0.26), uSunsetFactor * 0.75) * anamorphic;
+
+  // 3. Diagonal optical sun star spikes (very soft, cinematic)
+  float ang = atan(toSunA.y, toSunA.x);
+  float spike = pow(abs(cos(ang * 3.0)), 22.0) * exp(-dist * 6.5) * 0.16;
+  col += warmGold * spike;
+
+  // 4. Multi-ghost optical lens flare mirrored through screen center (0.5, 0.5)
+  vec2 center = vec2(0.5, 0.5);
+  vec2 axis = center - uSunScreenPos;
+  float edgeFade = clamp(1.0 - length(axis) * 0.65, 0.15, 1.0);
+  float ghostScale = mix(0.45, 1.0, uSunsetFactor) * edgeFade;
+
+  // Ghost 1: Warm amber disc
+  vec2 g1Pos = uSunScreenPos + axis * 0.68;
+  col += vec3(1.0, 0.62, 0.26) * softGhost(vUv, g1Pos, uAspect, 0.045, 0.032) * 0.13 * ghostScale;
+
+  // Ghost 2: Rose-gold hexagonal bokeh
+  vec2 g2Pos = uSunScreenPos + axis * 1.12;
+  vec2 g2d = vUv - g2Pos;
+  g2d.x *= uAspect;
+  col += vec3(1.0, 0.44, 0.34) * hexBokeh(g2d, 0.072) * 0.085 * ghostScale;
+
+  // Ghost 3: Crisp optical ring halo
+  vec2 g3Pos = uSunScreenPos + axis * 1.56;
+  col += vec3(0.45, 0.85, 1.0) * softRing(vUv, g3Pos, uAspect, 0.088, 0.011) * 0.095 * ghostScale;
+  col += vec3(1.0, 0.64, 0.32) * softRing(vUv, g3Pos, uAspect, 0.096, 0.008) * 0.065 * ghostScale;
+
+  // Ghost 4: Soft cyan-gold counter dot
+  vec2 g4Pos = uSunScreenPos + axis * 1.94;
+  col += vec3(0.52, 0.90, 0.88) * softGhost(vUv, g4Pos, uAspect, 0.028, 0.020) * 0.11 * ghostScale;
+
+  // Ghost 5: Large dreamy warm halo near far edge
+  vec2 g5Pos = uSunScreenPos + axis * 2.32;
+  col += vec3(1.0, 0.50, 0.24) * softRing(vUv, g5Pos, uAspect, 0.145, 0.024) * 0.065 * ghostScale;
+
+  // Softly fade near very edges of viewport to prevent hard frame cutoffs
+  vec3 outCol = clamp(col * uIntensity, 0.0, 1.0);
+  gl_FragColor = vec4(outCol, 1.0);
 }
 """
 }

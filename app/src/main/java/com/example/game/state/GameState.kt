@@ -810,7 +810,7 @@ data class HudSnapshot(
   val nearbyBoatOccupied: Boolean = false,
   val insideHouseName: String? = null,
   val zoneName: String = "FARMTOPIA",
-  val timePreset: TimeOfDayPreset = TimeOfDayPreset.DAYLIGHT,
+  val timePreset: TimeOfDayPreset = TimeOfDayPreset.SUNSET,
   val cameraMode: CameraDistanceMode = CameraDistanceMode.STANDARD,
   val isMuted: Boolean = false,
   val vehiclesMapPos: List<Triple<String, Float, Float>> = emptyList(),

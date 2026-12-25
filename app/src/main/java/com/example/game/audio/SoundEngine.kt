@@ -199,6 +199,16 @@ class SoundEngine(
     sampleAudio.playCarHorn(isPlayer, x, y, z)
   }
 
+  fun playPlayerFootstep(
+    isLeftFoot: Boolean,
+    speedNorm: Float,
+    isSprinting: Boolean,
+    isCrouching: Boolean,
+    isProne: Boolean,
+  ) {
+    sampleAudio.playPlayerFootstep(isLeftFoot, speedNorm, isSprinting, isCrouching, isProne)
+  }
+
   fun updateFrame(frame: AudioFrameState) {
     sampleAudio.updateFrame(frame)
   }

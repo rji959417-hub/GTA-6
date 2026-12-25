@@ -129,12 +129,13 @@ class SampleAudioEngine(
   private var voiceSeqCounter = 0L
   private val oneShotVoices = ArrayList<Voice>(24)
   private var activeReloadVoice: Voice? = null
-  private var playerFootstepVoice: Voice? = null
   private var playerEngineVoice: Voice? = null
   private var natureLoopVoice: Voice? = null
   private var birdsLoopVoice: Voice? = null
   private val botFootstepVoices = HashMap<String, Voice>()
   private val nearbyVehicleVoices = HashMap<String, Voice>()
+  private var footstepSlices: List<FloatArray> = emptyList()
+  private var footstepSliceCursor: Int = 0
 
   private var lastRevElapsedMs: Long = 0L
   private var gunfireDuckRemainingSec: Float = 0f
@@ -175,12 +176,13 @@ class SampleAudioEngine(
     synchronized(stateLock) {
       oneShotVoices.clear()
       activeReloadVoice = null
-      playerFootstepVoice = null
       playerEngineVoice = null
       natureLoopVoice = null
       birdsLoopVoice = null
       botFootstepVoices.clear()
       nearbyVehicleVoices.clear()
+      footstepSlices = emptyList()
+      footstepSliceCursor = 0
     }
   }
 
@@ -382,6 +384,150 @@ class SampleAudioEngine(
     )
   }
 
+  /**
+   * Plays a single crisp footstep impulse synced directly to the character's actual foot-plant frame.
+   */
+  fun playPlayerFootstep(
+    isLeftFoot: Boolean,
+    speedNorm: Float,
+    isSprinting: Boolean,
+    isCrouching: Boolean,
+    isProne: Boolean,
+  ) {
+    if (!canEmitAudio()) return
+    val cfg = config
+    val baseEntryGain = cfg.sounds["footsteps_run_loop"]?.gain ?: 0.7f
+    val (slice, totalSlices) =
+      synchronized(stateLock) {
+        if (footstepSlices.isEmpty()) return
+        val idx = footstepSliceCursor % footstepSlices.size
+        footstepSliceCursor = (footstepSliceCursor + 1) % footstepSlices.size
+        footstepSlices[idx] to footstepSlices.size
+      }
+    if (slice.isEmpty() || totalSlices == 0) return
+
+    val stanceGain =
+      when {
+        isProne -> 0.28f
+        isCrouching -> cfg.rules.footsteps.crouchGainMult
+        isSprinting -> 1.10f
+        else -> 0.78f + speedNorm.coerceIn(0f, 1f) * 0.22f
+      }
+    val gain = (baseEntryGain * stanceGain * (0.94f + Random.nextFloat() * 0.12f)).coerceIn(0.05f, 1.4f)
+    val sidePitchBias = if (isLeftFoot) -0.025f else 0.025f
+    val baseRate =
+      when {
+        isProne -> 0.78f
+        isCrouching -> 0.86f
+        isSprinting -> 1.04f
+        else -> 0.90f + speedNorm.coerceIn(0f, 1f) * 0.12f
+      }
+    val rate = (baseRate + sidePitchBias + (Random.nextFloat() * 0.04f - 0.02f)).coerceIn(0.65f, 1.35f)
+    // Subtle stereo separation matching left/right foot placement
+    val leftGain = gain * (if (isLeftFoot) 1.04f else 0.88f)
+    val rightGain = gain * (if (isLeftFoot) 0.88f else 1.04f)
+
+    synchronized(stateLock) {
+      val voice =
+        Voice(
+          sampleId = "footstep_strike",
+          samples = slice,
+          isLoop = false,
+          isAmbient = false,
+          isGunshot = false,
+          isReload = false,
+          positional = false,
+          baseGain = gain,
+          playbackRate = rate,
+          currentLeftGain = leftGain,
+          currentRightGain = rightGain,
+          targetLeftGain = leftGain,
+          targetRightGain = rightGain,
+          createdSeq = ++voiceSeqCounter,
+        )
+      oneShotVoices += voice
+    }
+  }
+
+  private fun extractFootstepSlices(samples: FloatArray, sampleRate: Int): List<FloatArray> {
+    if (samples.isEmpty()) return emptyList()
+    val preSamples = (sampleRate * 0.028f).toInt().coerceAtLeast(16)
+    val postSamples = (sampleRate * 0.185f).toInt().coerceAtLeast(64)
+    val minSpacing = (sampleRate * 0.19f).toInt().coerceAtLeast(128)
+    val envWin = (sampleRate * 0.012f).toInt().coerceAtLeast(8)
+
+    // Compute fast energy envelope to locate real footstep impact transients in footsteps_run_loop
+    val env = FloatArray(samples.size)
+    var acc = 0f
+    var maxEnv = 0f
+    for (i in samples.indices) {
+      val s = abs(samples[i])
+      acc += s
+      if (i >= envWin) acc -= abs(samples[i - envWin])
+      val v = acc / min(i + 1, envWin)
+      env[i] = v
+      if (v > maxEnv) maxEnv = v
+    }
+
+    val slices = ArrayList<FloatArray>(8)
+    if (maxEnv > 0.015f) {
+      val threshold = maxEnv * 0.34f
+      var i = 0
+      while (i < env.size && slices.size < 10) {
+        if (env[i] >= threshold) {
+          // Snap to local peak within next 50ms
+          val peakEnd = min(env.size - 1, i + (sampleRate * 0.05f).toInt())
+          var peakIdx = i
+          var peakVal = env[i]
+          for (j in i + 1..peakEnd) {
+            if (env[j] > peakVal) {
+              peakVal = env[j]
+              peakIdx = j
+            }
+          }
+          val start = max(0, peakIdx - preSamples)
+          val end = min(samples.size, peakIdx + postSamples)
+          if (end - start > sampleRate / 20) {
+            slices += createFadedSlice(samples, start, end, sampleRate)
+          }
+          i = peakIdx + minSpacing
+        } else {
+          i++
+        }
+      }
+    }
+
+    // Fallback to clean even slices if the sample has uniform energy
+    if (slices.isEmpty()) {
+      val segLen = min(samples.size, (sampleRate * 0.23f).toInt().coerceAtLeast(128))
+      var start = 0
+      while (start + segLen / 2 < samples.size && slices.size < 6) {
+        val end = min(samples.size, start + segLen)
+        slices += createFadedSlice(samples, start, end, sampleRate)
+        start += segLen
+      }
+    }
+    return slices
+  }
+
+  private fun createFadedSlice(src: FloatArray, start: Int, end: Int, sampleRate: Int): FloatArray {
+    val len = (end - start).coerceAtLeast(1)
+    val out = FloatArray(len)
+    val fadeIn = min(len / 4, (sampleRate * 0.005f).toInt().coerceAtLeast(8))
+    val fadeOut = min(len / 2, (sampleRate * 0.032f).toInt().coerceAtLeast(24))
+    for (i in 0 until len) {
+      var amp = 1f
+      if (i < fadeIn) {
+        amp = i.toFloat() / fadeIn.toFloat()
+      } else if (i >= len - fadeOut) {
+        val rem = (len - 1 - i).coerceAtLeast(0)
+        amp = rem.toFloat() / fadeOut.toFloat()
+      }
+      out[i] = src[start + i] * amp
+    }
+    return out
+  }
+
   private fun spawnOneShot(
     sampleId: String,
     decoded: DecodedAudioSample,
@@ -478,21 +624,8 @@ class SampleAudioEngine(
     synchronized(stateLock) {
       val cfg = config
       decodedSamples["footsteps_run_loop"]?.let { d ->
-        playerFootstepVoice =
-          Voice(
-            sampleId = "footsteps_run_loop",
-            samples = d.samples,
-            isLoop = true,
-            isAmbient = false,
-            isGunshot = false,
-            isReload = false,
-            positional = false,
-            baseGain = cfg.sounds["footsteps_run_loop"]?.gain ?: 0.7f,
-            currentLeftGain = 0f,
-            currentRightGain = 0f,
-            targetLeftGain = 0f,
-            targetRightGain = 0f,
-          )
+        footstepSlices = extractFootstepSlices(d.samples, d.sampleRate.coerceAtLeast(8000))
+        footstepSliceCursor = 0
       }
       decodedSamples["engine_loop"]?.let { d ->
         playerEngineVoice =
@@ -667,27 +800,7 @@ class SampleAudioEngine(
         }
       }
 
-      // 2. Player footsteps loop
-      playerFootstepVoice?.let { v ->
-        val shouldStep =
-          frame.isPlaying &&
-            frame.playerOnGround &&
-            !frame.playerInWater &&
-            !frame.playerInVehicle &&
-            frame.playerSpeed > 0.2f
-        if (shouldStep) {
-          val g = AudioRuleMath.computeFootstepGain(v.baseGain, frame.playerCrouching, cfg.rules.footsteps)
-          v.targetLeftGain = g
-          v.targetRightGain = g
-          v.playbackRate = AudioRuleMath.computeFootstepRate(frame.playerSpeed, frame.playerRunSpeed, frame.playerCrouching, cfg.rules.footsteps)
-        } else {
-          v.targetLeftGain = 0f
-          v.targetRightGain = 0f
-        }
-        if (shouldStep || v.currentLeftGain > 0.002f) {
-          renderVoice(v, fxLeft, fxRight, gainSmoothAlpha = footFadeAlpha)
-        }
-      }
+      // 2. Player footsteps are triggered sample-accurately per animation foot strike via playPlayerFootstep()
 
       // 3. Positional bot footsteps (within 30 m)
       val botDecoded = decodedSamples["footsteps_run_loop"]
