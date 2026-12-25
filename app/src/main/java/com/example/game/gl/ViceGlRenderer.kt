@@ -2721,8 +2721,8 @@ class ViceGlRenderer(
       }
     }
 
-    val skipHeroForCockpit = sim.activeVehicle != null && sim.vehicleCameraMode == VehicleCameraMode.COCKPIT
-    if (sim.activeBoat == null && sim.dropPhase != DropPhase.AIRPLANE && !skipHeroForCockpit) {
+    // Always render the player's actual 3D character inside the car (no fake cartoon hands)
+    if (sim.activeBoat == null && sim.dropPhase != DropPhase.AIRPLANE) {
       val glbHero = heroGlbModel
       if (glbHero != null) {
         val useCustomClothAppearance =
@@ -3297,7 +3297,6 @@ class ViceGlRenderer(
           bodyColor = effectiveBodyColor,
           trimColor = effectiveTrimColor,
           cameraMode = sim.vehicleCameraMode,
-          playerAppearance = currentPlayerAppearance(),
           isAccelerating = sim.input.gasHeld,
           uModel = uModel,
           uBaseColor = uBaseColor,
@@ -3306,6 +3305,7 @@ class ViceGlRenderer(
           uMetallic = uMetallic,
           uRoughness = uRoughness,
           uUseBaseTex = worldShader.loc("uUseBaseTex"),
+          uBaseTex = worldShader.loc("uBaseTex"),
         )
       }
       if (!hideShellForInterior) {
@@ -3322,7 +3322,6 @@ class ViceGlRenderer(
         bodyColor = effectiveBodyColor,
         trimColor = effectiveTrimColor,
         cameraMode = sim.vehicleCameraMode,
-        playerAppearance = currentPlayerAppearance(),
         isAccelerating = sim.input.gasHeld,
         uModel = uModel,
         uBaseColor = uBaseColor,
@@ -3331,6 +3330,7 @@ class ViceGlRenderer(
         uMetallic = uMetallic,
         uRoughness = uRoughness,
         uUseBaseTex = worldShader.loc("uUseBaseTex"),
+        uBaseTex = worldShader.loc("uBaseTex"),
       )
       return
     }
@@ -4852,7 +4852,11 @@ class ViceGlRenderer(
     GLES20.glUniform3fv(uBaseColor, 1, windshieldTintColor, 0)
     val carGlassMaxDistSq = (145f * adaptiveLodScale) * (145f * adaptiveLodScale)
     for (car in sim.vehicles) {
-      if (sim.activeVehicle?.id != car.id) {
+      // Never draw the flat legacy blue box windshield inside cockpit/cabin views or on GLB cars that already have real glass
+      val isDrivingThis = sim.activeVehicle?.id == car.id
+      if (isDrivingThis && sim.vehicleCameraMode != VehicleCameraMode.EXTERIOR) continue
+      if (resolveVehicleGlbModel(car.modelAssetPath) != null) continue
+      if (!isDrivingThis) {
         if (distSqToCam(car.x, car.z) > carGlassMaxDistSq) continue
         if (!isSphereInFrustum(car.x, car.y + 1.0f, car.z, 3.2f)) continue
       }
@@ -6754,6 +6758,12 @@ class ViceGlRenderer(
           val dz = gz - camZ
           val dSq = dx * dx + dz * dz
           if (dSq > patchDistSq || dSq < 0.25f) continue
+          val activeCar = sim.activeVehicle
+          if (activeCar != null) {
+            val cdx = gx - activeCar.x
+            val cdz = gz - activeCar.z
+            if (cdx * cdx + cdz * cdz < 13.5f) continue
+          }
           val dist = kotlin.math.sqrt(dSq)
           if (dist > 7.5f && (dx * fwdX + dz * fwdZ) / dist < 0.24f) continue
 
@@ -6851,6 +6861,12 @@ class ViceGlRenderer(
           val dz = gz - camZ
           val dSq = dx * dx + dz * dz
           if (dSq > chunkDistSq || dSq < 0.25f) continue
+          val activeCar = sim.activeVehicle
+          if (activeCar != null) {
+            val cdx = gx - activeCar.x
+            val cdz = gz - activeCar.z
+            if (cdx * cdx + cdz * cdz < 13.5f) continue
+          }
           val dist = kotlin.math.sqrt(dSq)
           if (dist > 7.5f && (dx * fwdX + dz * fwdZ) / dist < 0.22f) continue
 

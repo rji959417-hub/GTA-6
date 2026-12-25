@@ -4,7 +4,6 @@ import android.opengl.GLES20
 import android.opengl.Matrix
 import com.example.game.state.VehicleCameraMode
 import com.example.game.state.VehicleRuntimeState
-import com.example.game.world.CharacterAppearance
 import com.example.game.world.MaterialSurface
 import kotlin.math.abs
 import kotlin.math.cos
@@ -12,47 +11,55 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 
 /**
- * Renders a realistic, responsive 3D supercar interior cockpit aligned to the vehicle's base matrix.
- * Supports:
- * - EXTERIOR: lightweight dash, seats, and turning steering wheel visible through tinted windows.
- * - CABIN: full detailed cockpit around the seated hero character.
- * - COCKPIT: full cockpit + matching painted hood + live animated gauges + driver's sleeves/hands gripping
- *   and rotating with the steering wheel rim at 9-and-3.
+ * Renders a photorealistic, sealed luxury hypercar cockpit (Bugatti Chiron-inspired cognac leather,
+ * ribbed bucket seats with carbon-fiber shells, 2x2 twill carbon weave, brushed aluminum C-line
+ * console, diamond-quilted floor mats, crisp 3-pod instrument cluster with live needles, and a
+ * smooth 40-segment flat-bottom leather steering wheel).
+ *
+ * Uses NO fake cartoon arms/hands — the player's actual 3D character renders seated inside.
  */
 class CarInteriorRenderer(
   private val boxMesh: Mesh,
   private val cylinderMesh: Mesh,
 ) {
+  private var assets: CarInteriorAssets? = null
+
   private val localMat = FloatArray(16)
   private val worldMat = FloatArray(16)
   private val wheelMat = FloatArray(16)
-  private val wheelCarLocal = FloatArray(16)
   private val clusterMat = FloatArray(16)
-  private val dialMat = FloatArray(16)
-  private val handLocal = FloatArray(4)
-  private val leftHandCar = FloatArray(4)
-  private val rightHandCar = FloatArray(4)
   private val tmpSegMat = FloatArray(16)
 
-  // Color palette (no per-frame allocations)
-  private val dashDark = floatArrayOf(0.085f, 0.090f, 0.105f)
-  private val leatherSlate = floatArrayOf(0.115f, 0.120f, 0.135f)
-  private val carpetBlack = floatArrayOf(0.055f, 0.058f, 0.068f)
-  private val carbonGrey = floatArrayOf(0.15f, 0.16f, 0.18f)
-  private val brushedMetal = floatArrayOf(0.62f, 0.65f, 0.70f)
-  private val seatAccentRed = floatArrayOf(0.84f, 0.16f, 0.18f)
-  private val dialFaceDark = floatArrayOf(0.03f, 0.04f, 0.06f)
-  private val cyanGlow = floatArrayOf(0.08f, 0.88f, 0.98f)
-  private val goldGlow = floatArrayOf(0.98f, 0.76f, 0.18f)
-  private val redGlow = floatArrayOf(0.98f, 0.22f, 0.20f)
-  private val greenGlow = floatArrayOf(0.18f, 0.92f, 0.45f)
-  private val whiteTick = floatArrayOf(0.92f, 0.95f, 0.99f)
-  private val screenGlass = floatArrayOf(0.04f, 0.09f, 0.14f)
-  private val gloveDark = floatArrayOf(0.12f, 0.125f, 0.14f)
-  private val defaultSkin = floatArrayOf(0.78f, 0.56f, 0.42f)
-  private val defaultSleeve = floatArrayOf(0.18f, 0.20f, 0.26f)
-  private val mirrorGlass = floatArrayOf(0.32f, 0.42f, 0.52f)
-  private val wiperBlack = floatArrayOf(0.06f, 0.06f, 0.07f)
+  // Material multipliers (textured surfaces use whiteTint so texture colors shine faithfully)
+  private val whiteTint = floatArrayOf(1.0f, 1.0f, 1.0f)
+  private val darkLeatherTint = floatArrayOf(0.86f, 0.86f, 0.88f)
+  private val cognacFallback = floatArrayOf(0.76f, 0.42f, 0.20f)
+  private val wheelRimBlack = floatArrayOf(0.11f, 0.115f, 0.125f)
+  private val steeringCognac = floatArrayOf(0.80f, 0.44f, 0.21f)
+  private val brushedSilver = floatArrayOf(0.84f, 0.86f, 0.90f)
+  private val darkCarbon = floatArrayOf(0.88f, 0.90f, 0.94f)
+  private val deepCarpet = floatArrayOf(0.78f, 0.78f, 0.80f)
+  private val chironBlueSill = floatArrayOf(0.05f, 0.34f, 0.76f)
+  private val startButtonBlue = floatArrayOf(0.12f, 0.48f, 0.96f)
+  private val needleRed = floatArrayOf(0.96f, 0.20f, 0.16f)
+  private val needleIce = floatArrayOf(0.32f, 0.76f, 1.0f)
+  private val mirrorTint = floatArrayOf(0.30f, 0.38f, 0.48f)
+  private val pedalRubber = floatArrayOf(0.08f, 0.085f, 0.095f)
+  private val darkTrim = floatArrayOf(0.10f, 0.105f, 0.12f)
+  private val stitchCream = floatArrayOf(0.92f, 0.76f, 0.56f)
+
+  fun ensureAssets(): CarInteriorAssets {
+    val existing = assets
+    if (existing != null) return existing
+    val created = CarInteriorAssets()
+    assets = created
+    return created
+  }
+
+  fun release() {
+    assets?.release()
+    assets = null
+  }
 
   fun draw(
     car: VehicleRuntimeState,
@@ -60,7 +67,6 @@ class CarInteriorRenderer(
     bodyColor: FloatArray,
     trimColor: FloatArray,
     cameraMode: VehicleCameraMode,
-    playerAppearance: CharacterAppearance?,
     isAccelerating: Boolean,
     uModel: Int,
     uBaseColor: Int,
@@ -69,72 +75,43 @@ class CarInteriorRenderer(
     uMetallic: Int,
     uRoughness: Int,
     uUseBaseTex: Int,
+    uBaseTex: Int,
   ) {
-    if (uUseBaseTex >= 0) {
-      GLES20.glUniform1f(uUseBaseTex, 0f)
-    }
-
+    val a = ensureAssets()
     val isExterior = cameraMode == VehicleCameraMode.EXTERIOR
     val isCockpit = cameraMode == VehicleCameraMode.COCKPIT
     val fullInterior = !isExterior
 
     val speedMs = kotlin.math.hypot(car.forwardSpeed, car.lateralSpeed)
     val speedKmh = speedMs * 3.6f
-    val maxSpeedKmh = (car.maxSpeed * 1.35f * 3.6f).coerceAtLeast(160f)
-    val speedNorm = (speedKmh / maxSpeedKmh).coerceIn(0f, 1.1f)
+    val maxSpeedKmh = (car.maxSpeed * 1.45f * 3.6f).coerceAtLeast(180f)
+    val speedNorm = (speedKmh / maxSpeedKmh).coerceIn(0f, 1.05f)
     val steerDeg = Math.toDegrees(car.steerAngle.toDouble()).toFloat().coerceIn(-35f, 35f)
-    // Negative Z rotation turns 12-o'clock marker toward +X (driver's LEFT) when steering left (steerAngle > 0).
-    val wheelTurnDeg = (-steerDeg * 3.8f).coerceIn(-135f, 135f)
-
-    // Simulated gear & RPM for authentic tach needle + shift LEDs
-    val gearNorm =
+    val wheelTurnDeg = (-steerDeg * 3.6f).coerceIn(-128f, 128f)
+    val rpmNorm =
       when {
-        car.forwardSpeed < -0.6f -> (speedNorm * 2.2f).coerceIn(0.18f, 0.92f)
-        speedMs < 0.6f -> 0.14f + if (isAccelerating) 0.22f else 0f
+        car.forwardSpeed < -0.6f -> (speedNorm * 2.2f).coerceIn(0.16f, 0.88f)
+        speedMs < 0.6f -> 0.14f + if (isAccelerating) 0.24f else 0f
         else -> {
-          val ratio = (speedMs / car.maxSpeed.coerceAtLeast(1f)).coerceIn(0f, 1.35f)
-          val g = (ratio * 4.5f) % 1f
-          (0.32f + g * 0.58f + if (car.isBoosting) 0.12f else 0f).coerceIn(0.18f, 1.0f)
+          val ratio = (speedMs / car.maxSpeed.coerceAtLeast(1f)).coerceIn(0f, 1.3f)
+          (0.30f + ((ratio * 4.4f) % 1f) * 0.56f + if (car.isBoosting) 0.12f else 0f).coerceIn(0.18f, 0.98f)
         }
       }
-    val accentColor = if (car.isBoosting) goldGlow else cyanGlow
 
-    // 1. Floorpan, sills & firewall (keep cabin enclosed with zero road gaps)
+    GLES20.glActiveTexture(GLES20.GL_TEXTURE1)
+    if (uBaseTex >= 0) GLES20.glUniform1i(uBaseTex, 1)
+
+    // 1. Completely sealed lower cabin tub, firewall, sills & floor mats (blocks ALL grass/ground underneath)
     if (fullInterior) {
-      setMat(MaterialSurface.SLATE.id, 0f, 0.08f, 0.88f, carpetBlack, uMaterialType, uEmissive, uMetallic, uRoughness, uBaseColor)
-      drawBox(baseMatrix, 0f, 0.21f, 0.04f, 1.48f, 0.06f, 1.62f, uModel) // Floor
-      drawBox(baseMatrix, 0f, 0.52f, 0.86f, 1.48f, 0.62f, 0.10f, uModel) // Front firewall
-
-      // Left & right side sills + inner door cards
-      drawBox(baseMatrix, -0.76f, 0.36f, 0.04f, 0.10f, 0.30f, 1.62f, uModel)
-      drawBox(baseMatrix, 0.76f, 0.36f, 0.04f, 0.10f, 0.30f, 1.62f, uModel)
-      setMat(MaterialSurface.SLATE.id, 0f, 0.14f, 0.70f, leatherSlate, uMaterialType, uEmissive, uMetallic, uRoughness, uBaseColor)
-      drawBox(baseMatrix, -0.76f, 0.62f, 0.04f, 0.09f, 0.34f, 1.56f, uModel) // Driver door panel
-      drawBox(baseMatrix, 0.76f, 0.62f, 0.04f, 0.09f, 0.34f, 1.56f, uModel) // Passenger door panel
-      // Armrests
-      drawBox(baseMatrix, -0.69f, 0.59f, -0.02f, 0.09f, 0.06f, 0.74f, uModel)
-      drawBox(baseMatrix, 0.69f, 0.59f, -0.02f, 0.09f, 0.06f, 0.74f, uModel)
-      // Ambient door LED strips
-      setMat(MaterialSurface.EMISSIVE.id, 0.82f, 0.2f, 0.2f, accentColor, uMaterialType, uEmissive, uMetallic, uRoughness, uBaseColor)
-      drawBox(baseMatrix, -0.708f, 0.675f, 0.08f, 0.012f, 0.014f, 1.04f, uModel)
-      drawBox(baseMatrix, 0.708f, 0.675f, 0.08f, 0.012f, 0.014f, 1.04f, uModel)
-      // Brushed metal door pull handles
-      setMat(MaterialSurface.SLATE.id, 0f, 0.78f, 0.26f, brushedMetal, uMaterialType, uEmissive, uMetallic, uRoughness, uBaseColor)
-      drawBox(baseMatrix, -0.70f, 0.665f, 0.16f, 0.026f, 0.024f, 0.13f, uModel)
-      drawBox(baseMatrix, 0.70f, 0.665f, 0.16f, 0.026f, 0.024f, 0.13f, uModel)
-      // Rear bulkhead behind seats
-      setMat(MaterialSurface.SLATE.id, 0f, 0.10f, 0.82f, carpetBlack, uMaterialType, uEmissive, uMetallic, uRoughness, uBaseColor)
-      drawBox(baseMatrix, 0f, 0.56f, -0.76f, 1.48f, 0.74f, 0.08f, uModel)
-
-      // Matching painted front hood & fenders visible through the windshield
-      drawPaintedHoodAndPillars(baseMatrix, bodyColor, trimColor, uModel, uBaseColor, uMaterialType, uEmissive, uMetallic, uRoughness)
+      drawSealedCabinTub(a, baseMatrix, bodyColor, uModel, uBaseColor, uMaterialType, uEmissive, uMetallic, uRoughness, uUseBaseTex)
+      drawPaintedHoodAndGlassFrame(a, baseMatrix, bodyColor, trimColor, uModel, uBaseColor, uMaterialType, uEmissive, uMetallic, uRoughness, uUseBaseTex)
     }
 
-    // 2. Sculpted Dashboard & Center Console
-    drawDashboardAndConsole(
+    // 2. Sculpted cognac-leather dashboard + arched binnacle + sweeping C-line center console
+    drawLuxuryDashboardAndConsole(
+      a = a,
       car = car,
       baseMatrix = baseMatrix,
-      accentColor = accentColor,
       isAccelerating = isAccelerating,
       fullInterior = fullInterior,
       uModel = uModel,
@@ -143,46 +120,139 @@ class CarInteriorRenderer(
       uEmissive = uEmissive,
       uMetallic = uMetallic,
       uRoughness = uRoughness,
+      uUseBaseTex = uUseBaseTex,
     )
 
-    // 3. Sport Bucket Seats
-    drawBucketSeat(baseMatrix, -0.35f, skipTopForCockpit = isCockpit, uModel, uBaseColor, uMaterialType, uEmissive, uMetallic, uRoughness)
-    drawBucketSeat(baseMatrix, 0.35f, skipTopForCockpit = false, uModel, uBaseColor, uMaterialType, uEmissive, uMetallic, uRoughness)
+    // 3. Contoured ribbed cognac leather bucket seats with carbon-fiber lower shells
+    drawLuxuryBucketSeat(a, baseMatrix, -0.35f, skipHeadrest = isCockpit, uModel, uBaseColor, uMaterialType, uEmissive, uMetallic, uRoughness, uUseBaseTex)
+    drawLuxuryBucketSeat(a, baseMatrix, 0.35f, skipHeadrest = false, uModel, uBaseColor, uMaterialType, uEmissive, uMetallic, uRoughness, uUseBaseTex)
 
-    // 4. Live Instrument Cluster (RPM tach + Speedo + Gear strip + Shift LEDs)
-    drawInstrumentCluster(
-      car = car,
+    // 4. Crisp 3-pod Bugatti-style instrument cluster + live rotating needles
+    drawTexturedInstrumentCluster(
+      a = a,
       baseMatrix = baseMatrix,
       speedNorm = speedNorm,
-      gearNorm = gearNorm,
-      accentColor = accentColor,
+      rpmNorm = rpmNorm,
+      isBoosting = car.isBoosting,
       uModel = uModel,
       uBaseColor = uBaseColor,
       uMaterialType = uMaterialType,
       uEmissive = uEmissive,
       uMetallic = uMetallic,
       uRoughness = uRoughness,
+      uUseBaseTex = uUseBaseTex,
     )
 
-    // 5. Steering Column + Flat-Bottom Racing Steering Wheel (rotates realistically with steerAngle)
-    drawSteeringWheelAndHands(
+    // 5. Smooth 40-segment flat-bottom leather steering wheel (NO fake cartoon hands!)
+    drawLuxurySteeringWheel(
+      a = a,
       baseMatrix = baseMatrix,
       wheelTurnDeg = wheelTurnDeg,
-      drawCockpitHands = isCockpit,
-      appearance = playerAppearance,
-      accentColor = accentColor,
       uModel = uModel,
       uBaseColor = uBaseColor,
       uMaterialType = uMaterialType,
       uEmissive = uEmissive,
       uMetallic = uMetallic,
       uRoughness = uRoughness,
+      uUseBaseTex = uUseBaseTex,
     )
 
+    // Cleanly restore texture state for subsequent world draws
     GLES20.glUniform1f(uEmissive, 0f)
+    if (uUseBaseTex >= 0) GLES20.glUniform1f(uUseBaseTex, 0f)
+    GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
   }
 
-  private fun drawPaintedHoodAndPillars(
+  private fun bindTex(texId: Int, uUseBaseTex: Int) {
+    if (texId != 0 && uUseBaseTex >= 0) {
+      GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, texId)
+      GLES20.glUniform1f(uUseBaseTex, 1f)
+    } else if (uUseBaseTex >= 0) {
+      GLES20.glUniform1f(uUseBaseTex, 0f)
+    }
+  }
+
+  private fun clearTex(uUseBaseTex: Int) {
+    if (uUseBaseTex >= 0) GLES20.glUniform1f(uUseBaseTex, 0f)
+  }
+
+  private fun drawSealedCabinTub(
+    a: CarInteriorAssets,
+    baseMatrix: FloatArray,
+    bodyColor: FloatArray,
+    uModel: Int,
+    uBaseColor: Int,
+    uMaterialType: Int,
+    uEmissive: Int,
+    uMetallic: Int,
+    uRoughness: Int,
+    uUseBaseTex: Int,
+  ) {
+    // Deep water-tight carpet floorpan & lower tub walls (extends wide & low so ZERO grass ever shows)
+    bindTex(a.darkCarpetTex, uUseBaseTex)
+    setMat(MaterialSurface.SLATE.id, 0f, 0.04f, 0.94f, deepCarpet, uMaterialType, uEmissive, uMetallic, uRoughness, uBaseColor)
+    drawBox(baseMatrix, 0f, 0.19f, 0.10f, 1.72f, 0.10f, 2.02f, uModel) // Solid lower under-floorpan
+    drawBox(baseMatrix, 0f, 0.48f, 0.92f, 1.70f, 0.72f, 0.16f, uModel) // Sealed front firewall
+    drawBox(baseMatrix, 0f, 0.56f, -0.82f, 1.70f, 0.88f, 0.16f, uModel) // Sealed rear bulkhead
+    // Thick outer wheel-arch / kick-panel side seals under sills & dashboard corners
+    drawBox(baseMatrix, -0.81f, 0.34f, 0.10f, 0.14f, 0.38f, 2.00f, uModel)
+    drawBox(baseMatrix, 0.81f, 0.34f, 0.10f, 0.14f, 0.38f, 2.00f, uModel)
+    drawBox(baseMatrix, -0.68f, 0.46f, 0.72f, 0.28f, 0.54f, 0.44f, uModel) // Driver footwell wall
+    drawBox(baseMatrix, 0.68f, 0.46f, 0.72f, 0.28f, 0.54f, 0.44f, uModel) // Passenger footwell wall
+
+    // Diamond-quilted cognac leather floor mats inside driver & passenger footwells
+    bindTex(a.quiltedMatTex, uUseBaseTex)
+    setMat(MaterialSurface.SLATE.id, 0f, 0.05f, 0.68f, whiteTint, uMaterialType, uEmissive, uMetallic, uRoughness, uBaseColor)
+    drawRotBox(baseMatrix, -0.37f, 0.252f, 0.32f, 2.0f, 0f, 0f, 0.46f, 0.014f, 0.62f, uModel)
+    drawRotBox(baseMatrix, 0.37f, 0.252f, 0.32f, 2.0f, 0f, 0f, 0.46f, 0.014f, 0.62f, uModel)
+
+    // Lower door sills: iconic racing blue accent outer strip + brushed aluminum scuff plate
+    clearTex(uUseBaseTex)
+    val sillAccent = if (bodyColor[2] > bodyColor[0] + 0.15f) bodyColor else chironBlueSill
+    setMat(MaterialSurface.CAR_PAINT.id, 0f, 0.56f, 0.20f, sillAccent, uMaterialType, uEmissive, uMetallic, uRoughness, uBaseColor)
+    drawBox(baseMatrix, -0.78f, 0.30f, 0.04f, 0.11f, 0.10f, 1.56f, uModel)
+    drawBox(baseMatrix, 0.78f, 0.30f, 0.04f, 0.11f, 0.10f, 1.56f, uModel)
+    bindTex(a.brushedAlumTex, uUseBaseTex)
+    setMat(MaterialSurface.SLATE.id, 0f, 0.86f, 0.22f, brushedSilver, uMaterialType, uEmissive, uMetallic, uRoughness, uBaseColor)
+    drawBox(baseMatrix, -0.74f, 0.354f, 0.04f, 0.07f, 0.012f, 0.92f, uModel)
+    drawBox(baseMatrix, 0.74f, 0.354f, 0.04f, 0.07f, 0.012f, 0.92f, uModel)
+
+    // Smooth curved cognac-leather inner door cards with carbon trim & brushed chrome pull handles
+    bindTex(a.doorCardTex, uUseBaseTex)
+    setMat(MaterialSurface.SLATE.id, 0f, 0.08f, 0.56f, whiteTint, uMaterialType, uEmissive, uMetallic, uRoughness, uBaseColor)
+    GLES20.glDisable(GLES20.GL_CULL_FACE)
+    Matrix.setIdentityM(localMat, 0)
+    Matrix.translateM(localMat, 0, -0.755f, 0.59f, 0.06f)
+    Matrix.multiplyMM(worldMat, 0, baseMatrix, 0, localMat, 0)
+    GLES20.glUniformMatrix4fv(uModel, 1, false, worldMat, 0)
+    a.doorCardMesh.draw()
+
+    Matrix.setIdentityM(localMat, 0)
+    Matrix.translateM(localMat, 0, 0.755f, 0.59f, 0.06f)
+    Matrix.scaleM(localMat, 0, -1f, 1f, 1f)
+    Matrix.multiplyMM(worldMat, 0, baseMatrix, 0, localMat, 0)
+    GLES20.glUniformMatrix4fv(uModel, 1, false, worldMat, 0)
+    a.doorCardMesh.draw()
+    GLES20.glEnable(GLES20.GL_CULL_FACE)
+
+    // Sculpted cognac leather door armrests & chrome door pull handles + window switches
+    bindTex(a.tanLeatherTex, uUseBaseTex)
+    setMat(MaterialSurface.SLATE.id, 0f, 0.08f, 0.54f, whiteTint, uMaterialType, uEmissive, uMetallic, uRoughness, uBaseColor)
+    drawRotBox(baseMatrix, -0.69f, 0.57f, 0.06f, 0f, 0f, 10f, 0.085f, 0.055f, 0.68f, uModel)
+    drawRotBox(baseMatrix, 0.69f, 0.57f, 0.06f, 0f, 0f, -10f, 0.085f, 0.055f, 0.68f, uModel)
+
+    bindTex(a.brushedAlumTex, uUseBaseTex)
+    setMat(MaterialSurface.SLATE.id, 0f, 0.88f, 0.20f, brushedSilver, uMaterialType, uEmissive, uMetallic, uRoughness, uBaseColor)
+    drawRotCyl(baseMatrix, -0.695f, 0.68f, 0.22f, 90f, 0f, 0f, 0.022f, 0.14f, 0.022f, uModel)
+    drawRotCyl(baseMatrix, 0.695f, 0.68f, 0.22f, 90f, 0f, 0f, 0.022f, 0.14f, 0.022f, uModel)
+    // Dual chrome window switch bezels on driver door armrest
+    drawBox(baseMatrix, -0.678f, 0.598f, 0.10f, 0.028f, 0.012f, 0.048f, uModel)
+    drawBox(baseMatrix, -0.678f, 0.598f, 0.17f, 0.028f, 0.012f, 0.048f, uModel)
+    clearTex(uUseBaseTex)
+  }
+
+  private fun drawPaintedHoodAndGlassFrame(
+    a: CarInteriorAssets,
     baseMatrix: FloatArray,
     bodyColor: FloatArray,
     trimColor: FloatArray,
@@ -192,49 +262,50 @@ class CarInteriorRenderer(
     uEmissive: Int,
     uMetallic: Int,
     uRoughness: Int,
+    uUseBaseTex: Int,
   ) {
-    // Painted sculpted hood stretching ahead of the windshield
-    setMat(MaterialSurface.CAR_PAINT.id, 0f, 0.58f, 0.22f, bodyColor, uMaterialType, uEmissive, uMetallic, uRoughness, uBaseColor)
-    drawRotBox(baseMatrix, 0f, 0.72f, 1.44f, 4.2f, 0f, 0f, 1.48f, 0.08f, 1.38f, uModel)
-    // Raised front fenders on left & right shoulders
-    drawRotBox(baseMatrix, -0.70f, 0.76f, 1.38f, 5.2f, 0f, 0f, 0.24f, 0.12f, 1.36f, uModel)
-    drawRotBox(baseMatrix, 0.70f, 0.76f, 1.38f, 5.2f, 0f, 0f, 0.24f, 0.12f, 1.36f, uModel)
-    // Center power bulge
-    drawRotBox(baseMatrix, 0f, 0.76f, 1.40f, 4.2f, 0f, 0f, 0.52f, 0.045f, 1.12f, uModel)
+    // Smooth crowned painted front hood extending ahead of the windshield cowl
+    clearTex(uUseBaseTex)
+    setMat(MaterialSurface.CAR_PAINT.id, 0f, 0.62f, 0.18f, bodyColor, uMaterialType, uEmissive, uMetallic, uRoughness, uBaseColor)
+    GLES20.glDisable(GLES20.GL_CULL_FACE)
+    GLES20.glUniformMatrix4fv(uModel, 1, false, baseMatrix, 0)
+    a.hoodPanelMesh.draw()
+    GLES20.glEnable(GLES20.GL_CULL_FACE)
 
-    // Hood heat-extractor vents
-    setMat(MaterialSurface.SLATE.id, 0f, 0.28f, 0.44f, trimColor, uMaterialType, uEmissive, uMetallic, uRoughness, uBaseColor)
-    drawRotBox(baseMatrix, -0.34f, 0.772f, 1.32f, 4.2f, 0f, 0f, 0.16f, 0.028f, 0.34f, uModel)
-    drawRotBox(baseMatrix, 0.34f, 0.772f, 1.32f, 4.2f, 0f, 0f, 0.16f, 0.028f, 0.34f, uModel)
+    // Carbon-fiber cowl grille & slim windshield wipers
+    bindTex(a.carbonWeaveTex, uUseBaseTex)
+    setMat(MaterialSurface.SLATE.id, 0f, 0.34f, 0.30f, darkCarbon, uMaterialType, uEmissive, uMetallic, uRoughness, uBaseColor)
+    drawBox(baseMatrix, 0f, 0.77f, 0.80f, 1.56f, 0.042f, 0.14f, uModel)
+    clearTex(uUseBaseTex)
+    setMat(MaterialSurface.SLATE.id, 0f, 0.25f, 0.52f, trimColor, uMaterialType, uEmissive, uMetallic, uRoughness, uBaseColor)
+    drawRotBox(baseMatrix, -0.22f, 0.795f, 0.79f, 0f, -7f, 0f, 0.50f, 0.012f, 0.020f, uModel)
+    drawRotBox(baseMatrix, 0.25f, 0.795f, 0.78f, 0f, -9f, 0f, 0.46f, 0.012f, 0.020f, uModel)
 
-    // Windshield cowl & resting wiper blades
-    setMat(MaterialSurface.SLATE.id, 0f, 0.15f, 0.65f, wiperBlack, uMaterialType, uEmissive, uMetallic, uRoughness, uBaseColor)
-    drawBox(baseMatrix, 0f, 0.758f, 0.79f, 1.48f, 0.036f, 0.12f, uModel)
-    drawRotBox(baseMatrix, -0.22f, 0.785f, 0.78f, 0f, -8f, 0f, 0.52f, 0.016f, 0.024f, uModel)
-    drawRotBox(baseMatrix, 0.26f, 0.785f, 0.77f, 0f, -10f, 0f, 0.48f, 0.016f, 0.024f, uModel)
+    // Aerodynamic painted side mirrors
+    setMat(MaterialSurface.CAR_PAINT.id, 0f, 0.58f, 0.20f, bodyColor, uMaterialType, uEmissive, uMetallic, uRoughness, uBaseColor)
+    drawRotCyl(baseMatrix, -0.88f, 0.81f, 0.50f, 0f, 0f, 90f, 0.08f, 0.16f, 0.10f, uModel)
+    drawRotCyl(baseMatrix, 0.88f, 0.81f, 0.50f, 0f, 0f, 90f, 0.08f, 0.16f, 0.10f, uModel)
 
-    // Side mirrors visible outside the A-pillars
-    setMat(MaterialSurface.CAR_PAINT.id, 0f, 0.52f, 0.24f, bodyColor, uMaterialType, uEmissive, uMetallic, uRoughness, uBaseColor)
-    drawBox(baseMatrix, -0.89f, 0.80f, 0.50f, 0.18f, 0.09f, 0.12f, uModel)
-    drawBox(baseMatrix, 0.89f, 0.80f, 0.50f, 0.18f, 0.09f, 0.12f, uModel)
+    // Slim cognac-leather wrapped A-pillars + upper windshield header arch
+    bindTex(a.tanLeatherTex, uUseBaseTex)
+    setMat(MaterialSurface.SLATE.id, 0f, 0.08f, 0.56f, darkLeatherTint, uMaterialType, uEmissive, uMetallic, uRoughness, uBaseColor)
+    drawSegmentCylinder(baseMatrix, -0.73f, 0.76f, 0.68f, -0.62f, 1.18f, 0.16f, 0.032f, uModel)
+    drawSegmentCylinder(baseMatrix, 0.73f, 0.76f, 0.68f, 0.62f, 1.18f, 0.16f, 0.032f, uModel)
+    drawBox(baseMatrix, 0f, 1.19f, 0.14f, 1.28f, 0.052f, 0.14f, uModel)
 
-    // A-pillars & upper windshield header beam (clean wide glass opening)
-    setMat(MaterialSurface.SLATE.id, 0f, 0.12f, 0.72f, dashDark, uMaterialType, uEmissive, uMetallic, uRoughness, uBaseColor)
-    drawSegmentCylinder(baseMatrix, -0.71f, 0.77f, 0.66f, -0.61f, 1.18f, 0.18f, 0.034f, uModel)
-    drawSegmentCylinder(baseMatrix, 0.71f, 0.77f, 0.66f, 0.61f, 1.18f, 0.18f, 0.034f, uModel)
-    drawBox(baseMatrix, 0f, 1.185f, 0.16f, 1.26f, 0.055f, 0.12f, uModel)
-
-    // Central rearview mirror
-    drawBox(baseMatrix, 0f, 1.12f, 0.26f, 0.024f, 0.09f, 0.024f, uModel)
-    drawBox(baseMatrix, 0f, 1.07f, 0.27f, 0.22f, 0.056f, 0.032f, uModel)
-    setMat(MaterialSurface.SLATE.id, 0.08f, 0.90f, 0.08f, mirrorGlass, uMaterialType, uEmissive, uMetallic, uRoughness, uBaseColor)
-    drawBox(baseMatrix, 0f, 1.07f, 0.252f, 0.20f, 0.044f, 0.008f, uModel)
+    // Sleek slim frameless rearview mirror (high & subtle so it never blocks the road)
+    clearTex(uUseBaseTex)
+    setMat(MaterialSurface.SLATE.id, 0f, 0.24f, 0.44f, darkTrim, uMaterialType, uEmissive, uMetallic, uRoughness, uBaseColor)
+    drawBox(baseMatrix, 0f, 1.15f, 0.22f, 0.016f, 0.058f, 0.016f, uModel)
+    drawRotCyl(baseMatrix, 0f, 1.115f, 0.23f, 90f, 0f, 0f, 0.17f, 0.016f, 0.044f, uModel)
+    setMat(MaterialSurface.SLATE.id, 0.06f, 0.92f, 0.06f, mirrorTint, uMaterialType, uEmissive, uMetallic, uRoughness, uBaseColor)
+    drawRotCyl(baseMatrix, 0f, 1.115f, 0.219f, 90f, 0f, 0f, 0.156f, 0.008f, 0.036f, uModel)
   }
 
-  private fun drawDashboardAndConsole(
+  private fun drawLuxuryDashboardAndConsole(
+    a: CarInteriorAssets,
     car: VehicleRuntimeState,
     baseMatrix: FloatArray,
-    accentColor: FloatArray,
     isAccelerating: Boolean,
     fullInterior: Boolean,
     uModel: Int,
@@ -243,395 +314,264 @@ class CarInteriorRenderer(
     uEmissive: Int,
     uMetallic: Int,
     uRoughness: Int,
+    uUseBaseTex: Int,
   ) {
-    // Upper dashboard cowl
-    setMat(MaterialSurface.SLATE.id, 0f, 0.12f, 0.74f, dashDark, uMaterialType, uEmissive, uMetallic, uRoughness, uBaseColor)
-    drawBox(baseMatrix, 0f, 0.71f, 0.66f, 1.48f, 0.16f, 0.34f, uModel)
-    // Lower knee bolster
-    setMat(MaterialSurface.SLATE.id, 0f, 0.10f, 0.78f, leatherSlate, uMaterialType, uEmissive, uMetallic, uRoughness, uBaseColor)
-    drawBox(baseMatrix, 0f, 0.56f, 0.68f, 1.46f, 0.16f, 0.26f, uModel)
-    // Carbon trim fascia across the dashboard
-    setMat(MaterialSurface.SLATE.id, 0f, 0.36f, 0.34f, carbonGrey, uMaterialType, uEmissive, uMetallic, uRoughness, uBaseColor)
-    drawBox(baseMatrix, 0f, 0.685f, 0.49f, 1.44f, 0.052f, 0.04f, uModel)
-    // Glowing ambient dashboard accent strip
-    setMat(MaterialSurface.EMISSIVE.id, 0.78f, 0.2f, 0.2f, accentColor, uMaterialType, uEmissive, uMetallic, uRoughness, uBaseColor)
-    drawBox(baseMatrix, 0f, 0.662f, 0.478f, 1.42f, 0.010f, 0.016f, uModel)
+    // Smooth sculpted sweeping cognac-leather dashboard cowl
+    bindTex(a.tanLeatherTex, uUseBaseTex)
+    setMat(MaterialSurface.SLATE.id, 0f, 0.08f, 0.50f, whiteTint, uMaterialType, uEmissive, uMetallic, uRoughness, uBaseColor)
+    GLES20.glDisable(GLES20.GL_CULL_FACE)
+    GLES20.glUniformMatrix4fv(uModel, 1, false, baseMatrix, 0)
+    a.curvedDashMesh.draw()
+    // Lower knee bolster sealing cleanly into footwell firewall
+    drawBox(baseMatrix, 0f, 0.56f, 0.68f, 1.56f, 0.24f, 0.30f, uModel)
+    GLES20.glEnable(GLES20.GL_CULL_FACE)
 
-    // Air vents with brushed silver frames
-    setMat(MaterialSurface.SLATE.id, 0f, 0.76f, 0.25f, brushedMetal, uMaterialType, uEmissive, uMetallic, uRoughness, uBaseColor)
-    drawBox(baseMatrix, -0.62f, 0.715f, 0.492f, 0.12f, 0.052f, 0.025f, uModel)
-    drawBox(baseMatrix, 0.62f, 0.715f, 0.492f, 0.12f, 0.052f, 0.025f, uModel)
-    drawBox(baseMatrix, -0.06f, 0.725f, 0.492f, 0.10f, 0.046f, 0.025f, uModel)
-    drawBox(baseMatrix, 0.08f, 0.725f, 0.492f, 0.10f, 0.046f, 0.025f, uModel)
+    // Subtle carbon-fiber upper defroster / accent trim along cowl edge
+    bindTex(a.carbonWeaveTex, uUseBaseTex)
+    setMat(MaterialSurface.SLATE.id, 0f, 0.34f, 0.28f, darkCarbon, uMaterialType, uEmissive, uMetallic, uRoughness, uBaseColor)
+    drawBox(baseMatrix, 0f, 0.775f, 0.74f, 1.50f, 0.022f, 0.10f, uModel)
 
-    // Center console tunnel running between bucket seats
-    setMat(MaterialSurface.SLATE.id, 0f, 0.14f, 0.70f, dashDark, uMaterialType, uEmissive, uMetallic, uRoughness, uBaseColor)
-    drawBox(baseMatrix, 0.01f, 0.42f, 0.04f, 0.28f, 0.24f, 1.18f, uModel)
-    setMat(MaterialSurface.SLATE.id, 0f, 0.34f, 0.36f, carbonGrey, uMaterialType, uEmissive, uMetallic, uRoughness, uBaseColor)
-    drawBox(baseMatrix, 0.01f, 0.545f, 0.08f, 0.24f, 0.024f, 0.94f, uModel)
-    // Sloped waterfall bridge to dashboard
-    setMat(MaterialSurface.SLATE.id, 0f, 0.16f, 0.66f, dashDark, uMaterialType, uEmissive, uMetallic, uRoughness, uBaseColor)
-    drawRotBox(baseMatrix, 0.01f, 0.59f, 0.42f, -34f, 0f, 0f, 0.26f, 0.22f, 0.16f, uModel)
+    // Brushed aluminum side air vents
+    bindTex(a.brushedAlumTex, uUseBaseTex)
+    setMat(MaterialSurface.SLATE.id, 0f, 0.88f, 0.20f, brushedSilver, uMaterialType, uEmissive, uMetallic, uRoughness, uBaseColor)
+    drawRotCyl(baseMatrix, -0.64f, 0.715f, 0.45f, 90f, 0f, 0f, 0.072f, 0.032f, 0.056f, uModel)
+    drawRotCyl(baseMatrix, 0.64f, 0.715f, 0.45f, 90f, 0f, 0f, 0.072f, 0.032f, 0.056f, uModel)
+    clearTex(uUseBaseTex)
+    setMat(MaterialSurface.SLATE.id, 0f, 0.20f, 0.50f, darkTrim, uMaterialType, uEmissive, uMetallic, uRoughness, uBaseColor)
+    drawRotCyl(baseMatrix, -0.64f, 0.715f, 0.432f, 90f, 0f, 0f, 0.056f, 0.012f, 0.042f, uModel)
+    drawRotCyl(baseMatrix, 0.64f, 0.715f, 0.432f, 90f, 0f, 0f, 0.056f, 0.012f, 0.042f, uModel)
 
-    // Infotainment touchscreen angled toward the cabin
-    setMat(MaterialSurface.SLATE.id, 0.12f, 0.70f, 0.14f, screenGlass, uMaterialType, uEmissive, uMetallic, uRoughness, uBaseColor)
-    drawRotBox(baseMatrix, 0.01f, 0.685f, 0.445f, -18f, 0f, 0f, 0.23f, 0.135f, 0.018f, uModel)
-    setMat(MaterialSurface.EMISSIVE.id, 0.72f, 0.2f, 0.2f, accentColor, uMaterialType, uEmissive, uMetallic, uRoughness, uBaseColor)
-    drawRotBox(baseMatrix, 0.01f, 0.722f, 0.432f, -18f, 0f, 0f, 0.19f, 0.018f, 0.012f, uModel)
-    setMat(MaterialSurface.EMISSIVE.id, 0.55f, 0.2f, 0.2f, greenGlow, uMaterialType, uEmissive, uMetallic, uRoughness, uBaseColor)
-    drawRotBox(baseMatrix, -0.04f, 0.668f, 0.440f, -18f, 0f, 0f, 0.07f, 0.045f, 0.012f, uModel)
-    setMat(MaterialSurface.EMISSIVE.id, 0.60f, 0.2f, 0.2f, redGlow, uMaterialType, uEmissive, uMetallic, uRoughness, uBaseColor)
-    drawRotBox(baseMatrix, 0.055f, 0.668f, 0.440f, -18f, 0f, 0f, 0.055f, 0.045f, 0.012f, uModel)
+    // Iconic sweeping Bugatti C-line center console wrapped in cognac leather + dark carpet base
+    bindTex(a.tanLeatherTex, uUseBaseTex)
+    setMat(MaterialSurface.SLATE.id, 0f, 0.08f, 0.50f, whiteTint, uMaterialType, uEmissive, uMetallic, uRoughness, uBaseColor)
+    GLES20.glDisable(GLES20.GL_CULL_FACE)
+    GLES20.glUniformMatrix4fv(uModel, 1, false, baseMatrix, 0)
+    a.cLineArchMesh.draw()
+    GLES20.glEnable(GLES20.GL_CULL_FACE)
+    // Solid lower console pedestal down to floorpan (no gaps)
+    drawBox(baseMatrix, 0f, 0.34f, 0.08f, 0.28f, 0.24f, 1.24f, uModel)
 
-    // Animated Gear Shifter (tilts back for R, straight for N, forward for D)
+    // Sleek brushed-aluminum center climate spine + 4 machined rotary dials
+    bindTex(a.brushedAlumTex, uUseBaseTex)
+    setMat(MaterialSurface.SLATE.id, 0f, 0.90f, 0.18f, brushedSilver, uMaterialType, uEmissive, uMetallic, uRoughness, uBaseColor)
+    drawRotBox(baseMatrix, 0f, 0.62f, 0.39f, -46f, 0f, 0f, 0.095f, 0.29f, 0.024f, uModel)
+    for (i in 0 until 4) {
+      val t = i / 3f
+      val dy = 0.705f - t * 0.165f
+      val dz = 0.455f - t * 0.155f
+      drawRotCyl(baseMatrix, 0f, dy, dz, 44f, 0f, 0f, 0.040f, 0.026f, 0.040f, uModel)
+    }
+
+    // Sculpted metallic gear selector lever (tilts R / N / D)
     val shifterTilt =
       when {
         car.forwardSpeed < -0.6f -> -16f
         abs(car.forwardSpeed) < 0.6f -> 0f
         car.isBoosting -> 18f
-        else -> 12f
+        else -> 11f
       }
     Matrix.setIdentityM(localMat, 0)
-    Matrix.translateM(localMat, 0, 0.01f, 0.555f, 0.22f)
+    Matrix.translateM(localMat, 0, 0f, 0.54f, 0.18f)
     Matrix.rotateM(localMat, 0, shifterTilt, 1f, 0f, 0f)
     Matrix.multiplyMM(worldMat, 0, baseMatrix, 0, localMat, 0)
-    setMat(MaterialSurface.SLATE.id, 0f, 0.78f, 0.22f, brushedMetal, uMaterialType, uEmissive, uMetallic, uRoughness, uBaseColor)
-    drawBox(worldMat, 0f, 0.06f, 0f, 0.016f, 0.12f, 0.016f, uModel)
-    setMat(MaterialSurface.SLATE.id, 0f, 0.22f, 0.48f, gloveDark, uMaterialType, uEmissive, uMetallic, uRoughness, uBaseColor)
-    drawBox(worldMat, 0f, 0.125f, 0f, 0.046f, 0.054f, 0.052f, uModel)
-    setMat(MaterialSurface.EMISSIVE.id, 0.65f, 0.2f, 0.2f, if (car.forwardSpeed < -0.6f) redGlow else accentColor, uMaterialType, uEmissive, uMetallic, uRoughness, uBaseColor)
-    drawBox(worldMat, 0f, 0.154f, 0f, 0.024f, 0.008f, 0.024f, uModel)
+    drawSegmentCylinder(worldMat, 0f, 0f, 0f, 0f, 0.105f, 0f, 0.011f, uModel)
+    drawRotCyl(worldMat, 0f, 0.115f, 0f, 0f, 0f, 0f, 0.038f, 0.052f, 0.044f, uModel)
+    bindTex(a.tanLeatherTex, uUseBaseTex)
+    setMat(MaterialSurface.SLATE.id, 0f, 0.08f, 0.48f, whiteTint, uMaterialType, uEmissive, uMetallic, uRoughness, uBaseColor)
+    drawRotCyl(worldMat, 0f, 0.122f, -0.008f, 0f, 0f, 0f, 0.032f, 0.038f, 0.036f, uModel)
 
-    // Pedals (visible in cabin/downward look)
+    // Machined aluminum brake & throttle pedals with rubber grip inserts (depress live!)
     if (fullInterior) {
-      val gasPress = if (isAccelerating || car.isBoosting) -16f else 0f
-      val brakePress = if (car.isBraking) -16f else 0f
-      setMat(MaterialSurface.SLATE.id, 0f, 0.80f, 0.24f, brushedMetal, uMaterialType, uEmissive, uMetallic, uRoughness, uBaseColor)
-      drawRotBox(baseMatrix, -0.44f, 0.34f, 0.76f, -22f + gasPress, 0f, 0f, 0.048f, 0.13f, 0.018f, uModel) // Throttle
-      drawRotBox(baseMatrix, -0.32f, 0.35f, 0.75f, -20f + brakePress, 0f, 0f, 0.072f, 0.088f, 0.020f, uModel) // Brake
+      val gasPress = if (isAccelerating || car.isBoosting) -15f else 0f
+      val brakePress = if (car.isBraking) -15f else 0f
+      bindTex(a.brushedAlumTex, uUseBaseTex)
+      setMat(MaterialSurface.SLATE.id, 0f, 0.90f, 0.20f, brushedSilver, uMaterialType, uEmissive, uMetallic, uRoughness, uBaseColor)
+      drawRotBox(baseMatrix, -0.45f, 0.34f, 0.74f, -24f + gasPress, 0f, 0f, 0.048f, 0.138f, 0.016f, uModel) // Gas pedal
+      drawRotBox(baseMatrix, -0.32f, 0.35f, 0.73f, -22f + brakePress, 0f, 0f, 0.072f, 0.092f, 0.018f, uModel) // Brake pedal
+      drawRotBox(baseMatrix, -0.58f, 0.33f, 0.75f, -30f, 0f, 0f, 0.076f, 0.145f, 0.016f, uModel) // Aluminum dead-pedal footrest
+      clearTex(uUseBaseTex)
+      setMat(MaterialSurface.SLATE.id, 0f, 0.05f, 0.85f, pedalRubber, uMaterialType, uEmissive, uMetallic, uRoughness, uBaseColor)
+      for (g in -1..1) {
+        drawRotBox(baseMatrix, -0.45f + g * 0.012f, 0.34f, 0.728f, -24f + gasPress, 0f, 0f, 0.006f, 0.11f, 0.008f, uModel)
+        drawRotBox(baseMatrix, -0.32f + g * 0.020f, 0.35f, 0.718f, -22f + brakePress, 0f, 0f, 0.008f, 0.072f, 0.008f, uModel)
+      }
     }
+    clearTex(uUseBaseTex)
   }
 
-  private fun drawBucketSeat(
+  private fun drawLuxuryBucketSeat(
+    a: CarInteriorAssets,
     baseMatrix: FloatArray,
     seatX: Float,
-    skipTopForCockpit: Boolean,
+    skipHeadrest: Boolean,
     uModel: Int,
     uBaseColor: Int,
     uMaterialType: Int,
     uEmissive: Int,
     uMetallic: Int,
     uRoughness: Int,
+    uUseBaseTex: Int,
   ) {
-    // Seat cushion + side thigh bolsters
-    setMat(MaterialSurface.SLATE.id, 0f, 0.10f, 0.82f, leatherSlate, uMaterialType, uEmissive, uMetallic, uRoughness, uBaseColor)
-    drawRotBox(baseMatrix, seatX, 0.33f, -0.16f, -6f, 0f, 0f, 0.42f, 0.09f, 0.46f, uModel)
-    drawRotBox(baseMatrix, seatX - 0.19f, 0.37f, -0.16f, -6f, 0f, 20f, 0.09f, 0.10f, 0.44f, uModel)
-    drawRotBox(baseMatrix, seatX + 0.19f, 0.37f, -0.16f, -6f, 0f, -20f, 0.09f, 0.10f, 0.44f, uModel)
+    // Ribbed cognac-leather contoured seat cushion & backrest
+    bindTex(a.ribbedSeatTex, uUseBaseTex)
+    setMat(MaterialSurface.SLATE.id, 0f, 0.06f, 0.54f, whiteTint, uMaterialType, uEmissive, uMetallic, uRoughness, uBaseColor)
+    GLES20.glDisable(GLES20.GL_CULL_FACE)
+    Matrix.setIdentityM(localMat, 0)
+    Matrix.translateM(localMat, 0, seatX, 0.33f, -0.14f)
+    Matrix.rotateM(localMat, 0, -7f, 1f, 0f, 0f)
+    Matrix.multiplyMM(worldMat, 0, baseMatrix, 0, localMat, 0)
+    GLES20.glUniformMatrix4fv(uModel, 1, false, worldMat, 0)
+    a.seatCushionMesh.draw()
 
-    // Lower backrest (always visible); skip tall headrest right behind camera lens in COCKPIT mode
-    drawRotBox(baseMatrix, seatX, 0.56f, -0.40f, -18f, 0f, 0f, 0.40f, 0.42f, 0.10f, uModel)
-    if (!skipTopForCockpit) {
-      drawRotBox(baseMatrix, seatX - 0.19f, 0.61f, -0.37f, -18f, 0f, 0f, 0.08f, 0.46f, 0.14f, uModel)
-      drawRotBox(baseMatrix, seatX + 0.19f, 0.61f, -0.37f, -18f, 0f, 0f, 0.08f, 0.46f, 0.14f, uModel)
-      // Red racing shoulder stripe
-      setMat(MaterialSurface.SLATE.id, 0f, 0.20f, 0.58f, seatAccentRed, uMaterialType, uEmissive, uMetallic, uRoughness, uBaseColor)
-      drawRotBox(baseMatrix, seatX, 0.78f, -0.465f, -18f, 0f, 0f, 0.34f, 0.06f, 0.105f, uModel)
-      // Headrest
-      setMat(MaterialSurface.SLATE.id, 0f, 0.10f, 0.80f, leatherSlate, uMaterialType, uEmissive, uMetallic, uRoughness, uBaseColor)
-      drawRotBox(baseMatrix, seatX, 0.90f, -0.50f, -14f, 0f, 0f, 0.21f, 0.18f, 0.10f, uModel)
+    if (!skipHeadrest) {
+      Matrix.setIdentityM(localMat, 0)
+      Matrix.translateM(localMat, 0, seatX, 0.34f, -0.38f)
+      Matrix.rotateM(localMat, 0, -18f, 1f, 0f, 0f)
+      Matrix.multiplyMM(worldMat, 0, baseMatrix, 0, localMat, 0)
+      GLES20.glUniformMatrix4fv(uModel, 1, false, worldMat, 0)
+      a.seatBackMesh.draw()
+    } else {
+      // Lower lumbar support only so COCKPIT camera never clips behind backrest
+      drawRotBox(baseMatrix, seatX, 0.44f, -0.38f, -18f, 0f, 0f, 0.42f, 0.24f, 0.09f, uModel)
     }
+    GLES20.glEnable(GLES20.GL_CULL_FACE)
+
+    // Carbon-fiber lower seat side shell + metallic seat-adjust buttons (exact match to photo!)
+    bindTex(a.carbonWeaveTex, uUseBaseTex)
+    setMat(MaterialSurface.SLATE.id, 0f, 0.38f, 0.24f, darkCarbon, uMaterialType, uEmissive, uMetallic, uRoughness, uBaseColor)
+    drawRotBox(baseMatrix, seatX - 0.225f, 0.305f, -0.14f, -7f, 0f, 0f, 0.042f, 0.10f, 0.46f, uModel)
+    drawRotBox(baseMatrix, seatX + 0.225f, 0.305f, -0.14f, -7f, 0f, 0f, 0.042f, 0.10f, 0.46f, uModel)
+    bindTex(a.brushedAlumTex, uUseBaseTex)
+    setMat(MaterialSurface.SLATE.id, 0f, 0.90f, 0.18f, brushedSilver, uMaterialType, uEmissive, uMetallic, uRoughness, uBaseColor)
+    val outerSign = if (seatX < 0f) -1f else 1f
+    drawBox(baseMatrix, seatX + outerSign * 0.248f, 0.30f, -0.06f, 0.012f, 0.022f, 0.048f, uModel)
+    drawBox(baseMatrix, seatX + outerSign * 0.248f, 0.30f, -0.13f, 0.012f, 0.022f, 0.036f, uModel)
+    clearTex(uUseBaseTex)
   }
 
-  private fun drawInstrumentCluster(
-    car: VehicleRuntimeState,
+  private fun drawTexturedInstrumentCluster(
+    a: CarInteriorAssets,
     baseMatrix: FloatArray,
     speedNorm: Float,
-    gearNorm: Float,
-    accentColor: FloatArray,
+    rpmNorm: Float,
+    isBoosting: Boolean,
     uModel: Int,
     uBaseColor: Int,
     uMaterialType: Int,
     uEmissive: Int,
     uMetallic: Int,
     uRoughness: Int,
+    uUseBaseTex: Int,
   ) {
-    // Cluster frame centered in front of the driver at x = -0.35f, angled slightly up toward driver eyes
     Matrix.setIdentityM(localMat, 0)
-    Matrix.translateM(localMat, 0, -0.35f, 0.785f, 0.525f)
-    Matrix.rotateM(localMat, 0, -14f, 1f, 0f, 0f)
+    Matrix.translateM(localMat, 0, -0.35f, 0.785f, 0.505f)
+    Matrix.rotateM(localMat, 0, -12f, 1f, 0f, 0f)
     Matrix.multiplyMM(clusterMat, 0, baseMatrix, 0, localMat, 0)
 
-    // Hooded glare-shield binnacle around gauges
-    setMat(MaterialSurface.SLATE.id, 0f, 0.14f, 0.70f, dashDark, uMaterialType, uEmissive, uMetallic, uRoughness, uBaseColor)
-    drawBox(clusterMat, 0f, 0.075f, 0.02f, 0.42f, 0.026f, 0.14f, uModel) // Top visor
-    drawBox(clusterMat, -0.205f, 0f, 0.02f, 0.024f, 0.14f, 0.12f, uModel) // Left cheek
-    drawBox(clusterMat, 0.205f, 0f, 0.02f, 0.024f, 0.14f, 0.12f, uModel) // Right cheek
-    // Backing panel
-    setMat(MaterialSurface.SLATE.id, 0f, 0.35f, 0.32f, dialFaceDark, uMaterialType, uEmissive, uMetallic, uRoughness, uBaseColor)
-    drawBox(clusterMat, 0f, 0f, 0.03f, 0.39f, 0.135f, 0.02f, uModel)
+    // Smooth arched cognac-leather instrument binnacle hood over the 3-pod cluster
+    bindTex(a.tanLeatherTex, uUseBaseTex)
+    setMat(MaterialSurface.SLATE.id, 0f, 0.08f, 0.52f, whiteTint, uMaterialType, uEmissive, uMetallic, uRoughness, uBaseColor)
+    GLES20.glDisable(GLES20.GL_CULL_FACE)
+    Matrix.setIdentityM(localMat, 0)
+    Matrix.translateM(localMat, 0, -0.35f, 0.76f, 0.03f)
+    Matrix.multiplyMM(worldMat, 0, baseMatrix, 0, localMat, 0)
+    GLES20.glUniformMatrix4fv(uModel, 1, false, worldMat, 0)
+    a.binnacleHoodMesh.draw()
+    GLES20.glEnable(GLES20.GL_CULL_FACE)
 
-    // Left dial (+X): RPM tachometer; Right dial (-X): Speedometer (note +X is driver's LEFT when looking along +Z)
-    drawDialGauge(
-      clusterMat = clusterMat,
-      dx = 0.115f,
-      dy = -0.002f,
-      dz = 0.016f,
-      radius = 0.056f,
-      needleNorm = gearNorm,
-      needleColor = redGlow,
-      hasRedline = true,
-      uModel = uModel,
-      uBaseColor = uBaseColor,
-      uMaterialType = uMaterialType,
-      uEmissive = uEmissive,
-      uMetallic = uMetallic,
-      uRoughness = uRoughness,
-    )
-    drawDialGauge(
-      clusterMat = clusterMat,
-      dx = -0.115f,
-      dy = -0.002f,
-      dz = 0.016f,
-      radius = 0.056f,
-      needleNorm = speedNorm.coerceIn(0f, 1f),
-      needleColor = accentColor,
-      hasRedline = false,
-      uModel = uModel,
-      uBaseColor = uBaseColor,
-      uMaterialType = uMaterialType,
-      uEmissive = uEmissive,
-      uMetallic = uMetallic,
-      uRoughness = uRoughness,
-    )
+    // Crisp textured Bugatti-style 3-pod instrument cluster face (subtle self-glow so readable day/night)
+    bindTex(a.gaugeClusterTex, uUseBaseTex)
+    setMat(MaterialSurface.SLATE.id, 0.34f, 0.16f, 0.24f, whiteTint, uMaterialType, uEmissive, uMetallic, uRoughness, uBaseColor)
+    drawRotBox(clusterMat, 0f, 0f, 0.025f, 0f, 0f, 0f, 0.39f, 0.145f, 0.012f, uModel)
 
-    // Center digital gear indicator plate
-    val gearColor =
-      when {
-        car.forwardSpeed < -0.6f -> redGlow
-        car.isBoosting -> goldGlow
-        abs(car.forwardSpeed) < 0.6f -> whiteTick
-        else -> cyanGlow
-      }
-    setMat(MaterialSurface.EMISSIVE.id, 0.85f, 0.2f, 0.2f, gearColor, uMaterialType, uEmissive, uMetallic, uRoughness, uBaseColor)
-    drawBox(clusterMat, 0f, -0.005f, 0.015f, 0.068f, 0.044f, 0.008f, uModel)
+    // Live sweeping center speedometer needle (500 km/h dial)
+    clearTex(uUseBaseTex)
+    val speedDeg = 135f - speedNorm.coerceIn(0f, 1.05f) * 270f
+    Matrix.setIdentityM(localMat, 0)
+    Matrix.translateM(localMat, 0, 0f, -0.002f, 0.014f)
+    Matrix.rotateM(localMat, 0, -speedDeg, 0f, 0f, 1f)
+    Matrix.multiplyMM(worldMat, 0, clusterMat, 0, localMat, 0)
+    setMat(MaterialSurface.EMISSIVE.id, 1.15f, 0.2f, 0.2f, if (isBoosting) needleIce else needleRed, uMaterialType, uEmissive, uMetallic, uRoughness, uBaseColor)
+    drawBox(worldMat, 0f, 0.024f, 0f, 0.0045f, 0.048f, 0.004f, uModel)
+    // Chrome needle cap
+    setMat(MaterialSurface.SLATE.id, 0f, 0.90f, 0.18f, brushedSilver, uMaterialType, uEmissive, uMetallic, uRoughness, uBaseColor)
+    drawRotCyl(clusterMat, 0f, -0.002f, 0.012f, 90f, 0f, 0f, 0.015f, 0.008f, 0.015f, uModel)
 
-    // 5 RPM shift-light LEDs across the top of the gauge pod
-    val litCount = (gearNorm * 5.4f).toInt().coerceIn(0, 5)
-    for (i in 0 until 5) {
-      val lx = 0.088f - i * 0.044f // Left-to-right from driver's perspective
-      val isLit = i < litCount
-      val ledCol =
-        when {
-          !isLit -> carbonGrey
-          i >= 4 -> redGlow
-          i >= 2 -> goldGlow
-          else -> greenGlow
-        }
-      setMat(
-        matType = if (isLit) MaterialSurface.EMISSIVE.id else MaterialSurface.SLATE.id,
-        emissive = if (isLit) 1.1f else 0f,
-        metallic = 0.2f,
-        roughness = 0.3f,
-        color = ledCol,
-        uMaterialType = uMaterialType,
-        uEmissive = uEmissive,
-        uMetallic = uMetallic,
-        uRoughness = uRoughness,
-        uBaseColor = uBaseColor,
-      )
-      drawBox(clusterMat, lx, 0.056f, 0.012f, 0.024f, 0.011f, 0.008f, uModel)
-    }
+    // Left TFT live RPM indicator bar (note +X is driver LEFT looking toward +Z)
+    val rpmAngle = 128f - rpmNorm.coerceIn(0f, 1f) * 256f
+    Matrix.setIdentityM(localMat, 0)
+    Matrix.translateM(localMat, 0, 0.128f, -0.002f, 0.014f)
+    Matrix.rotateM(localMat, 0, -rpmAngle, 0f, 0f, 1f)
+    Matrix.multiplyMM(worldMat, 0, clusterMat, 0, localMat, 0)
+    setMat(MaterialSurface.EMISSIVE.id, 0.95f, 0.2f, 0.2f, needleIce, uMaterialType, uEmissive, uMetallic, uRoughness, uBaseColor)
+    drawBox(worldMat, 0f, 0.018f, 0f, 0.0038f, 0.036f, 0.003f, uModel)
   }
 
-  private fun drawDialGauge(
-    clusterMat: FloatArray,
-    dx: Float,
-    dy: Float,
-    dz: Float,
-    radius: Float,
-    needleNorm: Float,
-    needleColor: FloatArray,
-    hasRedline: Boolean,
-    uModel: Int,
-    uBaseColor: Int,
-    uMaterialType: Int,
-    uEmissive: Int,
-    uMetallic: Int,
-    uRoughness: Int,
-  ) {
-    Matrix.setIdentityM(localMat, 0)
-    Matrix.translateM(localMat, 0, dx, dy, dz)
-    Matrix.multiplyMM(dialMat, 0, clusterMat, 0, localMat, 0)
-
-    // Outer metallic bezel ring (cylinder oriented facing -Z driver)
-    setMat(MaterialSurface.SLATE.id, 0f, 0.80f, 0.24f, brushedMetal, uMaterialType, uEmissive, uMetallic, uRoughness, uBaseColor)
-    drawRotCyl(dialMat, 0f, 0f, 0.002f, 90f, 0f, 0f, radius * 2.12f, 0.012f, radius * 2.12f, uModel)
-    // Inner dark dial face
-    setMat(MaterialSurface.SLATE.id, 0f, 0.20f, 0.35f, dialFaceDark, uMaterialType, uEmissive, uMetallic, uRoughness, uBaseColor)
-    drawRotCyl(dialMat, 0f, 0f, 0.000f, 90f, 0f, 0f, radius * 1.94f, 0.012f, radius * 1.94f, uModel)
-
-    // Tick marks sweeping from 7-o'clock (driver left bottom, +125°) clockwise across top (0°) to 5-o'clock (-125°)
-    val tickCount = 9
-    for (i in 0 until tickCount) {
-      val frac = i.toFloat() / (tickCount - 1)
-      val angleDeg = 125f - frac * 250f
-      val rad = Math.toRadians(angleDeg.toDouble()).toFloat()
-      val tx = sin(rad) * (radius * 0.78f)
-      val ty = cos(rad) * (radius * 0.78f)
-      val col = if (hasRedline && frac >= 0.72f) redGlow else whiteTick
-      setMat(MaterialSurface.EMISSIVE.id, 0.75f, 0.2f, 0.2f, col, uMaterialType, uEmissive, uMetallic, uRoughness, uBaseColor)
-      drawRotBox(dialMat, tx, ty, -0.007f, 0f, 0f, -angleDeg, 0.005f, 0.015f, 0.005f, uModel)
-    }
-
-    // Live sweeping needle
-    val needleDeg = 125f - needleNorm.coerceIn(0f, 1.05f) * 250f
-    Matrix.setIdentityM(localMat, 0)
-    Matrix.translateM(localMat, 0, 0f, 0f, -0.010f)
-    Matrix.rotateM(localMat, 0, -needleDeg, 0f, 0f, 1f)
-    Matrix.multiplyMM(worldMat, 0, dialMat, 0, localMat, 0)
-    setMat(MaterialSurface.EMISSIVE.id, 1.35f, 0.2f, 0.2f, needleColor, uMaterialType, uEmissive, uMetallic, uRoughness, uBaseColor)
-    drawBox(worldMat, 0f, radius * 0.36f, 0f, 0.006f, radius * 0.72f, 0.006f, uModel)
-
-    // Center needle cap
-    setMat(MaterialSurface.SLATE.id, 0f, 0.72f, 0.24f, brushedMetal, uMaterialType, uEmissive, uMetallic, uRoughness, uBaseColor)
-    drawRotCyl(dialMat, 0f, 0f, -0.012f, 90f, 0f, 0f, 0.018f, 0.010f, 0.018f, uModel)
-  }
-
-  private fun drawSteeringWheelAndHands(
+  private fun drawLuxurySteeringWheel(
+    a: CarInteriorAssets,
     baseMatrix: FloatArray,
     wheelTurnDeg: Float,
-    drawCockpitHands: Boolean,
-    appearance: CharacterAppearance?,
-    accentColor: FloatArray,
     uModel: Int,
     uBaseColor: Int,
     uMaterialType: Int,
     uEmissive: Int,
     uMetallic: Int,
     uRoughness: Int,
+    uUseBaseTex: Int,
   ) {
-    // Fixed steering column emerging from dashboard
-    setMat(MaterialSurface.SLATE.id, 0f, 0.16f, 0.65f, dashDark, uMaterialType, uEmissive, uMetallic, uRoughness, uBaseColor)
-    drawSegmentCylinder(baseMatrix, -0.35f, 0.66f, 0.56f, -0.35f, 0.72f, 0.355f, 0.044f, uModel)
-    // Turn signal & wiper stalks behind the wheel
-    drawBox(baseMatrix, -0.25f, 0.715f, 0.415f, 0.11f, 0.018f, 0.018f, uModel)
-    drawBox(baseMatrix, -0.45f, 0.715f, 0.415f, 0.11f, 0.018f, 0.018f, uModel)
+    // Wrapped leather steering column + slim indicator stalks
+    clearTex(uUseBaseTex)
+    setMat(MaterialSurface.SLATE.id, 0f, 0.14f, 0.62f, darkTrim, uMaterialType, uEmissive, uMetallic, uRoughness, uBaseColor)
+    drawSegmentCylinder(baseMatrix, -0.35f, 0.66f, 0.56f, -0.35f, 0.72f, 0.33f, 0.040f, uModel)
+    drawBox(baseMatrix, -0.255f, 0.715f, 0.39f, 0.105f, 0.014f, 0.014f, uModel)
+    drawBox(baseMatrix, -0.445f, 0.715f, 0.39f, 0.105f, 0.014f, 0.014f, uModel)
 
-    // Build rotating wheel matrix (local origin = wheel hub center, tilted toward driver chest/eyes)
+    // Rotating steering wheel frame positioned cleanly for the hero's real 3D hands
     Matrix.setIdentityM(localMat, 0)
-    Matrix.translateM(localMat, 0, -0.35f, 0.72f, 0.335f)
-    Matrix.rotateM(localMat, 0, -20f, 1f, 0f, 0f)
+    Matrix.translateM(localMat, 0, -0.35f, 0.72f, 0.305f)
+    Matrix.rotateM(localMat, 0, -22f, 1f, 0f, 0f)
     Matrix.rotateM(localMat, 0, wheelTurnDeg, 0f, 0f, 1f)
     Matrix.multiplyMM(wheelMat, 0, baseMatrix, 0, localMat, 0)
 
-    // Keep an extra car-local rotating wheel matrix for attaching COCKPIT forearms cleanly
-    Matrix.setIdentityM(wheelCarLocal, 0)
-    Matrix.translateM(wheelCarLocal, 0, -0.35f, 0.72f, 0.335f)
-    Matrix.rotateM(wheelCarLocal, 0, -20f, 1f, 0f, 0f)
-    Matrix.rotateM(wheelCarLocal, 0, wheelTurnDeg, 0f, 0f, 1f)
+    // Smooth 40×14 torus rim in rich black stitched leather (ZERO blocky octagon!)
+    bindTex(a.tanLeatherTex, uUseBaseTex)
+    setMat(MaterialSurface.SLATE.id, 0f, 0.14f, 0.44f, wheelRimBlack, uMaterialType, uEmissive, uMetallic, uRoughness, uBaseColor)
+    GLES20.glUniformMatrix4fv(uModel, 1, false, wheelMat, 0)
+    a.steeringRimMesh.draw()
 
-    // 16-segment thick wrapped leather steering wheel rim (with subtle sporty flat-bottom)
-    val rimRadius = 0.162f
-    val segments = 16
-    for (i in 0 until segments) {
-      val a0 = (i.toFloat() / segments) * (Math.PI * 2.0).toFloat()
-      val a1 = ((i + 1).toFloat() / segments) * (Math.PI * 2.0).toFloat()
-      val x0 = sin(a0) * rimRadius
-      val rawY0 = cos(a0) * rimRadius
-      val y0 = if (rawY0 < -0.132f) -0.132f else rawY0
-      val x1 = sin(a1) * rimRadius
-      val rawY1 = cos(a1) * rimRadius
-      val y1 = if (rawY1 < -0.132f) -0.132f else rawY1
+    // Subtle cognac leather top-center stitch ring + grip accents
+    clearTex(uUseBaseTex)
+    setMat(MaterialSurface.SLATE.id, 0f, 0.08f, 0.50f, stitchCream, uMaterialType, uEmissive, uMetallic, uRoughness, uBaseColor)
+    drawRotCyl(wheelMat, 0f, 0.165f, 0f, 0f, 0f, 90f, 0.042f, 0.010f, 0.042f, uModel)
 
-      val isTopStripe = i == 0 || i == segments - 1
-      val isGripZone = i in 3..4 || i in 11..12
-      when {
-        isTopStripe ->
-          setMat(MaterialSurface.EMISSIVE.id, 0.45f, 0.2f, 0.3f, seatAccentRed, uMaterialType, uEmissive, uMetallic, uRoughness, uBaseColor)
-        isGripZone ->
-          setMat(MaterialSurface.SLATE.id, 0f, 0.16f, 0.62f, carbonGrey, uMaterialType, uEmissive, uMetallic, uRoughness, uBaseColor)
-        else ->
-          setMat(MaterialSurface.SLATE.id, 0f, 0.12f, 0.72f, gloveDark, uMaterialType, uEmissive, uMetallic, uRoughness, uBaseColor)
-      }
-      drawSegmentCylinder(wheelMat, x0, y0, 0f, x1, y1, 0f, if (isGripZone) 0.022f else 0.019f, uModel)
-    }
+    // Brushed-aluminum 3-spoke sculpted chassis + paddle shifters behind wheel
+    bindTex(a.brushedAlumTex, uUseBaseTex)
+    setMat(MaterialSurface.SLATE.id, 0f, 0.90f, 0.18f, brushedSilver, uMaterialType, uEmissive, uMetallic, uRoughness, uBaseColor)
+    drawBox(wheelMat, 0f, -0.008f, 0.008f, 0.305f, 0.028f, 0.016f, uModel) // Left-right crossbar
+    drawBox(wheelMat, -0.028f, -0.072f, 0.008f, 0.014f, 0.118f, 0.015f, uModel) // Split bottom spoke L
+    drawBox(wheelMat, 0.028f, -0.072f, 0.008f, 0.014f, 0.118f, 0.015f, uModel) // Split bottom spoke R
+    // Machined aluminum paddle shifters
+    drawBox(wheelMat, 0.095f, 0.032f, 0.032f, 0.026f, 0.096f, 0.010f, uModel)
+    drawBox(wheelMat, -0.095f, 0.032f, 0.032f, 0.026f, 0.096f, 0.010f, uModel)
 
-    // Brushed metal 3-spoke core + paddle shifters
-    setMat(MaterialSurface.SLATE.id, 0f, 0.78f, 0.24f, brushedMetal, uMaterialType, uEmissive, uMetallic, uRoughness, uBaseColor)
-    drawBox(wheelMat, 0f, -0.008f, 0.004f, 0.31f, 0.032f, 0.018f, uModel) // Left-right crossbar
-    drawBox(wheelMat, 0f, -0.072f, 0.004f, 0.044f, 0.12f, 0.018f, uModel) // Bottom spoke
-    // Paddle shifters behind the spokes
-    setMat(MaterialSurface.SLATE.id, 0f, 0.85f, 0.18f, carbonGrey, uMaterialType, uEmissive, uMetallic, uRoughness, uBaseColor)
-    drawBox(wheelMat, 0.095f, 0.032f, 0.032f, 0.032f, 0.095f, 0.012f, uModel)
-    drawBox(wheelMat, -0.095f, 0.032f, 0.032f, 0.032f, 0.095f, 0.012f, uModel)
+    // Center circular cognac-leather airbag hub + brushed chrome ring + emblem
+    bindTex(a.tanLeatherTex, uUseBaseTex)
+    setMat(MaterialSurface.SLATE.id, 0f, 0.08f, 0.48f, steeringCognac, uMaterialType, uEmissive, uMetallic, uRoughness, uBaseColor)
+    drawRotCyl(wheelMat, 0f, 0f, -0.006f, 90f, 0f, 0f, 0.118f, 0.040f, 0.118f, uModel)
+    // Chrome bezel ring around airbag hub
+    bindTex(a.brushedAlumTex, uUseBaseTex)
+    setMat(MaterialSurface.SLATE.id, 0f, 0.92f, 0.16f, brushedSilver, uMaterialType, uEmissive, uMetallic, uRoughness, uBaseColor)
+    drawRotCyl(wheelMat, 0f, 0f, -0.026f, 90f, 0f, 0f, 0.044f, 0.008f, 0.044f, uModel)
 
-    // Center airbag horn hub + glowing emblem ring
-    setMat(MaterialSurface.SLATE.id, 0f, 0.14f, 0.66f, dashDark, uMaterialType, uEmissive, uMetallic, uRoughness, uBaseColor)
-    drawRotCyl(wheelMat, 0f, 0f, -0.008f, 90f, 0f, 0f, 0.118f, 0.040f, 0.118f, uModel)
-    setMat(MaterialSurface.EMISSIVE.id, 0.85f, 0.3f, 0.2f, accentColor, uMaterialType, uEmissive, uMetallic, uRoughness, uBaseColor)
-    drawRotCyl(wheelMat, 0f, 0f, -0.029f, 90f, 0f, 0f, 0.040f, 0.008f, 0.040f, uModel)
+    // Iconic dual blue launch/mode buttons on lower-left and lower-right of hub (matching photo!)
+    clearTex(uUseBaseTex)
+    setMat(MaterialSurface.CAR_PAINT.id, 0.25f, 0.35f, 0.24f, startButtonBlue, uMaterialType, uEmissive, uMetallic, uRoughness, uBaseColor)
+    drawRotCyl(wheelMat, 0.056f, -0.048f, -0.024f, 90f, 0f, 0f, 0.024f, 0.012f, 0.024f, uModel)
+    drawRotCyl(wheelMat, -0.056f, -0.048f, -0.024f, 90f, 0f, 0f, 0.024f, 0.012f, 0.024f, uModel)
 
-    // In COCKPIT view, draw the driver's forearms/sleeves and hands gripping 9-o'clock and 3-o'clock on the wheel
-    if (drawCockpitHands) {
-      val skin = appearance?.skinColor ?: defaultSkin
-      val sleeve = appearance?.tunicColor ?: defaultSleeve
-
-      // Driver's LEFT grip (+X on wheel = 9 o'clock) & RIGHT grip (-X on wheel = 3 o'clock)
-      handLocal[0] = rimRadius * 0.99f
-      handLocal[1] = -0.006f
-      handLocal[2] = -0.008f
-      handLocal[3] = 1f
-      Matrix.multiplyMV(leftHandCar, 0, wheelCarLocal, 0, handLocal, 0)
-
-      handLocal[0] = -rimRadius * 0.99f
-      handLocal[1] = -0.006f
-      handLocal[2] = -0.008f
-      handLocal[3] = 1f
-      Matrix.multiplyMV(rightHandCar, 0, wheelCarLocal, 0, handLocal, 0)
-
-      // Forearm/sleeve segments from driver shoulder/elbow side straight into each moving hand
-      setMat(MaterialSurface.SLATE.id, 0f, 0.08f, 0.78f, sleeve, uMaterialType, uEmissive, uMetallic, uRoughness, uBaseColor)
-      drawSegmentCylinder(
-        baseMatrix,
-        -0.11f, 0.56f, 0.00f,
-        leftHandCar[0] + 0.015f, leftHandCar[1] - 0.02f, leftHandCar[2] - 0.06f,
-        0.044f,
-        uModel,
-      )
-      drawSegmentCylinder(
-        baseMatrix,
-        -0.59f, 0.56f, 0.00f,
-        rightHandCar[0] - 0.015f, rightHandCar[1] - 0.02f, rightHandCar[2] - 0.06f,
-        0.044f,
-        uModel,
-      )
-
-      // Wrist + hand base matching driver's skin tone
-      setMat(MaterialSurface.SLATE.id, 0f, 0.05f, 0.68f, skin, uMaterialType, uEmissive, uMetallic, uRoughness, uBaseColor)
-      drawSegmentCylinder(
-        baseMatrix,
-        leftHandCar[0] + 0.015f, leftHandCar[1] - 0.02f, leftHandCar[2] - 0.06f,
-        leftHandCar[0], leftHandCar[1], leftHandCar[2],
-        0.036f,
-        uModel,
-      )
-      drawSegmentCylinder(
-        baseMatrix,
-        rightHandCar[0] - 0.015f, rightHandCar[1] - 0.02f, rightHandCar[2] - 0.06f,
-        rightHandCar[0], rightHandCar[1], rightHandCar[2],
-        0.036f,
-        uModel,
-      )
-
-      // Clamped fingerless racing gloves + thumbs gripping directly onto the wheel rim
-      setMat(MaterialSurface.SLATE.id, 0f, 0.16f, 0.62f, gloveDark, uMaterialType, uEmissive, uMetallic, uRoughness, uBaseColor)
-      drawBox(wheelMat, rimRadius * 0.99f, -0.006f, -0.010f, 0.056f, 0.072f, 0.054f, uModel)
-      drawBox(wheelMat, -rimRadius * 0.99f, -0.006f, -0.010f, 0.056f, 0.072f, 0.054f, uModel)
-      setMat(MaterialSurface.SLATE.id, 0f, 0.05f, 0.68f, skin, uMaterialType, uEmissive, uMetallic, uRoughness, uBaseColor)
-      drawBox(wheelMat, rimRadius * 0.99f - 0.020f, 0.024f, -0.022f, 0.032f, 0.022f, 0.026f, uModel) // Left thumb
-      drawBox(wheelMat, -rimRadius * 0.99f + 0.020f, 0.024f, -0.022f, 0.032f, 0.022f, 0.026f, uModel) // Right thumb
-    }
+    // Subtle brushed emblem center badge (NO neon cyan dot!)
+    setMat(MaterialSurface.SLATE.id, 0f, 0.92f, 0.18f, brushedSilver, uMaterialType, uEmissive, uMetallic, uRoughness, uBaseColor)
+    drawRotCyl(wheelMat, 0f, 0f, -0.030f, 90f, 0f, 0f, 0.028f, 0.006f, 0.020f, uModel)
   }
 
   private fun setMat(
@@ -739,7 +679,6 @@ class CarInteriorRenderer(
     val uy = dy / len
     val uz = dz / len
 
-    // Choose non-collinear up vector to form orthonormal basis where +Y aligns with (u)
     var refX = 0f
     var refY = 0f
     var refZ = 1f
@@ -756,7 +695,6 @@ class CarInteriorRenderer(
     xy /= xLen
     xz /= xLen
 
-    // Proper right-handed z = x × y
     val zzx = xy * uz - xz * uy
     val zzy = xz * ux - xx * uz
     val zzz = xx * uy - xy * ux

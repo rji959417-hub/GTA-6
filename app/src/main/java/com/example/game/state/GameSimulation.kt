@@ -7700,31 +7700,31 @@ class GameSimulation(var world: WorldData) {
         val boostFov = if (car.isBoosting) 6.5f else 0f
         when (vehicleCameraMode) {
           VehicleCameraMode.COCKPIT -> {
-            // Driver eye-level cockpit camera: frames steering wheel, hands, live gauges, hood, and road ahead
-            val roadVib = sin(worldTimeSec * 24f) * 0.003f * speedRatio.coerceIn(0f, 1f)
-            val goalPos = carLocalToWorld(car, -0.35f, 0.91f + roadVib, -0.10f)
+            // Eye-level driver camera seated cleanly forward of the hero's face so real 3D arms reach onto the leather wheel
+            val roadVib = sin(worldTimeSec * 24f) * 0.0025f * speedRatio.coerceIn(0f, 1f)
+            val goalPos = carLocalToWorld(car, -0.35f, 0.905f + roadVib, 0.02f)
             val glanceX = car.steerAngle * 1.15f + sin(freeLookOffsetYawRad) * 6.0f
             val glanceY = -sin(freeLookOffsetPitchRad) * 2.8f
-            val goalLook = carLocalToWorld(car, -0.35f + glanceX, 0.78f + glanceY + roadVib, 8.2f)
+            val goalLook = carLocalToWorld(car, -0.35f + glanceX, 0.72f + glanceY + roadVib, 6.2f)
             val smooth = if (snapVehicleCamera) 1f else (dt * 24f).coerceAtMost(1f)
             snapVehicleCamera = false
             camPos = Vec3.lerp(camPos, goalPos, smooth)
             camLookAt = Vec3.lerp(camLookAt, goalLook, smooth)
-            val cockpitFov = (72f + speedRatio * 7f + boostFov).coerceIn(68f, 88f)
+            val cockpitFov = (74f + speedRatio * 6f + boostFov).coerceIn(70f, 88f)
             camFovDeg += (cockpitFov - camFovDeg) * (if (smooth >= 0.99f) 1f else (dt * 12f).coerceAtMost(1f))
             camYawRad = normalizeAngleRad(car.yawRad + PI.toFloat())
           }
           VehicleCameraMode.CABIN -> {
-            // Inside-cabin passenger-rear diagonal camera: shows full seated character, rotating wheel, gauges, and road
-            val goalPos = carLocalToWorld(car, 0.49f, 0.99f, -0.58f)
+            // Dramatic luxury interior diagonal camera framing real seated character, ribbed seats, quilted floor mat, C-line console & cluster
+            val goalPos = carLocalToWorld(car, 0.56f, 0.94f, -0.46f)
             val glanceX = sin(freeLookOffsetYawRad) * 1.2f
             val glanceY = -sin(freeLookOffsetPitchRad) * 0.6f
-            val goalLook = carLocalToWorld(car, -0.31f + glanceX, 0.72f + glanceY, 0.85f)
+            val goalLook = carLocalToWorld(car, -0.28f + glanceX, 0.60f + glanceY, 0.42f)
             val smooth = if (snapVehicleCamera) 1f else (dt * 20f).coerceAtMost(1f)
             snapVehicleCamera = false
             camPos = Vec3.lerp(camPos, goalPos, smooth)
             camLookAt = Vec3.lerp(camLookAt, goalLook, smooth)
-            val cabinFov = (78f + speedRatio * 5f + boostFov).coerceIn(72f, 92f)
+            val cabinFov = (78f + speedRatio * 5f + boostFov).coerceIn(74f, 92f)
             camFovDeg += (cabinFov - camFovDeg) * (if (smooth >= 0.99f) 1f else (dt * 12f).coerceAtMost(1f))
             camYawRad = normalizeAngleRad(car.yawRad + PI.toFloat())
           }
