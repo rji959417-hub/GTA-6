@@ -145,7 +145,7 @@ class BattleRoyaleBotController(private val sim: GameSimulation) {
             ped.isHostileTarget = false
             ped.targetEnemyBotId = null
             ped.targetPlayer = false
-            sim.lastKillFeedText = "ZONE ✕ ${sim.rivalDisplayName(ped)}"
+            sim.lastKillFeedText = "ZONE x ${sim.rivalDisplayName(ped)}"
             sim.lastKillFeedTimerSec = 3.0f
             sim.lastKillWasHeadshot = false
             continue

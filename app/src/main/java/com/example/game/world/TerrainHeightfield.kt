@@ -533,6 +533,7 @@ object TerrainHeightfield {
     var d = sdBox(x, z, -46f, -14f, 8.5f, 8.5f)
     d = min(d, sdBox(x, z, -50f, 24f, 12f, 10f))
     d = min(d, sdBox(x, z, -56f, 8f, 10f, 10f))
+    d = min(d, sdBox(x, z, -72f, 6f, 14f, 14f)) // Farmtopia Barn & Silo flat pad
     d = min(d, sdBox(x, z, -12f, 44f, 20f, 16f))
     d = min(d, sdBox(x, z, -198f, 66f, 6f, 12f))
     // Metro City Area flat plateau (cx = 68, cz = 90)
@@ -663,11 +664,11 @@ object TerrainHeightfield {
     val rawElev = coastalLip + hillHeight + craterMod
 
     val dInfra = distanceToFlatNexteraInfrastructure(x, z)
-    val infraBlend = smoothstep(0.0f, 7.8f, dInfra)
+    val infraBlend = smoothstep(4.5f, 16.0f, dInfra)
     val flatTarget = if (coast > 1.5f) coastalLip else 0f
     var elev = flatTarget + (rawElev - flatTarget) * infraBlend
 
-    val poiWeight = smoothstep(1.5f, 5.5f, dInfra)
+    val poiWeight = smoothstep(4.5f, 9.0f, dInfra)
     if (coast < 0f && poiWeight > 0.001f) {
       elev = applyPoiTerrace(elev, x, z, cx = -18f, cz = -180f, radius = 22f, targetY = 3.4f, poiWeight)
       elev = applyPoiTerrace(elev, x, z, cx = -178f, cz = -80f, radius = 16f, targetY = 1.9f, poiWeight)
@@ -745,12 +746,12 @@ object TerrainHeightfield {
     val rawElev = coastalLip + hillHeight
 
     val dInfra = distanceToFlatIndiaInfrastructure(x, z)
-    val infraBlend = smoothstep(0.0f, 7.2f, dInfra)
+    val infraBlend = smoothstep(4.0f, 15.0f, dInfra)
     val flatTarget = if (coast > 1.5f) coastalLip else 0f
     var elev = flatTarget + (rawElev - flatTarget) * infraBlend
 
     // Keep iconic landmarks slightly elevated on scenic terraced plinths when clear of roads
-    val poiWeight = smoothstep(1.2f, 5.0f, dInfra)
+    val poiWeight = smoothstep(4.0f, 8.5f, dInfra)
     if (coast < 0f && poiWeight > 0.001f) {
       elev = applyPoiTerrace(elev, x, z, cx = -118f, cz = -112f, radius = 16f, targetY = 1.4f, poiWeight) // Jaisalmer Fort
       elev = applyPoiTerrace(elev, x, z, cx = -48f, cz = -118f, radius = 16f, targetY = 0.8f, poiWeight)  // Taj Mahal

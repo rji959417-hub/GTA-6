@@ -521,26 +521,48 @@ object MeshBuilder {
   ): TerrainChunkCpuData {
     val vertCount = (segsX + 1) * (segsZ + 1)
     val verts = FloatArray(vertCount * 8)
-    val n = FloatArray(3)
+    val stepX = (maxX - minX) / segsX
+    val stepZ = (maxZ - minZ) / segsZ
+    val inv2Dx = 1f / (2f * stepX).coerceAtLeast(1e-4f)
+    val inv2Dz = 1f / (2f * stepZ).coerceAtLeast(1e-4f)
+    val padW = segsX + 3
+    val padH = segsZ + 3
+    val heights = FloatArray(padW * padH)
+    for (rz in -1..(segsZ + 1)) {
+      val z = minZ + stepZ * rz
+      val rowOffset = (rz + 1) * padW
+      for (cx in -1..(segsX + 1)) {
+        val x = minX + stepX * cx
+        heights[rowOffset + (cx + 1)] = TerrainHeightfield.elevationAt(x, z, mapId)
+      }
+    }
     var vi = 0
     var minY = Float.POSITIVE_INFINITY
     var maxY = Float.NEGATIVE_INFINITY
     for (rz in 0..segsZ) {
-      val v = rz.toFloat() / segsZ
-      val z = minZ + (maxZ - minZ) * v
+      val z = minZ + stepZ * rz
+      val row = (rz + 1) * padW
+      val rowUp = rz * padW
+      val rowDn = (rz + 2) * padW
       for (cx in 0..segsX) {
-        val u = cx.toFloat() / segsX
-        val x = minX + (maxX - minX) * u
-        val y = TerrainHeightfield.elevationAt(x, z, mapId)
+        val x = minX + stepX * cx
+        val idx = cx + 1
+        val y = heights[row + idx]
         if (y < minY) minY = y
         if (y > maxY) maxY = y
-        TerrainHeightfield.normalAt(x, z, n, mapId)
+        val hL = heights[row + idx - 1]
+        val hR = heights[row + idx + 1]
+        val hU = heights[rowUp + idx]
+        val hD = heights[rowDn + idx]
+        val nx = (hL - hR) * inv2Dx
+        val nz = (hU - hD) * inv2Dz
+        val invLen = 1f / kotlin.math.sqrt(nx * nx + 1f + nz * nz)
         verts[vi++] = x
         verts[vi++] = y
         verts[vi++] = z
-        verts[vi++] = n[0]
-        verts[vi++] = n[1]
-        verts[vi++] = n[2]
+        verts[vi++] = nx * invLen
+        verts[vi++] = invLen
+        verts[vi++] = nz * invLen
         verts[vi++] = x * 0.08f
         verts[vi++] = z * 0.08f
       }
@@ -651,8 +673,8 @@ object MeshBuilder {
             maxX = innerBounds[cx + 1],
             minZ = innerBounds[rz],
             maxZ = innerBounds[rz + 1],
-            segsX = 24,
-            segsZ = 24,
+            segsX = 40,
+            segsZ = 40,
             mapId = mapId,
           )
       }

@@ -4494,7 +4494,7 @@ class GameSimulation(var world: WorldData) {
         playerCash += if (ped.isPoliceOfficer) 75 else 65
         val targetName = if (ped.isPoliceOfficer) "VICE PD" else rivalDisplayName(ped)
         val hsPrefix = if (hitZone == HitZone.HEAD) "HEADSHOT " else ""
-        lastKillFeedText = "${hsPrefix}YOU [${equippedWeapon.shortTag}] ✕ $targetName"
+        lastKillFeedText = "${hsPrefix}YOU [${equippedWeapon.shortTag}] x $targetName"
         lastKillFeedTimerSec = 3.2f
         lastKillWasHeadshot = (hitZone == HitZone.HEAD)
         killCrestTimerSec = killCrestDurationSec
@@ -4514,7 +4514,7 @@ class GameSimulation(var world: WorldData) {
       } else if (attackerBot != null) {
         val kName = rivalDisplayName(attackerBot)
         val vName = rivalDisplayName(ped)
-        lastKillFeedText = "$kName [${attackerBot.weapon.shortTag}] ✕ $vName"
+        lastKillFeedText = "$kName [${attackerBot.weapon.shortTag}] x $vName"
         lastKillFeedTimerSec = 2.8f
         lastKillWasHeadshot = (hitZone == HitZone.HEAD)
         showBanner("$kName KO'D $vName")
@@ -4590,7 +4590,7 @@ class GameSimulation(var world: WorldData) {
       npc.isFleeing = false
       npcDefeatedCount++
       playerCash += 45
-      lastKillFeedText = "${if (hitZone == HitZone.HEAD) "HEADSHOT " else ""}YOU [${equippedWeapon.shortTag}] ✕ CITIZEN"
+      lastKillFeedText = "${if (hitZone == HitZone.HEAD) "HEADSHOT " else ""}YOU [${equippedWeapon.shortTag}] x CITIZEN"
       lastKillFeedTimerSec = 3.2f
       lastKillWasHeadshot = (hitZone == HitZone.HEAD)
       killCrestTimerSec = killCrestDurationSec

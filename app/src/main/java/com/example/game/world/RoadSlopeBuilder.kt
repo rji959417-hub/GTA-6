@@ -64,17 +64,17 @@ object RoadSlopeBuilder {
         if (h < minGroundY) minGroundY = h
       }
     }
-    val needsTerrainDrape = !skipRoadBody && (maxGroundY > 0.14f || (maxGroundY - minGroundY) > 0.08f)
+    val needsTerrainDrape = !skipRoadBody && (maxGroundY > 0.18f || (maxGroundY - minGroundY) > 0.12f)
 
     if (!skipRoadBody) {
       if (!needsTerrainDrape) {
         staticBoxes +=
           PropBoxSpec(
             cx = (seg.x1 + seg.x2) * 0.5f,
-            cy = 0.055f + layerOffY,
+            cy = 0.075f + layerOffY,
             cz = (seg.z1 + seg.z2) * 0.5f,
             sx = seg.halfWidth * 2.0f,
-            sy = 0.06f,
+            sy = 0.08f,
             sz = len + 2.4f,
             color = roadColor,
             surface = MaterialSurface.ASPHALT,
@@ -83,8 +83,8 @@ object RoadSlopeBuilder {
             castShadow = false,
           )
       } else {
-        val subCount = ceil(len / 3.0f).toInt().coerceIn(2, 80)
-        val slabThick = 0.24f
+        val subCount = ceil(len / 8.0f).toInt().coerceIn(2, 24)
+        val slabThick = 0.28f
         for (i in 0 until subCount) {
           val t0 = i.toFloat() / subCount
           val t1 = (i + 1).toFloat() / subCount
@@ -132,7 +132,7 @@ object RoadSlopeBuilder {
         staticBoxes +=
           PropBoxSpec(
             cx = sx,
-            cy = fixedCy ?: (0.103f + layerOffY),
+            cy = fixedCy ?: (0.128f + layerOffY),
             cz = sz,
             sx = 0.24f,
             sy = 0.016f,

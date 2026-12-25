@@ -95,7 +95,7 @@ class ViceGlRenderer(
   private var startupHeroAnimTimeSec = 0f
 
   private var adaptiveLodScale: Float = 1.0f
-  private var shadowUpdateIntervalFrames: Int = 1
+  private var shadowUpdateIntervalFrames: Int = 2
   private var shadowRenderedOnce: Boolean = false
   private var emaFrameMs: Float = 16.67f
   private var governorFrameAccum: Int = 0
@@ -316,7 +316,7 @@ class ViceGlRenderer(
   private var worldLogDepthActive = false
   private var waterLogDepthActive = false
   private val isEmulator = isEmulatorEnvironment()
-  private val shadowSize = if (isEmulator) 768 else 1024
+  private val shadowSize = 768
   private val toneMappingExposure = 0.82f
   private val nearPlane = 0.45f
   private val farPlane = 2200f
@@ -1245,8 +1245,8 @@ class ViceGlRenderer(
                 startTerrainPreloadIfNeeded()
               }
               if (stage11StartNs == 0L) stage11StartNs = System.nanoTime()
-              if (System.nanoTime() - stage11StartNs > 2_500_000_000L) {
-                Log.w("ViceGL", "Terrain preload exceeded 2.5s; booting with quick fallback terrain")
+              if (System.nanoTime() - stage11StartNs > 8_000_000_000L) {
+                Log.w("ViceGL", "Terrain preload exceeded 8.0s; booting with quick fallback terrain")
                 stagedTerrainChunks.forEach { it.mesh.release() }
                 stagedTerrainChunks.clear()
                 val quickChunks = MeshBuilder.buildQuickFallbackTerrainChunksCpuData(sim.activeMapId)
@@ -1384,9 +1384,9 @@ class ViceGlRenderer(
     }
 
     val now = System.nanoTime()
-    val rawFrameMs = ((now - lastFrameNs) / 1_000_000f).coerceIn(4f, 150f)
-    // True real-time delta with multi-substep physics so running, shooting, and driving NEVER run in slow motion
-    val realDt = ((now - lastFrameNs) / 1_000_000_000f).coerceIn(0.001f, 0.12f)
+    val rawFrameMs = ((now - lastFrameNs) / 1_000_000f).coerceIn(4f, 200f)
+    // True real-time delta with multi-substep physics so running, shooting, reload, and driving NEVER run in slow motion
+    val realDt = ((now - lastFrameNs) / 1_000_000_000f).coerceIn(0.001f, 0.20f)
     val dt = realDt
     lastFrameNs = now
     elapsedTimeSec += realDt
@@ -1397,7 +1397,7 @@ class ViceGlRenderer(
     var remainingDt = realDt
     var simSteps = 0
     while (remainingDt > 0.0005f && simSteps < 4) {
-      val stepDt = remainingDt.coerceAtMost(0.033f)
+      val stepDt = remainingDt.coerceAtMost(0.05f)
       sim.step(stepDt)
       remainingDt -= stepDt
       simSteps++
@@ -1537,7 +1537,8 @@ class ViceGlRenderer(
             sim.dropPhase != DropPhase.AIRPLANE &&
             sim.camPos.y <= 46f &&
             hasShadowMap &&
-            sim.input.graphicsQualityLevel >= 1
+            sim.input.graphicsQualityLevel >= 1 &&
+            emaFrameMs < 38.0f
         val shouldRenderShadowsThisFrame =
           shadowsEnabled &&
             (!shadowRenderedOnce || sim.isScoped || (frameCounter % shadowUpdateIntervalFrames == 0))
@@ -6727,7 +6728,7 @@ class ViceGlRenderer(
     currentAdaptiveTier = tier
     adaptiveLodScale = 1.0f
     // Keep shadows rock-steady every frame on phones so shadows never jump or flicker behind moving objects
-    shadowUpdateIntervalFrames = if (isEmulator) 2 else 1
+    shadowUpdateIntervalFrames = 2
     // Always stay locked at crisp native HD resolution (never dynamically blur or resize the surface)
     currentDynamicResScale = 1.0f
   }
@@ -6739,20 +6740,21 @@ class ViceGlRenderer(
     if (governorFrameAccum < 30) return
     governorFrameAccum = 0
 
-    // Never drop resolution (stops blur & flickering). Only gently adjust non-essential distant LOD floor at 0.90f.
-    if (emaFrameMs > 28.0f) {
+    // Never drop resolution (stops blur & flickering). Throttle expensive shadow redraws & distant LOD when lagging.
+    if (emaFrameMs > 26.0f) {
       stableFastFrames = 0
-      shadowUpdateIntervalFrames = if (isEmulator) 2 else 1
-      adaptiveLodScale = (adaptiveLodScale - 0.04f).coerceAtLeast(0.90f)
+      shadowUpdateIntervalFrames = if (emaFrameMs > 34.0f) 4 else 3
+      adaptiveLodScale = (adaptiveLodScale - 0.05f).coerceAtLeast(0.85f)
     } else if (emaFrameMs < 18.0f) {
       stableFastFrames += 30
       if (stableFastFrames >= 90) {
         stableFastFrames = 0
         adaptiveLodScale = (adaptiveLodScale + 0.04f).coerceAtMost(1.0f)
-        shadowUpdateIntervalFrames = if (isEmulator) 2 else 1
+        shadowUpdateIntervalFrames = 2
       }
     } else {
       stableFastFrames = 0
+      shadowUpdateIntervalFrames = 2
     }
   }
 
@@ -6815,6 +6817,7 @@ class ViceGlRenderer(
     uBaseTex: Int,
   ) {
     if (sim.dropPhase == DropPhase.AIRPLANE || sim.camPos.y > 46f) return
+    if (sim.input.graphicsQualityLevel == 0 || emaFrameMs > 28.0f) return
     val grassPatchModel = grassGlbModels[GrassGlbGpuModel.normalizeKey(GrassGlbGpuModel.GRASS_PATCH_GLB_ASSET)]
     val grassChunksModel = grassGlbModels[GrassGlbGpuModel.normalizeKey(GrassGlbGpuModel.SIMPLE_GRASS_CHUNKS_GLB_ASSET)]
     if (grassPatchModel == null && grassChunksModel == null) return
@@ -6860,7 +6863,7 @@ class ViceGlRenderer(
       GLES20.glUniform1f(uWind, -0.32f)
 
       var patchDrawn = 0
-      val maxPatches = ((if (sim.input.graphicsQualityLevel == 0) 6 else 12) * adaptiveLodScale).toInt().coerceAtLeast(4)
+      val maxPatches = ((if (sim.input.graphicsQualityLevel == 1) 4 else 6) * adaptiveLodScale).toInt().coerceAtLeast(3)
       patchLoop@ for (ix in cxMin..cxMax) {
         for (iz in czMin..czMax) {
           if (patchDrawn >= maxPatches) break@patchLoop
@@ -6958,11 +6961,11 @@ class ViceGlRenderer(
 
       var chunksDrawn = 0
       val baseMax = if (isNextera) {
-        if (sim.input.graphicsQualityLevel == 0) 16 else 30
+        if (sim.input.graphicsQualityLevel == 1) 8 else 14
       } else {
-        if (sim.input.graphicsQualityLevel == 0) 14 else 24
+        if (sim.input.graphicsQualityLevel == 1) 6 else 12
       }
-      val maxChunks = (baseMax * adaptiveLodScale).toInt().coerceAtLeast(8)
+      val maxChunks = (baseMax * adaptiveLodScale).toInt().coerceAtLeast(4)
       chunkLoop@ for (ix in cxMin..cxMax) {
         for (iz in czMin..czMax) {
           if (chunksDrawn >= maxChunks) break@chunkLoop

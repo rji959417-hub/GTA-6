@@ -625,7 +625,7 @@ void computeSurfacePbr(
     outNormal = normalize(wn + cliffPerturb);
   }
 
-  if (uHdTexture > 0.5) {
+  if (uHdTexture > 0.5 && uGraphicsQuality >= 1.5) {
     float camD = length(uCamPos - wp);
     float hdFade = 1.0 - smoothstep(14.0, 48.0, camD);
     if (hdFade > 0.02) {

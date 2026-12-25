@@ -23,8 +23,8 @@ class ViceGlSurfaceView(
   private val renderer: ViceGlRenderer,
 ) : GLSurfaceView(context) {
   companion object {
-    // Crisp native HD resolution cap (no blurry 0.55x downscaling or flickering resize churn)
-    const val MAX_RENDER_PIXEL_RATIO = 2.0f
+    // Crisp native Full HD resolution cap (sharp 1080p without excessive 3.5M-pixel fillrate stalls)
+    const val MAX_RENDER_PIXEL_RATIO = 1.65f
     const val MIN_DYNAMIC_RES_SCALE = 1.0f
     const val MAX_DYNAMIC_RES_SCALE = 1.0f
   }
