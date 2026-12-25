@@ -23,9 +23,9 @@ class ViceGlSurfaceView(
   private val renderer: ViceGlRenderer,
 ) : GLSurfaceView(context) {
   companion object {
-    // Performance-tuned mobile GPU cap: crisp visuals without choking OLED/mid-range fillrate
-    const val MAX_RENDER_PIXEL_RATIO = 1.25f
-    const val MIN_DYNAMIC_RES_SCALE = 0.55f
+    // Crisp native HD resolution cap (no blurry 0.55x downscaling or flickering resize churn)
+    const val MAX_RENDER_PIXEL_RATIO = 2.0f
+    const val MIN_DYNAMIC_RES_SCALE = 1.0f
     const val MAX_DYNAMIC_RES_SCALE = 1.0f
   }
 
@@ -94,11 +94,11 @@ class ViceGlSurfaceView(
     if (viewW <= 0 || viewH <= 0 || !isAttachedToWindow || isEmulator) return
     val dpr = resources.displayMetrics.density.coerceAtLeast(1f)
     val effectiveDpr = dpr.coerceAtMost(MAX_RENDER_PIXEL_RATIO)
-    val scale = ((effectiveDpr / dpr) * dynamicResScale).coerceIn(0.38f, 1.0f)
+    val scale = (effectiveDpr / dpr).coerceIn(0.85f, 1.0f)
     val targetW = ((viewW * scale).toInt() and 0x7FFFFFFE).coerceAtLeast(320)
     val targetH = ((viewH * scale).toInt() and 0x7FFFFFFE).coerceAtLeast(240)
-    // Skip redundant setFixedSize when native surface is already close to target dimensions
-    if (lastFixedW == 0 && scale >= 0.94f) {
+    // Skip redundant setFixedSize when native surface is already crisp HD
+    if (lastFixedW == 0 && scale >= 0.90f) {
       lastFixedW = viewW
       lastFixedH = viewH
       return

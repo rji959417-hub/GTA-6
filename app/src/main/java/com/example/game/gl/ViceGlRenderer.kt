@@ -314,7 +314,7 @@ class ViceGlRenderer(
   private var worldLogDepthActive = false
   private var waterLogDepthActive = false
   private val isEmulator = isEmulatorEnvironment()
-  private val shadowSize = if (isEmulator) 512 else 768
+  private val shadowSize = if (isEmulator) 768 else 1024
   private val toneMappingExposure = 0.82f
   private val nearPlane = 0.45f
   private val farPlane = 2200f
@@ -1364,23 +1364,31 @@ class ViceGlRenderer(
     }
 
     val now = System.nanoTime()
-    val rawFrameMs = ((now - lastFrameNs) / 1_000_000f).coerceIn(4f, 120f)
-    val dt = ((now - lastFrameNs) / 1_000_000_000f).coerceIn(0.001f, 0.033f)
+    val rawFrameMs = ((now - lastFrameNs) / 1_000_000f).coerceIn(4f, 150f)
+    // True real-time delta with multi-substep physics so running, shooting, and driving NEVER run in slow motion
+    val realDt = ((now - lastFrameNs) / 1_000_000_000f).coerceIn(0.001f, 0.12f)
+    val dt = realDt
     lastFrameNs = now
-    elapsedTimeSec += dt
-    lastFrameDtSec = dt
+    elapsedTimeSec += realDt
+    lastFrameDtSec = realDt
     frameCounter++
     updateAdaptivePerformanceGovernor(rawFrameMs)
 
-    sim.step(dt)
+    var remainingDt = realDt
+    var simSteps = 0
+    while (remainingDt > 0.0005f && simSteps < 4) {
+      val stepDt = remainingDt.coerceAtMost(0.033f)
+      sim.step(stepDt)
+      remainingDt -= stepDt
+      simSteps++
+    }
     startTerrainReloadIfNeeded()
     ensureSequentialAssetPreloadRunning()
-    hudAccumSec += dt
+    hudAccumSec += realDt
     val hudIntervalSec =
       when {
-        sim.isScoped || sim.hitmarkerFlashSec > 0f -> 0.065f
-        isEmulator || currentAdaptiveTier == AdaptivePerformanceTier.LOW -> 0.115f
-        else -> 0.095f
+        sim.isScoped || sim.hitmarkerFlashSec > 0f -> 0.055f
+        else -> 0.085f
       }
     if (hudAccumSec >= hudIntervalSec) {
       hudAccumSec = 0f
@@ -1551,8 +1559,8 @@ class ViceGlRenderer(
 
       val targetFrameNs =
         when (sim.input.highFpsLevel) {
-          0 -> 33_333_333L
-          1 -> 20_000_000L
+          0 -> 20_000_000L
+          1 -> 16_666_667L
           else -> 0L
         }
       if (targetFrameNs > 0L) {
@@ -3259,12 +3267,12 @@ class ViceGlRenderer(
     // 1. Render full batched 3D Bugatti Divo / Nissan GT-R GT1 GLB within adaptive LOD radius; distant cars use fast LOD silhouette
     val baseGlbDist =
       (if (isEmulator) {
-        24f
+        38f
       } else {
         when (sim.input.graphicsQualityLevel) {
-          0 -> 28f
-          1 -> 36f
-          else -> 46f
+          0 -> 48f
+          1 -> 62f
+          else -> 78f
         }
       }) * adaptiveLodScale
     val glbLodDistSq = baseGlbDist * baseGlbDist
@@ -6365,9 +6373,8 @@ class ViceGlRenderer(
       }
     val stepMask =
       when {
-        distSq > 2500f -> 7
-        distSq > 900f -> 3
-        distSq > 256f -> 1
+        distSq > 3600f -> 3
+        distSq > 1600f -> 1
         else -> 0
       }
     val isFrozenCorpse = fallProgress >= 0.99f && entry.lastUpdateFrame >= 0
@@ -6376,7 +6383,7 @@ class ViceGlRenderer(
         (entry.lastUpdateFrame < 0 || stepMask == 0 || ((frameCounter + poolKey.hashCode()) and stepMask) == 0)
     if (shouldUpdate) {
       entry.lastUpdateFrame = frameCounter
-      val effDt = (lastFrameDtSec * (stepMask + 1)).coerceAtMost(0.10f)
+      val effDt = (lastFrameDtSec * (stepMask + 1)).coerceAtMost(0.24f)
       entry.model.updateAnimation(
         walkCycle = walkCycle,
         speedNorm = speedNorm,
@@ -6570,69 +6577,31 @@ class ViceGlRenderer(
         else -> AdaptivePerformanceTier.MEDIUM
       }
     currentAdaptiveTier = tier
-    adaptiveLodScale =
-      when (tier) {
-        AdaptivePerformanceTier.HIGH -> 1.0f
-        AdaptivePerformanceTier.MEDIUM -> 0.88f
-        AdaptivePerformanceTier.LOW -> 0.72f
-      }
-    shadowUpdateIntervalFrames = if (tier == AdaptivePerformanceTier.LOW || isEmulator) 3 else 1
-    currentDynamicResScale = if (tier == AdaptivePerformanceTier.LOW) 0.78f else 0.94f
-    // Let ViceGlSurfaceView apply the initial scale only after scene init finishes (and skip on emulators)
+    adaptiveLodScale = 1.0f
+    // Keep shadows rock-steady every frame on phones so shadows never jump or flicker behind moving objects
+    shadowUpdateIntervalFrames = if (isEmulator) 2 else 1
+    // Always stay locked at crisp native HD resolution (never dynamically blur or resize the surface)
+    currentDynamicResScale = 1.0f
   }
 
   private fun updateAdaptivePerformanceGovernor(rawFrameMs: Float) {
     emaFrameMs = emaFrameMs * 0.90f + rawFrameMs * 0.10f
     currentFpsEstimate = (1000f / emaFrameMs.coerceAtLeast(4f)).coerceIn(5f, 120f)
     governorFrameAccum++
-    if (governorFrameAccum < 15) return
+    if (governorFrameAccum < 30) return
     governorFrameAccum = 0
 
-    // Adapt smoothly even when highFpsLevel == 0 (Normal / default 30 FPS mode) so weak phones never stutter
-    val targetBudgetMs = if (sim.input.highFpsLevel == 0) 30.0f else 17.5f
-    val fastBudgetMs = if (sim.input.highFpsLevel == 0) 20.0f else 14.5f
-    val canResizeSurface = isSceneReady && !isEmulator && !hasPendingGpuUploads()
-
-    val maxTierLod =
-      when (currentAdaptiveTier) {
-        AdaptivePerformanceTier.HIGH -> 1.0f
-        AdaptivePerformanceTier.MEDIUM -> 0.94f
-        AdaptivePerformanceTier.LOW -> 0.78f
-      }
-
-    if (emaFrameMs > targetBudgetMs) {
-      // Sustained below target FPS: adaptively step down LOD, shadow cadence, and dynamic resolution scale
+    // Never drop resolution (stops blur & flickering). Only gently adjust non-essential distant LOD floor at 0.90f.
+    if (emaFrameMs > 28.0f) {
       stableFastFrames = 0
-      shadowUpdateIntervalFrames =
-        when {
-          emaFrameMs > 28.0f -> 4
-          emaFrameMs > 23.0f -> 3
-          else -> 2
-        }
-      adaptiveLodScale = (adaptiveLodScale - 0.08f).coerceAtLeast(0.50f)
-      if (canResizeSurface) {
-        val nextRes = (currentDynamicResScale - 0.08f).coerceAtLeast(ViceGlSurfaceView.MIN_DYNAMIC_RES_SCALE)
-        if (abs(nextRes - currentDynamicResScale) >= 0.05f) {
-          currentDynamicResScale = nextRes
-          onDynamicResolutionScaleChanged?.invoke(currentDynamicResScale)
-        }
-      }
-    } else if (emaFrameMs < fastBudgetMs) {
-      // Sustained headroom: gently restore resolution and LOD
-      stableFastFrames += 15
-      if (stableFastFrames >= 120) {
+      shadowUpdateIntervalFrames = if (isEmulator) 2 else 1
+      adaptiveLodScale = (adaptiveLodScale - 0.04f).coerceAtLeast(0.90f)
+    } else if (emaFrameMs < 18.0f) {
+      stableFastFrames += 30
+      if (stableFastFrames >= 90) {
         stableFastFrames = 0
-        adaptiveLodScale = (adaptiveLodScale + 0.06f).coerceAtMost(maxTierLod)
-        if (canResizeSurface) {
-          val nextRes = (currentDynamicResScale + 0.06f).coerceAtMost(ViceGlSurfaceView.MAX_DYNAMIC_RES_SCALE)
-          if (abs(nextRes - currentDynamicResScale) >= 0.05f) {
-            currentDynamicResScale = nextRes
-            onDynamicResolutionScaleChanged?.invoke(currentDynamicResScale)
-          }
-        }
-        if (currentAdaptiveTier != AdaptivePerformanceTier.LOW && currentDynamicResScale >= 0.94f) {
-          shadowUpdateIntervalFrames = 1
-        }
+        adaptiveLodScale = (adaptiveLodScale + 0.04f).coerceAtMost(1.0f)
+        shadowUpdateIntervalFrames = if (isEmulator) 2 else 1
       }
     } else {
       stableFastFrames = 0

@@ -93,11 +93,11 @@ data class FreeFireSettingsData(
   val vibrationDamage: Boolean = true,
   val vibrationVehicle: Boolean = false,
   // DISPLAY
-  val graphicsQuality: String = "Smooth",
+  val graphicsQuality: String = "Standard",
   val collectionSpecialEffects: Boolean = false,
-  val highFpsMode: String = "Normal",
+  val highFpsMode: String = "High",
   val minimapMode: String = "Rotating",
-  val hdTextureEnabled: Boolean = false,
+  val hdTextureEnabled: Boolean = true,
   val visualEffectsEnabled: Boolean = false,
   val notchScreenEnabled: Boolean = true,
   val lobbyStyle: String = "Classic",
@@ -264,11 +264,11 @@ data class FreeFireSettingsData(
 
   fun resetDisplayToDefaults(): FreeFireSettingsData =
     copy(
-      graphicsQuality = "Smooth",
+      graphicsQuality = "Standard",
       collectionSpecialEffects = false,
-      highFpsMode = "Normal",
+      highFpsMode = "High",
       minimapMode = "Rotating",
-      hdTextureEnabled = false,
+      hdTextureEnabled = true,
       visualEffectsEnabled = false,
       notchScreenEnabled = true,
       lobbyStyle = "Classic",
@@ -604,19 +604,19 @@ object FreeFireSettingsStore {
       vibrationDamage = prefs.getBoolean(K_VIB_DMG, true),
       vibrationVehicle = prefs.getBoolean(K_VIB_VEH, false),
       graphicsQuality =
-        when (prefs.getString(K_GFX, "Smooth")) {
-          "Smooth", "Standard", "Ultra", "Max" -> prefs.getString(K_GFX, "Smooth") ?: "Smooth"
-          else -> "Smooth"
+        when (prefs.getString(K_GFX, "Standard")) {
+          "Smooth", "Standard", "Ultra", "Max" -> prefs.getString(K_GFX, "Standard") ?: "Standard"
+          else -> "Standard"
         },
       collectionSpecialEffects = prefs.getBoolean(K_COLLECTION_VFX, false),
       highFpsMode =
-        when (prefs.getString(K_FPS, "Normal")) {
-          "Normal", "Enhanced", "High" -> prefs.getString(K_FPS, "Normal") ?: "Normal"
-          else -> "Normal"
+        when (prefs.getString(K_FPS, "High")) {
+          "Normal", "Enhanced", "High" -> prefs.getString(K_FPS, "High") ?: "High"
+          else -> "High"
         },
       minimapMode =
         if (prefs.getString(K_MINIMAP_MODE, "Rotating") == "North Up") "North Up" else "Rotating",
-      hdTextureEnabled = prefs.getBoolean(K_HD_TEXTURE, false),
+      hdTextureEnabled = prefs.getBoolean(K_HD_TEXTURE, true),
       visualEffectsEnabled = prefs.getBoolean(K_VISUAL_FX, false),
       notchScreenEnabled = prefs.getBoolean(K_NOTCH_SCREEN, true),
       lobbyStyle =

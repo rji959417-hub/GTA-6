@@ -358,43 +358,34 @@ float computeSoftShadow(vec4 shadowCoord, vec3 n, vec3 l) {
   }
 
   float ndotl = max(dot(n, l), 0.0);
-  float bias = max(0.0019 * (1.0 - ndotl), 0.00042);
+  float bias = max(0.0022 * (1.0 - ndotl), 0.00055);
   float compareZ = proj.z - bias;
-  float pcf = 1.0;
+  float texel = (uShadowTexelSize > 0.00005) ? uShadowTexelSize : (1.0 / 1024.0);
+  float radius = texel * 1.15;
 
-  if (uGraphicsQuality < 1.5) {
-    // Smooth / Standard mobile & emulator fast path: single crisp shadow tap (no trig per pixel)
-    pcf = sampleShadowTap(proj.xy, compareZ);
+  // Rock-solid fixed symmetric PCF kernel (zero random sin/cos sparkling, smooth & fast on all GPUs)
+  float sum = 0.0;
+  if (uGraphicsQuality >= 2.5) {
+    sum += sampleShadowTap(proj.xy + vec2(-1.0, -1.0) * radius, compareZ);
+    sum += sampleShadowTap(proj.xy + vec2( 0.0, -1.0) * radius, compareZ);
+    sum += sampleShadowTap(proj.xy + vec2( 1.0, -1.0) * radius, compareZ);
+    sum += sampleShadowTap(proj.xy + vec2(-1.0,  0.0) * radius, compareZ);
+    sum += sampleShadowTap(proj.xy, compareZ) * 2.0;
+    sum += sampleShadowTap(proj.xy + vec2( 1.0,  0.0) * radius, compareZ);
+    sum += sampleShadowTap(proj.xy + vec2(-1.0,  1.0) * radius, compareZ);
+    sum += sampleShadowTap(proj.xy + vec2( 0.0,  1.0) * radius, compareZ);
+    sum += sampleShadowTap(proj.xy + vec2( 1.0,  1.0) * radius, compareZ);
+    sum /= 10.0;
   } else {
-    float texel = (uShadowTexelSize > 0.00005) ? uShadowTexelSize : (1.0 / 1024.0);
-    float radius = texel * 1.85;
-    float angle = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) * 6.283185;
-    float s = sin(angle);
-    float c = cos(angle);
-    mat2 rot = mat2(c, -s, s, c);
-    float sum = 0.0;
-    if (uGraphicsQuality >= 2.5) {
-      sum += sampleShadowTap(proj.xy + rot * vec2(-0.326, -0.405) * radius, compareZ);
-      sum += sampleShadowTap(proj.xy + rot * vec2(-0.840, -0.074) * radius, compareZ);
-      sum += sampleShadowTap(proj.xy + rot * vec2(-0.696,  0.457) * radius, compareZ);
-      sum += sampleShadowTap(proj.xy + rot * vec2(-0.203,  0.621) * radius, compareZ);
-      sum += sampleShadowTap(proj.xy + rot * vec2( 0.962, -0.195) * radius, compareZ);
-      sum += sampleShadowTap(proj.xy + rot * vec2( 0.473, -0.480) * radius, compareZ);
-      sum += sampleShadowTap(proj.xy + rot * vec2( 0.519,  0.767) * radius, compareZ);
-      sum += sampleShadowTap(proj.xy + rot * vec2( 0.185, -0.893) * radius, compareZ);
-      sum += sampleShadowTap(proj.xy, compareZ);
-      pcf = sum / 9.0;
-    } else {
-      sum += sampleShadowTap(proj.xy + rot * vec2(-0.55, -0.55) * radius, compareZ);
-      sum += sampleShadowTap(proj.xy + rot * vec2( 0.55, -0.55) * radius, compareZ);
-      sum += sampleShadowTap(proj.xy + rot * vec2(-0.55,  0.55) * radius, compareZ);
-      sum += sampleShadowTap(proj.xy + rot * vec2( 0.55,  0.55) * radius, compareZ);
-      pcf = sum * 0.25;
-    }
+    sum += sampleShadowTap(proj.xy + vec2(-0.55, -0.55) * radius, compareZ);
+    sum += sampleShadowTap(proj.xy + vec2( 0.55, -0.55) * radius, compareZ);
+    sum += sampleShadowTap(proj.xy + vec2(-0.55,  0.55) * radius, compareZ);
+    sum += sampleShadowTap(proj.xy + vec2( 0.55,  0.55) * radius, compareZ);
+    sum *= 0.25;
   }
   float edgeFadeX = smoothstep(0.0, 0.06, proj.x) * (1.0 - smoothstep(0.94, 1.0, proj.x));
   float edgeFadeY = smoothstep(0.0, 0.06, proj.y) * (1.0 - smoothstep(0.94, 1.0, proj.y));
-  return mix(1.0, mix(0.40, 1.0, pcf), edgeFadeX * edgeFadeY);
+  return mix(1.0, mix(0.46, 1.0, sum), edgeFadeX * edgeFadeY);
 }
 
 // Cook-Torrance GGX PBR functions (MeshStandardMaterial)
@@ -522,12 +513,12 @@ void computeSurfacePbr(
   } else if (matType == 14) {
     // Free Fire Bermuda-style Olive Grass + Warm Mitti Soil + Hillside Streaks on BOTH Maps
     float macro = noise2(worldXZ * 0.055);
-    float mid = (uGraphicsQuality >= 0.5) ? noise2(worldXZ * 0.24) : macro;
-    float micro = (uGraphicsQuality >= 0.5) ? noise2(worldXZ * 0.72) : mid;
-    float detail = (uGraphicsQuality >= 1.5) ? noise2(worldXZ * 2.4) : micro;
+    float mid = noise2(worldXZ * 0.24);
+    float micro = noise2(worldXZ * 0.72);
+    float detail = (uGraphicsQuality >= 0.5) ? noise2(worldXZ * 2.1) : micro;
     float alt = wp.y;
     float slope = clamp(wn.y, 0.0, 1.0);
-    float streak = (uGraphicsQuality >= 0.5) ? noise2(vec2(worldXZ.x * 0.15 + alt * 0.32, worldXZ.y * 0.40 - alt * 0.24)) : mid;
+    float streak = noise2(vec2(worldXZ.x * 0.15 + alt * 0.32, worldXZ.y * 0.40 - alt * 0.24));
 
     vec3 sandCol = vec3(0.76, 0.69, 0.51) * (0.91 + detail * 0.15);
     vec3 oliveGrass = mix(vec3(0.34, 0.41, 0.17), vec3(0.44, 0.50, 0.21), mid) * (0.92 + detail * 0.14);
@@ -589,12 +580,16 @@ void computeSurfacePbr(
   }
 
   if (uHdTexture > 0.5) {
-    float hdA = noise2(worldXZ * 8.5 + vec2(wp.y * 3.5, -wp.y * 2.5));
-    float hdB = noise2(worldXZ * 14.0 - vec2(wp.y * 2.0, wp.y * 4.0));
-    float grain = (hdA * 0.65 + hdB * 0.35) - 0.5;
-    outAlbedo = clamp(outAlbedo * (1.0 + grain * 0.16), vec3(0.02), vec3(1.0));
-    outRough = clamp(outRough - grain * 0.10, 0.06, 0.96);
-    outNormal = normalize(outNormal + vec3((hdA - 0.5) * 0.16, 0.0, (hdB - 0.5) * 0.16));
+    float camD = length(uCamPos - wp);
+    float hdFade = 1.0 - smoothstep(14.0, 48.0, camD);
+    if (hdFade > 0.02) {
+      float hdA = noise2(worldXZ * 6.5 + vec2(wp.y * 2.5, -wp.y * 2.0));
+      float hdB = noise2(worldXZ * 11.0 - vec2(wp.y * 1.5, wp.y * 3.0));
+      float grain = (hdA * 0.65 + hdB * 0.35) - 0.5;
+      outAlbedo = clamp(outAlbedo * (1.0 + grain * 0.10 * hdFade), vec3(0.02), vec3(1.0));
+      outRough = clamp(outRough - grain * 0.07 * hdFade, 0.06, 0.96);
+      outNormal = normalize(outNormal + vec3((hdA - 0.5) * 0.09 * hdFade, 0.0, (hdB - 0.5) * 0.09 * hdFade));
+    }
   }
 }
 
@@ -728,12 +723,9 @@ void main() {
   vec3 ambientDiffuse = kD_env * albedoLin * envIrradiance * cavityAO;
 
   vec3 R = reflect(-V, N);
-  vec3 ambientSpec = vec3(0.0);
-  if (uGraphicsQuality >= 0.5 || uMaterialType == 10 || uMaterialType == 11 || uMaterialType == 12) {
-    vec3 envRad = sampleEnvRadiance(R, roughness, L, sunLin, skyZLin, skyHLin, uNightFactor);
-    float envSpecWeight = (uMaterialType == 10) ? 1.18 : mix(0.78, 0.16, roughness * roughness);
-    ambientSpec = F_env * envRad * envSpecWeight * mix(0.45, 1.0, shadow * 0.4 + 0.6);
-  }
+  vec3 envRad = sampleEnvRadiance(R, roughness, L, sunLin, skyZLin, skyHLin, uNightFactor);
+  float envSpecWeight = (uMaterialType == 10) ? 1.18 : mix(0.76, 0.16, roughness * roughness);
+  vec3 ambientSpec = F_env * envRad * envSpecWeight * mix(0.50, 1.0, shadow * 0.4 + 0.6);
 
   // Subtle Free Fire-inspired Fresnel rim highlight for crisp character, weapon, and supercar silhouettes
   vec3 rimAdd = vec3(0.0);
@@ -784,13 +776,13 @@ void main() {
   vec3 emissiveAdd = (uEmissive > 0.01) ? albedoLin * (1.1 + uEmissive * 2.2) : vec3(0.0);
   vec3 colorLin = ambientDiffuse + ambientSpec + directLight + rimAdd + headlightAdd + houseLightAdd + emissiveAdd;
 
-  // Clear Panoramic Coastal Horizon Aerial Perspective (real >70m blur is applied by DistanceBlurPass)
+  // Crystal-clear panoramic coastal horizon with minimal haze so entire map stays sharp HD
   float distCam = length(uCamPos - vWorldPos);
-  float fogD = distCam * 0.00072;
+  float fogD = distCam * 0.00042;
   float fog = 1.0 - exp(-(fogD * fogD));
   float viewSunCos = max(dot(-V, L), 0.0);
-  vec3 fogColorLin = mix(skyHLin * 0.95, skyZLin * 0.80, 0.18) + sunLin * pow(viewSunCos, 6.0) * 0.12 * (1.0 - uNightFactor * 0.6);
-  colorLin = mix(colorLin, fogColorLin, clamp(fog, 0.0, 0.58));
+  vec3 fogColorLin = mix(skyHLin * 0.96, skyZLin * 0.84, 0.18) + sunLin * pow(viewSunCos, 6.0) * 0.10 * (1.0 - uNightFactor * 0.6);
+  colorLin = mix(colorLin, fogColorLin, clamp(fog, 0.0, 0.32));
 
   float exposure = (uToneMappingExposure > 0.01) ? uToneMappingExposure : 1.0;
   vec3 mapped = acesFilmicToneMap(colorLin * exposure);

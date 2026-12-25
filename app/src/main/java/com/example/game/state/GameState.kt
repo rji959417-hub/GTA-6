@@ -997,7 +997,7 @@ class InputState {
   @Volatile var graphicsQualityLevel: Int = 2
   @Volatile var collectionSpecialEffects: Boolean = false
   @Volatile var highFpsLevel: Int = 2
-  @Volatile var hdTextureEnabled: Boolean = false
+  @Volatile var hdTextureEnabled: Boolean = true
   @Volatile var visualEffectsEnabled: Boolean = true
   @Volatile var lobbyStyleDynamic: Boolean = false
   @Volatile var displayOwnLobby: Boolean = false
