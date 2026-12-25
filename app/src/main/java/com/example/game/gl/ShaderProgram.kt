@@ -494,67 +494,67 @@ void computeSurfacePbr(
   outNormal = wn;
 
   if (matType == 0) {
-    float n1 = noise2(worldXZ * 0.45);
-    float n2 = noise2(worldXZ * 2.2);
-    outAlbedo = base * (0.82 + n1 * 0.26 + n2 * 0.12);
-    outRough = clamp(mix(baseRough, 0.88 - n2 * 0.12, 0.65), 0.55, 0.96);
+    float n1 = 0.5 + 0.5 * sin(worldXZ.x * 1.15 + worldXZ.y * 0.72);
+    float n2 = 0.5 + 0.5 * cos(worldXZ.x * 3.80 - worldXZ.y * 4.10);
+    outAlbedo = base * (0.86 + n1 * 0.20 + n2 * 0.08);
+    outRough = clamp(mix(baseRough, 0.88 - n2 * 0.10, 0.65), 0.55, 0.96);
     outMetal = 0.0;
-    outNormal = normalize(wn + vec3((n2 - 0.5) * 0.12, 0.0, (n1 - 0.5) * 0.12));
+    outNormal = normalize(wn + vec3((n2 - 0.5) * 0.10, 0.0, (n1 - 0.5) * 0.10));
   } else if (matType == 1) {
-    float grain = hash21(floor(worldXZ * 18.0));
-    float patchN = noise2(worldXZ * 0.35);
-    outAlbedo = base * (0.86 + grain * 0.16 + patchN * 0.08);
+    float grain = fract(sin(dot(floor(worldXZ * 16.0), vec2(12.9898, 78.233))) * 43758.5453);
+    float patchN = 0.5 + 0.5 * sin(worldXZ.x * 0.55 + worldXZ.y * 0.42);
+    outAlbedo = base * (0.88 + grain * 0.13 + patchN * 0.07);
     outRough = clamp(mix(0.56, 0.80, patchN * 0.65 + grain * 0.35), 0.42, 0.90);
     outMetal = max(baseMetal, 0.04);
-    outNormal = normalize(wn + vec3((grain - 0.5) * 0.08, 0.0, (patchN - 0.5) * 0.06));
+    outNormal = normalize(wn + vec3((grain - 0.5) * 0.07, 0.0, (patchN - 0.5) * 0.05));
   } else if (matType == 2) {
-    float ripple = sin(worldXZ.y * 4.5 + noise2(worldXZ * 0.8) * 3.0) * 0.04;
-    float grain = hash21(floor(worldXZ * 14.0)) * 0.06;
+    float ripple = sin(worldXZ.y * 4.5 + sin(worldXZ.x * 1.2) * 1.4) * 0.04;
+    float grain = fract(sin(dot(floor(worldXZ * 14.0), vec2(12.9898, 78.233))) * 43758.5453) * 0.055;
     outAlbedo = base + vec3(ripple + grain);
     outRough = clamp(0.84 + grain * 0.12, 0.70, 0.96);
     outMetal = 0.0;
   } else if (matType == 3) {
-    // Building Stucco & Masonry Walls (MeshStandardMaterial roughness & subtle normal relief)
+    // Building Stucco & Masonry Walls (fast crisp relief without 4-tap noise2 overhead)
     vec2 wallUv = abs(wn.y) > 0.6 ? wp.xz : (abs(wn.x) > 0.6 ? wp.zy : wp.xy);
-    float micro = noise2(wallUv * 5.5);
+    float micro = 0.5 + 0.5 * sin(wallUv.x * 9.5 + wallUv.y * 7.3) * cos(wallUv.x * 4.1 - wallUv.y * 11.2);
     float course = smoothstep(0.90, 0.98, abs(fract(wallUv.y * 0.72) - 0.5) * 2.0);
     outAlbedo = base * (0.93 + micro * 0.10) * (1.0 - course * 0.08);
     outRough = clamp(mix(baseRough, 0.84 + micro * 0.10, 0.55), 0.45, 0.96);
     outMetal = clamp(baseMetal, 0.0, 0.25);
-    outNormal = normalize(wn + vec3((micro - 0.5) * 0.07, course * 0.04, (micro - 0.5) * 0.07));
+    outNormal = normalize(wn + vec3((micro - 0.5) * 0.06, course * 0.04, (micro - 0.5) * 0.06));
   } else if (matType == 4) {
     // Timber / Gabled Wood Planks
     vec2 pUv = abs(wn.y) > 0.6 ? wp.xz : wp.xy;
-    float plank = sin(pUv.x * 11.0 + noise2(pUv * 1.8) * 1.4);
+    float plank = sin(pUv.x * 11.0 + sin(pUv.y * 2.6) * 0.9);
     float seam = smoothstep(0.92, 1.0, abs(fract(pUv.x * 2.5) - 0.5) * 2.0);
     outAlbedo = base * (0.88 + plank * 0.08) * (1.0 - seam * 0.28);
     outRough = clamp(mix(baseRough, 0.64 + seam * 0.24 - plank * 0.05, 0.65), 0.40, 0.92);
     outMetal = 0.02;
-    outNormal = normalize(wn + vec3(seam * 0.09, 0.0, plank * 0.04));
+    outNormal = normalize(wn + vec3(seam * 0.08, 0.0, plank * 0.035));
   } else if (matType == 5) {
     // Architectural Floor & Plaza Tiles (polished stone tiles + matte grout)
     vec2 g = abs(fract(worldXZ * 0.85) - 0.5);
     float grout = smoothstep(0.45, 0.50, max(g.x, g.y));
-    float speckle = noise2(worldXZ * 3.8);
-    outAlbedo = mix(base * (0.94 + speckle * 0.12), base * 0.70, grout * 0.68);
+    float speckle = 0.5 + 0.5 * sin(worldXZ.x * 7.8) * cos(worldXZ.y * 6.4);
+    outAlbedo = mix(base * (0.94 + speckle * 0.10), base * 0.70, grout * 0.68);
     outRough = clamp(mix(min(baseRough, 0.34), 0.86, grout), 0.18, 0.92);
     outMetal = mix(max(baseMetal, 0.06), 0.0, grout);
   } else if (matType == 7) {
-    float leaf = noise2(wp.xz * 2.3 + wp.y * 1.4);
+    float leaf = 0.5 + 0.5 * sin(wp.x * 4.3 + wp.y * 2.8) * cos(wp.z * 4.1 - wp.y * 1.9);
     float bladeTip = clamp(vUv.y, 0.0, 1.0);
-    outAlbedo = base * (0.86 + leaf * 0.24 + bladeTip * 0.14);
-    outRough = clamp(0.68 + leaf * 0.14, 0.50, 0.90);
+    outAlbedo = base * (0.86 + leaf * 0.22 + bladeTip * 0.14);
+    outRough = clamp(0.68 + leaf * 0.12, 0.50, 0.90);
     outMetal = 0.0;
   } else if (matType == 11) {
     // Architectural Slate / Brushed Metal Panels / Structural Steel
     vec2 panelUv = abs(wn.y) > 0.6 ? wp.xz : (abs(wn.x) > 0.6 ? wp.zy : wp.xy);
-    float brush = noise2(panelUv * vec2(2.0, 12.0));
+    float brush = 0.5 + 0.5 * sin(panelUv.y * 24.0 + panelUv.x * 3.1);
     float seam = smoothstep(0.94, 1.0, abs(fract(panelUv.x * 0.5) - 0.5) * 2.0);
-    outAlbedo = base * (0.94 + brush * 0.10) * (1.0 - seam * 0.14);
-    outRough = clamp(baseRough + (brush - 0.5) * 0.10 + seam * 0.18, 0.12, 0.94);
+    outAlbedo = base * (0.94 + brush * 0.08) * (1.0 - seam * 0.14);
+    outRough = clamp(baseRough + (brush - 0.5) * 0.08 + seam * 0.18, 0.12, 0.94);
     outMetal = clamp(baseMetal * (1.0 - seam * 0.35), 0.0, 1.0);
   } else if (matType == 13) {
-    float weave = sin(vUv.x * 90.0) * sin(vUv.y * 90.0) * 0.018 + (noise2(vUv * 18.0) - 0.5) * 0.03;
+    float weave = sin(vUv.x * 90.0) * sin(vUv.y * 90.0) * 0.022;
     outAlbedo = base * (1.0 + weave);
   } else if (matType == 14) {
     // Free Fire Bermuda-style Olive Grass + Warm Mitti Soil + Hillside Streaks on BOTH Maps

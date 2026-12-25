@@ -163,6 +163,8 @@ class TreeGlbGpuModel private constructor(
     sharedInstanceBuf.position(0)
 
     GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, instanceVboId)
+    val byteCount = maxInstances * 16 * 4
+    GLES20.glBufferData(GLES20.GL_ARRAY_BUFFER, byteCount, null, GLES20.GL_DYNAMIC_DRAW)
     GLES20.glBufferSubData(GLES20.GL_ARRAY_BUFFER, 0, count * 16 * 4, sharedInstanceBuf)
 
     val matStride = 16 * 4

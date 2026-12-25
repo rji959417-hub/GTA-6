@@ -70,7 +70,9 @@ class Mesh(
     vBuf.put(vertices)
     vBuf.position(0)
     GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, vboId)
-    GLES20.glBufferSubData(GLES20.GL_ARRAY_BUFFER, 0, vertices.size * 4, vBuf)
+    val byteCount = vertices.size * 4
+    GLES20.glBufferData(GLES20.GL_ARRAY_BUFFER, byteCount, null, GLES20.GL_DYNAMIC_DRAW)
+    GLES20.glBufferSubData(GLES20.GL_ARRAY_BUFFER, 0, byteCount, vBuf)
     GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0)
   }
 

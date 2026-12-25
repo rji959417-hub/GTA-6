@@ -100,6 +100,7 @@ class ViceGlRenderer(
   private var emaFrameMs: Float = 16.67f
   private var governorFrameAccum: Int = 0
   private var stableFastFrames: Int = 0
+  private var botGlbAnimUpdatesThisFrame: Int = 0
 
   // Allocation-free 6-plane Gribb-Hartmann view frustum (A, B, C, D * 6 planes)
   private val frustumPlanes = FloatArray(24)
@@ -1392,12 +1393,13 @@ class ViceGlRenderer(
     elapsedTimeSec += realDt
     lastFrameDtSec = realDt
     frameCounter++
+    botGlbAnimUpdatesThisFrame = 0
     updateAdaptivePerformanceGovernor(rawFrameMs)
 
     var remainingDt = realDt
     var simSteps = 0
-    while (remainingDt > 0.0005f && simSteps < 4) {
-      val stepDt = remainingDt.coerceAtMost(0.05f)
+    while (remainingDt > 0.0005f && simSteps < 2) {
+      val stepDt = remainingDt.coerceAtMost(0.065f)
       sim.step(stepDt)
       remainingDt -= stepDt
       simSteps++
@@ -1407,8 +1409,8 @@ class ViceGlRenderer(
     hudAccumSec += realDt
     val hudIntervalSec =
       when {
-        sim.isScoped || sim.hitmarkerFlashSec > 0f -> 0.055f
-        else -> 0.085f
+        sim.isScoped || sim.hitmarkerFlashSec > 0f -> 0.065f
+        else -> 0.10f
       }
     if (hudAccumSec >= hudIntervalSec) {
       hudAccumSec = 0f
@@ -1580,8 +1582,7 @@ class ViceGlRenderer(
 
       val targetFrameNs =
         when (sim.input.highFpsLevel) {
-          0 -> 20_000_000L
-          1 -> 16_666_667L
+          0 -> 33_333_333L
           else -> 0L
         }
       if (targetFrameNs > 0L) {
@@ -1595,7 +1596,7 @@ class ViceGlRenderer(
           }
         }
         val remainingNs = nextFrameDeadlineNs - afterDrawNs
-        if (remainingNs > 1_500_000L) {
+        if (remainingNs > 2_000_000L) {
           val sleepMs = (remainingNs / 1_000_000L).coerceAtMost(32L)
           val extraNs = (remainingNs % 1_000_000L).toInt().coerceIn(0, 999_999)
           runCatching { Thread.sleep(sleepMs, extraNs) }
@@ -1802,7 +1803,7 @@ class ViceGlRenderer(
       }
     GLES20.glUniform1f(uWind, 0f)
     for (box in sim.world.staticBoxes) {
-      if (!box.castShadow || box.surface == MaterialSurface.WATER) continue
+      if (!box.castShadow || box.surface == MaterialSurface.WATER || box.sy < 0.28f) continue
       val dx = box.cx - focusX
       val dz = box.cz - focusZ
       val reach = 54f + maxOf(box.sx, box.sz) * 0.5f
@@ -6513,7 +6514,7 @@ class ViceGlRenderer(
     val dx = x - sim.camPos.x
     val dz = z - sim.camPos.z
     val distSq = dx * dx + dz * dz
-    if (distSq > 6724f) return false
+    if (distSq > 4900f) return false
     if (!inLobby && !isSphereInFrustum(x, y + 0.95f, z, 1.45f)) return true
 
     val entry =
@@ -6522,15 +6523,19 @@ class ViceGlRenderer(
       }
     val stepMask =
       when {
-        distSq > 3600f -> 3
-        distSq > 1600f -> 1
+        distSq > 2304f -> 7
+        distSq > 784f -> 3
+        distSq > 196f -> 1
         else -> 0
       }
     val isFrozenCorpse = fallProgress >= 0.99f && entry.lastUpdateFrame >= 0
+    val budgetAllows = inLobby || entry.lastUpdateFrame < 0 || botGlbAnimUpdatesThisFrame < 2
     val shouldUpdate =
       !isFrozenCorpse &&
+        budgetAllows &&
         (entry.lastUpdateFrame < 0 || stepMask == 0 || ((frameCounter + poolKey.hashCode()) and stepMask) == 0)
     if (shouldUpdate) {
+      if (!inLobby) botGlbAnimUpdatesThisFrame++
       entry.lastUpdateFrame = frameCounter
       val effDt = (lastFrameDtSec * (stepMask + 1)).coerceAtMost(0.24f)
       entry.model.updateAnimation(
