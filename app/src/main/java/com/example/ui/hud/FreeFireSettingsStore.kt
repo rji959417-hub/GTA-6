@@ -58,12 +58,12 @@ data class FreeFireSettingsData(
   val itemFinder: String = "Always On",
   val autoQuickMessages: Boolean = true,
   // SENSITIVITY, AUTO PICKUP, VIBRATION & OTHERS
-  val generalSens: Int = 95,
+  val generalSens: Int = 130,
   val redDotSens: Int = 88,
   val scope2xSens: Int = 80,
   val scope4xSens: Int = 72,
   val sniperSens: Int = 60,
-  val freeLookSens: Int = 75,
+  val freeLookSens: Int = 105,
   val gyroscopeMode: String = "Off",
   val gyroscopeSens: Int = 0,
   // AUTO PICKUP (Classic Modes & Team Clash Modes)
@@ -156,7 +156,7 @@ data class FreeFireSettingsData(
   fun securityLevelBars(): Int =
     if (recoveryEmail.isNotBlank() || playGamesConnected) 3 else 2
   fun effectiveCameraMultiplier(): Float =
-    (0.45f + (generalSens.coerceIn(10, 200) / 100f) * 0.65f).coerceIn(0.45f, 1.95f)
+    (0.50f + (generalSens.coerceIn(10, 200) / 100f) * 0.85f).coerceIn(0.50f, 2.50f)
 
   fun effectiveRedDotMultiplier(): Float =
     (0.42f + (redDotSens.coerceIn(10, 200) / 100f) * 0.68f).coerceIn(0.42f, 1.95f)
@@ -562,12 +562,12 @@ object FreeFireSettingsStore {
       gunshotAlerts = prefs.getBoolean(K_GUNSHOT_ALERTS, true),
       itemFinder = prefs.getString(K_ITEM_FINDER, "Always On") ?: "Always On",
       autoQuickMessages = prefs.getBoolean(K_AUTO_QUICK_MSG, true),
-      generalSens = prefs.getInt(K_SENS_GEN, 95).coerceIn(0, 200),
+      generalSens = prefs.getInt(K_SENS_GEN, 130).coerceIn(0, 200),
       redDotSens = prefs.getInt(K_SENS_RED, 88).coerceIn(0, 200),
       scope2xSens = prefs.getInt(K_SENS_2X, 80).coerceIn(0, 200),
       scope4xSens = prefs.getInt(K_SENS_4X, 72).coerceIn(0, 200),
       sniperSens = prefs.getInt(K_SENS_SNIPER, 60).coerceIn(0, 200),
-      freeLookSens = prefs.getInt(K_SENS_FREE, 75).coerceIn(0, 200),
+      freeLookSens = prefs.getInt(K_SENS_FREE, 105).coerceIn(0, 200),
       gyroscopeMode = "Off",
       gyroscopeSens = 0,
       autoPickupModeTab = normalizedModeTab,

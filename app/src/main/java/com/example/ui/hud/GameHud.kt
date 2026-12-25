@@ -476,7 +476,8 @@ fun ViceHorizonScreen(
       Box(
         modifier =
           Modifier.fillMaxSize().pointerInput(Unit) {
-            val slop = viewConfiguration.touchSlop
+            val slop = viewConfiguration.touchSlop * 0.25f
+            val dpiLookScale = (2.4f / density.coerceAtLeast(1.0f)).coerceIn(1.0f, 2.2f)
             awaitEachGesture {
               val down = awaitFirstDown(requireUnconsumed = true)
               if (
@@ -500,11 +501,15 @@ fun ViceHorizonScreen(
                   val distFromDown = (change.position - down.position).getDistance()
                   if (distFromDown >= slop) {
                     dragging = true
+                    if (delta != Offset.Zero) {
+                      change.consume()
+                      sim.input.addOrbitDelta(delta.x * dpiLookScale, delta.y * dpiLookScale)
+                    }
                     lastPos = change.position
                   }
                 } else if (delta != Offset.Zero) {
                   change.consume()
-                  sim.input.addOrbitDelta(delta.x, delta.y)
+                  sim.input.addOrbitDelta(delta.x * dpiLookScale, delta.y * dpiLookScale)
                   lastPos = change.position
                 }
               }

@@ -1057,12 +1057,12 @@ class InputState {
           else -> redDotSensMultiplier
         }
       }
-    return raw.coerceIn(0.30f, 2.2f)
+    return raw.coerceIn(0.30f, 2.6f)
   }
 
   @Synchronized
   fun addOrbitDelta(dYaw: Float, dPitch: Float) {
-    val mult = sensitivityMultiplier.coerceIn(0.35f, 2.2f)
+    val mult = sensitivityMultiplier.coerceIn(0.35f, 2.6f)
     pendingOrbitYaw += dYaw * mult
     pendingOrbitPitch += dPitch * mult
   }
@@ -1106,7 +1106,7 @@ class InputState {
 
   @Synchronized
   fun addFreeLookDelta(dYaw: Float, dPitch: Float) {
-    val mult = sensitivityMultiplier.coerceIn(0.35f, 2.2f)
+    val mult = sensitivityMultiplier.coerceIn(0.35f, 2.6f)
     pendingFreeLookYaw += dYaw * mult
     pendingFreeLookPitch += dPitch * mult
   }
