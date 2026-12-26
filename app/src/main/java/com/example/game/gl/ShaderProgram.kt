@@ -129,7 +129,7 @@ vec3 toLinear(vec3 c) {
 }
 
 vec3 toSrgb(vec3 c) {
-  return pow(max(c, vec3(0.0)), vec3(1.0 / 2.2));
+  return pow(max(c, vec3(0.0001)), vec3(1.0 / 2.2));
 }
 
 vec3 acesFilmicToneMap(vec3 x) {
@@ -175,7 +175,7 @@ void main() {
 
   float h = clamp(dir.y, 0.0001, 1.0);
   // Base coastal sky gradient
-  vec3 skyDay = mix(skyHLin, skyZLin, pow(h, 0.54));
+  vec3 skyDay = mix(skyHLin, skyZLin, pow(max(h, 0.0001), 0.54));
   float horizonBand = exp(-abs(dir.y) * 8.2);
   skyDay += skyHLin * horizonBand * 0.28;
 
@@ -354,7 +354,7 @@ vec3 toLinear(vec3 c) {
 }
 
 vec3 toSrgb(vec3 c) {
-  return pow(max(c, vec3(0.0)), vec3(1.0 / 2.2));
+  return pow(max(c, vec3(0.0001)), vec3(1.0 / 2.2));
 }
 
 vec3 acesFilmicToneMap(vec3 x) {
@@ -457,8 +457,8 @@ vec3 fresnelSchlickRoughness(float cosTheta, vec3 F0, float roughness) {
 
 vec3 sampleEnvRadiance(vec3 R, float roughness, vec3 sunDirN, vec3 sunLin, vec3 skyZLin, vec3 skyHLin, float nightF, float sunsetF) {
   float h = clamp(R.y, -1.0, 1.0);
-  vec3 skyDay = mix(skyHLin, skyZLin, pow(clamp(h, 0.0, 1.0), 0.55));
-  float azDot = max(dot(normalize(vec2(R.x, R.z) + vec2(1e-5)), normalize(vec2(sunDirN.x, sunDirN.z) + vec2(1e-5))), 0.0);
+  vec3 skyDay = mix(skyHLin, skyZLin, pow(clamp(h, 0.0001, 1.0), 0.55));
+  float azDot = max(dot(normalize(vec2(R.x, R.z) + vec2(1e-5)), normalize(vec2(sunDirN.x, sunDirN.z) + vec2(1e-5))), 0.0001);
   vec3 sHor = mix(vec3(0.95, 0.25, 0.16), vec3(1.50, 0.52, 0.12), pow(azDot, 2.2) * 0.85);
   vec3 sMid = vec3(0.50, 0.14, 0.28);
   vec3 sZen = vec3(0.04, 0.04, 0.16);
@@ -899,7 +899,7 @@ vec3 toLinear(vec3 c) {
 }
 
 vec3 toSrgb(vec3 c) {
-  return pow(max(c, vec3(0.0)), vec3(1.0 / 2.2));
+  return pow(max(c, vec3(0.0001)), vec3(1.0 / 2.2));
 }
 
 vec3 acesFilmicToneMap(vec3 x) {
@@ -950,9 +950,9 @@ void main() {
 
   float NdotV = max(dot(N, V), 0.001);
   float sunsetF = clamp(uSunsetFactor, 0.0, 1.0);
-  float fresnel = 0.03 + 0.92 * pow(1.0 - NdotV, mix(4.2, 3.6, sunsetF));
-  vec3 skyReflectDay = mix(skyHLin, skyZLin, pow(clamp(R.y, 0.0, 1.0), 0.60));
-  float refAzDot = max(dot(normalize(vec2(R.x, R.z) + vec2(1e-5)), normalize(vec2(L.x, L.z) + vec2(1e-5))), 0.0);
+  float fresnel = 0.03 + 0.92 * pow(max(1.0 - NdotV, 0.0001), mix(4.2, 3.6, sunsetF));
+  vec3 skyReflectDay = mix(skyHLin, skyZLin, pow(clamp(R.y, 0.0001, 1.0), 0.60));
+  float refAzDot = max(dot(normalize(vec2(R.x, R.z) + vec2(1e-5)), normalize(vec2(L.x, L.z) + vec2(1e-5))), 0.0001);
   vec3 refHor = mix(vec3(0.96, 0.26, 0.17), vec3(1.55, 0.56, 0.12), pow(refAzDot, 2.2) * 0.88);
   vec3 refMid = vec3(0.52, 0.15, 0.29);
   vec3 refZen = vec3(0.035, 0.04, 0.155);
@@ -1285,7 +1285,7 @@ vec3 toLinear(vec3 c) {
 }
 
 vec3 toSrgb(vec3 c) {
-  return pow(max(c, vec3(0.0)), vec3(1.0 / 2.2));
+  return pow(max(c, vec3(0.0001)), vec3(1.0 / 2.2));
 }
 
 vec3 acesFilmicToneMap(vec3 x) {

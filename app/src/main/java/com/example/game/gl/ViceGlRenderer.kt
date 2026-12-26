@@ -300,9 +300,51 @@ class ViceGlRenderer(
       }
     }
 
+  @Volatile private var pendingMemoryTrimCritical = false
+  @Volatile private var pendingMemoryTrimModerate = false
+
+  fun requestMemoryTrim(critical: Boolean) {
+    if (critical) {
+      pendingMemoryTrimCritical = true
+    } else {
+      pendingMemoryTrimModerate = true
+    }
+  }
+
   private fun clearBotGlbPool() {
     botGlbPool.values.forEach { it.model.release() }
     botGlbPool.clear()
+  }
+
+  private fun pruneStaleBotGlbPool(maxAgeFrames: Int) {
+    if (botGlbPool.isEmpty()) return
+    val iter = botGlbPool.entries.iterator()
+    while (iter.hasNext()) {
+      val entry = iter.next().value
+      if (entry.lastUpdateFrame >= 0 && (frameCounter - entry.lastUpdateFrame) > maxAgeFrames) {
+        entry.model.release()
+        iter.remove()
+      }
+    }
+  }
+
+  private fun processPendingMemoryTrim() {
+    val critical = pendingMemoryTrimCritical
+    val moderate = pendingMemoryTrimModerate
+    if (!critical && !moderate) return
+    pendingMemoryTrimCritical = false
+    pendingMemoryTrimModerate = false
+    if (critical) {
+      clearBotGlbPool()
+      grassPatchElevCache.clear()
+      grassChunkElevCache.clear()
+      startupArenaRenderer?.release()
+      startupArenaRenderer = null
+    } else {
+      pruneStaleBotGlbPool(maxAgeFrames = 120)
+      if (grassPatchElevCache.size > 256) grassPatchElevCache.clear()
+      if (grassChunkElevCache.size > 256) grassChunkElevCache.clear()
+    }
   }
 
   private var shadowFbo = 0
@@ -1393,6 +1435,7 @@ class ViceGlRenderer(
     elapsedTimeSec += realDt
     lastFrameDtSec = realDt
     frameCounter++
+    processPendingMemoryTrim()
     botGlbAnimUpdatesThisFrame = 0
     updateAdaptivePerformanceGovernor(rawFrameMs)
 
@@ -6517,6 +6560,9 @@ class ViceGlRenderer(
     if (distSq > 4900f) return false
     if (!inLobby && !isSphereInFrustum(x, y + 0.95f, z, 1.45f)) return true
 
+    if (botGlbPool.size > 16 && (frameCounter and 31) == 0) {
+      pruneStaleBotGlbPool(maxAgeFrames = 240)
+    }
     val entry =
       botGlbPool.getOrPut(poolKey) {
         BotGlbEntry(model = baseHero.createSharedOutfitClone(), lastUpdateFrame = -1)
@@ -6731,9 +6777,21 @@ class ViceGlRenderer(
         else -> AdaptivePerformanceTier.MEDIUM
       }
     currentAdaptiveTier = tier
-    adaptiveLodScale = 1.0f
-    // Keep shadows rock-steady every frame on phones so shadows never jump or flicker behind moving objects
-    shadowUpdateIntervalFrames = 2
+    // Match initial shadow cadence & distant LOD to hardware tier to avoid first-minute stutter on budget phones
+    when (tier) {
+      AdaptivePerformanceTier.LOW -> {
+        adaptiveLodScale = 0.88f
+        shadowUpdateIntervalFrames = 3
+      }
+      AdaptivePerformanceTier.MEDIUM -> {
+        adaptiveLodScale = 0.96f
+        shadowUpdateIntervalFrames = 2
+      }
+      AdaptivePerformanceTier.HIGH -> {
+        adaptiveLodScale = 1.0f
+        shadowUpdateIntervalFrames = 2
+      }
+    }
     // Always stay locked at crisp native HD resolution (never dynamically blur or resize the surface)
     currentDynamicResScale = 1.0f
   }
@@ -6748,18 +6806,24 @@ class ViceGlRenderer(
     // Never drop resolution (stops blur & flickering). Throttle expensive shadow redraws & distant LOD when lagging.
     if (emaFrameMs > 26.0f) {
       stableFastFrames = 0
-      shadowUpdateIntervalFrames = if (emaFrameMs > 34.0f) 4 else 3
-      adaptiveLodScale = (adaptiveLodScale - 0.05f).coerceAtLeast(0.85f)
+      shadowUpdateIntervalFrames =
+        when {
+          emaFrameMs > 38.0f -> 5
+          emaFrameMs > 32.0f -> 4
+          else -> 3
+        }
+      val minLod = if (emaFrameMs > 38.0f) 0.78f else 0.85f
+      adaptiveLodScale = (adaptiveLodScale - 0.05f).coerceAtLeast(minLod)
     } else if (emaFrameMs < 18.0f) {
       stableFastFrames += 30
       if (stableFastFrames >= 90) {
         stableFastFrames = 0
         adaptiveLodScale = (adaptiveLodScale + 0.04f).coerceAtMost(1.0f)
-        shadowUpdateIntervalFrames = 2
+        shadowUpdateIntervalFrames = if (currentAdaptiveTier == AdaptivePerformanceTier.LOW) 3 else 2
       }
     } else {
       stableFastFrames = 0
-      shadowUpdateIntervalFrames = 2
+      shadowUpdateIntervalFrames = if (currentAdaptiveTier == AdaptivePerformanceTier.LOW) 3 else 2
     }
   }
 

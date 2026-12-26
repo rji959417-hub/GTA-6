@@ -1,5 +1,6 @@
 package com.example
 
+import android.content.ComponentCallbacks2
 import android.content.Context
 import android.content.pm.ActivityInfo
 import android.graphics.Color
@@ -46,12 +47,14 @@ private fun getOrCreateLocalPlayerUid(context: Context): String {
 
 class MainActivity : ComponentActivity() {
   private var activeSimulation: GameSimulation? = null
+  private var activeRenderer: ViceGlRenderer? = null
   private var hudRefreshCallback: (() -> Unit)? = null
   private var userTouchAudioCallback: (() -> Unit)? = null
   private val keyboardController = com.example.game.state.KeyboardInputController()
 
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
+    window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
     configureAppCheck(this, intent)
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
       window.attributes =
@@ -113,6 +116,9 @@ class MainActivity : ComponentActivity() {
               startupPhase = com.example.game.gl.StartupPhase.DONE
             }
           }
+        }
+        SideEffect {
+          activeRenderer = renderer
         }
         val showStartupSequenceState =
           androidx.compose.runtime.remember(vm) {
@@ -211,5 +217,33 @@ class MainActivity : ComponentActivity() {
         }
       }
     }
+  }
+
+  override fun onTrimMemory(level: Int) {
+    super.onTrimMemory(level)
+    @Suppress("DEPRECATION")
+    when {
+      level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL ||
+        level >= ComponentCallbacks2.TRIM_MEMORY_COMPLETE -> {
+        activeRenderer?.requestMemoryTrim(critical = true)
+      }
+      level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW ||
+        level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_MODERATE ||
+        level >= ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN -> {
+        activeRenderer?.requestMemoryTrim(critical = false)
+      }
+    }
+  }
+
+  @Deprecated("Deprecated in Java")
+  override fun onLowMemory() {
+    super.onLowMemory()
+    activeRenderer?.requestMemoryTrim(critical = true)
+  }
+
+  override fun onDestroy() {
+    activeRenderer = null
+    activeSimulation = null
+    super.onDestroy()
   }
 }
