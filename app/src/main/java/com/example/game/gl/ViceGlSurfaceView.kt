@@ -1,5 +1,6 @@
 package com.example.game.gl
 
+import android.app.ActivityManager
 import android.content.Context
 import android.graphics.PixelFormat
 import android.opengl.GLSurfaceView
@@ -17,6 +18,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import javax.microedition.khronos.egl.EGL10
 import javax.microedition.khronos.egl.EGLConfig
 import javax.microedition.khronos.egl.EGLDisplay
+import javax.microedition.khronos.egl.EGLContext
 
 class ViceGlSurfaceView(
   context: Context,
@@ -25,9 +27,13 @@ class ViceGlSurfaceView(
   companion object {
     // Crisp native Full HD resolution cap (sharp 1080p without excessive 3.5M-pixel fillrate stalls)
     const val MAX_RENDER_PIXEL_RATIO = 1.65f
-    const val MIN_DYNAMIC_RES_SCALE = 1.0f
+    // Let the renderer reduce internal surface resolution on slower GPUs.
+    // 0.70 means 70% width/height (about 49% of the pixel workload).
+    const val MIN_DYNAMIC_RES_SCALE = 0.70f
     const val MAX_DYNAMIC_RES_SCALE = 1.0f
   }
+
+  private val prefersEs3 = deviceSupportsOpenGles3(context)
 
   private var lastFixedW = 0
   private var lastFixedH = 0
@@ -50,14 +56,23 @@ class ViceGlSurfaceView(
 
   init {
     holder.setFormat(PixelFormat.OPAQUE)
-    setEGLContextClientVersion(2)
-    setEGLConfigChooser(ResilientEglConfigChooser(context.resources.displayMetrics.density.coerceAtMost(MAX_RENDER_PIXEL_RATIO)))
+
+    // Prefer ES 3.0 on devices that report support so the tree renderer can use
+    // GPU instancing. The context factory safely falls back to ES 2.0 when needed.
+    setEGLConfigChooser(
+      ResilientEglConfigChooser(
+        context.resources.displayMetrics.density.coerceAtMost(MAX_RENDER_PIXEL_RATIO),
+        preferEs3 = prefersEs3,
+      ),
+    )
+    setEGLContextFactory(AdaptiveEglContextFactory(prefersEs3))
+
     preserveEGLContextOnPause = true
-    setRenderer(renderer)
-    renderMode = RENDERMODE_CONTINUOUSLY
     renderer.onDynamicResolutionScaleChanged = { newScale ->
       post { setDynamicResolutionScale(newScale) }
     }
+    setRenderer(renderer)
+    renderMode = RENDERMODE_CONTINUOUSLY
   }
 
   override fun onDetachedFromWindow() {
@@ -67,6 +82,7 @@ class ViceGlSurfaceView(
   }
 
   fun setDynamicResolutionScale(scale: Float) {
+    if (!scale.isFinite()) return
     val clamped = scale.coerceIn(MIN_DYNAMIC_RES_SCALE, MAX_DYNAMIC_RES_SCALE)
     if (kotlin.math.abs(clamped - dynamicResScale) < 0.05f) return
     dynamicResScale = clamped
@@ -94,7 +110,8 @@ class ViceGlSurfaceView(
     if (viewW <= 0 || viewH <= 0 || !isAttachedToWindow || isEmulator) return
     val dpr = resources.displayMetrics.density.coerceAtLeast(1f)
     val effectiveDpr = dpr.coerceAtMost(MAX_RENDER_PIXEL_RATIO)
-    val scale = (effectiveDpr / dpr).coerceIn(0.85f, 1.0f)
+    val densityScale = (effectiveDpr / dpr).coerceIn(0.65f, 1.0f)
+    val scale = (densityScale * dynamicResScale).coerceIn(MIN_DYNAMIC_RES_SCALE * 0.65f, 1.0f)
     val targetW = ((viewW * scale).toInt() and 0x7FFFFFFE).coerceAtLeast(320)
     val targetH = ((viewH * scale).toInt() and 0x7FFFFFFE).coerceAtLeast(240)
     // Skip redundant setFixedSize when native surface is already crisp HD
@@ -111,6 +128,62 @@ class ViceGlSurfaceView(
         "ViceGL",
         "Adaptive GL surface=${targetW}x${targetH} (view=${viewW}x${viewH}, dpr=$dpr->$effectiveDpr, dynScale=$dynamicResScale)",
       )
+    }
+  }
+}
+
+/**
+ * Android reports the highest OpenGL ES version supported by the device through
+ * ActivityManager.DeviceConfigurationInfo. Unknown/old devices safely use ES 2.0.
+ */
+private fun deviceSupportsOpenGles3(context: Context): Boolean {
+  return runCatching {
+    val activityManager = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+    val version = activityManager?.deviceConfigurationInfo?.reqGlEsVersion ?: 0
+    version >= 0x00030000
+  }.getOrDefault(false)
+}
+
+/**
+ * Create an ES 3.0 context first when the device supports it, and fall back to ES 2.0.
+ * This keeps older phones installable while allowing instanced tree rendering on newer GPUs.
+ */
+private class AdaptiveEglContextFactory(
+  private val preferEs3: Boolean,
+) : GLSurfaceView.EGLContextFactory {
+  override fun createContext(
+    egl: EGL10,
+    display: EGLDisplay,
+    config: EGLConfig,
+  ): EGLContext {
+    if (preferEs3) {
+      val es3Context =
+        egl.eglCreateContext(
+          display,
+          config,
+          EGL10.EGL_NO_CONTEXT,
+          intArrayOf(0x3098, 3, EGL10.EGL_NONE),
+        )
+      if (es3Context != EGL10.EGL_NO_CONTEXT) return es3Context
+      Log.w("ViceGL", "ES 3.0 context unavailable on selected EGL config; falling back to ES 2.0")
+    }
+
+    val es2Context =
+      egl.eglCreateContext(
+        display,
+        config,
+        EGL10.EGL_NO_CONTEXT,
+        intArrayOf(0x3098, 2, EGL10.EGL_NONE),
+      )
+    check(es2Context != EGL10.EGL_NO_CONTEXT) {
+      "Unable to create an OpenGL ES 2.0 context"
+    }
+    return es2Context
+  }
+
+  override fun destroyContext(egl: EGL10, display: EGLDisplay, context: EGLContext) {
+    if (!egl.eglDestroyContext(display, context)) {
+      Log.e("ViceGL", "eglDestroyContext failed")
     }
   }
 }
@@ -136,35 +209,51 @@ internal fun isEmulatorEnvironment(): Boolean {
 }
 
 /**
- * Selects the best available High/Ultra OpenGL ES 2/3 EGLConfig preferring 4x MSAA antialiasing
- * on physical GPUs while avoiding software/emulator MSAA stalls that can delay SurfaceSyncGroup.
+ * Selects a window EGLConfig for ES 3 instancing where supported, with an ES 2 fallback.
+ * Prefers non-MSAA mobile configs to avoid unnecessary bandwidth stalls.
  */
 private class ResilientEglConfigChooser(
   private val devicePixelRatio: Float,
+  private val preferEs3: Boolean,
 ) : GLSurfaceView.EGLConfigChooser {
   override fun chooseConfig(egl: EGL10, display: EGLDisplay): EGLConfig {
     val numConfigs = IntArray(1)
-    val esSpec =
+    val es3Spec =
       intArrayOf(
         EGL10.EGL_RENDERABLE_TYPE,
-        4, // EGL_OPENGL_ES2_BIT (compatible with GLES 2.0 & 3.0 on Android)
+        0x0040, // EGL_OPENGL_ES3_BIT_KHR
+        EGL10.EGL_SURFACE_TYPE,
+        EGL10.EGL_WINDOW_BIT,
+        EGL10.EGL_NONE,
+      )
+    val es2Spec =
+      intArrayOf(
+        EGL10.EGL_RENDERABLE_TYPE,
+        4, // EGL_OPENGL_ES2_BIT
         EGL10.EGL_SURFACE_TYPE,
         EGL10.EGL_WINDOW_BIT,
         EGL10.EGL_NONE,
       )
     val anySpec = intArrayOf(EGL10.EGL_NONE)
 
-    var specToUse = esSpec
-    if (!egl.eglChooseConfig(display, specToUse, null, 0, numConfigs) || numConfigs[0] <= 0) {
-      specToUse = anySpec
-      if (!egl.eglChooseConfig(display, specToUse, null, 0, numConfigs) || numConfigs[0] <= 0) {
-        throw IllegalArgumentException("No EGL configs available on device")
+    // Try an ES 3-capable config first, then the broad ES 2 config for older GPUs.
+    val candidateSpecs = if (preferEs3) listOf(es3Spec, es2Spec, anySpec) else listOf(es2Spec, anySpec)
+    var specToUse: IntArray? = null
+    for (candidate in candidateSpecs) {
+      if (egl.eglChooseConfig(display, candidate, null, 0, numConfigs) && numConfigs[0] > 0) {
+        specToUse = candidate
+        break
       }
+    }
+    val chosenSpec = specToUse
+      ?: throw IllegalArgumentException("No EGL configs available on device")
+    if (!egl.eglChooseConfig(display, chosenSpec, null, 0, numConfigs) || numConfigs[0] <= 0) {
+      throw IllegalArgumentException("No EGL configs available on device")
     }
 
     val total = numConfigs[0]
     val configs = arrayOfNulls<EGLConfig>(total)
-    if (!egl.eglChooseConfig(display, specToUse, configs, total, numConfigs)) {
+    if (!egl.eglChooseConfig(display, chosenSpec, configs, total, numConfigs)) {
       throw IllegalArgumentException("Failed to enumerate EGL configs")
     }
 

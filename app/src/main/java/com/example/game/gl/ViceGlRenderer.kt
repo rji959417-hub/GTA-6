@@ -1575,6 +1575,7 @@ class ViceGlRenderer(
             sim.dropPhase == DropPhase.AIRPLANE &&
             sim.dropIntroPhase == DropIntroPhase.CABIN_SQUAD
         val useHangarLobby = !sim.isPlaying && ensureLobbyHangarResources()
+        val shadowFrameBudgetMs = if (sim.input.highFpsLevel == 0) 40.0f else 24.0f
         val shadowsEnabled =
           !useHangarLobby &&
             !useCabinIntro &&
@@ -1583,7 +1584,8 @@ class ViceGlRenderer(
             sim.camPos.y <= 46f &&
             hasShadowMap &&
             sim.input.graphicsQualityLevel >= 1 &&
-            emaFrameMs < 38.0f
+            currentAdaptiveTier != AdaptivePerformanceTier.LOW &&
+            emaFrameMs < shadowFrameBudgetMs
         val shouldRenderShadowsThisFrame =
           shadowsEnabled &&
             (!shadowRenderedOnce || sim.isScoped || (frameCounter % shadowUpdateIntervalFrames == 0))
@@ -2004,10 +2006,14 @@ class ViceGlRenderer(
     val inAirView = sim.camPos.y >= 60f
     val lodScale = adaptiveLodScale
     val smallPropMaxDistSq =
-      if (inAirView) (210f * lodScale) * (210f * lodScale) else 140f * 140f
+      if (inAirView) (210f * lodScale) * (210f * lodScale)
+      else (140f * lodScale) * (140f * lodScale)
     val farStaticMaxDistSq =
-      if (inAirView) (520f * lodScale) * (520f * lodScale) else 360f * 360f
-    val houseOpaqueMaxDistSq = if (inAirView) 260f * 260f else 175f * 175f
+      if (inAirView) (520f * lodScale) * (520f * lodScale)
+      else (360f * lodScale) * (360f * lodScale)
+    val houseOpaqueMaxDistSq =
+      if (inAirView) (260f * lodScale) * (260f * lodScale)
+      else (175f * lodScale) * (175f * lodScale)
 
     // 1. Static Boxes & Static Cylinders (Frustum + Adaptive Distance Culled)
     for (box in sim.world.staticBoxes) {
@@ -2220,10 +2226,13 @@ class ViceGlRenderer(
           camZ = sim.camPos.z,
           frustumPlanes = frustumPlanes,
           maxDistance =
-            when {
-              inAirView -> TreeGlbGpuModel.DEFAULT_CULL_DISTANCE_UNITS
-              isEmulator || currentAdaptiveTier == AdaptivePerformanceTier.LOW -> 120f
-              else -> 145f
+            when (currentAdaptiveTier) {
+              AdaptivePerformanceTier.LOW ->
+                if (inAirView) 92f else 76f
+              AdaptivePerformanceTier.MEDIUM ->
+                if (inAirView) 115f else 108f
+              AdaptivePerformanceTier.HIGH ->
+                if (inAirView) TreeGlbGpuModel.DEFAULT_CULL_DISTANCE_UNITS else 145f
             },
         )
       if (visibleTrees > 0) {
@@ -6792,8 +6801,21 @@ class ViceGlRenderer(
         shadowUpdateIntervalFrames = 2
       }
     }
-    // Always stay locked at crisp native HD resolution (never dynamically blur or resize the surface)
-    currentDynamicResScale = 1.0f
+    // Start conservatively on weak GPUs, then recover resolution when frame times are stable.
+    currentDynamicResScale =
+      when (tier) {
+        AdaptivePerformanceTier.LOW -> 0.84f
+        AdaptivePerformanceTier.MEDIUM -> 0.94f
+        AdaptivePerformanceTier.HIGH -> 1.0f
+      }
+    onDynamicResolutionScaleChanged?.invoke(currentDynamicResScale)
+  }
+
+  private fun updateDynamicResolutionScale(nextScale: Float) {
+    val clamped = nextScale.coerceIn(0.70f, 1.0f)
+    if (abs(clamped - currentDynamicResScale) < 0.015f) return
+    currentDynamicResScale = clamped
+    onDynamicResolutionScaleChanged?.invoke(clamped)
   }
 
   private fun updateAdaptivePerformanceGovernor(rawFrameMs: Float) {
@@ -6803,27 +6825,45 @@ class ViceGlRenderer(
     if (governorFrameAccum < 30) return
     governorFrameAccum = 0
 
-    // Never drop resolution (stops blur & flickering). Throttle expensive shadow redraws & distant LOD when lagging.
-    if (emaFrameMs > 26.0f) {
+    // Respect the selected 30 FPS cap. For uncapped/60 FPS mode, protect the 16.7 ms
+    // frame budget. The old fixed 26 ms threshold degraded even intentionally capped 30 FPS.
+    val targetFrameMs = if (sim.input.highFpsLevel == 0) 33.33f else 16.67f
+    val slowThresholdMs = targetFrameMs * 1.15f
+    val fastThresholdMs = targetFrameMs * 1.04f
+
+    if (emaFrameMs > slowThresholdMs) {
       stableFastFrames = 0
       shadowUpdateIntervalFrames =
         when {
-          emaFrameMs > 38.0f -> 5
-          emaFrameMs > 32.0f -> 4
-          else -> 3
+          emaFrameMs > targetFrameMs * 1.70f -> 6
+          emaFrameMs > targetFrameMs * 1.40f -> 5
+          else -> 4
         }
-      val minLod = if (emaFrameMs > 38.0f) 0.78f else 0.85f
+
+      val severeSlowdown = emaFrameMs > targetFrameMs * 1.70f
+      val resolutionStep = if (severeSlowdown) 0.07f else 0.04f
+      updateDynamicResolutionScale(currentDynamicResScale - resolutionStep)
+
+      val minLod =
+        when {
+          currentAdaptiveTier == AdaptivePerformanceTier.LOW -> 0.70f
+          severeSlowdown -> 0.76f
+          else -> 0.82f
+        }
       adaptiveLodScale = (adaptiveLodScale - 0.05f).coerceAtLeast(minLod)
-    } else if (emaFrameMs < 18.0f) {
+    } else if (emaFrameMs < fastThresholdMs) {
       stableFastFrames += 30
       if (stableFastFrames >= 90) {
         stableFastFrames = 0
-        adaptiveLodScale = (adaptiveLodScale + 0.04f).coerceAtMost(1.0f)
-        shadowUpdateIntervalFrames = if (currentAdaptiveTier == AdaptivePerformanceTier.LOW) 3 else 2
+        updateDynamicResolutionScale(currentDynamicResScale + 0.02f)
+        adaptiveLodScale = (adaptiveLodScale + 0.03f).coerceAtMost(1.0f)
+        shadowUpdateIntervalFrames =
+          if (currentAdaptiveTier == AdaptivePerformanceTier.LOW) 4 else 2
       }
     } else {
       stableFastFrames = 0
-      shadowUpdateIntervalFrames = if (currentAdaptiveTier == AdaptivePerformanceTier.LOW) 3 else 2
+      shadowUpdateIntervalFrames =
+        if (currentAdaptiveTier == AdaptivePerformanceTier.LOW) 4 else 2
     }
   }
 
